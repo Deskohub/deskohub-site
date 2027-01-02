@@ -12,9 +12,11 @@ import {
   CallerDeletionPending,
   CallerForbidden,
   CallerUnauthenticated,
+  workspaceCacheTag,
   workspaceCacheTags,
 } from "@deskohub/workspace-rpc";
 import { ConfigProvider, Effect, Layer } from "effect";
+import { testCustomerSession } from "@/features/account/backend/account-operations.test-utils";
 import { CurrentCustomerAccount } from "@/features/account/backend/current-customer-account";
 import {
   CustomerAccountAccessError,
@@ -125,8 +127,10 @@ type PassesClient = Pick<
   | "accountUnlimitedPasses"
   | "unlimitedPassStartDates"
   | "resolveEntryPackGiftInvitation"
+  | "resendEntryPackInvitation"
+  | "cancelUnlimitedAutoRenewal"
 >;
-const invalidated = [workspaceCacheTags.reservations];
+const invalidated = [workspaceCacheTag(workspaceCacheTags.reservations)];
 const entryPackRead = mock<PassesClient["accountEntryPacks"]>(() =>
   Effect.succeed({ result: entryPacks, invalidated })
 );
@@ -154,7 +158,8 @@ const remote = mock(
   (
     _caller: Parameters<typeof rpcModule.withWorkspaceRpcClient>[0],
     _preview: Parameters<typeof rpcModule.withWorkspaceRpcClient>[1],
-    run: (client: PassesClient) => Effect.Effect<unknown, unknown>
+    run: (client: PassesClient) => Effect.Effect<unknown, unknown>,
+    _policy?: Parameters<typeof rpcModule.withWorkspaceRpcClient>[3]
   ) =>
     run({
       accountEntryPacks: entryPackRead,
@@ -204,9 +209,9 @@ mock.module("./entry-pack-gift", () => ({
 }));
 
 const entryPackGiftResendModule = await import("./entry-pack-gift-resend");
-const localResend = mock((_orderId: string) =>
-  Effect.succeed("queued" as const)
-);
+const localResend = mock<
+  typeof entryPackGiftResendModule.requestEntryPackGiftResend
+>(() => Effect.succeed("queued" as const));
 mock.module("./entry-pack-gift-resend", () => ({
   ...entryPackGiftResendModule,
   requestEntryPackGiftResend: localResend,
@@ -226,6 +231,11 @@ mock.module(
   })
 );
 
+const buildLocalCheckout = mock(() => signedInAccount);
+mock.module("./pass-checkout-transport.server", () => ({
+  unlimitedPurchaseLayer: Layer.suspend(buildLocalCheckout),
+}));
+
 const {
   entryPackGiftInvitationWithTransport,
   entryPackInvitationResendWithTransport,
@@ -243,9 +253,9 @@ const transportConfig = (transport: "local" | "rpc") =>
     })
   );
 
-const requireActive = mock(() =>
-  Effect.succeed({ accountId, verifiedSignInAt: undefined })
-);
+const requireActive = mock<
+  () => Effect.Effect<typeof testCustomerSession, CustomerAccountAccessError>
+>(() => Effect.succeed({ ...testCustomerSession, accountId }));
 const signedInAccount = Layer.succeed(CurrentCustomerAccount, {
   peek: Effect.die("not read"),
   resolve: Effect.die("not read"),
@@ -321,6 +331,7 @@ test("reads unlimited passes over RPC and shows none for a refused session", asy
 test("sends the start date request over RPC without reading the session", async () => {
   requireActive.mockClear();
   localStartDates.mockClear();
+  buildLocalCheckout.mockClear();
   const dates = await Effect.runPromise(
     withRequest(
       unlimitedPassStartDatesWithTransport({
@@ -337,10 +348,12 @@ test("sends the start date request over RPC without reading the session", async 
   });
   expect(requireActive).not.toHaveBeenCalled();
   expect(localStartDates).not.toHaveBeenCalled();
+  expect(buildLocalCheckout).not.toHaveBeenCalled();
 });
 
 test("reads start dates locally for the signed-in buyer of predecessors", async () => {
   remote.mockClear();
+  buildLocalCheckout.mockClear();
   localStartDates.mockClear();
   await Effect.runPromise(
     withRequest(
@@ -351,6 +364,7 @@ test("reads start dates locally for the signed-in buyer of predecessors", async 
       "local"
     )
   );
+  expect(buildLocalCheckout).toHaveBeenCalledTimes(1);
   expect(localStartDates).toHaveBeenCalledWith({
     buyerAccountId: accountId,
   });
@@ -364,7 +378,7 @@ test("reads start dates locally for a signed-in buyer in a new tab", async () =>
     withRequest(
       unlimitedPassStartDatesWithTransport({
         locale: "en-US",
-        predecessorOrderIds: new Set(),
+        predecessorOrderIds: new Set<typeof orderId>(),
       }),
       "local"
     )
@@ -375,13 +389,13 @@ test("reads start dates locally for a signed-in buyer in a new tab", async () =>
 test("reads anonymous start dates locally when signed out", async () => {
   localStartDates.mockClear();
   requireActive.mockImplementationOnce(() =>
-    Effect.fail(new CustomerAccountAccessError({ reason: "signed-out" }))
+    Effect.fail(new CustomerAccountAccessError({ reason: "unauthenticated" }))
   );
   await Effect.runPromise(
     withRequest(
       unlimitedPassStartDatesWithTransport({
         locale: "en-US",
-        predecessorOrderIds: new Set(),
+        predecessorOrderIds: new Set<typeof orderId>(),
       }),
       "local"
     )
@@ -521,9 +535,7 @@ test("a closed release never asks the backend to resend", async () => {
 
 test("a refused remote resend fails as the local resend does", async () => {
   resetMutations();
-  resendCall.mockImplementationOnce(() =>
-    Effect.fail(new CallerUnauthenticated())
-  );
+  remote.mockImplementationOnce(() => Effect.fail(new CallerUnauthenticated()));
   const exit = await Effect.runPromiseExit(
     withRequest(
       entryPackInvitationResendWithTransport({ locale: "en-US", orderId }).pipe(
@@ -543,8 +555,7 @@ test("resends a gift invitation locally without RPC", async () => {
   const status = await Effect.runPromise(
     withRequest(
       entryPackInvitationResendWithTransport({ locale: "en-US", orderId }).pipe(
-        Effect.provide(releaseGate),
-        Effect.provide(localConfig)
+        Effect.provide(Layer.merge(releaseGate, localConfig))
       ),
       "local"
     )
@@ -597,7 +608,11 @@ test.each([
   "a remote $refusal._tag cancellation reads as the local account refusal",
   async ({ refusal, expected }) => {
     resetMutations();
-    cancelCall.mockImplementationOnce(() => Effect.fail(refusal));
+    if (refusal._tag === "AccountAccessRefused") {
+      cancelCall.mockImplementationOnce(() => Effect.fail(refusal));
+    } else {
+      remote.mockImplementationOnce(() => Effect.fail(refusal));
+    }
     const error = await Effect.runPromise(
       withRequest(
         unlimitedAutoRenewalCancellationWithTransport({

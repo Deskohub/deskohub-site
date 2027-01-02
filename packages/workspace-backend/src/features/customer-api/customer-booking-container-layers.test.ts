@@ -1,12 +1,10 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { Layer } from "effect";
-import type { WorkspaceDatabase } from "../../db/database.service";
-import type { WorkspaceDatabaseAdvisoryLock } from "../../db/postgres-advisory-lock";
-import type { ReviewAccounts } from "../review-accounts/backend/review-accounts.repository";
 import type {
   CustomerBookingCatalogLayers,
   CustomerBookingCheckoutLayers,
 } from "./customer-booking-request-layers";
+import type { CustomerContainerServices } from "./customer-container-services";
 
 type IsExactly<A, B> = [A] extends [B]
   ? [B] extends [A]
@@ -20,10 +18,7 @@ type ContainerLayers =
 
 /** The container's backend provides exactly these. */
 export type ContainerLayersNeedOnlyTheBackend = AssertTrue<
-  IsExactly<
-    Layer.Services<ContainerLayers>,
-    WorkspaceDatabase | WorkspaceDatabaseAdvisoryLock | ReviewAccounts
-  >
+  IsExactly<Layer.Services<ContainerLayers>, CustomerContainerServices>
 >;
 export type ContainerLayersCannotFail = AssertTrue<
   IsExactly<Layer.Error<ContainerLayers>, never>

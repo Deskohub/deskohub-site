@@ -1,3 +1,4 @@
+import { ConfiguredCloudTasksPublisher } from "@deskohub/workspace-backend/shared/backend/queue/configured-cloud-tasks-publisher";
 import "@/shared/testing/workspace-test-env";
 
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
@@ -26,6 +27,7 @@ import {
   sealReservationPeople,
 } from "@deskohub/workspace-backend/features/reservation-invitees/backend/reservation-invitees.service";
 import { ReviewAccounts } from "@deskohub/workspace-backend/features/review-accounts/backend/review-accounts.repository";
+import { getReviewSampleReservations } from "@deskohub/workspace-backend/features/review-accounts/backend/review-sandbox-reservation";
 import { normalizedCoworkReservationOrderSchema } from "@deskohub/workspace-domain/features/reservation/normalized-reservation-order";
 import { InviteeEmail } from "@deskohub/workspace-domain/features/reservation-invitees/invitee-email";
 import {
@@ -61,6 +63,7 @@ import {
   buildCoworkReservationQuote,
   type CoworkReservationQuoteOrder,
 } from "@/features/checkout/checkout-quote.test-utils";
+import { orderIdSchema } from "@/features/order";
 import {
   type WorkspaceReservationId,
   workspaceReservationIdSchema,
@@ -224,6 +227,7 @@ const seedBooking = async () => {
           yield* db.insert(paymentAttempts).values({
             id: paymentAttemptId,
             workspaceReservationId: reservation.id,
+            orderId: orderIdSchema.make(reservation.id),
             provider: "nexi",
             providerOrderId: NexiOrderIdSchema.make(
               `synthetic-${crypto.randomUUID()}`
@@ -261,9 +265,10 @@ const seedBooking = async () => {
       )
     ).pipe(
       Effect.provide(
-        Layer.merge(database.layer, ReservationInviteeEmailKeys.Live)
-      ),
-      Effect.provide(configuration)
+        Layer.merge(database.layer, ReservationInviteeEmailKeys.Live).pipe(
+          Layer.provideMerge(configuration)
+        )
+      )
     )
   );
   const invitation = await Effect.runPromise(
@@ -277,9 +282,17 @@ const seedBooking = async () => {
 type Booking = Awaited<ReturnType<typeof seedBooking>>;
 
 /** Runs a call as `visitor` and returns its outcome with what it logged. */
-const callAs = async <A, E, R>(
+const callAs = async <A, E>(
   { cookie, session }: Visitor,
-  call: Effect.Effect<A, E, R>
+  call: Effect.Effect<
+    A,
+    E,
+    | Caller
+    | Effect.Services<
+        typeof checkout | typeof access | typeof invitees | typeof invoices
+      >
+  >,
+  referrals = false
 ) => {
   const database = requireTestDatabase(testDatabase);
   const logs: string[] = [];
@@ -293,8 +306,9 @@ const callAs = async <A, E, R>(
   const process = Layer.mergeAll(
     ReviewAccounts.Default.pipe(Layer.provide(database.layer)),
     database.layer,
-    onlyReleased(),
+    referrals ? onlyReleased("referrals") : onlyReleased(),
     WorkspaceDatabaseAdvisoryLock.makeLayer(database.databasePool),
+    ConfiguredCloudTasksPublisher,
     Layer.succeed(WorkspaceSessionAuthority, {
       getSession: async () =>
         session
@@ -324,21 +338,23 @@ const callAs = async <A, E, R>(
           CallerContextLive,
           layerCallerContextClient(caller),
           Layer.succeed(Caller, caller)
-        ).pipe(Layer.provideMerge(process))
-      ),
-      Effect.provide(
-        Logger.layer([
-          Logger.make(({ message, fiber }) => {
-            logs.push(
-              JSON.stringify([
-                message,
-                fiber.getRef(References.CurrentLogAnnotations),
-              ])
-            );
-          }),
-        ])
-      ),
-      Effect.provide(configuration)
+        ).pipe(
+          Layer.provideMerge(process),
+          Layer.provideMerge(
+            Logger.layer([
+              Logger.make(({ message, fiber }) => {
+                logs.push(
+                  JSON.stringify([
+                    message,
+                    fiber.getRef(References.CurrentLogAnnotations),
+                  ])
+                );
+              }),
+            ])
+          ),
+          Layer.provideMerge(configuration)
+        )
+      )
     )
   );
   return { outcome, logged: (text: string) => logs.join("\n").includes(text) };
@@ -361,6 +377,32 @@ const unexpected = <Outcome>(outcome: Outcome) =>
 const dotyposReadFailure = '"_tag":"WorkspaceReservationDetailsError"';
 
 const calls = {
+  "Checkout.statusPage": async ({ orderId }, visitor) => {
+    const { outcome } = await callAs(
+      visitor,
+      Effect.flatMap(checkout, (client) =>
+        client("Checkout.statusPage", {
+          orderId,
+          returnOutcome: "unknown",
+          provider: "nexi",
+          referralCode: "RFL12345",
+        })
+      )
+    );
+    if (Result.isFailure(outcome)) return "unexpected status load failure";
+    const page = outcome.success.result;
+    if (page.kind !== "reservation") return "unexpected order kind";
+    if (page.status.status === "not_found") {
+      if (
+        page.recordedRefund !== undefined ||
+        page.reviewSandbox ||
+        page.forgetReferral
+      )
+        return "unexpected private detail";
+      return "refused";
+    }
+    return "customer";
+  },
   "Checkout.refreshReservationStatus": async ({ orderId }, visitor) => {
     const { outcome } = await callAs(
       visitor,
@@ -527,6 +569,90 @@ describe.skipIf(testDatabase === null)(
 
     test("refuses a caller without a cookie", async () => {
       expect(await decisions(booking, {})).toEqual(everyCall("refused"));
+    });
+
+    test("the installed status page returns review samples only to their reviewer", async () => {
+      const db = requireTestDatabase(testDatabase).db;
+      const reviewer = await Effect.runPromise(
+        workspaceFixtures(db).account("status-reviewer", { review: true })
+      );
+      for (const { orderId } of getReviewSampleReservations(
+        reviewer.accountId,
+        Temporal.Now.instant()
+      )) {
+        const page = async (visitor: Visitor) => {
+          const { outcome } = await callAs(
+            visitor,
+            Effect.flatMap(checkout, (client) =>
+              client("Checkout.statusPage", {
+                orderId,
+                returnOutcome: "success",
+                provider: "nexi",
+                referralCode: "RFL12345",
+              })
+            ),
+            true
+          );
+          if (
+            Result.isFailure(outcome) ||
+            outcome.success.result.kind !== "reservation"
+          )
+            throw new Error("Missing sample status");
+          return outcome.success.result;
+        };
+        const own = await page(signedIn(reviewer));
+        expect(own).toMatchObject({
+          reviewSandbox: true,
+          status: { status: "fulfilled", orderId, returnOutcome: "success" },
+          signInRequired: false,
+        });
+        expect(own.forgetReferral).toBeUndefined();
+        expect(own.recordedRefund).toBeUndefined();
+        const hidden = await page(signedIn(booking.owner));
+        expect(hidden).toEqual({
+          kind: "reservation",
+          status: { orderId, status: "not_found", returnOutcome: "success" },
+          analytics: [],
+          signInRequired: false,
+        });
+        expect(await page({})).toEqual({ ...hidden, signInRequired: true });
+      }
+    });
+
+    test("only forgets a released referral after an authorized paid visit with a remembered code", async () => {
+      const settlement = async (
+        visitor: Visitor,
+        release: boolean,
+        referralCode?: string
+      ) => {
+        const { outcome } = await callAs(
+          visitor,
+          Effect.flatMap(checkout, (client) =>
+            client("Checkout.statusPage", {
+              orderId: booking.orderId,
+              returnOutcome: "success",
+              provider: "nexi",
+              ...(referralCode !== undefined && { referralCode }),
+            })
+          ),
+          release
+        );
+        if (
+          Result.isFailure(outcome) ||
+          outcome.success.result.kind !== "reservation"
+        )
+          throw new Error("Missing reservation status");
+        return outcome.success.result.forgetReferral;
+      };
+      const buyer = { cookie: `${name}=${value}` };
+      const code = "RFL12345";
+      expect(await settlement(buyer, true, code)).toBe(true);
+      expect(await settlement(buyer, false, code)).toBeUndefined();
+      expect(await settlement(buyer, true)).toBeUndefined();
+      expect(await settlement(buyer, true, "not a code")).toBeUndefined();
+      expect(
+        await settlement(signedIn(booking.stranger), true, code)
+      ).toBeUndefined();
     });
 
     test("lets in the booking's own cookie", async () => {

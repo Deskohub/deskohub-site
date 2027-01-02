@@ -6,7 +6,6 @@ import type {
   CalendarExpressionType as CalendarExpression,
 } from "@deskohub/workspace-admin-api";
 import { Effect } from "effect";
-import { runAdministrationPage } from "@/features/administrators/server/administration-request.server";
 import type { Locale } from "@/features/i18n";
 import type {
   AudienceValueLookups,
@@ -15,9 +14,10 @@ import type {
 import { loadAudienceValueLookups } from "../../audiences/audience-value-lookups.server";
 import { describeCampaignOperationFailure } from "../../campaign-operation-failure";
 import {
-  campaignOperationCapabilities,
-  invokeCampaignOperation,
-} from "../../campaign-operation-query.server";
+  type CampaignPageInvoker,
+  isInstalledCampaignDomainError,
+  runCampaignPage,
+} from "../../installed-campaigns.server";
 import { triggerPreviewKey } from "./automation-flow-editing";
 import {
   type CalendarPreviewView,
@@ -61,8 +61,11 @@ const flowCalendars = (
  * Saved audiences a condition can pick: the unarchived ones, plus archived
  * ones the flow already checks so their names still show.
  */
-const loadSavedAudiences = (referenced: ReadonlySet<string>) =>
-  invokeCampaignOperation("listCampaignAudiences", {}).pipe(
+const loadSavedAudiences = <R>(
+  invoke: CampaignPageInvoker<R>,
+  referenced: ReadonlySet<string>
+) =>
+  invoke("listCampaignAudiences", {}).pipe(
     Effect.map((audiences) =>
       audiences
         .filter(
@@ -72,18 +75,22 @@ const loadSavedAudiences = (referenced: ReadonlySet<string>) =>
     )
   );
 
-const loadCalendarPreviews = (flow: AutomationFlow | null, locale: Locale) =>
+const loadCalendarPreviews = <R>(
+  invoke: CampaignPageInvoker<R>,
+  flow: AutomationFlow | null,
+  locale: Locale
+) =>
   Effect.all(
     Object.fromEntries(
       flowCalendars(flow).map(([key, expression, usage]) => [
         key,
-        invokeCampaignOperation("previewCalendarExpression", {
+        invoke("previewCalendarExpression", {
           expression,
           usage,
           locale,
         }).pipe(
           Effect.map((preview) => calendarPreviewView(preview, locale)),
-          Effect.catch((failure) =>
+          Effect.catchIf(isInstalledCampaignDomainError, (failure) =>
             Effect.succeed<CalendarPreviewView>({
               _tag: "Failed",
               message: describeCampaignOperationFailure(
@@ -131,16 +138,20 @@ export const loadAutomationFlowBuilderData = async (
 ): Promise<AutomationFlowBuilderData> => {
   const [lookups, { savedAudiences, calendarPreviews }] = await Promise.all([
     loadAudienceValueLookups(),
-    runAdministrationPage(
+    runCampaignPage(
       "email-campaigns.admin.load-automation-flow-builder",
-      Effect.all(
-        {
-          savedAudiences: loadSavedAudiences(referencedAudienceIds(flow)),
-          calendarPreviews: loadCalendarPreviews(flow, locale),
-        },
-        { concurrency: "unbounded" }
-      ),
-      campaignOperationCapabilities
+      (invoke) =>
+        Effect.all(
+          {
+            savedAudiences: loadSavedAudiences(
+              invoke,
+              referencedAudienceIds(flow)
+            ),
+            calendarPreviews: loadCalendarPreviews(invoke, flow, locale),
+          },
+          { concurrency: "unbounded" }
+        ),
+      locale
     ),
   ]);
   return { lookups, savedAudiences, calendarPreviews };

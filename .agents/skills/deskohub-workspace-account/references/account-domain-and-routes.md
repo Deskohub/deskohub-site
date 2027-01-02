@@ -50,8 +50,8 @@
     and `unverified` as unavailable; after resolving, a session gone or a
     recheck `link-required` is signed out and a recheck `unverified-email`
     is unavailable. Don't merge those mappings into the module.
-  - Checkout's existing-customer load (`loadCheckoutAccount` in
-    `reservation-existing-customer.server.ts`) peeks first and resolves only
+  - Checkout's existing-customer load (`readReservationCheckoutAccount` in
+    the backend's `reservation-checkout-account-read.ts`) peeks first and resolves only
     an `unlinked` account whose marker is `absent`, so a linked account
     loads without the account lock. An `unlinked` account with an
     `unreadable` marker is unavailable there, since it might be a review
@@ -76,8 +76,8 @@
     the standing over the request's authentication
     (`CustomerReservationLayers.currentAccount`, and the account services'
     `currentAccount` for every account, marketing, referral, avatar and
-    analytics consent endpoint); agents get it from
-    `customerAgentAccountServices`.
+    analytics consent endpoint). Agents get it from
+    `CustomerAgentCallServices` for the authenticated call.
   - The account state reads it through `AccountStateCapabilities`. When its
     link capabilities can't be built, `accountStateCapabilities` substitutes
     `CurrentCustomerAccount.LinksUnavailable`, so the session's sections
@@ -158,9 +158,12 @@
   so one build constructs each service once, whichever caller names it.
 - `CustomerAccountServices` (`backend/customer-account-services.ts`) merges
   the five account ones. A channel supplies its authentication once:
-  - Agent tools: `customerAgentAccountServices(accessToken)` provides the
+  - On the site, `customerAgentAccountServices(accessToken)` provides the
     token's `customerAuthenticationForAgent` to `CustomerAccountServices`
-    and outputs it too. `defineSignedInAgentTool` provides the caller's
+    and outputs it too. In the container, `AgentToolsGatewayContainer`
+    provides `CustomerAgentCallServices` with that authentication and the
+    host's account layers. Both paths check the grant again when reading
+    the current customer. `defineSignedInAgentTool` provides the caller's
     services with `local: true`, so they and every Layer the call provides
     inside are built in the call's own memo map. That is what keeps a
     signed-in tool from reading the browser session: the route's tool
@@ -387,7 +390,15 @@ glossary defines the customer account, reservation author, and tombstone.
   history (a promise with `status: "fulfilled"`), because a pending one keeps
   a synchronous `act` rerender from committing. See the checkout skill's
   accounting-documents reference for the invoice rules.
-- Billing's saved payment methods: `AccountSections` hands `AccountPage` a
+- Installed PR previews use mock checkout without a Nexi card vault. Hide
+  saved cards in Billing and checkout even if the visitor’s release setting
+  is on. The API still authenticates each request. It returns an empty disabled
+  list, refuses enrollment and removal, and cannot settle a verification.
+  Refuse card actions and provider callbacks before opening ordinary website
+  services. Keep the existing app return links that redirect without reading
+  an account. Ordinary sandbox and production enrollments can still finish
+  when the release setting changes.
+- On hosts with a card vault, `AccountSections` hands `AccountPage` a
   `loadSavedCards` callback (`loadCustomerSavedCards`,
   `features/account/saved-cards.server.ts`), which admits only a linked
   account without a pending review from its stored link
@@ -475,12 +486,68 @@ glossary defines the customer account, reservation author, and tombstone.
   `/account` for signed-in customers. Its href is an uncached
   `isCustomerSignedIn` promise that the header resolves with `use()` inside
   `Suspense`, with the sign-in href as fallback. Keep the static shell
-  independent of the session; a failed session check reads as signed out.
-- The header's Admin entry (button and mobile-menu button) follows
-  the same pattern: an uncached `isCurrentAccountAdministrator` promise
-  (`features/administrators/server`) checks the verified session's account
-  against `AccountRoleGrants` on every request, renders nothing while pending,
-  and reads any failure as not an administrator.
+  independent of the session. A failed session check reads as signed out.
+  In an installed preview the header, install bar and layout share the
+  request's `Account.isSignedIn` result. With no session cookie, skip the
+  call. Otherwise ask the bound API, which returns only a boolean. Never
+  fall back to local authentication in that request. Each account read or
+  action still checks its own authority.
+- The installed reservation form asks `Account.reservationCheckout` for the
+  session's contact, consent and last reservation for that family. The
+  website sends only the reservation kind and the caller's session. When
+  resolving a customer link changes cached data, the website revalidates the
+  returned tags. If the paired service fails, the form offers a retry.
+- `loadCustomerAccountPage` reads `Account.page` only in an installed preview.
+  The website forwards the customer's session cookie and, when released,
+  the remembered referral code. Without a session cookie it renders signed
+  out without calling the API. A failed or stale response renders the
+  unavailable state. Never retry these reads on the website database.
+- The API checks its installation and role, authenticates the session and
+  loads the profile and visits using that installation's database and
+  providers. The call can complete an account link or retry a referral.
+  Apply the returned invalidations on the requesting website. Keep
+  reservation access codes behind their separate authorized request.
+  The ordinary website keeps its existing account loaders.
+- The host check covers `AccountPageRpcs`, `AvatarRpcs`,
+  `Passes.coworkBookingPasses`, `Passes.entryPackGiftSignIn` and
+  `ReservationPricing.advertisedPrices`. Each composition root states what
+  its host is (`shared/workspace-host.ts`):
+  - `ordinary`: reads with its own settings. Only `ordinaryWorkspaceHost`
+    can state it. It checks the names of all settings present and fails on
+    any that starts with `WORKSPACE_PREVIEW_`, known to the code or not. The
+    API states it for a named production, development or sandbox stage, so
+    a service with such a stage and a preview setting doesn't start. The log
+    names the setting, never its value. An ordinary host that holds any part
+    of a preview installation is also refused.
+  - `installed-preview`: its external providers and its task publication
+    must both prove the running API. An installation that publishes no tasks
+    provides `disabledPreviewTaskPublication`, which names it. A missing,
+    malformed or other installation's publication is refused.
+  - `unproven`: refused. The manual backend preview states this, because it
+    proves only its generation.
+  State the last two with `workspaceHost`.
+- Handlers require `WorkspaceHost`, so a host that doesn't state its kind
+  doesn't compile. Never infer an ordinary host from something missing, and
+  never add a second flag.
+- For a new guarded customer read, add a middleware with the read's own
+  error outside `CallerContext`, in the contract, and implement it with
+  `requireProvenHost`. A check inside the handler runs after the session
+  lookup.
+- `Account.storedProfile` reads the profile after an unclear save. It never
+  links or creates a customer: no link, or a link whose customer is gone,
+  answers null. `Passes.entryPackGiftSignIn` decides where a gift link takes
+  its visitor, without naming the holder's account. Until the website calls
+  them, `readCustomerProfileAction` and `continueEntryPackGiftSignIn` decide
+  the same inline. Delete that logic with the switch; never import the
+  backend's functions there.
+- The header checks `isCurrentAccountAdministrator` on every request.
+  Both the desktop button and the mobile menu hide Admin while the check
+  is pending and on any failure. An installed preview asks its paired API
+  for `AdminAccess.currentAccess` using the customer's session. Without
+  a credential it hides the entry immediately. Never fall back to a
+  website session or its database on a failed preview check. Ordinary
+  sites keep the local session and grant check. The link gives no authority
+  to open a page or run an action.
 - Keep sign-in completion and sign-out as document navigations so the header
   re-reads the session. The `/account` redirect for signed-out visitors stays
   only for direct or stale navigations, and it is a document navigation too,
@@ -587,6 +654,19 @@ glossary defines the customer account, reservation author, and tombstone.
   has a profile.
 
 ## Deletion
+
+In a synthetic installed preview, the detached Better Auth hook needs the API’s
+database, advisory lock, configuration and preview services. Capture these
+when constructing the hook. Verify the host before acquiring providers. Do
+not carry the request, caller or parent span into the hook. Resolve the
+preview’s own media and Dotypos services and refuse any operation that
+would need real Nexi settlement or contract deactivation.
+
+A synthetic preview has no ordinary PostHog person to erase. Validate the
+account identifier in forwarded responses. Keep deletion and analytics
+consent withdrawal inside the installation even after a request closes.
+Skip ordinary privacy configuration, analytics ledger reads and
+after-response work there. Keep the ordinary website’s privacy work intact.
 
 Better Auth's public delete endpoint is the only identity-deletion path:
 

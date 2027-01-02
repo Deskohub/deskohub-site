@@ -8,7 +8,10 @@ import { requireVerifiedSession } from "@/features/account/backend/verified-cust
 import type { Locale } from "@/features/i18n";
 import { updateInvalidatedTags } from "@/shared/backend/cache-invalidation";
 import { currentRequestHeaders } from "@/shared/backend/workspace-request-context";
-import { accountBackend } from "@/shared/rpc/workspace-backend-preview.server";
+import {
+  accountBackend,
+  type WorkspacePreviewBinding,
+} from "@/shared/rpc/workspace-backend-preview.server";
 import {
   RequestCaller,
   withWorkspaceRpcClient,
@@ -80,10 +83,10 @@ const remoteFailure = (error: { readonly _tag: string }) =>
 /** Runs one withdrawal RPC as the signed-in customer of this request. */
 const callWithdrawals = <A, E extends { readonly _tag: string }>(
   locale: Locale,
+  preview: WorkspacePreviewBinding | undefined,
   use: Parameters<typeof withWorkspaceRpcClient<A, E>>[2]
 ) =>
   Effect.gen(function* () {
-    const { preview } = yield* accountBackend;
     const headers = yield* currentRequestHeaders;
     return yield* withWorkspaceRpcClient(
       RequestCaller.customer(headers, locale),
@@ -98,7 +101,7 @@ export const quoteWithdrawalWithTransport = Effect.fnUntraced(function* (
   locale: Locale,
   contract: WithdrawableContractRef
 ) {
-  const { transport } = yield* accountBackend.pipe(
+  const { transport, preview } = yield* accountBackend.pipe(
     Effect.mapError(remoteFailure)
   );
   if (transport === "local") {
@@ -116,22 +119,21 @@ export const quoteWithdrawalWithTransport = Effect.fnUntraced(function* (
       )
     );
   }
-  return yield* callWithdrawals(locale, (client) =>
+  return yield* callWithdrawals(locale, preview, (client) =>
     client.quoteWithdrawal({ contract })
   );
 });
 
 /**
- * Submits the signed-in customer's withdrawal statement. Over RPC the
- * backend records it under the account hold; the website then settles the
- * withdrawal this submission recorded, as the local submission does.
+ * An installed preview settles the statement on the same host that recorded
+ * it. Other RPC deployments leave settlement to the website.
  */
 export const withdrawWithTransport = Effect.fnUntraced(function* (
   locale: Locale,
   contract: WithdrawableContractRef,
   statement: WithdrawalStatement
 ) {
-  const { transport } = yield* accountBackend.pipe(
+  const { transport, preview } = yield* accountBackend.pipe(
     Effect.mapError(remoteFailure)
   );
   if (transport === "local") {
@@ -157,12 +159,12 @@ export const withdrawWithTransport = Effect.fnUntraced(function* (
       })
     );
   }
-  const outcome = yield* callWithdrawals(locale, (client) =>
+  const outcome = yield* callWithdrawals(locale, preview, (client) =>
     client.recordWithdrawal({ contract, ...statement })
   ).pipe(Effect.flatMap(updateInvalidatedTags));
   if (outcome.status !== "withdrawn") return outcome;
   const { recorded, receipt } = outcome;
-  if (recorded) {
+  if (recorded && !preview?.installed) {
     // A settlement that can't start here is retried once its claim lapses.
     yield* Effect.flatMap(WithdrawalService, (withdrawals) =>
       withdrawals.settleRecorded({

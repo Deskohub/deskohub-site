@@ -1,5 +1,6 @@
 import type { CustomerReservationProduct } from "@deskohub/workspace-domain/features/account/reservation-product-name";
 import type { CheckoutStatusKind } from "@deskohub/workspace-domain/features/checkout/checkout-status-kind";
+import type { CheckoutStatusSnapshot } from "@deskohub/workspace-domain/features/checkout/checkout-status-snapshot";
 import { Match, Option } from "effect";
 import type {
   FulfillmentState,
@@ -12,7 +13,6 @@ import {
   groupCustomerReservations,
 } from "../../account/customer-reservation-history";
 import type { CheckoutStatusReturnOutcome } from "../../checkout/backend/checkout/reservation-checkout-status.service";
-import type { CheckoutStatusViewModel } from "../../checkout/checkout-status-view-model";
 import { getStoredRebookingSelection } from "../../reservation/backend/booking-selection";
 import type { ReviewSandboxReservation } from "./review-sandbox-reservation";
 
@@ -117,17 +117,20 @@ const statusStates = {
 >;
 
 /** A sandbox reservation as its status page shows it, without access. */
-export const toReviewSandboxStatus = (
+export const toReviewSandboxSnapshot = (
   reservation: ReviewSandboxReservation,
   returnOutcome: CheckoutStatusReturnOutcome
-): CheckoutStatusViewModel => {
-  const bookedSelection = getSandboxRebookingSelection(reservation);
+): CheckoutStatusSnapshot => {
   const view = {
     orderId: reservation.orderId,
     returnOutcome,
-    reviewSandbox: true as const,
     ...statusStates[reservation.state],
-    ...(bookedSelection && { bookedSelection }),
+    bookedSelectionSource: {
+      details: reservation.details,
+      seats: reservation.seats,
+      reservedFrom: reservation.startsAt,
+      reservedUntil: reservation.endsAt,
+    },
   };
   const summary = {
     price: reservation.total,
@@ -136,12 +139,12 @@ export const toReviewSandboxStatus = (
   };
   return Match.value(reservation.details).pipe(
     Match.discriminatorsExhaustive("kind")({
-      cowork: (details): CheckoutStatusViewModel => ({
+      cowork: (details): CheckoutStatusSnapshot => ({
         ...view,
         kind: "cowork",
         summary: { ...summary, ...details },
       }),
-      "meeting-room": (details): CheckoutStatusViewModel => ({
+      "meeting-room": (details): CheckoutStatusSnapshot => ({
         ...view,
         kind: "meeting-room",
         summary: {
@@ -152,12 +155,12 @@ export const toReviewSandboxStatus = (
           }),
         },
       }),
-      office: (details): CheckoutStatusViewModel => ({
+      office: (details): CheckoutStatusSnapshot => ({
         ...view,
         kind: "office",
         summary: { ...summary, ...details, seats: reservation.seats },
       }),
-      table: (details): CheckoutStatusViewModel => ({
+      table: (details): CheckoutStatusSnapshot => ({
         ...view,
         kind: "table",
         summary: { ...summary, ...details, seats: reservation.seats },

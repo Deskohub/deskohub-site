@@ -71,7 +71,7 @@ const handleNexiWebhook = defineWebhookRoute(
 );
 
 export const POST = async (request: Request) =>
-  previewPaymentsEnabled()
+  previewPaymentsEnabled("nexi")
     ? handleNexiWebhook(request)
     : new Response(null, { status: 404 });
 
@@ -81,7 +81,8 @@ export const POST = async (request: Request) =>
  * Health check endpoint.
  */
 export async function GET() {
-  if (!previewPaymentsEnabled()) return new Response(null, { status: 404 });
+  if (!previewPaymentsEnabled("nexi"))
+    return new Response(null, { status: 404 });
   return NextResponse.json({
     status: "ok",
     endpoint: "/api/preview-payments/nexi",

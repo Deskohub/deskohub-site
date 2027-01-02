@@ -35,6 +35,7 @@ import {
   previewCheckoutPaymentProvider,
   previewExternalLayers,
   previewExternalProviders,
+  previewPaymentFinalizationProvider,
 } from "./preview-external-providers";
 import { makePreviewHarness } from "./preview-external-providers.test-utils";
 import {
@@ -62,7 +63,10 @@ const ordinaryProviderSettings: Settings = {
 };
 
 const disabledFailureFor = (
-  provider: PreviewExternalProviderName | "checkoutPayment"
+  provider:
+    | PreviewExternalProviderName
+    | "checkoutPayment"
+    | "paymentFinalization"
 ) => ({
   _tag: "ConfigError",
   cause: {
@@ -989,6 +993,23 @@ const resolveCheckoutPayment = (
     Effect.runPromise
   );
 
+const resolvePaymentFinalization = (
+  settings: Settings,
+  providers: Layer.Layer<PreviewExternalProviders>
+) =>
+  previewPaymentFinalizationProvider.pipe(
+    Effect.provide(Layer.merge(providers, configured(settings))),
+    Effect.result,
+    Effect.runPromise
+  );
+
+const resolvePaymentFinalizationWithoutCapability = (settings: Settings) =>
+  Reflect.apply(Effect.runPromise, undefined, [
+    Effect.result(
+      Effect.provide(previewPaymentFinalizationProvider, configured(settings))
+    ),
+  ]);
+
 test("previewCheckoutPaymentProvider permits mock only for a verified api host with explicit checkoutPayment: mock", async () => {
   const runtime = runtimeFor(1878, "api");
   const h = makePreviewHarness("checkout-api");
@@ -1197,11 +1218,299 @@ test("previewCheckoutPaymentProvider fails closed when omitted, on workers, on r
   expect(shadowed).toMatchObject(disabled);
 });
 
+test("previewPaymentFinalizationProvider permits mock only for a verified tasks-worker host with explicit paymentFinalization: mock", async () => {
+  const workerRuntime = runtimeFor(1878, "tasks-worker");
+  const h = makePreviewHarness("finalization-worker");
+  const settings = settingsFor(workerRuntime);
+
+  expect(
+    previewExternalLayers({ paymentFinalization: "mock" }, "api")
+  ).toBeUndefined();
+  expect(
+    previewExternalLayers(
+      { checkoutPayment: "mock", paymentFinalization: "mock" },
+      "api"
+    )
+  ).toBeUndefined();
+  expect(
+    previewExternalLayers(
+      { checkoutPayment: "mock", paymentFinalization: "mock" },
+      "tasks-worker"
+    )
+  ).toBeUndefined();
+  expect(
+    previewExternalLayers({ paymentFinalization: "mock" }, "tasks-worker")
+  ).toEqual({
+    paymentFinalization: "mock",
+  });
+
+  const binding = bindingFor(workerRuntime);
+  const input = {
+    binding,
+    role: "tasks-worker" as const,
+    dotypos: h.dotypos,
+    paymentFinalization: "mock" as const,
+  };
+  const workerProviders = previewExternalProviders(input);
+
+  // Mutate after creation to confirm snapshotting.
+  binding.fill(0);
+  Object.assign(input, {
+    role: "api",
+    paymentFinalization: "nexi",
+  });
+
+  expect(
+    await resolvePaymentFinalization(settings, workerProviders)
+  ).toMatchObject({
+    _tag: "Success",
+    success: "mock",
+  });
+  // Other supplied worker providers stay active while checkoutPayment remains disabled.
+  expect(
+    (await buildContainerLayer(ContainerDotypos, settings, workerProviders))
+      ._tag
+  ).toBe("Success");
+  expect(await resolveCheckoutPayment(settings, workerProviders)).toMatchObject(
+    {
+      _tag: "Failure",
+      failure: disabledFailureFor("checkoutPayment"),
+    }
+  );
+});
+
+test("previewPaymentFinalizationProvider fails closed when missing, omitted, on api or scheduler, on runtime mismatch, or on invalid/forged input", async () => {
+  const apiRuntime = runtimeFor(1878, "api");
+  const workerRuntime = runtimeFor(1878, "tasks-worker");
+  const schedulerRuntime = runtimeFor(1878, "scheduler-worker");
+  const h = makePreviewHarness("finalization-refused");
+
+  const disabled = {
+    _tag: "Failure",
+    failure: disabledFailureFor("paymentFinalization"),
+  };
+
+  // Absent PreviewExternalProviders fails closed without ordinary fallback.
+  for (const ordinarySettings of [
+    ordinaryProviderSettings,
+    settingsFor(workerRuntime),
+    { ...ordinaryProviderSettings, WORKSPACE_DEPLOYMENT_STAGE: "production" },
+    {},
+  ]) {
+    expect(
+      await resolvePaymentFinalizationWithoutCapability(ordinarySettings)
+    ).toMatchObject(disabled);
+  }
+
+  // Omitting paymentFinalization leaves the worker's other providers available.
+  const workerWithoutFinalization = providersFor(workerRuntime, h);
+  expect(
+    (
+      await buildContainerLayer(
+        ContainerDotypos,
+        settingsFor(workerRuntime),
+        workerWithoutFinalization
+      )
+    )._tag
+  ).toBe("Success");
+  expect(
+    await resolvePaymentFinalization(
+      settingsFor(workerRuntime),
+      workerWithoutFinalization
+    )
+  ).toMatchObject(disabled);
+
+  // api with checkoutPayment: "mock" cannot use paymentFinalization.
+  const apiCheckoutOnly = previewExternalProviders({
+    binding: bindingFor(apiRuntime),
+    role: "api",
+    dotypos: h.dotypos,
+    checkoutPayment: "mock",
+  });
+  expect(
+    await resolvePaymentFinalization(settingsFor(apiRuntime), apiCheckoutOnly)
+  ).toMatchObject(disabled);
+
+  // api supplied paymentFinalization: "mock" fails closed completely.
+  const apiWithFinalization = untypedProviders({
+    binding: bindingFor(apiRuntime),
+    role: "api",
+    dotypos: h.dotypos,
+    calendarResources: h.calendarResources,
+    calendar: h.calendar,
+    paymentFinalization: "mock",
+  });
+  expect(
+    await resolvePaymentFinalization(
+      settingsFor(apiRuntime),
+      apiWithFinalization
+    )
+  ).toMatchObject(disabled);
+  await expectDisabledAll(settingsFor(apiRuntime), apiWithFinalization);
+
+  // tasks-worker supplied both checkoutPayment and paymentFinalization fails closed completely.
+  const workerWithBoth = untypedProviders({
+    binding: bindingFor(workerRuntime),
+    role: "tasks-worker",
+    dotypos: h.dotypos,
+    calendarResources: h.calendarResources,
+    calendar: h.calendar,
+    checkoutPayment: "mock",
+    paymentFinalization: "mock",
+  });
+  expect(
+    await resolvePaymentFinalization(settingsFor(workerRuntime), workerWithBoth)
+  ).toMatchObject(disabled);
+  await expectDisabledAll(settingsFor(workerRuntime), workerWithBoth);
+
+  // scheduler-worker with paymentFinalization: "mock" fails closed.
+  expect(
+    await resolvePaymentFinalization(
+      settingsFor(schedulerRuntime),
+      untypedProviders({
+        binding: bindingFor(schedulerRuntime),
+        role: "scheduler-worker",
+        paymentFinalization: "mock",
+      })
+    )
+  ).toMatchObject(disabled);
+
+  // Worker-bound paymentFinalization: "mock" against mismatched runtime fails closed.
+  const redeployed = runtimeFor(1878, "tasks-worker");
+  redeployed.input.expected.deploymentId = "dpl_Redeployed1878";
+  redeployed.input.env.WORKSPACE_PREVIEW_DEPLOYMENT_ID = "dpl_Redeployed1878";
+  const validWorkerFinalization = previewExternalProviders({
+    binding: bindingFor(workerRuntime),
+    role: "tasks-worker",
+    paymentFinalization: "mock",
+  });
+  for (const mismatched of [
+    settingsFor(runtimeFor(18780, "tasks-worker")),
+    settingsFor(apiRuntime),
+    settingsFor(redeployed),
+    {
+      ...settingsFor(workerRuntime),
+      WORKSPACE_DEPLOYMENT_STAGE: "production",
+    },
+    {
+      ...settingsFor(workerRuntime),
+      WORKSPACE_DEPLOYMENT_STAGE: "sandbox",
+    },
+    {
+      ...settingsFor(workerRuntime),
+      DATABASE_URL: Redacted.value(
+        runtimeFor(18780, "tasks-worker").input.databaseUrl
+      ),
+    },
+    {
+      ...settingsFor(workerRuntime),
+      WORKSPACE_PREVIEW_DEPLOYMENT_ID: undefined,
+    },
+  ]) {
+    const result = await resolvePaymentFinalization(
+      mismatched,
+      validWorkerFinalization
+    );
+    expect(result).toMatchObject(disabled);
+    const output = Bun.inspect(result, { depth: 10 });
+    expect(output).not.toContain("synthetic:synthetic");
+  }
+
+  // Non-literal, getter, inherited, non-enumerable, forged, and shadowed inputs fail closed.
+  let getterReads = 0;
+  const getterObj = Object.defineProperty(
+    { binding: bindingFor(workerRuntime), role: "tasks-worker" },
+    "paymentFinalization",
+    {
+      enumerable: true,
+      get() {
+        getterReads++;
+        return "mock";
+      },
+    }
+  );
+  const badValues: unknown[] = [
+    "nexi",
+    "fallback",
+    "MOCK",
+    " mock",
+    "",
+    new String("mock"),
+    true,
+    false,
+    null,
+    undefined,
+    {},
+    Layer.empty,
+  ];
+  for (const bad of badValues) {
+    expect(
+      Reflect.apply(previewExternalLayers, undefined, [
+        { paymentFinalization: bad },
+        "tasks-worker",
+      ])
+    ).toBeUndefined();
+    expect(
+      await resolvePaymentFinalization(
+        settingsFor(workerRuntime),
+        untypedProviders({
+          binding: bindingFor(workerRuntime),
+          role: "tasks-worker",
+          paymentFinalization: bad,
+        })
+      )
+    ).toMatchObject(disabled);
+  }
+
+  const badProviders = [
+    untypedProviders(getterObj),
+    untypedProviders(
+      Object.assign(Object.create({ paymentFinalization: "mock" }), {
+        binding: bindingFor(workerRuntime),
+        role: "tasks-worker",
+      })
+    ),
+    untypedProviders(
+      Object.defineProperty(
+        { binding: bindingFor(workerRuntime), role: "tasks-worker" },
+        "paymentFinalization",
+        { value: "mock", enumerable: false }
+      )
+    ),
+    previewExternalProviders(undefined),
+    forgedProviders({}),
+    forgedProviders({
+      resolvePaymentFinalization: () => Effect.succeed("mock"),
+    }),
+  ];
+  for (const providers of badProviders) {
+    expect(
+      await resolvePaymentFinalization(settingsFor(workerRuntime), providers)
+    ).toMatchObject(disabled);
+  }
+  expect(getterReads).toBe(0);
+
+  // Inner previewExternalProviders(undefined) shadows outer valid worker finalization.
+  const shadowed = await previewPaymentFinalizationProvider.pipe(
+    Effect.provide(
+      Layer.mergeAll(
+        validWorkerFinalization,
+        previewExternalProviders(undefined),
+        configured(settingsFor(workerRuntime))
+      )
+    ),
+    Effect.result,
+    Effect.runPromise
+  );
+  expect(shadowed).toMatchObject(disabled);
+});
+
 test("concurrent fibers preserve each host's payment selection", async () => {
   const api = runtimeFor(1878, "api");
   const sibling = runtimeFor(18780, "api");
   const worker = runtimeFor(1878, "tasks-worker");
-  const active = Layer.merge(
+  const siblingWorker = runtimeFor(18780, "tasks-worker");
+  const activeApi = Layer.merge(
     previewExternalProviders({
       binding: bindingFor(api),
       role: "api",
@@ -1209,16 +1518,25 @@ test("concurrent fibers preserve each host's payment selection", async () => {
     }),
     configured(settingsFor(api))
   );
+  const activeWorker = Layer.merge(
+    previewExternalProviders({
+      binding: bindingFor(worker),
+      role: "tasks-worker",
+      paymentFinalization: "mock",
+    }),
+    configured(settingsFor(worker))
+  );
   const withoutPayments = (runtime: Runtime, role: "api" | "tasks-worker") =>
     Layer.merge(
       previewExternalProviders({ binding: bindingFor(runtime), role }),
       configured(settingsFor(runtime))
     );
 
-  const results = await Effect.forEach(
+  const checkoutResults = await Effect.forEach(
     [
-      active,
+      activeApi,
       withoutPayments(sibling, "api"),
+      activeWorker,
       withoutPayments(worker, "tasks-worker"),
       configured(ordinaryProviderSettings),
     ],
@@ -1226,14 +1544,40 @@ test("concurrent fibers preserve each host's payment selection", async () => {
       previewCheckoutPaymentProvider.pipe(Effect.provide(host), Effect.result),
     { concurrency: "unbounded" }
   ).pipe(Effect.runPromise);
-  const refused = {
+  const checkoutRefused = {
     _tag: "Failure",
     failure: disabledFailureFor("checkoutPayment"),
   };
-  expect(results).toMatchObject([
+  expect(checkoutResults).toMatchObject([
     { _tag: "Success", success: Option.some("mock") },
-    refused,
-    refused,
+    checkoutRefused,
+    checkoutRefused,
+    checkoutRefused,
     { _tag: "Success", success: Option.none() },
+  ]);
+
+  const finalizationResults = await Effect.forEach(
+    [
+      activeWorker,
+      withoutPayments(siblingWorker, "tasks-worker"),
+      activeApi,
+      withoutPayments(sibling, "api"),
+    ],
+    (host) =>
+      previewPaymentFinalizationProvider.pipe(
+        Effect.provide(host),
+        Effect.result
+      ),
+    { concurrency: "unbounded" }
+  ).pipe(Effect.runPromise);
+  const finalizationRefused = {
+    _tag: "Failure",
+    failure: disabledFailureFor("paymentFinalization"),
+  };
+  expect(finalizationResults).toMatchObject([
+    { _tag: "Success", success: "mock" },
+    finalizationRefused,
+    finalizationRefused,
+    finalizationRefused,
   ]);
 });

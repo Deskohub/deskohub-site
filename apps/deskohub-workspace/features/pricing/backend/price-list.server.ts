@@ -17,8 +17,10 @@ import { SharedAvailabilityInventoryLive } from "@/features/reservation/backend/
 import { TeamTableReleaseGate } from "@/features/team-table/backend/team-table-release-gate";
 import { readSharedSnapshot } from "@/shared/backend/shared-snapshot";
 import { runWorkspaceEffectOrElse } from "@/shared/backend/workspace-effect";
+import { currentPreviewFrontendRequest } from "@/shared/rpc/preview-frontend-request-scope.server";
 import { remoteReservationReads } from "@/shared/rpc/reservation-reads-backend";
 import { ReservationReadsBackendLive } from "@/shared/rpc/reservation-reads-transport.server";
+import { activeScopedPreviewRequest } from "@/shared/rpc/workspace-backend-preview.server";
 import {
   loadTeamTablePriceList,
   type TeamTablePriceList,
@@ -123,33 +125,39 @@ const loadSharedOfferings = Effect.fn("pricing.loadSharedOfferings")(function* (
       )
     )
   );
-  if (completePriceList(priceList)) {
-    const remote = yield* remoteReservationReads.pipe(Effect.option);
-    if (Option.exists(remote, Option.isSome)) {
-      yield* Effect.sync(() => cacheTag(calendarDiscountSourceTag));
-    }
-  }
   return {
     ...priceList,
     variesByVisitor,
   } satisfies SharedPriceList;
 });
 
+/** The list when no price could be read, which leaves every gate unknown. */
+const sharedFallback = (locale: Locale): SharedPriceList => ({
+  ...catalogFallback(locale),
+  variesByVisitor: true,
+});
+
+/** Lets a changed Calendar discount expire a list a remote backend priced. */
+const tagRemotePriceList = Effect.fnUntraced(function* (priceList: PriceList) {
+  if (!completePriceList(priceList)) return;
+  const remote = yield* remoteReservationReads.pipe(Effect.option);
+  if (Option.exists(remote, Option.isSome)) {
+    yield* Effect.sync(() => cacheTag(calendarDiscountSourceTag));
+  }
+});
+
+type PriceListPhase = "shell" | "retry";
+
 /**
- * Every bookable product at its advertised price, read without the request
- * so the page prerenders it: agents that read only the visible static HTML
- * find every price. Advertised prices read only the anonymous Calendar
- * sales. Team Table reads configured capacities from the shared inventory.
- *
- * The shell needs five minutes of stale and expire time, even on failure.
- * Its one-second revalidation still serves the incomplete list once before
- * refreshing it. PublicPrices then retries under a separate cache key after
- * connection(). Always expire that retry so an older recovered sale
- * cannot return on the next outage.
+ * The ordinary website's shared entry. The shell needs five minutes of stale
+ * and expire time, even on failure. Its one-second revalidation still serves
+ * the incomplete list once before refreshing it. PublicPrices then retries
+ * under a separate cache key after connection(). Always expire that retry so
+ * an older recovered sale cannot return on the next outage.
  */
-export async function loadSharedPriceList(
+async function loadCachedPriceList(
   locale: Locale,
-  phase: "shell" | "retry" = "shell"
+  phase: PriceListPhase
 ): Promise<SharedPriceList> {
   "use cache";
 
@@ -161,6 +169,7 @@ export async function loadSharedPriceList(
   return await readSharedSnapshot(
     "pricing.shared-price-list.load",
     loadSharedOfferings(locale).pipe(
+      Effect.tap(tagRemotePriceList),
       Effect.provide(ReservationReadsBackendLive)
     ),
     {
@@ -171,13 +180,42 @@ export async function loadSharedPriceList(
       },
       failure: {
         failureCode: "pricing.shared_price_list.load_failed",
-        fallback: (): SharedPriceList => ({
-          ...catalogFallback(locale),
-          variesByVisitor: true,
-        }),
+        fallback: () => sharedFallback(locale),
         lifetime: fallbackLife,
       },
     }
+  );
+}
+
+/**
+ * Fails an installed preview request that has already closed before any
+ * pricing service starts. Ordinary requests load as usual.
+ */
+const withOpenPreviewRequest = <A, E>(load: Effect.Effect<A, E>) =>
+  activeScopedPreviewRequest().pipe(Effect.andThen(load));
+
+/**
+ * Every bookable product at its advertised price, read without the request
+ * so the page prerenders it: agents that read only the visible static HTML
+ * find every price. Advertised prices read only the anonymous Calendar
+ * sales. Team Table reads configured capacities from the shared inventory.
+ *
+ * An installed preview request reads its own API every time. Next.js runs a
+ * `"use cache"` function outside the caller's async context, where the
+ * request's deployment is unknown, so the choice is made before entering it.
+ */
+export async function loadSharedPriceList(
+  locale: Locale,
+  phase: PriceListPhase = "shell"
+): Promise<SharedPriceList> {
+  if (currentPreviewFrontendRequest() === undefined) {
+    return await loadCachedPriceList(locale, phase);
+  }
+  return await withOpenPreviewRequest(loadSharedOfferings(locale)).pipe(
+    runWorkspaceEffectOrElse("pricing.shared-price-list.load", {
+      failureCode: "pricing.shared_price_list.load_failed",
+      orElse: () => sharedFallback(locale),
+    })
   );
 }
 
@@ -193,8 +231,9 @@ const VisitorPriceListLive = Layer.mergeAll(
  * whose release gate is then unknown.
  */
 export const loadVisitorPriceList = (locale: Locale): Promise<PriceList> =>
-  loadPriceList(locale).pipe(
-    Effect.provide(VisitorPriceListLive),
+  withOpenPreviewRequest(
+    loadPriceList(locale).pipe(Effect.provide(VisitorPriceListLive))
+  ).pipe(
     runWorkspaceEffectOrElse("pricing.price-list.load", {
       failureCode: "pricing.price_list.load_failed",
       orElse: () => catalogFallback(locale),

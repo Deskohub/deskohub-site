@@ -25,6 +25,7 @@ import { Effect, Layer, Option, Schema } from "effect";
 import type { DotyposCustomerId } from "@/features/reservation/dotypos-customer";
 import { updateInvalidatedTags } from "@/shared/backend/cache-invalidation";
 import { withAdministrationTransport } from "@/shared/rpc/administration-transport.server";
+import type { WorkspaceRpcClient } from "@/shared/rpc/workspace-rpc-client.server";
 import type { DiscountCodeId, VoucherId } from "../persistence-contracts";
 import type { WorkspaceProductTarget } from "../product-target";
 import type { DiscountAdminMutation } from "./contracts";
@@ -162,18 +163,35 @@ const foundOrNone = <A>(
     | { readonly kind: "found"; readonly record: A }
 ) => (lookup.kind === "found" ? Option.some(lookup.record) : Option.none());
 
+// Each `FromBackend` operation runs over a client whose caller the backend
+// authenticates itself. An installed preview calls only these.
+
+export const readDiscountCodesPageFromBackend = (
+  client: Pick<WorkspaceRpcClient, "getAdministrationDiscountCodesPage">
+) =>
+  client.getAdministrationDiscountCodesPage().pipe(
+    Effect.map((page) => ({
+      codes: codesFromWire(page.codes),
+      discounts: discountsFromWire(page.discounts),
+    }))
+  );
+
 /** The codes page: every code and the discounts they apply. */
 export const readDiscountCodesPage = (locale: SupportedLocale) =>
   withAdministrationTransport(
     locale,
     locally((administration) => administration.loadCodesPage()),
-    (client) =>
-      client.getAdministrationDiscountCodesPage().pipe(
-        Effect.map((page) => ({
-          codes: codesFromWire(page.codes),
-          discounts: discountsFromWire(page.discounts),
-        }))
-      )
+    readDiscountCodesPageFromBackend
+  );
+
+export const readDiscountSalesPageFromBackend = (
+  client: Pick<WorkspaceRpcClient, "getAdministrationDiscountSalesPage">
+) =>
+  client.getAdministrationDiscountSalesPage().pipe(
+    Effect.map((page) => ({
+      calendar: calendarFromWire(page.calendar),
+      discounts: discountsFromWire(page.discounts),
+    }))
   );
 
 /** The sales page: calendar sales and the discounts they name. */
@@ -181,26 +199,39 @@ export const readDiscountSalesPage = (locale: SupportedLocale) =>
   withAdministrationTransport(
     locale,
     locally((administration) => administration.loadSalesPage()),
-    (client) =>
-      client.getAdministrationDiscountSalesPage().pipe(
-        Effect.map((page) => ({
-          calendar: calendarFromWire(page.calendar),
-          discounts: discountsFromWire(page.discounts),
-        }))
-      )
+    readDiscountSalesPageFromBackend
   );
+
+export const readDiscountVouchersPageFromBackend = (
+  client: Pick<WorkspaceRpcClient, "getAdministrationDiscountVouchersPage">
+) =>
+  client
+    .getAdministrationDiscountVouchersPage()
+    .pipe(
+      Effect.map((page) => ({ vouchers: vouchersFromWire(page.vouchers) }))
+    );
 
 /** The vouchers page. */
 export const readDiscountVouchersPage = (locale: SupportedLocale) =>
   withAdministrationTransport(
     locale,
     locally((administration) => administration.loadVouchersPage()),
-    (client) =>
-      client
-        .getAdministrationDiscountVouchersPage()
-        .pipe(
-          Effect.map((page) => ({ vouchers: vouchersFromWire(page.vouchers) }))
-        )
+    readDiscountVouchersPageFromBackend
+  );
+
+export const readDiscountCodeFromBackend = (
+  client: Pick<WorkspaceRpcClient, "getAdministrationDiscountCode">,
+  codeId: DiscountCodeId
+) =>
+  client.getAdministrationDiscountCode({ codeId }).pipe(
+    Effect.map(foundOrNone),
+    Effect.map(
+      Option.map((detail) => ({
+        ...detail,
+        code: codeFromWire(detail.code),
+        claims: codeClaimsFromWire(detail.claims),
+      }))
+    )
   );
 
 /** One code with its audience and claims; none when no code has that ID. */
@@ -213,17 +244,22 @@ export const readDiscountCode = (
     noneWhenMissing(
       locally((administration) => administration.loadCodeDetail({ codeId }))
     ),
-    (client) =>
-      client.getAdministrationDiscountCode({ codeId }).pipe(
-        Effect.map(foundOrNone),
-        Effect.map(
-          Option.map((detail) => ({
-            ...detail,
-            code: codeFromWire(detail.code),
-            claims: codeClaimsFromWire(detail.claims),
-          }))
-        )
-      )
+    (client) => readDiscountCodeFromBackend(client, codeId)
+  );
+
+export const readDiscountVoucherFromBackend = (
+  client: Pick<WorkspaceRpcClient, "getAdministrationVoucher">,
+  voucherId: VoucherId
+) =>
+  client.getAdministrationVoucher({ voucherId }).pipe(
+    Effect.map(foundOrNone),
+    Effect.map(
+      Option.map((detail) => ({
+        ...detail,
+        voucher: voucherFromWire(detail.voucher),
+        claims: voucherClaimsFromWire(detail.claims),
+      }))
+    )
   );
 
 /** One voucher with its audience and claims; none when no voucher has that ID. */
@@ -238,18 +274,16 @@ export const readDiscountVoucher = (
         administration.loadVoucherDetail({ voucherId })
       )
     ),
-    (client) =>
-      client.getAdministrationVoucher({ voucherId }).pipe(
-        Effect.map(foundOrNone),
-        Effect.map(
-          Option.map((detail) => ({
-            ...detail,
-            voucher: voucherFromWire(detail.voucher),
-            claims: voucherClaimsFromWire(detail.claims),
-          }))
-        )
-      )
+    (client) => readDiscountVoucherFromBackend(client, voucherId)
   );
+
+export const readCustomerCodeCreationFromBackend = (
+  client: Pick<WorkspaceRpcClient, "getAdministrationCustomerCodeCreation">,
+  customerId: DotyposCustomerId
+) =>
+  client
+    .getAdministrationCustomerCodeCreation({ customerId })
+    .pipe(Effect.map(foundOrNone));
 
 /** What creating a customer's own code needs; none when the customer is gone. */
 export const readCustomerCodeCreation = (
@@ -263,11 +297,16 @@ export const readCustomerCodeCreation = (
         administration.loadCustomerCodeCreation({ customerId })
       )
     ),
-    (client) =>
-      client
-        .getAdministrationCustomerCodeCreation({ customerId })
-        .pipe(Effect.map(foundOrNone))
+    (client) => readCustomerCodeCreationFromBackend(client, customerId)
   );
+
+export const readCustomerVoucherCreationFromBackend = (
+  client: Pick<WorkspaceRpcClient, "getAdministrationCustomerVoucherCreation">,
+  customerId: DotyposCustomerId
+) =>
+  client
+    .getAdministrationCustomerVoucherCreation({ customerId })
+    .pipe(Effect.map(foundOrNone));
 
 /** What creating a customer's own voucher needs; none when the customer is gone. */
 export const readCustomerVoucherCreation = (
@@ -281,10 +320,21 @@ export const readCustomerVoucherCreation = (
         administration.loadCustomerVoucherCreation({ customerId })
       )
     ),
-    (client) =>
-      client
-        .getAdministrationCustomerVoucherCreation({ customerId })
-        .pipe(Effect.map(foundOrNone))
+    (client) => readCustomerVoucherCreationFromBackend(client, customerId)
+  );
+
+export const readCustomerDiscountSectionsFromBackend = (
+  client: Pick<WorkspaceRpcClient, "getAdministrationCustomerDiscountSections">,
+  customerId: DotyposCustomerId
+) =>
+  client.getAdministrationCustomerDiscountSections({ customerId }).pipe(
+    Effect.map((sections) => ({
+      ...sections,
+      codes: sections.codes.map(codeFromWire),
+      claims: codeClaimsFromWire(sections.claims),
+      vouchers: sections.vouchers.map(voucherFromWire),
+      voucherClaims: voucherClaimsFromWire(sections.voucherClaims),
+    }))
   );
 
 /** The customer detail's discount sections. */
@@ -297,20 +347,25 @@ export const readCustomerDiscountSections = (
     locally((administration) =>
       administration.loadCustomerDiscountSections({ customerId })
     ),
-    (client) =>
-      client.getAdministrationCustomerDiscountSections({ customerId }).pipe(
-        Effect.map((sections) => ({
-          ...sections,
-          codes: sections.codes.map(codeFromWire),
-          claims: codeClaimsFromWire(sections.claims),
-          vouchers: sections.vouchers.map(voucherFromWire),
-          voucherClaims: voucherClaimsFromWire(sections.voucherClaims),
-        }))
-      )
+    (client) => readCustomerDiscountSectionsFromBackend(client, customerId)
+  );
+
+export const mutateDiscountsFromBackend = (
+  client: Pick<WorkspaceRpcClient, "mutateAdministrationDiscounts">,
+  input: DiscountAdminMutation
+) =>
+  client.mutateAdministrationDiscounts({ mutation: input }).pipe(
+    Effect.flatMap(updateInvalidatedTags),
+    Effect.catchTags({
+      AdminDiscountMutationRefused: (refused) =>
+        Effect.fail(toRefusedDiscountOperationError(refused, refused)),
+      AdminDiscountsUnavailable: (cause) =>
+        Effect.fail(discountOperationUnavailable(cause)),
+    })
   );
 
 /**
- * Applies one discount mutation. Either way a refusal comes back as the
+ * Applies one discount mutation. Wherever it runs, a refusal comes back as the
  * port's error with its stable code, so the action's copy reads both alike,
  * and the backend's cache tags expire here.
  */
@@ -329,14 +384,5 @@ export const mutateDiscounts = (
         )
       )
     ),
-    (client) =>
-      client.mutateAdministrationDiscounts({ mutation: input }).pipe(
-        Effect.flatMap(updateInvalidatedTags),
-        Effect.catchTags({
-          AdminDiscountMutationRefused: (refused) =>
-            Effect.fail(toRefusedDiscountOperationError(refused, refused)),
-          AdminDiscountsUnavailable: (cause) =>
-            Effect.fail(discountOperationUnavailable(cause)),
-        })
-      )
+    (client) => mutateDiscountsFromBackend(client, input)
   );

@@ -1,15 +1,17 @@
 import "./temporal";
+import { WorkspaceBackendLive } from "@deskohub/workspace-backend";
+import { applicationRpcRoutes } from "@deskohub/workspace-backend/application-rpc";
+import { workspaceRpcOptions } from "@deskohub/workspace-backend/application-rpc-options";
+import { ordinaryWorkspaceHost } from "@deskohub/workspace-backend/shared/workspace-host";
 import { WorkspaceServiceRole } from "@deskohub/workspace-cloud-run/service-role";
 import { Config, Effect, Layer, Schema } from "effect";
 import { HttpRouter, HttpServerResponse } from "effect/http";
 import { BundledAgentToolViewDocuments } from "./agent-tool-view-documents";
-import { applicationRpcRoutes } from "./application-rpc";
 import {
   runWorkspaceServer,
   WorkspaceHttpServer,
   workspaceHttpRouterOptions,
 } from "./http-server";
-import { workspaceRpcOptions } from "./rpc-options";
 import { WorkspaceServerTelemetryLive } from "./standalone-telemetry";
 
 /**
@@ -38,9 +40,9 @@ const sandbox = Layer.unwrap(
           HttpServerResponse.json({ status: "ok", version, role })
         ),
         role === "api"
-          ? applicationRpcRoutes(BundledAgentToolViewDocuments)(
-              workspaceRpcOptions.path
-            )
+          ? applicationRpcRoutes(
+              Layer.merge(WorkspaceBackendLive, BundledAgentToolViewDocuments)
+            )(workspaceRpcOptions.path)
           : Layer.empty
       ),
       workspaceHttpRouterOptions
@@ -50,6 +52,7 @@ const sandbox = Layer.unwrap(
 
 runWorkspaceServer(
   sandbox.pipe(
+    Layer.provide(ordinaryWorkspaceHost),
     Layer.provide(
       Layer.merge(WorkspaceHttpServer, WorkspaceServerTelemetryLive)
     )

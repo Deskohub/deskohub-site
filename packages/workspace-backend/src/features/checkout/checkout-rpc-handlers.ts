@@ -16,7 +16,6 @@ import {
   answerFailure,
   logUnavailableFailure,
 } from "../../shared/answer-unavailable";
-import { ConfiguredCloudTasksPublisher } from "../../shared/backend/queue/configured-cloud-tasks-publisher";
 import { collectCacheInvalidation } from "../../shared/cache-invalidation";
 import { ContainerDotypos } from "../../shared/container-dotypos";
 import { SealedStateKeys } from "../../shared/sealed-state-keys.service";
@@ -36,6 +35,7 @@ import {
   decideCheckoutRelease,
   decideDiscountRelease,
 } from "./checkout-release-decision";
+import { checkoutStatusPageRpc } from "./checkout-status-page-rpc";
 import {
   authorizeMockPaymentRpc,
   decideMockPaymentRpc,
@@ -105,6 +105,7 @@ export const CheckoutRpcHandlers = CheckoutRpcs.toLayer(
     "Checkout.continueReservationPayment": continueReservationPaymentRpc,
     "Checkout.preparePaymentRetry": preparePaymentRetryRpc,
     "Checkout.reopenPaymentPage": reopenPaymentPageRpc,
+    "Checkout.statusPage": checkoutStatusPageRpc,
     "Checkout.refreshReservationStatus": refreshReservationStatusRpc,
     "Checkout.authorizeMockPayment": authorizeMockPaymentRpc,
     "Checkout.decideMockPayment": decideMockPaymentRpc,
@@ -266,4 +267,4 @@ export const CheckoutRpcHandlers = CheckoutRpcs.toLayer(
       );
     }),
   })
-).pipe(Layer.provide(ConfiguredCloudTasksPublisher));
+);

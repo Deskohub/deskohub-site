@@ -52,14 +52,11 @@ export const applyRemoteDiscountCode = Effect.fnUntraced(function* (
   if (decoded.status === "accepted" || decoded.status === "already_accepted") {
     const code = yield* normalizeSubmittedPromotionCode({ submittedCode });
     if (code._tag === "Some") {
-      const remembered = yield* RememberedReferral;
-      yield* remembered
-        .remember(code.value)
-        .pipe(
-          Effect.catchTag("RememberedReferralError", () =>
-            Effect.logWarning("Accepted referral code was not remembered")
-          )
-        );
+      yield* RememberedReferral.rememberInBrowser(code.value).pipe(
+        Effect.catchTag("RememberedReferralError", () =>
+          Effect.logWarning("Accepted referral code was not remembered")
+        )
+      );
     }
   }
   return decoded;

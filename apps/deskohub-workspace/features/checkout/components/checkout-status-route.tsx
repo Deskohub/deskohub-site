@@ -1,4 +1,5 @@
 import { getOrderAccessUpdate } from "@deskohub/workspace-domain/features/checkout/access-update";
+import { isPassWithdrawalStatus } from "@deskohub/workspace-domain/features/passes/pass-checkout";
 import { Effect, Layer, Option, Schema } from "effect";
 import { cookies, headers } from "next/headers";
 import { notFound, redirect } from "next/navigation";
@@ -16,7 +17,10 @@ import {
   getReservationStatusSignInPath,
   isStatusViewerSignedOut,
 } from "@/features/checkout/backend/checkout/checkout-status-sign-in";
-import { loadCheckoutStatusRemotely } from "@/features/checkout/backend/checkout/checkout-status-transport.server";
+import {
+  loadCheckoutStatusRemotely,
+  loadInstalledCheckoutStatus,
+} from "@/features/checkout/backend/checkout/checkout-status-transport.server";
 import {
   getPublicReservationPaymentAccount,
   publicReservationPaymentAccountServices,
@@ -48,6 +52,7 @@ import {
 } from "@/features/reservation/persistence-contracts";
 import { reservationStatusPath } from "@/features/reservation/routes";
 import {
+  readInstalledWithdrawalEntry,
   readPassWithdrawalEntry,
   readReservationWithdrawalEntry,
 } from "@/features/withdrawal/backend/withdrawal-entry.server";
@@ -57,7 +62,10 @@ import {
   runWorkspaceEffectOrElse,
 } from "@/shared/backend/workspace-effect";
 import { RouteAutoRefresh } from "@/shared/components/route-auto-refresh";
-import { checkoutBackend } from "@/shared/rpc/workspace-backend-preview.server";
+import {
+  activeScopedPreviewRequest,
+  checkoutBackend,
+} from "@/shared/rpc/workspace-backend-preview.server";
 import {
   getSearchParamsDecoder,
   type SearchParamsRecord,
@@ -119,47 +127,54 @@ async function CheckoutStatusContent({
 
   return runWithRequestLocale(async (locale) => {
     await connection();
-    switch (await loadOrderKind(orderId)) {
-      case "pass-purchase":
-        return renderEntryPackStatus({
+    const request = { locale, orderId, presentation, searchParams };
+    const scope = await activeScopedPreviewRequest().pipe(
+      runWorkspaceEffect("checkout.status.scope")
+    );
+    if (scope) {
+      const page = await loadInstalledCheckoutStatus(
+        {
           locale,
           orderId,
-          presentation,
-          searchParams,
-        });
-      case "reservation":
-      case undefined:
-        // Without an order row the reservation page still answers: it owns
-        // not-found, the signed-out sign-in redirect, and review sandbox
-        // orders, which have no order row.
-        return renderReservationStatus({
-          locale,
-          orderId,
-          presentation,
-          searchParams,
-        });
+          requestHeaders: await headers(),
+          returnOutcome: (await statusOutcome(searchParams)) ?? "unknown",
+        },
+        scope.binding
+      ).pipe(runWorkspaceEffect("checkout.status.installed"));
+      return page.kind === "pass-purchase"
+        ? renderEntryPackStatus({ ...request, installed: true })
+        : renderReservationStatus(request, page);
     }
+    // A missing order still belongs to the reservation page, including review holds.
+    return (await loadOrderKind(orderId)) === "pass-purchase"
+      ? renderEntryPackStatus(request)
+      : renderReservationStatus(request);
   });
 }
+
+type PageRequest = {
+  readonly locale: Locale;
+  readonly orderId: WorkspaceReservationId;
+  readonly presentation: CheckoutStatusPresentation;
+  readonly searchParams: Promise<SearchParamsRecord>;
+};
+
+const statusOutcome = async (searchParams: Promise<SearchParamsRecord>) =>
+  Option.getOrUndefined(decodeCheckoutStatusSearchParams(await searchParams))
+    ?.outcome;
 
 async function renderEntryPackStatus({
   locale,
   orderId,
   presentation,
   searchParams,
-}: {
-  readonly locale: Locale;
-  readonly orderId: string;
-  readonly presentation: CheckoutStatusPresentation;
-  readonly searchParams: Promise<SearchParamsRecord>;
-}) {
+  installed = false,
+}: PageRequest & { readonly installed?: boolean }) {
   const id = Option.getOrElse(decodePassOrderId(orderId), () => notFound());
   const status = await loadEntryPackStatusPage(id, await headers(), locale);
   if (status.status === "not_found") notFound();
   if (status.status === "sign_in") {
-    const outcome = Option.getOrUndefined(
-      decodeCheckoutStatusSearchParams(await searchParams)
-    )?.outcome;
+    const outcome = await statusOutcome(searchParams);
     const path = `/${locale}${reservationStatusPath}/${id}`;
     redirect(
       getAccountSignInPath(
@@ -173,18 +188,20 @@ async function renderEntryPackStatus({
     kind: status.entryCount === null ? "unlimited-pass" : "entry-pack",
     id,
   } as const;
-  const withdrawal =
-    status.status === "paid" ||
-    status.status === "cancelled" ||
-    status.status === "refund_required" ||
-    status.status === "refunded" ||
-    status.status === "partially_refunded"
-      ? await readPassWithdrawalEntry({
-          contract,
-          locale,
-          offerWithdrawal: status.status !== "cancelled",
-        }).pipe(runWorkspaceEffect("passes.status.withdrawal"))
-      : undefined;
+  const withdrawalInput = {
+    contract,
+    locale,
+    offerWithdrawal: status.status !== "cancelled",
+  };
+  const withdrawal = isPassWithdrawalStatus(status)
+    ? await (installed
+        ? readInstalledWithdrawalEntry({
+            ...withdrawalInput,
+            recordedRefund: status.recordedRefund,
+          })
+        : readPassWithdrawalEntry(withdrawalInput)
+      ).pipe(runWorkspaceEffect("passes.status.withdrawal"))
+    : undefined;
 
   return (
     <EntryPackStatusPage
@@ -201,26 +218,13 @@ async function renderEntryPackStatus({
   );
 }
 
-async function renderReservationStatus({
-  locale,
-  orderId,
-  presentation,
-  searchParams,
-}: {
-  readonly locale: Locale;
-  readonly orderId: WorkspaceReservationId;
-  readonly presentation: CheckoutStatusPresentation;
-  readonly searchParams: Promise<SearchParamsRecord>;
-}) {
+async function loadReservationStatus(
+  { locale, orderId }: PageRequest,
+  returnOutcome: CheckoutStatusPageInput["returnOutcome"]
+) {
   const cookieStore = await cookies();
   const requestHeaders = await headers();
   const accessCookie = readReservationAccessCookie(cookieStore, orderId);
-  const rawSearchParams = await searchParams;
-  const decodedSearchParams = Option.getOrElse(
-    decodeCheckoutStatusSearchParams(rawSearchParams),
-    () => ({ outcome: undefined })
-  );
-  const returnOutcome = decodedSearchParams.outcome ?? "unknown";
   const pageInput: CheckoutStatusPageInput = {
     accessCookie,
     locale,
@@ -254,25 +258,48 @@ async function renderReservationStatus({
       })
     )
   );
-  const [status, withdrawal] = await Effect.all(
+  return Effect.all(
     [
       loadStatus,
       readReservationWithdrawalEntry({ reservationId: orderId, locale }),
     ],
     { concurrency: "unbounded" }
   ).pipe(runWorkspaceEffect("checkout.status.load"));
+}
+
+type InstalledReservation = Extract<
+  Effect.Success<ReturnType<typeof loadInstalledCheckoutStatus>>,
+  { readonly kind: "reservation" }
+>;
+
+async function renderReservationStatus(
+  request: PageRequest,
+  installed?: InstalledReservation
+) {
+  const { orderId, locale, presentation, searchParams } = request;
+  const outcome = await statusOutcome(searchParams);
+  const [status, withdrawal] = installed
+    ? ([
+        installed.status,
+        await readInstalledWithdrawalEntry({
+          contract: { kind: "reservation", id: orderId },
+          locale,
+          offerWithdrawal: installed.status.status === "fulfilled",
+          recordedRefund: installed.recordedRefund,
+        }).pipe(runWorkspaceEffect("checkout.status.withdrawal")),
+      ] as const)
+    : await loadReservationStatus(request, outcome ?? "unknown");
   // A signed-out visitor, such as one following the link in the author's
   // email, signs in and comes back instead of seeing "not found".
-  if (status.status === "not_found" && (await isSignedOut())) {
-    redirect(
-      getReservationStatusSignInPath(
-        locale,
-        orderId,
-        decodedSearchParams.outcome
-      )
-    );
+  if (
+    status.status === "not_found" &&
+    (installed?.signInRequired ?? (await isSignedOut()))
+  ) {
+    redirect(getReservationStatusSignInPath(locale, orderId, outcome));
   }
+  // Installed preview orders use mock payments and have no Fio account.
   const paymentMethods =
+    !installed &&
     presentation === "page" &&
     (status.status === "pending" ||
       status.status === "payment_pending_delayed") &&
@@ -311,6 +338,7 @@ async function renderReservationStatus({
         }
       />
       <CheckoutStatusReferralCodeSettlement
+        {...(installed && { settledByBackend: installed.forgetReferral })}
         status={status.status}
         {...(status.status === "reservation_cancelled" && {
           paymentStatus: status.paymentStatus,

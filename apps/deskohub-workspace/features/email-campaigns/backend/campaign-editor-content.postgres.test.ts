@@ -16,6 +16,7 @@ import type { CampaignId } from "@deskohub/workspace-domain/features/email-campa
 import type { CampaignPurpose } from "@deskohub/workspace-email-body/features/email-campaigns/body/campaign-content";
 import { Effect, Layer } from "effect";
 import type { AdministratorAccountActor } from "@/features/administrators/account-role";
+import { WebsiteFeatureFlagSources } from "@/features/feature-flags/backend/workspace-feature-flag.service";
 import { AdvisoryAvailabilityInventory } from "@/features/reservation/backend/availability-inventory";
 import { QueuePublisher } from "@/shared/backend/queue/queue-publisher";
 import { mockAdministrationActionRequest } from "@/shared/testing/workspace-action-request.test-utils";
@@ -74,7 +75,8 @@ const invoke = async <Name extends CampaignOperationName>(
       CampaignOperations.Live.pipe(
         Layer.provide(calendarExpressionPhrasingLayer),
         Layer.provide(Layer.mock(AdvisoryAvailabilityInventory, {})),
-        Layer.provide(Layer.mock(QueuePublisher, {}))
+        Layer.provide(Layer.mock(QueuePublisher, {})),
+        Layer.provide(WebsiteFeatureFlagSources)
       )
     ),
     Effect.runPromise

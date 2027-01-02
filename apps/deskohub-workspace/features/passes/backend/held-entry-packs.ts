@@ -1,4 +1,1 @@
-export {
-  type HeldEntryPack,
-  listHeldEntryPacks,
-} from "@deskohub/workspace-backend/features/passes/backend/held-entry-packs";
+export type { HeldEntryPack } from "@deskohub/workspace-backend/features/passes/backend/held-entry-packs";

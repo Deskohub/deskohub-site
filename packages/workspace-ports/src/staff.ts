@@ -246,6 +246,7 @@ export const staffHandoffs = {
   passes: {
     "AdminPasses.changePass": workflows.passes,
     "AdminPasses.getPass": workflows.passes,
+    "AdminPasses.getAvailability": workflows.passes,
     "AdminPasses.listCustomerPasses": workflows.passes,
     "AdminPasses.listHeldChanges": workflows.passes,
     "AdminPasses.listHeldWithdrawals": workflows.passes,

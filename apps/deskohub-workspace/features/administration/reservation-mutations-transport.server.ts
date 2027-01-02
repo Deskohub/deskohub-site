@@ -15,6 +15,7 @@ import {
 import { updateInvalidatedTags } from "@/shared/backend/cache-invalidation";
 import { VercelQueuePublisher } from "@/shared/backend/queue/vercel-queue-publisher";
 import { withAdministrationTransport } from "@/shared/rpc/administration-transport.server";
+import type { WorkspaceRpcClient } from "@/shared/rpc/workspace-rpc-client.server";
 import type {
   ReservationCancellationInput,
   ReservationRestorationInput,
@@ -55,6 +56,24 @@ const remoteRefusal = (refusal: {
     })
   );
 
+/** Remote cancellation for one reservation, mapping backend refusals to the local error. */
+export const cancelAdministrationReservationRemote =
+  (input: ReservationCancellationInput) => (client: WorkspaceRpcClient) =>
+    client.cancelAdministrationReservation(input).pipe(
+      Effect.flatMap(updateInvalidatedTags),
+      Effect.map((result) => ({
+        ...result,
+        invoice:
+          result.invoice === null
+            ? null
+            : {
+                ...result.invoice,
+                invoiceId: invoiceIdSchema.make(result.invoice.invoiceId),
+              },
+      })),
+      Effect.catchTag("AdminReservationMutationRefused", remoteRefusal)
+    );
+
 /**
  * Cancels a reservation where the transport places it. A remote refusal
  * comes back as the local error, so the action's copy reads both alike.
@@ -73,22 +92,29 @@ export const cancelAdministrationReservation = (
         actor: { source, administrator: actor },
       });
     }).pipe(Effect.provide(administrationOverVercelQueues)),
-    (client) =>
-      client.cancelAdministrationReservation(input).pipe(
-        Effect.flatMap(updateInvalidatedTags),
-        Effect.map((result) => ({
-          ...result,
-          invoice:
-            result.invoice === null
-              ? null
-              : {
-                  ...result.invoice,
-                  invoiceId: invoiceIdSchema.make(result.invoice.invoiceId),
-                },
-        })),
-        Effect.catchTag("AdminReservationMutationRefused", remoteRefusal)
-      )
+    cancelAdministrationReservationRemote(input)
   );
+
+/** Remote restoration for one cancelled reservation, mapping backend refusals to the local error. */
+export const restoreAdministrationReservationRemote =
+  (input: ReservationRestorationInput) => (client: WorkspaceRpcClient) =>
+    client.restoreAdministrationReservation(input).pipe(
+      Effect.flatMap(updateInvalidatedTags),
+      Effect.map((result) => ({
+        ...result,
+        invoice:
+          result.invoice === null
+            ? null
+            : {
+                ...result.invoice,
+                invoiceId:
+                  result.invoice.invoiceId === null
+                    ? null
+                    : invoiceIdSchema.make(result.invoice.invoiceId),
+              },
+      })),
+      Effect.catchTag("AdminReservationMutationRefused", remoteRefusal)
+    );
 
 /** Restores a cancelled reservation where the transport places it. */
 export const restoreAdministrationReservation = (
@@ -105,25 +131,26 @@ export const restoreAdministrationReservation = (
         actor: { source, administrator: actor },
       });
     }).pipe(Effect.provide(administrationOverVercelQueues)),
-    (client) =>
-      client.restoreAdministrationReservation(input).pipe(
-        Effect.flatMap(updateInvalidatedTags),
-        Effect.map((result) => ({
-          ...result,
-          invoice:
-            result.invoice === null
-              ? null
-              : {
-                  ...result.invoice,
-                  invoiceId:
-                    result.invoice.invoiceId === null
-                      ? null
-                      : invoiceIdSchema.make(result.invoice.invoiceId),
-                },
-        })),
-        Effect.catchTag("AdminReservationMutationRefused", remoteRefusal)
-      )
+    restoreAdministrationReservationRemote(input)
   );
+
+/** Remote withdrawal settlement for one reservation, mapping backend errors to the local ones. */
+export const settleAdministrationReservationWithdrawalRemote =
+  ({ reservationId }: ReservationWithdrawalSettlementInput) =>
+  (client: WorkspaceRpcClient) =>
+    client.settleAdministrationReservationWithdrawal({ reservationId }).pipe(
+      Effect.flatMap(updateInvalidatedTags),
+      Effect.catchTags({
+        AdminReservationWithdrawalNotFound: () =>
+          Effect.fail(new ReservationWithdrawalNotFoundError()),
+        AdminReservationsUnavailable: () =>
+          Effect.fail(
+            new WithdrawalUnavailableError({
+              message: "The workspace backend couldn't settle the withdrawal.",
+            })
+          ),
+      })
+    );
 
 /**
  * Settles the reservation's customer withdrawal now where the transport
@@ -131,29 +158,34 @@ export const restoreAdministrationReservation = (
  */
 export const settleAdministrationReservationWithdrawal = (
   locale: SupportedLocale,
-  { reservationId }: ReservationWithdrawalSettlementInput
+  input: ReservationWithdrawalSettlementInput
 ) =>
   withAdministrationTransport(
     locale,
-    retryReservationWithdrawal(reservationId).pipe(
+    retryReservationWithdrawal(input.reservationId).pipe(
       Effect.provide(WithdrawalService.Live)
     ),
-    (client) =>
-      client.settleAdministrationReservationWithdrawal({ reservationId }).pipe(
-        Effect.flatMap(updateInvalidatedTags),
-        Effect.catchTags({
-          AdminReservationWithdrawalNotFound: () =>
-            Effect.fail(new ReservationWithdrawalNotFoundError()),
-          AdminReservationsUnavailable: () =>
-            Effect.fail(
-              new WithdrawalUnavailableError({
-                message:
-                  "The workspace backend couldn't settle the withdrawal.",
-              })
-            ),
-        })
-      )
+    settleAdministrationReservationWithdrawalRemote(input)
   );
+
+/** Remote door-access recovery for one reservation, mapping backend refusals to the local error. */
+export const mutateAdministrationReservationAccessRemote =
+  (input: ReservationAccessMutationInput) => (client: WorkspaceRpcClient) => {
+    const { reservationId, ...mutation } = input;
+    return client
+      .mutateAdministrationReservationAccess({ reservationId, mutation })
+      .pipe(
+        Effect.flatMap(updateInvalidatedTags),
+        Effect.catchTag("AdminReservationAccessRefused", ({ reason }) =>
+          Effect.fail(
+            new ReservationAccessAdministrationError({
+              reason,
+              message: "The workspace backend refused the access recovery.",
+            })
+          )
+        )
+      );
+  };
 
 /** Recovers a reservation's door access where the transport places it. */
 export const mutateAdministrationReservationAccess = (
@@ -168,20 +200,5 @@ export const mutateAdministrationReservationAccess = (
       Effect.map((grant) => ({ grantState: grant.state })),
       Effect.provide(ReservationAccessAdministration.Live)
     ),
-    (client) => {
-      const { reservationId, ...mutation } = input;
-      return client
-        .mutateAdministrationReservationAccess({ reservationId, mutation })
-        .pipe(
-          Effect.flatMap(updateInvalidatedTags),
-          Effect.catchTag("AdminReservationAccessRefused", ({ reason }) =>
-            Effect.fail(
-              new ReservationAccessAdministrationError({
-                reason,
-                message: "The workspace backend refused the access recovery.",
-              })
-            )
-          )
-        );
-    }
+    mutateAdministrationReservationAccessRemote(input)
   );

@@ -22,6 +22,7 @@ import { paymentAttemptIdSchema } from "@/features/checkout/checkout-identifiers
 import { orderIdSchema } from "@/features/order";
 import { workspaceReservationIdSchema } from "@/features/reservation/persistence-contracts";
 import { withAdministrationTransport } from "@/shared/rpc/administration-transport.server";
+import type { WorkspaceRpcClient } from "@/shared/rpc/workspace-rpc-client.server";
 import { AdministrationService } from "./administration.service";
 import type {
   AdministrationOperation,
@@ -124,6 +125,16 @@ const operationListRequest = (
   }),
 });
 
+/** Remote read for one window of Nexi orders with their local payment links. */
+export const listPaymentOrdersRemote =
+  (input: PaymentListInput) => (client: WorkspaceRpcClient) =>
+    client.listStaffOrders(orderListRequest(input)).pipe(
+      Effect.map((page) => ({
+        ...page,
+        items: page.items.map(orderFromWire),
+      }))
+    );
+
 /** One window of Nexi orders with their local payment links. */
 export const listPaymentOrders = (
   locale: SupportedLocale,
@@ -134,14 +145,13 @@ export const listPaymentOrders = (
     Effect.flatMap(AdministrationService, (administration) =>
       administration.listOrders(input)
     ),
-    (client) =>
-      client.listStaffOrders(orderListRequest(input)).pipe(
-        Effect.map((page) => ({
-          ...page,
-          items: page.items.map(orderFromWire),
-        }))
-      )
+    listPaymentOrdersRemote(input)
   );
+
+/** Remote read for one Nexi order with what Nexi and the local ledger know about it. */
+export const loadPaymentOrderRemote =
+  (orderId: NexiOrderId) => (client: WorkspaceRpcClient) =>
+    client.loadStaffOrder({ orderId }).pipe(Effect.map(orderFromWire));
 
 /** One Nexi order with what Nexi and the local ledger know about it. */
 export const loadPaymentOrder = (
@@ -153,9 +163,18 @@ export const loadPaymentOrder = (
     Effect.flatMap(AdministrationService, (administration) =>
       administration.loadOrder(orderId)
     ),
-    (client) =>
-      client.loadStaffOrder({ orderId }).pipe(Effect.map(orderFromWire))
+    loadPaymentOrderRemote(orderId)
   );
+
+/** Remote read for one window of Nexi operations, filtered as the caller asked. */
+export const listPaymentOperationsRemote =
+  (input: OperationListInput) => (client: WorkspaceRpcClient) =>
+    client.listStaffOperations(operationListRequest(input)).pipe(
+      Effect.map((page) => ({
+        ...page,
+        items: page.items.map(operationFromWire),
+      }))
+    );
 
 /** One window of Nexi operations, filtered as the caller asked. */
 export const listPaymentOperations = (
@@ -167,14 +186,24 @@ export const listPaymentOperations = (
     Effect.flatMap(AdministrationService, (administration) =>
       administration.listOperations(input)
     ),
-    (client) =>
-      client.listStaffOperations(operationListRequest(input)).pipe(
-        Effect.map((page) => ({
-          ...page,
-          items: page.items.map(operationFromWire),
-        }))
-      )
+    listPaymentOperationsRemote(input)
   );
+
+/** Remote read for one Nexi operation and the reservation its order belongs to, if any. */
+export const loadPaymentOperationRemote =
+  (operationId: NexiOperationId) => (client: WorkspaceRpcClient) =>
+    client.loadStaffOperation({ operationId }).pipe(
+      Effect.map((detail) => ({
+        ...detail,
+        operationId: NexiOperationIdSchema.make(detail.operationId),
+        operation:
+          detail.operation === null
+            ? null
+            : nexiOperationFromWire(detail.operation),
+        linkedReservationId: optionalReservationId(detail.linkedReservationId),
+        linkedPassId: optionalPassId(detail.linkedPassId),
+      }))
+    );
 
 /** One Nexi operation and the reservation its order belongs to, if any. */
 export const loadPaymentOperation = (
@@ -186,19 +215,5 @@ export const loadPaymentOperation = (
     Effect.flatMap(AdministrationService, (administration) =>
       administration.loadOperation(operationId)
     ),
-    (client) =>
-      client.loadStaffOperation({ operationId }).pipe(
-        Effect.map((detail) => ({
-          ...detail,
-          operationId: NexiOperationIdSchema.make(detail.operationId),
-          operation:
-            detail.operation === null
-              ? null
-              : nexiOperationFromWire(detail.operation),
-          linkedReservationId: optionalReservationId(
-            detail.linkedReservationId
-          ),
-          linkedPassId: optionalPassId(detail.linkedPassId),
-        }))
-      )
+    loadPaymentOperationRemote(operationId)
   );

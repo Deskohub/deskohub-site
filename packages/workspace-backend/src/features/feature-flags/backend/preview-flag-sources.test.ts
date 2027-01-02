@@ -33,6 +33,7 @@ import {
 import { SeatingMapReleaseGate } from "../../reservation/backend/seating-map-release-gate";
 import {
   StandaloneFeatureFlagSourcesLayer,
+  StandaloneHostFeatureFlagSources,
   standaloneFeatureFlagSources,
 } from "./standalone-feature-flag-sources";
 import {
@@ -89,6 +90,10 @@ const forgedUndefinedProviders = (): Layer.Layer<PreviewExternalProviders> =>
 
 const forgedUndefinedPublication = (): Layer.Layer<PreviewTaskPublication> =>
   Reflect.apply(Layer.succeed, undefined, [PreviewTaskPublication, undefined]);
+
+const unattendedReminderGate = CoworkPassesReleaseGateForReminders.pipe(
+  Layer.provide(StandaloneHostFeatureFlagSources)
+);
 
 const readFlagsLayer = Layer.mergeAll(
   WorkspaceFeatureFlagService.Default,
@@ -439,11 +444,11 @@ describe("installed preview standalone feature flag sources", () => {
           flags.constantValue("cowork_passes", { requireLiveDefinition: true })
         ),
         reminderOpen: yield* CoworkPassesReleaseGate.isOpen.pipe(
-          Effect.provide(CoworkPassesReleaseGateForReminders)
+          Effect.provide(unattendedReminderGate)
         ),
         reminderDecisionExit: yield* Effect.exit(
           CoworkPassesReleaseGate.decision.pipe(
-            Effect.provide(CoworkPassesReleaseGateForReminders)
+            Effect.provide(unattendedReminderGate)
           )
         ),
       };
@@ -578,9 +583,7 @@ describe("installed preview standalone feature flag sources", () => {
 
     const reminderOpen = await CoworkPassesReleaseGate.isOpen.pipe(
       Effect.provide(
-        CoworkPassesReleaseGateForReminders.pipe(
-          Layer.provideMerge(hostContext)
-        )
+        unattendedReminderGate.pipe(Layer.provideMerge(hostContext))
       ),
       Effect.runPromise
     );

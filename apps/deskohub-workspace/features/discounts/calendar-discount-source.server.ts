@@ -1,5 +1,7 @@
 import "server-only";
 
+export { toActiveCalendarSales } from "@deskohub/workspace-backend/features/discounts/calendar-discount-provider.service";
+
 import {
   type CalendarSalesSourceResult,
   calendarDiscountIds,
@@ -26,8 +28,11 @@ import {
   fromSharedSnapshot,
   readSharedSnapshot,
 } from "@/shared/backend/shared-snapshot";
+import { runWorkspaceEffect } from "@/shared/backend/workspace-effect";
+import { currentPreviewFrontendRequest } from "@/shared/rpc/preview-frontend-request-scope.server";
 import { remoteReservationReads } from "@/shared/rpc/reservation-reads-backend";
 import { ReservationReadsBackendLive } from "@/shared/rpc/reservation-reads-transport.server";
+import { failPreviewBackend } from "@/shared/rpc/workspace-backend-preview.server";
 import { DiscountDefinitionRepository } from "./discount-definition.repository";
 
 export const calendarDiscountSourceTag = workspaceCacheTags.calendarDiscounts;
@@ -72,8 +77,14 @@ async function readCalendarDefinitions(ids: readonly StoredDiscountId[]) {
   );
 }
 
-const readCalendarSource = Effect.fnUntraced(function* (bookingDate: string) {
+const readCalendarSource = Effect.fnUntraced(function* (
+  bookingDate: string,
+  scope: "shared" | "installed"
+) {
   const remote = yield* remoteReservationReads;
+  if (scope === "installed" && Option.isNone(remote)) {
+    return yield* failPreviewBackend({ reason: "authorization" });
+  }
   const calendar = Option.isSome(remote)
     ? yield* remote.value.calendarSales(bookingDate)
     : yield* Effect.flatMap(CalendarResourceConfig, ({ salesCalendarId }) =>
@@ -83,11 +94,14 @@ const readCalendarSource = Effect.fnUntraced(function* (bookingDate: string) {
     if (!calendar.sales.length)
       return { sales: [], complete: calendar.complete };
     const ids = calendarDiscountIds(calendar.sales);
-    const definitions = yield* fromSharedSnapshot({
-      service: "CalendarDiscountSource",
-      operation: "loadDefinitions",
-      load: () => readCalendarDefinitions(ids),
-    });
+    const definitions =
+      scope === "installed"
+        ? yield* Option.getOrThrow(remote).calendarDefinitions(ids)
+        : yield* fromSharedSnapshot({
+            service: "CalendarDiscountSource",
+            operation: "loadDefinitions",
+            load: () => readCalendarDefinitions(ids),
+          });
     if (definitions) return resolveCalendarSales(calendar, definitions);
   }
 
@@ -96,7 +110,7 @@ const readCalendarSource = Effect.fnUntraced(function* (bookingDate: string) {
   return yield* Option.getOrThrow(remote).calendarDiscounts(bookingDate);
 });
 
-export async function loadCalendarDiscountSource(
+async function readCachedCalendarDiscountSource(
   bookingDate: string
 ): Promise<CalendarSalesSourceResult> {
   "use cache: remote";
@@ -105,7 +119,7 @@ export async function loadCalendarDiscountSource(
   // starts, is never shared, so the next request retries it.
   return await readSharedSnapshot(
     "discounts.calendar-source.load",
-    readCalendarSource(bookingDate).pipe(
+    readCalendarSource(bookingDate, "shared").pipe(
       Effect.provide(ReservationReadsBackendLive)
     ),
     {
@@ -119,4 +133,22 @@ export async function loadCalendarDiscountSource(
       },
     }
   );
+}
+
+/**
+ * Loads the calendar sale source for `bookingDate`. Installed preview requests
+ * (including stale ones) skip the shared remote cache for both sales and
+ * definitions so each preview reads only its paired API and never falls back
+ * to cached ordinary data or local website providers.
+ */
+export async function loadCalendarDiscountSource(
+  bookingDate: string
+): Promise<CalendarSalesSourceResult> {
+  if (currentPreviewFrontendRequest() !== undefined) {
+    return await readCalendarSource(bookingDate, "installed").pipe(
+      Effect.provide(ReservationReadsBackendLive),
+      runWorkspaceEffect("discounts.calendar-source.load")
+    );
+  }
+  return await readCachedCalendarDiscountSource(bookingDate);
 }

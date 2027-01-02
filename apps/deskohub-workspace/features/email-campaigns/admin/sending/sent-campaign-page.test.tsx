@@ -13,7 +13,7 @@ import {
   AdministrationDotyposCustomerId,
   type AudienceFilter,
 } from "@deskohub/workspace-admin-api";
-import { cleanup, render } from "@testing-library/react";
+import { cleanup, fireEvent, render } from "@testing-library/react";
 import { formatAdministrationDateTime } from "@/features/administration/components";
 import { m } from "@/features/administration/i18n";
 import { RouteLocaleProvider } from "@/shared/i18n/route-locale";
@@ -30,6 +30,10 @@ import { campaignIdSchema } from "../../campaign-identifiers";
 import { describeAudienceFilter } from "../audience-filter-summary";
 import { captureCampaignOperations } from "../campaign-operation-actions.test-utils";
 import type { OnceCampaignDetail } from "../campaign-page-data.server";
+import {
+  createInstalledPreviewScope,
+  withManualPreviewEnv,
+} from "../installed-campaign-controls.test-utils";
 
 const locale = "en-US";
 const campaignId = campaignIdSchema.make("synthetic-sent-campaign");
@@ -76,6 +80,7 @@ mock.module("./sent-campaign-email.server", () => ({
 registerWorkspaceComponentTestEnv();
 
 const { SentCampaignPage } = await import("./sent-campaign-page");
+const previewScope = createInstalledPreviewScope();
 
 const campaignOf = (
   status: OnceCampaignDetail["status"]
@@ -174,9 +179,10 @@ const operations = captureCampaignOperations();
 
 describe("SentCampaignPage", () => {
   beforeEach(() => operations.install());
-  afterEach(() => {
+  afterEach(async () => {
     cleanup();
     loadSentCampaign.mockClear();
+    await previewScope.dispose();
   });
   afterAll(() => unregisterWorkspaceComponentTestEnv());
 
@@ -288,5 +294,94 @@ describe("SentCampaignPage", () => {
       )
     );
     expect(view.queryByText(unconfirmedNote)).toBeNull();
+  });
+
+  test("hides retry controls for a failed send on a verified installed preview while preserving Duplicate and history", async () => {
+    sentCampaign = {
+      send: sendOf({ counts: { ...counts, unconfirmed: 2 } }),
+      audienceTitle: "Czech speakers",
+    };
+    const preview = await previewScope.open();
+    const view = await preview.run(
+      `/${locale}/admin/email-campaigns/${campaignId}`,
+      () => renderPage("failed")
+    );
+
+    expect(
+      view.queryByRole("button", {
+        name: m.emailCampaignsSentRetry({}, { locale }),
+      }) !== null
+    ).toBe(false);
+    expect(
+      view.queryByText(m.emailCampaignsSentFailedNotice({}, { locale }))
+    ).toBeNull();
+    expect(view.queryByText(unconfirmedNote)).toBeNull();
+    expect(factsOf(view).get(m.emailCampaignsSentStatus({}, { locale }))).toBe(
+      m.emailCampaignsBadgeStatusFailed({}, { locale })
+    );
+    expect(
+      view.queryByRole("checkbox", {
+        name: m.emailCampaignsSentIncludeUnconfirmed({}, { locale }),
+      }) !== null
+    ).toBe(false);
+    expect(sectionTitles(view)).toContain(
+      m.emailCampaignsSentDeliveryTitle({}, { locale })
+    );
+    expect(sectionTitles(view)).toContain(
+      m.emailCampaignsSentRecipientsTitle({}, { locale })
+    );
+
+    fireEvent.click(
+      view.getByRole("button", {
+        name: m.emailCampaignsSentDuplicate({}, { locale }),
+      })
+    );
+    expect(operations.requests("duplicateCampaign")).toEqual([
+      {
+        operation: "duplicateCampaign",
+        input: { campaignId, requestId: expect.any(String) },
+      },
+    ]);
+  });
+
+  test("keeps retry hidden on stale and closed installed preview scopes and visible on manual preview env", async () => {
+    sentCampaign = {
+      send: sendOf({ counts: { ...counts, unconfirmed: 2 } }),
+      audienceTitle: "Czech speakers",
+    };
+    const preview = await previewScope.open();
+    const path = `/${locale}/admin/email-campaigns/${campaignId}`;
+
+    const stale = await preview.runInStaleContinuation(path, () =>
+      renderPage("failed")
+    );
+    expect(
+      stale.queryByRole("button", {
+        name: m.emailCampaignsSentRetry({}, { locale }),
+      }) !== null
+    ).toBe(false);
+    cleanup();
+
+    const closed = await preview.runAfterClose(path, () =>
+      renderPage("failed")
+    );
+    expect(
+      closed.queryByRole("button", {
+        name: m.emailCampaignsSentRetry({}, { locale }),
+      }) !== null
+    ).toBe(false);
+    cleanup();
+
+    const manual = await withManualPreviewEnv(() => renderPage("failed"));
+    expect(
+      manual.getByRole("button", {
+        name: m.emailCampaignsSentRetry({}, { locale }),
+      })
+    ).toBeTruthy();
+    expect(
+      manual.getByRole("checkbox", {
+        name: m.emailCampaignsSentIncludeUnconfirmed({}, { locale }),
+      })
+    ).toBeTruthy();
   });
 });

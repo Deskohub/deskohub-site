@@ -1,11 +1,9 @@
 import type { CheckoutStatusSnapshot } from "@deskohub/workspace-domain/features/checkout/checkout-status-snapshot";
 import { Context, type Duration, Effect, Layer, Option } from "effect";
-import { getStoredRebookingSelection } from "../../../reservation/backend/booking-selection";
-import { getBookedSelection } from "../../../reservation/booked-selection";
 import { ReviewSandbox } from "../../../review-accounts/backend/review-sandbox.service";
-import type {
-  BookedSelectionSource,
-  CheckoutStatusViewModel,
+import {
+  type CheckoutStatusViewModel,
+  withBookedSelections,
 } from "../../checkout-status-view-model";
 import {
   type ICheckoutStatusService as IReservationCheckoutStatus,
@@ -36,34 +34,6 @@ export interface ICheckoutStatusService {
     input: CheckoutStatusLookup
   ) => Effect.Effect<CheckoutStatusViewModel, CheckoutStatusError>;
 }
-
-const toBookedSelectionInput = (source: BookedSelectionSource) => ({
-  details: source.details,
-  booked: { seats: Option.fromNullishOr(source.seats) },
-  timing: {
-    reservedFrom: source.reservedFrom,
-    reservedUntil: source.reservedUntil,
-  },
-});
-
-/** Adds the reservation-page links a status's booked selections open. */
-const withBookedSelections = (
-  status: CheckoutStatusSnapshot
-): CheckoutStatusViewModel => {
-  if (status.status === "not_found") return status;
-  const { retrySelectionSource, bookedSelectionSource, ...view } = status;
-  const retrySelection =
-    retrySelectionSource &&
-    getBookedSelection(toBookedSelectionInput(retrySelectionSource));
-  const bookedSelection =
-    bookedSelectionSource &&
-    getStoredRebookingSelection(toBookedSelectionInput(bookedSelectionSource));
-  return {
-    ...view,
-    ...(retrySelection && { retrySelection }),
-    ...(bookedSelection && { bookedSelection }),
-  };
-};
 
 /**
  * The status of a review account's sandbox order, which has no reservation

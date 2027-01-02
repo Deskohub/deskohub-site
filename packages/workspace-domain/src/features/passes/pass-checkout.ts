@@ -14,6 +14,20 @@ export const getEntryPackPayPath = (
   return `/${locale}${entryPackCheckoutPath}?${query}`;
 };
 
+const withdrawalStatuses = [
+  "paid",
+  "cancelled",
+  "refund_required",
+  "refunded",
+  "partially_refunded",
+] as const;
+
+/** A recorded withdrawal remains visible after the offer period and release have ended. */
+export const isPassWithdrawalStatus = <T extends { readonly status: string }>(
+  purchase: T
+): purchase is T & { readonly status: (typeof withdrawalStatuses)[number] } =>
+  withdrawalStatuses.some((status) => purchase.status === status);
+
 export const passCheckoutHandoffTokenMaxLength = 1024;
 
 export type EntryPackCheckoutPrice = {

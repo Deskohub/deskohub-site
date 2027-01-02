@@ -13,10 +13,15 @@ import { Effect, Layer, Option, Result } from "effect";
 import { FetchHttpClient } from "effect/http";
 import { RpcTest } from "effect/rpc";
 import { makeRecordingWorkspaceDatabase } from "../../db/recording-database.test-utils";
+import { previewTaskPublication } from "../../shared/backend/queue/preview-task-publication";
 import {
   PreviewExternalProviders,
   previewExternalProviders,
 } from "../../shared/preview-external-providers";
+import {
+  forgedPublication,
+  validTaskPublicationFor,
+} from "../../shared/preview-host-markers.test-utils";
 import {
   bindingFor,
   observingConfig,
@@ -759,8 +764,17 @@ test("every installed PreviewExternalProviders shape stays local-only even when 
       undefined,
     ]);
   const runtime = runtimeFor(1878, "api");
+  const publications: readonly Layer.Layer<never>[] = [
+    validTaskPublicationFor(runtime, "api"),
+    previewTaskPublication(undefined),
+    forgedPublication(undefined),
+  ];
   const cases = [
     ...refusedCheckoutProviders(),
+    ...publications.map((providers) => ({
+      providers,
+      settings: runtimeSettingsFor(runtime),
+    })),
     {
       settings: runtimeSettingsFor(runtime),
       providers: forgedUndefinedProviders,
@@ -791,7 +805,7 @@ test("every installed PreviewExternalProviders shape stays local-only even when 
       ).toEqual([]);
     }
 
-    // Request-scoped PreviewExternalProviders (valid or malformed) also forces local-only reads.
+    // Either installed service also selects local orders on each call.
     for (const requestProviders of [
       previewExternalProviders({
         binding: bindingFor(runtime),
@@ -800,6 +814,7 @@ test("every installed PreviewExternalProviders shape stays local-only even when 
       }),
       previewExternalProviders(undefined),
       forgedUndefinedProviders,
+      ...publications,
     ]) {
       const requestConfig = observingConfig(
         withNexiCredentials(runtimeSettingsFor(runtime))

@@ -1,9 +1,7 @@
-import { Context, Effect, Layer, Option } from "effect";
-import { WorkspaceDatabase } from "../../db/database.service";
-import { WorkspaceDatabaseAdvisoryLock } from "../../db/postgres-advisory-lock";
+import { AgentToolError } from "@deskohub/workspace-domain/features/agent-tools/agent-tool-error";
+import { Effect, Layer, Option, type Schema } from "effect";
 import { AgentTrafficEvents } from "../../shared/backend/agent-traffic/agent-traffic-events";
 import { WorkspaceServerAnalyticsLayer } from "../../shared/backend/analytics/workspace-server-analytics";
-import { ConfiguredCloudTasksPublisher } from "../../shared/backend/queue/configured-cloud-tasks-publisher";
 import { RequestBudget } from "../../shared/backend/request-budget/request-budget.service";
 import { withWorkspaceRequestContext } from "../../shared/backend/workspace-request-context";
 import { ContainerDotypos } from "../../shared/container-dotypos";
@@ -16,6 +14,7 @@ import { ContainerAuthGateway } from "../account/auth/container-auth";
 import {
   CustomerAgentAuthorization,
   CustomerAgentTokenAuthority,
+  customerAuthenticationForAgent,
 } from "../account/backend/auth/customer-agent-authorization.service";
 import { CustomerAgentClientDirectory } from "../account/backend/auth/customer-agent-client-directory.service";
 import { CustomerAccountLinkRepository } from "../account/backend/customer-account-link.repository";
@@ -44,10 +43,18 @@ import {
 import { AccountRoleGrants } from "../administrators/backend/account-role-grants.service";
 import { AdministratorAgentAuthorization } from "../administrators/backend/administrator-agent-authorization.service";
 import { AdministratorAssistantConnections } from "../administrators/backend/administrator-assistant-connections.service";
+import {
+  ContainerAccountContact,
+  ContainerAccountSections,
+  ContainerCurrentAccount,
+  ContainerCustomerProfile,
+  ContainerReservationOwnership,
+} from "../customer-api/container-customer-account";
 import { CustomerBookingContainerServices } from "../customer-api/customer-booking-container-layers";
+import { customerContainerServices } from "../customer-api/customer-container-services";
 import { CustomerPassContainerLayers } from "../customer-api/customer-pass-container-layers";
 import { ContainerCheckoutStatusService } from "../customer-api/customer-reservation-container-layers";
-import { StandaloneFeatureFlagSourcesLayer } from "../feature-flags/backend/standalone-feature-flag-sources";
+import { HostFeatureFlagSourcesLayer } from "../feature-flags/backend/host-feature-flag-sources";
 import { CoworkPassesReleaseGateForRun } from "../passes/backend/cowork-passes-release-gate";
 import { CoworkUnlimitedAutoRenewalReleaseGateForRun } from "../passes/backend/cowork-unlimited-auto-renewal-release-gate";
 import { CustomerPasses } from "../passes/backend/customer-passes.service";
@@ -55,7 +62,6 @@ import { RememberedReferral } from "../referrals/remembered-referral.service";
 import { ReservationRecords } from "../reservation/backend/reservation-records";
 import { WorkspaceReservationRepository } from "../reservation/backend/workspace-reservation.repository";
 import { ReservationInvitees } from "../reservation-invitees/backend/reservation-invitees.service";
-import { ReviewAccounts } from "../review-accounts/backend/review-accounts.repository";
 import { ReviewSandbox } from "../review-accounts/backend/review-sandbox.service";
 import { AgentToolAdmission } from "./agent-tool-admission.service";
 import {
@@ -65,6 +71,14 @@ import {
 import { AgentToolViewDocuments } from "./agent-tool-view";
 import { AgentToolsGateway } from "./agent-tools-gateway";
 import { answerAgentToolsMcpWithCustomerTools } from "./agent-tools-mcp";
+import {
+  CurrentCustomerAgentGrant,
+  type CustomerAgentCaller,
+  CustomerAgentCallServices,
+} from "./customer-agent-caller";
+import type { CustomerAgentTool } from "./customer-agent-catalog";
+import { getReservationStatusTool } from "./get-reservation-status.tool";
+import { listMyReservationsTool } from "./list-my-reservations.tool";
 
 /**
  * Connects the container's MCP tools to its in-process assistant API.
@@ -96,6 +110,14 @@ const signedOut = Layer.succeed(CustomerAuthentication, {
   currentUser: Effect.succeed(null),
 });
 
+const containerCustomerAccountServices = Layer.mergeAll(
+  ContainerAccountSections,
+  ContainerCurrentAccount,
+  ContainerCustomerProfile,
+  ContainerAccountContact,
+  ContainerReservationOwnership
+);
+
 /**
  * Serves the customer MCP server in the Workspace API behind the
  * EdgeGateway, once Better Auth is configured; otherwise the surface answers
@@ -115,23 +137,18 @@ export const AgentToolsGatewayContainer = Layer.effect(
     const assistantHost = yield* containerWebHandlerHost;
     const authority = yield* Effect.serviceOption(CustomerAgentTokenAuthority);
     if (auth === null || Option.isNone(authority)) return null;
-    const processContext = yield* Effect.context<
-      | WorkspaceDatabase
-      | WorkspaceDatabaseAdvisoryLock
-      | ReviewAccounts
-      | AgentToolViewDocuments
-    >();
-    const shared = Layer.succeedContext(processContext);
-    // Keep the preview RPC route's generation check out of the nested router.
-    const assistantProcessServices = Layer.succeedContext(
-      processContext.pipe(
-        Context.pick(
-          WorkspaceDatabase,
-          WorkspaceDatabaseAdvisoryLock,
-          ReviewAccounts,
-          AgentToolViewDocuments
-        )
-      )
+    // Only the services needed by the two nested routers cross this boundary.
+    const assistantProcessServices = Layer.merge(
+      yield* customerContainerServices,
+      Layer.succeed(AgentToolViewDocuments, yield* AgentToolViewDocuments)
+    );
+    const hostServices = Layer.merge(
+      assistantProcessServices,
+      assistantHost.layer
+    );
+    const hostCallEnvironment = Layer.merge(
+      hostServices,
+      assistantHost.configuration
     );
     const authorization = CustomerAgentAuthorization.fromAuthority(
       authority.value
@@ -188,49 +205,62 @@ export const AgentToolsGatewayContainer = Layer.effect(
       Layer.provideMerge(AdministratorAgentAuthorization.Default),
       Layer.provide(AccountRoleGrants.Default)
     );
+    // Signed-in calls resolve their verified caller through this host's
+    // database, advisory lock, review accounts, Dotypos, and configuration.
+    const containerCallServices = Layer.succeed(CustomerAgentCallServices, {
+      forCaller: ({ grant, accessToken }) =>
+        Layer.merge(
+          Layer.succeed(CurrentCustomerAgentGrant, grant),
+          containerCustomerAccountServices.pipe(
+            Layer.provideMerge(customerAuthenticationForAgent(accessToken)),
+            Layer.provide(hostCallEnvironment)
+          )
+        ).pipe(Layer.orDie),
+    });
     // Agents carry no session cookie, so prices and bookings are read for
     // no signed-in customer, as the Vercel route reads them for an agent.
     const booking = CustomerBookingContainerServices.pipe(
       Layer.provide(signedOut)
     );
+    const reservationHistory = CustomerReservationHistoryService.Default.pipe(
+      Layer.provide(
+        Layer.mergeAll(
+          CustomerAccountLinkRepository.Default,
+          ReservationAuthorDirectory.Default,
+          ReviewSandboxHistory.FromSandbox.pipe(
+            Layer.provide(ReviewSandbox.Default)
+          ),
+          ReservationRecords.Provider
+        ).pipe(Layer.provideMerge(ContainerDotypos))
+      ),
+      Layer.orDie
+    );
+    const reservationStatus = Layer.mergeAll(
+      ContainerCheckoutStatusService,
+      WorkspaceReservationRepository.Default,
+      ReservationInvitees.LiveOverDatabase,
+      ReviewSandbox.Default
+    ).pipe(Layer.orDie);
     // Customer calls build their provider graph after MCP dispatch. Listing
     // tools and calling administration tools only need the gateway services.
     const customerTools = Layer.mergeAll(
       CustomerPassContainerLayers,
       CustomerPasses.Default,
       RememberedReferral.none,
-      ContainerCheckoutStatusService,
-      CustomerReservationHistoryService.Default.pipe(
-        Layer.provide(
-          Layer.mergeAll(
-            CustomerAccountLinkRepository.Default,
-            ReservationAuthorDirectory.Default,
-            ReviewSandboxHistory.FromSandbox
-          )
-        )
-      ),
+      reservationHistory,
+      reservationStatus,
       SealedStateKeys.Default
     ).pipe(
       Layer.provideMerge(booking),
-      Layer.provideMerge(
-        Layer.mergeAll(
-          WorkspaceReservationRepository.Default,
-          ReservationInvitees.Live,
-          ReviewSandbox.Default,
-          ReservationRecords.Provider
-        )
-      ),
-      Layer.provideMerge(
-        Layer.merge(ContainerDotypos, ConfiguredCloudTasksPublisher)
-      ),
+      Layer.provideMerge(ContainerDotypos),
       Layer.orDie
     );
     const services = Layer.mergeAll(
       CoworkUnlimitedAutoRenewalReleaseGateForRun.pipe(
-        Layer.provide(StandaloneFeatureFlagSourcesLayer)
+        Layer.provide(HostFeatureFlagSourcesLayer)
       ),
       CoworkPassesReleaseGateForRun.pipe(
-        Layer.provide(StandaloneFeatureFlagSourcesLayer)
+        Layer.provide(HostFeatureFlagSourcesLayer)
       ),
       administration,
       AgentToolAdmission.admittedAtEdge,
@@ -238,8 +268,37 @@ export const AgentToolsGatewayContainer = Layer.effect(
         Layer.provide(WorkspaceServerAnalyticsLayer)
       ),
       RequestBudget.Default,
-      Layer.succeed(AgentToolLegacyRequests, "serve")
-    ).pipe(Layer.provideMerge(authorization), Layer.provideMerge(shared));
+      Layer.succeed(AgentToolLegacyRequests, "serve"),
+      containerCallServices
+    ).pipe(Layer.provideMerge(authorization), Layer.provideMerge(hostServices));
+    const runCustomerTool = (
+      tool: CustomerAgentTool,
+      args: Schema.Json,
+      caller?: Option.Option<CustomerAgentCaller>
+    ) => {
+      if (tool === listMyReservationsTool) {
+        return listMyReservationsTool
+          .call(args, caller)
+          .pipe(Effect.provide(reservationHistory));
+      }
+      if (tool === getReservationStatusTool) {
+        return getReservationStatusTool
+          .call(args, caller)
+          .pipe(Effect.provide(reservationStatus));
+      }
+      return tool.call(args, caller).pipe(Effect.provide(customerTools));
+    };
+    const prepareCustomerTool = (tool: CustomerAgentTool) => ({
+      ...tool,
+      call: (args: Schema.Json, caller?: Option.Option<CustomerAgentCaller>) =>
+        Effect.suspend(() => runCustomerTool(tool, args, caller)).pipe(
+          Effect.catchDefect((defect) =>
+            Effect.fail(
+              AgentToolError.unavailable(tool.unavailableCode)(defect)
+            )
+          )
+        ),
+    });
     // Built for each request, as on the Vercel route: release gates decide
     // per request, and a provider that fails to build fails only its request.
     return (request: Request) =>
@@ -249,11 +308,10 @@ export const AgentToolsGatewayContainer = Layer.effect(
             Option.match({
               onSome: Effect.succeed,
               onNone: () =>
-                answerAgentToolsMcpWithCustomerTools(request, (tool) => ({
-                  ...tool,
-                  call: (args, caller) =>
-                    tool.call(args, caller).pipe(Effect.provide(customerTools)),
-                })).pipe(Effect.provide(services)),
+                answerAgentToolsMcpWithCustomerTools(
+                  request,
+                  prepareCustomerTool
+                ).pipe(Effect.provide(services)),
             })
           ),
           withWorkspaceRequestContext(request.headers),

@@ -7,10 +7,7 @@ import type {
   AutomationVersionSummary,
 } from "@deskohub/workspace-admin-api";
 import { Array as Arr, Clock, Effect, Option, Result, Schema } from "effect";
-import {
-  AdministrationRecordNotFound,
-  runAdministrationPage,
-} from "@/features/administrators/server/administration-request.server";
+import { AdministrationRecordNotFound } from "@/features/administrators/server/administration-request.server";
 import { automationRunIdSchema } from "../../../automation/automation-identifiers";
 import type {
   AutomationRunDetailWithLifecycle,
@@ -19,9 +16,12 @@ import type {
 import type { CampaignId } from "../../../campaign-identifiers";
 import { loadAudienceValueLookups } from "../../audiences/audience-value-lookups.server";
 import {
-  campaignOperationCapabilities,
-  invokeCampaignOperation,
-} from "../../campaign-operation-query.server";
+  type CampaignPageError,
+  type CampaignPageInvoker,
+  isInstalledCampaignDomainError,
+  isInstalledOperationNotFound,
+  runCampaignPage,
+} from "../../installed-campaigns.server";
 import type { AutomatedCampaign } from "../automated-campaign.server";
 import type { ConditionWording } from "./automation-condition-failures";
 import type { AutomationRunFilters } from "./automation-run-filters";
@@ -57,17 +57,33 @@ const optionalField = <A, Field extends object>(
   field: (present: A) => Field
 ) => Option.match(value, { onNone: () => ({}), onSome: field });
 
-/** The flows of `versionNumbers`; a version that fails to load names no steps. */
-const loadFlows = (campaignId: CampaignId, versionNumbers: Iterable<number>) =>
+/**
+ * Turns a domain port failure into a degraded section result while letting
+ * auth, stale-session, and malformed transport failures propagate.
+ */
+const domainResult = <A, R>(effect: Effect.Effect<A, CampaignPageError, R>) =>
+  effect.pipe(
+    Effect.map((value): Loaded<A> => Result.succeed(value)),
+    Effect.catchIf(isInstalledCampaignDomainError, (error) =>
+      Effect.succeed<Loaded<A>>(Result.fail(error))
+    )
+  );
+
+/** The flows of `versionNumbers`; a version that fails with a domain error names no steps. */
+const loadFlows = <R>(
+  invoke: CampaignPageInvoker<R>,
+  campaignId: CampaignId,
+  versionNumbers: Iterable<number>
+) =>
   Effect.forEach(
     new Set(versionNumbers),
     (versionNumber) =>
-      invokeCampaignOperation("getAutomationVersion", {
+      invoke("getAutomationVersion", {
         campaignId,
         versionNumber,
       }).pipe(
-        Effect.map(({ flow }) => [versionNumber, flow] as const),
-        Effect.option
+        Effect.map(({ flow }) => Option.some([versionNumber, flow] as const)),
+        Effect.catchIf(isInstalledCampaignDomainError, () => Effect.succeedNone)
       ),
     { concurrency: "unbounded" }
   ).pipe(Effect.map((entries) => new Map(Arr.getSomes(entries))));
@@ -79,85 +95,85 @@ const latestVersionNumber = (
     ? undefined
     : Math.max(...versions.map(({ versionNumber }) => versionNumber));
 
-const loadRunLog = Effect.fn("AutomationRunLog.load")(function* (
+const loadRunLog = <R>(
+  invoke: CampaignPageInvoker<R>,
   { campaign, automation }: AutomatedCampaign,
   filters: AutomationRunFilters
-) {
-  const campaignId = campaign.id;
-  const version = optionalField(filters.versionNumber, (versionNumber) => ({
-    versionNumber,
-  }));
-  const [summary, runs, health, checkedAt] = yield* Effect.all(
-    [
-      Effect.result(
-        Effect.all(
-          {
-            stats: invokeCampaignOperation("getAutomationRunStats", {
-              campaignId,
-              ...version,
-            }),
-            versions: invokeCampaignOperation("listAutomationVersions", {
-              campaignId,
-            }),
-          },
-          { concurrency: "unbounded" }
-        )
-      ),
-      Effect.result(
-        invokeCampaignOperation("listAutomationRuns", {
-          campaignId,
-          ...version,
-          ...optionalField(filters.state, (state) => ({ state })),
-          ...optionalField(filters.outcome, (outcome) => ({ outcome })),
-          ...optionalField(filters.skipReason, (skipReason) => ({
-            skipReason,
-          })),
-          ...optionalField(filters.stepId, (stepId) => ({ stepId })),
-          ...optionalField(filters.customerId, (customerId) => ({
-            customerId,
-          })),
-          ...optionalField(filters.cursor, (cursor) => ({ cursor })),
-        })
-      ),
-      Effect.result(invokeCampaignOperation("getAutomationEngineHealth", {})),
-      Clock.currentTimeMillis,
-    ],
-    { concurrency: "unbounded" }
-  );
-  const flowVersion = Option.orElse(filters.versionNumber, () =>
-    Option.fromNullishOr(
-      automation.activeVersion?.versionNumber ??
-        latestVersionNumber(Result.getOrUndefined(summary)?.versions ?? [])
-    )
-  );
-  const flows = yield* loadFlows(campaignId, [
-    ...Option.toArray(flowVersion),
-    ...(Result.getOrUndefined(runs)?.runs.map(
-      ({ versionNumber }) => versionNumber
-    ) ?? []),
-  ]);
-  return {
-    summary,
-    runs,
-    health,
-    checkedAt,
-    flows,
-    flow: Option.match(flowVersion, {
-      onNone: () => automation.flow,
-      onSome: (versionNumber) => flows.get(versionNumber) ?? automation.flow,
-    }),
-  } satisfies AutomationRunLog;
-});
+) =>
+  Effect.gen(function* () {
+    const campaignId = campaign.id;
+    const version = optionalField(filters.versionNumber, (versionNumber) => ({
+      versionNumber,
+    }));
+    const [summary, runs, health, checkedAt] = yield* Effect.all(
+      [
+        domainResult(
+          Effect.all(
+            {
+              stats: invoke("getAutomationRunStats", {
+                campaignId,
+                ...version,
+              }),
+              versions: invoke("listAutomationVersions", {
+                campaignId,
+              }),
+            },
+            { concurrency: "unbounded" }
+          )
+        ),
+        domainResult(
+          invoke("listAutomationRuns", {
+            campaignId,
+            ...version,
+            ...optionalField(filters.state, (state) => ({ state })),
+            ...optionalField(filters.outcome, (outcome) => ({ outcome })),
+            ...optionalField(filters.skipReason, (skipReason) => ({
+              skipReason,
+            })),
+            ...optionalField(filters.stepId, (stepId) => ({ stepId })),
+            ...optionalField(filters.customerId, (customerId) => ({
+              customerId,
+            })),
+            ...optionalField(filters.cursor, (cursor) => ({ cursor })),
+          })
+        ),
+        domainResult(invoke("getAutomationEngineHealth", {})),
+        Clock.currentTimeMillis,
+      ],
+      { concurrency: "unbounded" }
+    );
+    const flowVersion = Option.orElse(filters.versionNumber, () =>
+      Option.fromNullishOr(
+        automation.activeVersion?.versionNumber ??
+          latestVersionNumber(Result.getOrUndefined(summary)?.versions ?? [])
+      )
+    );
+    const flows = yield* loadFlows(invoke, campaignId, [
+      ...Option.toArray(flowVersion),
+      ...(Result.getOrUndefined(runs)?.runs.map(
+        ({ versionNumber }) => versionNumber
+      ) ?? []),
+    ]);
+    return {
+      summary,
+      runs,
+      health,
+      checkedAt,
+      flows,
+      flow: Option.match(flowVersion, {
+        onNone: () => automation.flow,
+        onSome: (versionNumber) => flows.get(versionNumber) ?? automation.flow,
+      }),
+    } satisfies AutomationRunLog;
+  }).pipe(Effect.withSpan("AutomationRunLog.load"));
 
 /** The run log of an automated campaign: counts, one page of runs, engine health. */
 export const loadAutomationRunLog = (
   automated: AutomatedCampaign,
   filters: AutomationRunFilters
 ): Promise<AutomationRunLog> =>
-  runAdministrationPage(
-    "email-campaigns.admin.load-automation-run-log",
-    loadRunLog(automated, filters),
-    campaignOperationCapabilities
+  runCampaignPage("email-campaigns.admin.load-automation-run-log", (invoke) =>
+    loadRunLog(invoke, automated, filters)
   );
 
 export interface AutomationRunRecord {
@@ -168,45 +184,49 @@ export interface AutomationRunRecord {
   readonly conditionWording: ConditionWording;
 }
 
-const loadRun = Effect.fn("AutomationRun.load")(function* (
+const loadRun = <R>(
+  invoke: CampaignPageInvoker<R>,
   campaignId: CampaignId,
   routeRunId: string
-) {
-  const runId = yield* Option.match(
-    Schema.decodeOption(automationRunIdSchema)(routeRunId),
-    {
-      onNone: () => Effect.fail(new AdministrationRecordNotFound()),
-      onSome: Effect.succeed,
+) =>
+  Effect.gen(function* () {
+    const runId = yield* Option.match(
+      Schema.decodeOption(automationRunIdSchema)(routeRunId),
+      {
+        onNone: () => Effect.fail(new AdministrationRecordNotFound()),
+        onSome: Effect.succeed,
+      }
+    );
+    const run = yield* invoke("getAutomationRun", { runId });
+    if (run.campaignId !== campaignId) {
+      return yield* new AdministrationRecordNotFound();
     }
-  );
-  const run = yield* invokeCampaignOperation("getAutomationRun", { runId });
-  if (run.campaignId !== campaignId) {
-    return yield* new AdministrationRecordNotFound();
-  }
-  const conditionFailed = run.timeline.some(
-    ({ kind }) => kind === "condition-failed"
-  );
-  const [flows, audiences] = yield* Effect.all(
-    [
-      loadFlows(campaignId, [run.versionNumber]),
-      conditionFailed
-        ? invokeCampaignOperation("listCampaignAudiences", {}).pipe(
-            Effect.map(
-              (list) => new Map(list.map(({ id, title }) => [id, title]))
-            ),
-            Effect.orElseSucceed(() => new Map<string, string>())
-          )
-        : Effect.succeed(new Map<string, string>()),
-    ],
-    { concurrency: "unbounded" }
-  );
-  return {
-    run,
-    flow: flows.get(run.versionNumber) ?? null,
-    conditionFailed,
-    audiences,
-  };
-});
+    const conditionFailed = run.timeline.some(
+      ({ kind }) => kind === "condition-failed"
+    );
+    const [flows, audiences] = yield* Effect.all(
+      [
+        loadFlows(invoke, campaignId, [run.versionNumber]),
+        conditionFailed
+          ? invoke("listCampaignAudiences", {}).pipe(
+              Effect.map(
+                (list) => new Map(list.map(({ id, title }) => [id, title]))
+              ),
+              Effect.catchIf(isInstalledCampaignDomainError, () =>
+                Effect.succeed(new Map<string, string>())
+              )
+            )
+          : Effect.succeed(new Map<string, string>()),
+      ],
+      { concurrency: "unbounded" }
+    );
+    return {
+      run,
+      flow: flows.get(run.versionNumber) ?? null,
+      conditionFailed,
+      audiences,
+    };
+  }).pipe(Effect.withSpan("AutomationRun.load"));
 
 /**
  * One run of the campaign with its version's flow, or the not-found page for
@@ -216,14 +236,14 @@ export const loadAutomationRun = async (
   campaignId: CampaignId,
   routeRunId: string
 ): Promise<AutomationRunRecord> => {
-  const { run, flow, conditionFailed, audiences } = await runAdministrationPage(
+  const { run, flow, conditionFailed, audiences } = await runCampaignPage(
     "email-campaigns.admin.load-automation-run",
-    loadRun(campaignId, routeRunId).pipe(
-      Effect.catchTag("OperationNotFound", () =>
-        Effect.fail(new AdministrationRecordNotFound())
+    (invoke) =>
+      loadRun(invoke, campaignId, routeRunId).pipe(
+        Effect.catchIf(isInstalledOperationNotFound, () =>
+          Effect.fail(new AdministrationRecordNotFound())
+        )
       )
-    ),
-    campaignOperationCapabilities
   );
   return {
     run,

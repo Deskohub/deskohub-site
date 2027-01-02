@@ -1,4 +1,3 @@
-import { PostHogProjectId } from "@deskohub/analytics-posthog/identifiers";
 import { AdministrationInvoiceId } from "@deskohub/workspace-admin-api";
 import { AdministrationListSourceUnavailableError } from "@deskohub/workspace-domain/features/administration/provider-read-policy";
 import {
@@ -9,8 +8,7 @@ import {
   AdminReservationsUnavailable,
   AdminReservationWithdrawalNotFound,
 } from "@deskohub/workspace-rpc";
-import { Config, Effect, Layer, Option } from "effect";
-import { FetchHttpClient } from "effect/http";
+import { Effect, Layer } from "effect";
 import { answerUnavailable } from "../../shared/answer-unavailable";
 import { collectCacheInvalidation } from "../../shared/cache-invalidation";
 import { ContainerDotypos } from "../../shared/container-dotypos";
@@ -19,6 +17,10 @@ import { ReservationAuthorDirectory } from "../account/backend/reservation-autho
 import { AccountingSnapshotKeyService } from "../accounting/accounting-snapshot-key.service";
 import { AccountingStorage } from "../accounting/accounting-storage";
 import { RestoredInvoicePlans } from "../accounting/backend/restored-invoice-plan";
+import {
+  installedPassViewsOpen,
+  passRelease,
+} from "../passes/admin/pass-administration-release";
 import { WorkspaceReservationRepository } from "../reservation/backend/workspace-reservation.repository";
 import type { WithdrawalService } from "../withdrawal/backend/withdrawal.service";
 import { paymentAdministrationPerCall } from "./admin-payments-rpc-handlers";
@@ -29,11 +31,9 @@ import {
 } from "./admin-reservation-writes";
 import { getAdministrationReservationOverview } from "./administration-overview-reads";
 import { currentAdministrationProvenance } from "./administration-provenance";
+import type { ReservationListInput } from "./administration-reservation-reads";
 import { AdministrationReservationReads } from "./administration-reservation-reads.service";
-import {
-  PostHogHistoryRuntimeConfig,
-  PostHogReservationHistory,
-} from "./posthog-reservation-history";
+import { postHogReservationHistory } from "./posthog-history-config";
 import {
   ReservationAccessAdministration,
   ReservationAccessAdministrationError,
@@ -47,52 +47,12 @@ import {
   retryReservationWithdrawal,
 } from "./reservation-withdrawal-settlement";
 
-/** PostHog history settings, each optional: without them history reads as unavailable. */
-export const postHogHistoryConfig = Layer.effect(
-  PostHogHistoryRuntimeConfig,
-  Effect.gen(function* () {
-    const optional = (name: string) =>
-      Config.option(Config.String(name)).pipe(
-        Config.map(Option.getOrUndefined)
-      );
-    const { apiKey, host, projectId, stage, vercelEnvironment, serviceName } =
-      yield* Config.all({
-        apiKey: optional("POSTHOG_API_KEY"),
-        host: optional("POSTHOG_API_HOST"),
-        projectId: Config.option(
-          Config.schema(PostHogProjectId, "POSTHOG_PROJECT_ID")
-        ).pipe(Config.map(Option.getOrUndefined)),
-        // The stage the container serves, else Vercel's, as telemetry names it.
-        stage: Config.String("WORKSPACE_DEPLOYMENT_STAGE").pipe(
-          Config.withDefault("")
-        ),
-        vercelEnvironment: Config.String("VERCEL_ENV").pipe(
-          Config.withDefault("")
-        ),
-        serviceName: Config.String("POSTHOG_SERVICE_NAME").pipe(
-          Config.withDefault("deskohub-workspace")
-        ),
-      });
-    return {
-      environment: stage || vercelEnvironment || "development",
-      serviceName,
-      ...(apiKey !== undefined && { apiKey }),
-      ...(host !== undefined && { host }),
-      ...(projectId !== undefined && { projectId }),
-    };
-  })
-);
-
 /** Everything the reads need beyond the database, built on each call. */
 export const administrationReservationReadSources =
   AdministrationReservationReads.Default.pipe(
     Layer.provide(
       Layer.mergeAll(
-        PostHogReservationHistory.Default.pipe(
-          Layer.provide(
-            Layer.merge(postHogHistoryConfig, FetchHttpClient.layer)
-          )
-        ),
+        postHogReservationHistory,
         paymentAdministrationPerCall,
         ReservationAuthorDirectory.Default,
         WorkspaceReservationRepository.Default,
@@ -129,6 +89,16 @@ const toMutationRefused = (error: ReservationAdministrationError) =>
       refundedPayment: error.refundedPayment,
     }),
   });
+
+/** Scope pass days to the same API release on the list and the CSV download. */
+const reservationFilters = Effect.fnUntraced(function* (
+  input: ReservationListInput
+) {
+  const open = yield* installedPassViewsOpen(passRelease);
+  if (open === undefined) return input;
+  const { includePassDays: _callerFlag, ...filters } = input;
+  return open ? { ...filters, includePassDays: true } : filters;
+});
 
 /**
  * The reservation administration handlers over whichever reads and write
@@ -188,10 +158,16 @@ export const adminReservationsRpcHandlersOver = <E, R, WE, WR>(
       "AdminReservations.getReservationActivity": () =>
         withReads((reads) => reads.loadReservationActivity()),
       "AdminReservations.listReservations": (input) =>
-        withReads((reads) => reads.listReservations(input)),
+        withReads((reads) =>
+          Effect.flatMap(reservationFilters(input), (filters) =>
+            reads.listReservations(filters)
+          )
+        ),
       "AdminReservations.exportReservations": (input) =>
         Effect.flatMap(AdministrationReservationReads, (reads) =>
-          reads.exportReservations(input)
+          Effect.flatMap(reservationFilters(input), (filters) =>
+            reads.exportReservations(filters)
+          )
         ).pipe(
           Effect.provide(sources),
           answerUnavailable((failure) =>

@@ -20,7 +20,6 @@ import {
   beginUnlimitedCheckoutWithTransport,
   payPassCheckoutWithTransport,
   repricePassCheckoutWithTransport,
-  unlimitedPurchaseLayer,
 } from "./backend/pass-checkout-transport.server";
 import { unlimitedPassStartDatesWithTransport } from "./backend/passes-transport.server";
 import { readUnlimitedPassPaymentDisclosure } from "./backend/unlimited-pass-purchase";
@@ -65,11 +64,12 @@ const resolveIssuedLocale =
       return yield* readOwnedPassPurchaseOrderLocale(
         order.value.orderId,
         product
+      ).pipe(
+        Effect.provide(
+          Layer.merge(WorkspaceDatabase.Default, CurrentCustomerAccount.Live)
+        )
       );
     }).pipe(
-      Effect.provide(
-        Layer.mergeAll(WorkspaceDatabase.Default, CurrentCustomerAccount.Live)
-      ),
       runWorkspaceEffectOrElse("passes.action-order-locale", {
         boundary: "action",
         failureCode: "entry_pack_order_locale_unavailable",
@@ -314,29 +314,23 @@ const unlimitedAvailabilityAction = defineWorkspaceAction(
     deadline: Duration.seconds(18),
     logInput: false,
   },
-  Effect.fnUntraced(
-    function* (input: {
-      readonly locale: Locale;
-      readonly startsOn?: typeof plainDateStringSchema.Type;
-      readonly supersedeOrderId?: OrderId;
-      readonly supersedeOrderIds?: readonly OrderId[];
-    }) {
-      const flags = yield* WorkspaceFeatureFlagService;
-      if (!(yield* flags.isEnabled("cowork_passes")))
-        return { status: "unavailable" as const };
-      const predecessorOrderIds = new Set(input.supersedeOrderIds);
-      if (input.supersedeOrderId)
-        predecessorOrderIds.add(input.supersedeOrderId);
-      return yield* unlimitedPassStartDatesWithTransport({
-        locale: input.locale,
-        ...(input.startsOn && { startsOn: input.startsOn }),
-        predecessorOrderIds,
-      });
-    },
-    Effect.provide(
-      Layer.merge(unlimitedPurchaseLayer, WorkspaceFeatureFlagService.Default)
-    )
-  )
+  Effect.fnUntraced(function* (input: {
+    readonly locale: Locale;
+    readonly startsOn?: typeof plainDateStringSchema.Type;
+    readonly supersedeOrderId?: OrderId;
+    readonly supersedeOrderIds?: readonly OrderId[];
+  }) {
+    const flags = yield* WorkspaceFeatureFlagService;
+    if (!(yield* flags.isEnabled("cowork_passes")))
+      return { status: "unavailable" as const };
+    const predecessorOrderIds = new Set(input.supersedeOrderIds);
+    if (input.supersedeOrderId) predecessorOrderIds.add(input.supersedeOrderId);
+    return yield* unlimitedPassStartDatesWithTransport({
+      locale: input.locale,
+      ...(input.startsOn && { startsOn: input.startsOn }),
+      predecessorOrderIds,
+    });
+  }, Effect.provide(WorkspaceFeatureFlagService.Default))
 );
 
 export const beginEntryPackCheckout: typeof beginAction = async (...args) =>

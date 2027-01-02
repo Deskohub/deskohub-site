@@ -29,7 +29,10 @@ import {
   type AutomationCustomerContact,
   readAutomationCustomerContacts,
 } from "@deskohub/workspace-backend/features/email-campaigns/automation/backend/automation-customer-contacts";
-import { WorkspaceDotyposLayer } from "@deskohub/workspace-backend/shared/backend/config/dotypos.config";
+import {
+  type CustomerContactReader,
+  hostCustomerContacts,
+} from "@deskohub/workspace-backend/features/email-campaigns/campaign-operation-providers";
 import type { AutomationRunId } from "@deskohub/workspace-domain/features/email-campaigns/automation/automation-identifiers";
 import { automationPageCursor } from "@deskohub/workspace-domain/features/email-campaigns/automation/automation-page-cursor";
 import type {
@@ -133,114 +136,132 @@ export class AutomationRunLog extends Context.Service<
   AutomationRunLog,
   IAutomationRunLog
 >()("@deskohub-workspace/email-campaigns/AutomationRunLog") {
-  static Default = Layer.effect(
-    this,
-    Effect.gen(function* () {
-      const { db } = yield* WorkspaceDatabase;
-      const dotypos = yield* DotyposService;
-
-      /** The rows' customers' live contacts, in one read per call. */
-      const contactsOf = (rows: readonly RunRow[]) =>
-        readAutomationCustomerContacts(rows.map((row) => row.customerId)).pipe(
+  static Default = Layer.unwrap(
+    Effect.map(DotyposService, (dotypos) =>
+      AutomationRunLog.withContacts((customers) =>
+        readAutomationCustomerContacts(customers).pipe(
           Effect.provideService(DotyposService, dotypos)
-        );
+        )
+      )
+    )
+  );
 
-      const listRuns = Effect.fn("AutomationRunLog.listRuns")(function* (
-        input: AutomationRunListInput
-      ) {
-        yield* requireAutomatedCampaign(db, input);
-        const after = yield* Effect.transposeOption(
-          Option.map(Option.fromNullishOr(input.cursor), runCursor.decode)
-        );
-        const limit = input.limit ?? defaultPageSize;
-        const rows = yield* selectRunPage(db, { ...input, after, limit });
-        const page = rows.slice(0, limit);
-        const last = Arr.last(page);
-        const contacts = yield* contactsOf(page);
-        return {
-          runs: page.map((row) => runSummary(row, contacts)),
-          nextCursor:
-            rows.length > limit
-              ? Option.getOrNull(Option.map(last, runPosition))
-              : null,
-        } satisfies AutomationRunPageWithLifecycle;
-      });
+  /** The run log over the database, naming customers with `readContacts`. */
+  private static withContacts(readContacts: CustomerContactReader) {
+    return Layer.effect(
+      AutomationRunLog,
+      Effect.gen(function* () {
+        const { db } = yield* WorkspaceDatabase;
 
-      const getRun = Effect.fn("AutomationRunLog.getRun")(function* (input: {
-        readonly runId: AutomationRunId;
-      }) {
-        const [row] = yield* selectRuns(db).where(eq(runs.id, input.runId));
-        if (row === undefined) {
-          return yield* new AutomationRunNotFound({ runId: input.runId });
-        }
-        const entries = yield* db
-          .select({
-            sequence: runEvents.sequence,
-            kind: runEvents.kind,
-            stepId: runEvents.stepId,
-            at: runEvents.at,
-            detail: runEvents.detail,
-          })
-          .from(runEvents)
-          .where(eq(runEvents.runId, input.runId))
-          .orderBy(asc(runEvents.sequence));
-        const contacts = yield* contactsOf([row]);
-        const detail: AutomationRunDetailWithLifecycle = {
-          ...runSummary(row, contacts),
-          timeline: entries.map(timelineEntry),
-        };
-        return detail;
-      });
+        /** The rows' customers' live contacts, in one read per call. */
+        const contactsOf = (rows: readonly RunRow[]) =>
+          readContacts(rows.map((row) => row.customerId));
 
-      const getRunStats = Effect.fn("AutomationRunLog.getRunStats")(
-        function* (input: {
-          readonly campaignId: CampaignId;
-          readonly versionNumber?: number;
-        }) {
+        const listRuns = Effect.fn("AutomationRunLog.listRuns")(function* (
+          input: AutomationRunListInput
+        ) {
           yield* requireAutomatedCampaign(db, input);
-          const groups = yield* db
+          const after = yield* Effect.transposeOption(
+            Option.map(Option.fromNullishOr(input.cursor), runCursor.decode)
+          );
+          const limit = input.limit ?? defaultPageSize;
+          const rows = yield* selectRunPage(db, { ...input, after, limit });
+          const page = rows.slice(0, limit);
+          const last = Arr.last(page);
+          const contacts = yield* contactsOf(page);
+          return {
+            runs: page.map((row) => runSummary(row, contacts)),
+            nextCursor:
+              rows.length > limit
+                ? Option.getOrNull(Option.map(last, runPosition))
+                : null,
+          } satisfies AutomationRunPageWithLifecycle;
+        });
+
+        const getRun = Effect.fn("AutomationRunLog.getRun")(function* (input: {
+          readonly runId: AutomationRunId;
+        }) {
+          const [row] = yield* selectRuns(db).where(eq(runs.id, input.runId));
+          if (row === undefined) {
+            return yield* new AutomationRunNotFound({ runId: input.runId });
+          }
+          const entries = yield* db
             .select({
-              stepId: runs.stepId,
-              state: runs.status,
-              outcome: runs.outcome,
-              outcomeReason: runs.outcomeReason,
-              runs: count(),
+              sequence: runEvents.sequence,
+              kind: runEvents.kind,
+              stepId: runEvents.stepId,
+              at: runEvents.at,
+              detail: runEvents.detail,
             })
-            .from(runs)
-            .innerJoin(versions, eq(versions.id, runs.versionId))
-            .where(
-              and(
-                eq(runs.campaignId, input.campaignId),
-                input.versionNumber === undefined
-                  ? undefined
-                  : eq(versions.versionNumber, input.versionNumber)
-              )
-            )
-            .groupBy(runs.stepId, runs.status, runs.outcome, runs.outcomeReason)
-            .orderBy(asc(runs.stepId));
-          const stats: AutomationRunStats = {
-            campaignId: input.campaignId,
-            versionNumber: input.versionNumber ?? null,
-            ...runCounts(groups),
-            bySteps: Object.values(
-              Arr.groupBy(groups, (group) => group.stepId)
-            ).map((stepGroups) => ({
-              stepId: stepGroups[0].stepId,
-              ...runCounts(stepGroups),
-            })),
-            bySkipReason: skipReasonCounts(groups),
+            .from(runEvents)
+            .where(eq(runEvents.runId, input.runId))
+            .orderBy(asc(runEvents.sequence));
+          const contacts = yield* contactsOf([row]);
+          const detail: AutomationRunDetailWithLifecycle = {
+            ...runSummary(row, contacts),
+            timeline: entries.map(timelineEntry),
           };
-          return stats;
-        }
-      );
+          return detail;
+        });
 
-      return { listRuns, getRun, getRunStats };
-    })
-  );
+        const getRunStats = Effect.fn("AutomationRunLog.getRunStats")(
+          function* (input: {
+            readonly campaignId: CampaignId;
+            readonly versionNumber?: number;
+          }) {
+            yield* requireAutomatedCampaign(db, input);
+            const groups = yield* db
+              .select({
+                stepId: runs.stepId,
+                state: runs.status,
+                outcome: runs.outcome,
+                outcomeReason: runs.outcomeReason,
+                runs: count(),
+              })
+              .from(runs)
+              .innerJoin(versions, eq(versions.id, runs.versionId))
+              .where(
+                and(
+                  eq(runs.campaignId, input.campaignId),
+                  input.versionNumber === undefined
+                    ? undefined
+                    : eq(versions.versionNumber, input.versionNumber)
+                )
+              )
+              .groupBy(
+                runs.stepId,
+                runs.status,
+                runs.outcome,
+                runs.outcomeReason
+              )
+              .orderBy(asc(runs.stepId));
+            const stats: AutomationRunStats = {
+              campaignId: input.campaignId,
+              versionNumber: input.versionNumber ?? null,
+              ...runCounts(groups),
+              bySteps: Object.values(
+                Arr.groupBy(groups, (group) => group.stepId)
+              ).map((stepGroups) => ({
+                stepId: stepGroups[0].stepId,
+                ...runCounts(stepGroups),
+              })),
+              bySkipReason: skipReasonCounts(groups),
+            };
+            return stats;
+          }
+        );
 
-  static Live = this.Default.pipe(
-    Layer.provide(Layer.merge(WorkspaceDatabase.Default, WorkspaceDotyposLayer))
-  );
+        return { listRuns, getRun, getRunStats };
+      })
+    );
+  }
+
+  /** Connects to the host's Dotypos only when a page has customers to name. */
+  static Live = Layer.unwrap(
+    Effect.map(hostCustomerContacts, (readContacts) =>
+      AutomationRunLog.withContacts(readContacts)
+    )
+  ).pipe(Layer.provide(WorkspaceDatabase.Default));
 }
 
 /**

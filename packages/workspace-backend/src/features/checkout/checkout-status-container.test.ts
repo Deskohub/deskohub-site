@@ -8,6 +8,7 @@ import { Context, Effect, Exit, Layer } from "effect";
 import type { WorkspaceDatabase } from "../../db/database.service";
 import { WorkspaceDatabaseAdvisoryLock } from "../../db/postgres-advisory-lock";
 import { makeRecordingWorkspaceDatabase } from "../../db/recording-database.test-utils";
+import type { QueuePublisher } from "../../shared/backend/queue/queue-publisher";
 import {
   CalendarResourceConfig,
   salesCalendarIdSchema,
@@ -25,6 +26,8 @@ import {
   runtimeSettingsFor,
   type Settings,
 } from "../../shared/preview-runtime.test-utils";
+import { StandaloneBackendHost } from "../../standalone-backend-host";
+import type { HostFeatureFlagSources } from "../feature-flags/backend/host-feature-flag-sources";
 import { ReviewAccounts } from "../review-accounts/backend/review-accounts.repository";
 import { CheckoutStatusService } from "./backend/checkout/checkout-status.service";
 import { PaymentProviders } from "./backend/payment/payment-provider";
@@ -33,6 +36,8 @@ import { ContainerCheckoutStatus } from "./checkout-status-container";
 type Allowed =
   | WorkspaceDatabase
   | WorkspaceDatabaseAdvisoryLock
+  | QueuePublisher
+  | HostFeatureFlagSources
   | ReviewAccounts;
 
 const onlyAllowed: [Layer.Services<typeof ContainerCheckoutStatus>] extends [
@@ -98,6 +103,7 @@ const buildStatus = async (
     db,
     Layer.mock(WorkspaceDatabaseAdvisoryLock)({}),
     Layer.mock(ReviewAccounts)({}),
+    StandaloneBackendHost,
     providers ?? Layer.empty,
     configured(settings)
   );

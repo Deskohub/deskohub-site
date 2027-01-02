@@ -17,6 +17,7 @@ import {
 } from "../../db/database-client";
 import { WorkspaceDatabaseAdvisoryLock } from "../../db/postgres-advisory-lock";
 import type { WebhookEvent } from "../../db/schema";
+import { StandaloneHostFeatureFlagSources } from "../../features/feature-flags/backend/standalone-feature-flag-sources";
 import { collectQueuePublications } from "../../shared/backend/queue/collected-queue-publisher";
 import type { QueuePublication } from "../../shared/backend/queue/queue-publisher";
 import type { ICheckoutAnalytics } from "./backend/analytics/checkout-analytics.service";
@@ -170,7 +171,7 @@ const database = Layer.mergeAll(
   )
 );
 
-// Stands in for the Cloud Tasks publisher the handler layer binds.
+// Stands in for the host's queue.
 const published: QueuePublication[] = [];
 
 const processNotification = (
@@ -182,7 +183,8 @@ const processNotification = (
         Layer.mergeAll(
           database,
           syntheticConfig,
-          collectQueuePublications(published)
+          collectQueuePublications(published),
+          StandaloneHostFeatureFlagSources
         )
       )
     )
@@ -274,6 +276,7 @@ test.each(["nexi", "mock"] as const)(
               Layer.mergeAll(
                 database,
                 config,
+                StandaloneHostFeatureFlagSources,
                 collectQueuePublications(publications)
               )
             )

@@ -8,7 +8,9 @@ import { orderIdSchema } from "@/features/order/order";
 import {
   type FioStaffQueue,
   listFioOrderMovements,
+  listFioOrderMovementsFromBackend,
   listFioSettlementQueue,
+  listFioSettlementQueueFromBackend,
 } from "./fio-settlement-transport.server";
 
 export type { FioStaffQueue };
@@ -22,7 +24,12 @@ export const loadAdministrationFioMovements = cache(async (id: string) => {
   return runAdministrationPage(
     "administration.fio-order-movements",
     listFioOrderMovements(locale, orderId.value),
-    Layer.empty
+    Layer.empty,
+    {
+      locale,
+      query: (client) =>
+        listFioOrderMovementsFromBackend(client, orderId.value),
+    }
   );
 });
 
@@ -36,10 +43,15 @@ export const loadAdministrationFioQueue = async (
 ) => {
   const beforeId = Option.getOrUndefined(decodeCursor(cursor));
   const locale = await getRequestLocale();
+  const input = { kind, ...(beforeId && { beforeId }) };
   const movements = await runAdministrationPage(
     "administration.fio-settlement-queue",
-    listFioSettlementQueue(locale, { kind, ...(beforeId && { beforeId }) }),
-    Layer.empty
+    listFioSettlementQueue(locale, input),
+    Layer.empty,
+    {
+      locale,
+      query: (client) => listFioSettlementQueueFromBackend(client, input),
+    }
   );
   return {
     movements,

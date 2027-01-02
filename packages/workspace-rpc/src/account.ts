@@ -1,6 +1,6 @@
 import { supportedLocales } from "@deskohub/i18n/locale-registry";
 import { Schema } from "effect";
-import { Rpc, RpcGroup } from "effect/rpc";
+import { Rpc, RpcGroup, RpcMiddleware } from "effect/rpc";
 import { Mutation } from "./cache-tags";
 import { CallerContext, RequireCustomer } from "./caller";
 
@@ -53,6 +53,16 @@ export class AccountAccessRefused extends Schema.TaggedError<AccountAccessRefuse
       ])
     ),
   }
+) {}
+
+/**
+ * Verifies the API host before `CallerContext` reads the customer's session.
+ * The host must state that it is ordinary, or be a preview that proves its
+ * whole installation.
+ */
+export class RequireCustomerApiHost extends RpcMiddleware.Service<RequireCustomerApiHost>()(
+  "@deskohub/workspace-rpc/RequireCustomerApiHost",
+  { error: AccountAccessRefused }
 ) {}
 
 const OptionalText = Schema.optional(Schema.String);
@@ -228,6 +238,14 @@ export class AccountRpcs extends RpcGroup.make(
   // read has none, so today's backend never refuses.
   Rpc.make("Account.savedLocalePreference", {
     success: Schema.NullOr(Schema.Literals(supportedLocales)),
+    error: AccountAccessRefused,
+  }),
+  // Whether the current request carries a usable verified customer session.
+  // Pending deletion and review sessions answer true, matching the website's
+  // local check; guests, unverified emails, and failed session reads answer
+  // false without carrying any personal data or grants.
+  Rpc.make("Account.isSignedIn", {
+    success: Schema.Boolean,
     error: AccountAccessRefused,
   })
 ).middleware(CallerContext) {}

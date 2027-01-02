@@ -60,6 +60,8 @@ import { ReservationPricingRpcHandlers } from "./features/reservation/pricing-rp
 import { ReservationInviteeRpcHandlers } from "./features/reservation-invitees/invitee-rpc-handlers";
 import { ReviewAccounts } from "./features/review-accounts/backend/review-accounts.repository";
 import { WithdrawalRpcHandlers } from "./features/withdrawal/withdrawal-rpc-handlers";
+import { ConfiguredCloudTasksPublisher } from "./shared/backend/queue/configured-cloud-tasks-publisher";
+import { ordinaryHostStatement } from "./shared/preview-host-markers.test-utils";
 import {
   capturedCloudLog,
   databaseFailure,
@@ -250,6 +252,7 @@ const run = async (
       ).pipe(
         Layer.provide(
           Layer.mergeAll(
+            ordinaryHostStatement,
             database.layer,
             Layer.succeed(
               WorkspaceDatabaseAdvisoryLock,
@@ -279,7 +282,8 @@ const run = async (
                 throw databaseFailure();
               },
             }),
-            releasedWhile(() => true)
+            releasedWhile(() => true),
+            ConfiguredCloudTasksPublisher
           )
         ),
         Layer.provideMerge(Layer.merge(log, configuration))
@@ -664,24 +668,30 @@ test("the door code page logs a read that fails after the call's first one", asy
   expect(lines.join("\n")).not.toContain(orderAccess);
 });
 
-test("the status page logs the failure it answers beside its steps' own lines", async () => {
-  const { result, lines } = await run((client) =>
-    client("Checkout.refreshReservationStatus", {
-      orderId,
-      returnOutcome: "unknown",
-      provider: "nexi",
-    })
-  );
-  expect(result).toMatchObject({
-    _tag: "Failure",
-    failure: { _tag: "CheckoutStatusUnavailable" },
-  });
-  expectDatabaseFailureLogged(
-    "Checkout.refreshReservationStatus",
-    lines.filter((line) => line.includes("CheckoutStatusUnavailable"))
-  );
-  expectNothingPersonal(lines);
-});
+test.each([
+  "Checkout.refreshReservationStatus",
+  "Checkout.statusPage",
+] as const)(
+  "%s reports a failed status lookup without customer details",
+  async (method) => {
+    const { result, lines } = await run((client) =>
+      client(method, {
+        orderId,
+        returnOutcome: "unknown",
+        provider: "nexi",
+      })
+    );
+    expect(result).toMatchObject({
+      _tag: "Failure",
+      failure: { _tag: "CheckoutStatusUnavailable" },
+    });
+    expectDatabaseFailureLogged(
+      method,
+      lines.filter((line) => line.includes("CheckoutStatusUnavailable"))
+    );
+    expectNothingPersonal(lines);
+  }
+);
 
 describe("a call that reads a sealed token without its signing setting", () => {
   // Every query answers, so that only the setting can fail.

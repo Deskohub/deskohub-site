@@ -1,8 +1,18 @@
 import { types } from "node:util";
 import {
+  disabledPreviewTaskPublication,
   type PreviewTaskPublicationInput,
   previewTaskPublication,
 } from "@deskohub/workspace-backend/shared/backend/queue/preview-task-publication";
+import {
+  type PreviewExternalLayers,
+  previewExternalLayers,
+  previewExternalProviders,
+} from "@deskohub/workspace-backend/shared/preview-external-providers";
+import {
+  type WorkspaceHost,
+  workspaceHost,
+} from "@deskohub/workspace-backend/shared/workspace-host";
 import {
   decodePreviewApplicationSettings,
   isPreviewApplicationSetting,
@@ -41,6 +51,7 @@ export type PreviewServiceStartupInput<
   (
     | {
         readonly role: "api";
+        readonly external?: PreviewExternalLayers;
         readonly apiRoutes: (
           path: typeof previewRpcPath
         ) => Layer.Layer<never, E, R>;
@@ -48,6 +59,7 @@ export type PreviewServiceStartupInput<
       }
     | {
         readonly role: "tasks-worker";
+        readonly external?: PreviewExternalLayers;
         readonly transport: PreviewCacheTaskTransport;
         readonly consumers: PreviewTaskConsumers;
         readonly featureFlags?: PreviewFeatureFlagsInput;
@@ -74,6 +86,10 @@ const previewFixtureDeviceId = "fixture-ek1";
  * names the only target and deployment this runtime may serve; env and the
  * database URL can only disqualify it.
  *
+ * The API and tasks worker accept optional per-host Dotypos and Calendar
+ * layers. Only the API may opt into mock checkout. Each provider is checked
+ * against this runtime on first use.
+ *
  * - `api` serves `previewEnvironmentRoutes` with `apiRoutes`, requiring valid
  *   per-PR `WORKSPACE_PREVIEW_APPLICATION_SETTINGS` and accepting an optional
  *   trusted `featureFlags` profile bound to the same canonical deployment
@@ -95,7 +111,7 @@ const previewFixtureDeviceId = "fixture-ek1";
 export const previewServiceStartup = <E = never, R = never>(
   input: PreviewServiceStartupInput<E, R>,
   publication?: Pick<PreviewTaskPublicationInput, "access" | "transport">
-): Layer.Layer<never, E, R | HttpRouter.HttpRouter> => {
+): Layer.Layer<never, E, Exclude<R, WorkspaceHost> | HttpRouter.HttpRouter> => {
   try {
     if (
       !input ||
@@ -109,11 +125,21 @@ export const previewServiceStartup = <E = never, R = never>(
     if (typeof role !== "string" || !Object.hasOwn(roleDependencies, role))
       return previewHealthRoutes(false);
     const declared = roleDependencies[role];
+    const external = Object.getOwnPropertyDescriptor(input, "external");
+    const providers =
+      role !== "scheduler-worker" &&
+      external?.enumerable &&
+      Object.hasOwn(external, "value")
+        ? previewExternalLayers(external.value, role)
+        : undefined;
+    if (external && !providers) {
+      return previewHealthRoutes(false);
+    }
     const hasFeatureFlags =
       role !== "scheduler-worker" && Object.hasOwn(input, "featureFlags");
     if (
       Reflect.ownKeys(input).length !==
-        4 + declared.length + (hasFeatureFlags ? 1 : 0) ||
+        4 + declared.length + (external ? 1 : 0) + (hasFeatureFlags ? 1 : 0) ||
       !declared.every((key) => Object.hasOwn(input, key)) ||
       (!hasFeatureFlags && "featureFlags" in input)
     )
@@ -204,19 +230,28 @@ export const previewServiceStartup = <E = never, R = never>(
       const local = ConfigProvider.layer(
         ConfigProvider.fromEnvRecord(envRecord)
       );
-      const publishing = previewTaskPublication(
-        publication &&
-          Object.hasOwn(publication, "access") &&
-          Object.hasOwn(publication, "transport")
-          ? {
-              binding,
-              role,
-              access: publication.access,
-              transport: publication.transport,
-            }
-          : undefined
-      );
-      const context = Layer.merge(local, publishing);
+      const publishing =
+        publication === undefined
+          ? disabledPreviewTaskPublication({ binding, role })
+          : previewTaskPublication(
+              Object.hasOwn(publication, "access") &&
+                Object.hasOwn(publication, "transport")
+                ? {
+                    binding,
+                    role,
+                    access: publication.access,
+                    transport: publication.transport,
+                  }
+                : undefined
+            );
+      // An omitted provider stays disabled, including inside the nested
+      // HTTP handlers. Only the verified record selects the target.
+      const externalProviders = previewExternalProviders({
+        ...providers,
+        binding,
+        role,
+      });
+      const context = Layer.mergeAll(local, publishing, externalProviders);
       return routes.pipe(
         Layer.provide(context),
         HttpRouter.provideRequest(context)
@@ -229,7 +264,10 @@ export const previewServiceStartup = <E = never, R = never>(
           ? configured(
               previewEnvironmentRoutes(
                 { expected, role, env: runtimeEnv, databaseUrl },
-                apiRoutes
+                (path) =>
+                  apiRoutes(path).pipe(
+                    Layer.provide(workspaceHost("installed-preview"))
+                  )
               )
             )
           : previewHealthRoutes(false);

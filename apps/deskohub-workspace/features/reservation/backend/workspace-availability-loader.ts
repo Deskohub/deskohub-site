@@ -1,9 +1,12 @@
 import { baseLocale } from "@deskohub/i18n/locale-registry";
 import {
+  LocalAvailability,
+  type LocalAvailabilityServices,
   loadLocalAvailability,
   loadLocalMeetingRoomStartTimes,
   loadLocalMeetingRoomUnavailableDates,
   loadLocalTableSlots,
+  readLocalAvailability,
   verifyReplacementOccupancyExclusion,
   type WorkspaceAvailabilityLoads,
 } from "@deskohub/workspace-backend/features/reservation/backend/workspace-availability-loads";
@@ -41,13 +44,22 @@ import {
 } from "./workspace-availability.service";
 
 /** The services availability loads with replacement exclusion depend on. */
-export const WorkspaceAvailabilityLoaderLive = Layer.mergeAll(
+export const localAvailabilityServices = Layer.mergeAll(
   WorkspaceAvailabilityService.Live,
   localPayableCheckout,
   SealedStateKeys.Default
 );
 
-const availabilityViaTransport = <A, E, R, RpcError>(
+export const WorkspaceAvailabilityLoaderLive = LocalAvailability.over(
+  localAvailabilityServices
+);
+
+const availabilityViaTransport = <
+  A,
+  E,
+  R extends LocalAvailabilityServices,
+  RpcError,
+>(
   local: Effect.Effect<A, E, R>,
   remote: (
     client: Effect.Success<ReturnType<typeof makeWorkspaceRpcClient>>,
@@ -56,7 +68,7 @@ const availabilityViaTransport = <A, E, R, RpcError>(
 ) =>
   Effect.gen(function* () {
     const { transport, preview } = yield* reservationReadsBackend;
-    if (transport === "local") return yield* local;
+    if (transport === "local") return yield* readLocalAvailability(local);
 
     const [coworkPasses, teamTable] = yield* Effect.all([
       CoworkPassesReleaseGate.isOpen.pipe(

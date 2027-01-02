@@ -33,7 +33,7 @@ export interface PreviewFrontendStartup {
   /** Answers the deployment's probe route with a fresh API proof. */
   readonly probe: (request: Request) => Promise<Response>;
   /** Receives the PR worker's cache invalidations. */
-  readonly receive: (request: Request) => Effect.Effect<Response>;
+  readonly receive: ReturnType<typeof previewCacheReceiver>;
   /** Each run verifies the tagged API afresh before giving RPC options. */
   readonly rpcTarget: Effect.Effect<PreviewRpcTarget, PreviewProbeFailure>;
 }

@@ -1,7 +1,6 @@
 import { EmailRecipientDomainService } from "@deskohub/email/backend/recipient-domain.service";
 import { Effect, Layer } from "effect";
 import { WorkspaceDatabase } from "../../db/database.service";
-import { ConfiguredCloudTasksPublisher } from "../../shared/backend/queue/configured-cloud-tasks-publisher";
 import {
   ContainerAvailabilityInventory,
   containerCalendarLimitations,
@@ -23,7 +22,10 @@ import { checkoutDiscountService } from "../checkout/checkout-discount-runtime";
 import { checkoutServices } from "../checkout/checkout-payment-runtime";
 import { containerPaymentChannel } from "../checkout/container-payment-channel";
 import { decideDiscountReleaseGates } from "../discounts/discount-release-decision";
-import { StandaloneFeatureFlagSourcesLayer } from "../feature-flags/backend/standalone-feature-flag-sources";
+import {
+  HostFeatureFlagSourcesLayer,
+  withHostFeatureFlagSources,
+} from "../feature-flags/backend/host-feature-flag-sources";
 import { WorkspaceFeatureFlagService } from "../feature-flags/backend/workspace-feature-flag.service";
 import { PublishedMarketingConsentLedger } from "../legal/backend/published-marketing-consent-ledger";
 import { publishedPaymentDocuments } from "../legal/published-payment-documents";
@@ -70,29 +72,29 @@ import { customerContainerServices } from "./customer-container-services";
 /** Release gates over the process's flag sources, decided once per build. */
 const releases = {
   coworkPasses: CoworkPassesReleaseGateForRun.pipe(
-    Layer.provide(StandaloneFeatureFlagSourcesLayer)
+    Layer.provide(HostFeatureFlagSourcesLayer)
   ),
   meetingRoom: MeetingRoomReleaseGateForRun.pipe(
-    Layer.provide(StandaloneFeatureFlagSourcesLayer)
+    Layer.provide(HostFeatureFlagSourcesLayer)
   ),
   office: OfficeReleaseGateForRun.pipe(
-    Layer.provide(StandaloneFeatureFlagSourcesLayer)
+    Layer.provide(HostFeatureFlagSourcesLayer)
   ),
   overnightStay: OvernightStayReleaseGateForRun.pipe(
-    Layer.provide(StandaloneFeatureFlagSourcesLayer)
+    Layer.provide(HostFeatureFlagSourcesLayer)
   ),
   referral: ReferralReleaseGateForRun.pipe(
-    Layer.provide(StandaloneFeatureFlagSourcesLayer)
+    Layer.provide(HostFeatureFlagSourcesLayer)
   ),
   teamTable: TeamTableReleaseGateForRun.pipe(
-    Layer.provide(StandaloneFeatureFlagSourcesLayer)
+    Layer.provide(HostFeatureFlagSourcesLayer)
   ),
 };
 
 /** The documents a payment accepts, following the renewal release. */
-const paymentDocuments = publishedPaymentDocuments(
-  CoworkUnlimitedAutoRenewalReleaseGateForRun.pipe(
-    Layer.provide(StandaloneFeatureFlagSourcesLayer)
+const paymentDocuments = withHostFeatureFlagSources((flagSources) =>
+  publishedPaymentDocuments(
+    CoworkUnlimitedAutoRenewalReleaseGateForRun.pipe(Layer.provide(flagSources))
   )
 );
 
@@ -123,7 +125,7 @@ const discounts = Layer.unwrap(
 ).pipe(
   Layer.provide(
     WorkspaceFeatureFlagService.Default.pipe(
-      Layer.provide(StandaloneFeatureFlagSourcesLayer)
+      Layer.provide(HostFeatureFlagSourcesLayer)
     )
   )
 );
@@ -247,7 +249,7 @@ const operations = Layer.unwrap(
       },
     });
   })
-).pipe(Layer.provide(ConfiguredCloudTasksPublisher));
+);
 
 /**
  * The customer API's booking catalog and checkout Layers over the backend's
@@ -275,28 +277,28 @@ export const CustomerBookingContainerLayers = Layer.unwrap(
         availabilityLoads: localWorkspaceAvailabilityLoads,
         sealedStateKeys: SealedStateKeys.Default,
         entryPackQuote: Layer.mergeAll(
-          releases.coworkPasses,
+          withBackend(releases.coworkPasses),
           withBackend(ContainerCurrentAccount),
           backend
         ),
-        teamTableRelease: releases.teamTable,
-        paymentDocuments,
+        teamTableRelease: withBackend(releases.teamTable),
+        paymentDocuments: withBackend(paymentDocuments),
         releases: {
-          meetingRoom: releases.meetingRoom,
-          office: releases.office,
-          overnightStay: releases.overnightStay,
-          referral: releases.referral,
+          meetingRoom: withBackend(releases.meetingRoom),
+          office: withBackend(releases.office),
+          overnightStay: withBackend(releases.overnightStay),
+          referral: withBackend(releases.referral),
         },
       }),
       Layer.succeed(CustomerBookingCheckoutLayers, {
         operations: withBackend(operations),
         checkout: withBackend(requestCheckout),
         inventory: ContainerAvailabilityInventory,
-        passes: releases.coworkPasses,
+        passes: withBackend(releases.coworkPasses),
         releases: {
-          office: releases.office,
-          overnightStay: releases.overnightStay,
-          referral: releases.referral,
+          office: withBackend(releases.office),
+          overnightStay: withBackend(releases.overnightStay),
+          referral: withBackend(releases.referral),
         },
       })
     );

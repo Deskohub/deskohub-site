@@ -197,7 +197,7 @@ export class CalendarDiscountProvider extends Context.Service<
 
 class CalendarSalesCacheKey extends Data.Class<CalendarSalesSourceInput> {}
 
-const toActiveCalendarSales = (input: {
+export const toActiveCalendarSales = (input: {
   readonly at: Temporal.Instant;
   readonly locale: ActiveSaleDiscoveryInput["locale"];
   readonly sales: readonly ResolvedCalendarSale[];

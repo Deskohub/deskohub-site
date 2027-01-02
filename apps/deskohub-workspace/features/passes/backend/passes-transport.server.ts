@@ -33,6 +33,7 @@ import { type PlainDate, plainDateStringSchema } from "@/shared/utils/temporal";
 import { CoworkPassesReleaseGate } from "./cowork-passes-release-gate";
 import { resolveEntryPackGiftInvitation } from "./entry-pack-gift";
 import { requestEntryPackGiftResend } from "./entry-pack-gift-resend";
+import { unlimitedPurchaseLayer } from "./pass-checkout-transport.server";
 import { readUnlimitedPassStartDates } from "./unlimited-pass-start-dates";
 
 const orderId = (value: string) => orderIdSchema.make(value);
@@ -160,14 +161,16 @@ export const unlimitedPassStartDatesWithTransport = Effect.fnUntraced(
   }) {
     const { transport, preview } = yield* passesBackend;
     if (transport === "local") {
-      const actor = yield* CurrentCustomerAccount;
-      const session = yield* actor.requireActive.pipe(
-        Effect.catchTag("CustomerAccountAccessError", () => Effect.undefined)
-      );
-      return yield* readUnlimitedPassStartDates({
-        ...(input.startsOn && { startsOn: input.startsOn }),
-        ...(session && { buyerAccountId: session.accountId }),
-      });
+      return yield* Effect.gen(function* () {
+        const actor = yield* CurrentCustomerAccount;
+        const session = yield* actor.requireActive.pipe(
+          Effect.catchTag("CustomerAccountAccessError", () => Effect.undefined)
+        );
+        return yield* readUnlimitedPassStartDates({
+          ...(input.startsOn && { startsOn: input.startsOn }),
+          ...(session && { buyerAccountId: session.accountId }),
+        });
+      }).pipe(Effect.provide(unlimitedPurchaseLayer));
     }
 
     const caller = yield* customerCaller(input.locale);

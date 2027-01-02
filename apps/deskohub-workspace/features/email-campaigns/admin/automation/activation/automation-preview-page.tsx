@@ -9,6 +9,7 @@ import {
   getSearchParam,
   type SearchParamsRecord,
 } from "@/shared/utils/search-params";
+import { areCampaignExecutionControlsAvailable } from "../../installed-campaign-controls.server";
 import type { AutomatedCampaign } from "../automated-campaign.server";
 import { AutomationActivationPanel } from "./automation-activation-panel";
 import { loadAutomationDryRun } from "./automation-dry-run.server";
@@ -47,6 +48,7 @@ export async function AutomationPreviewPage({
     isPastPassForecast(dryRun, now)
       ? { ...automation, activation: { _tag: "PreviewRequired" } }
       : automation;
+  const allowExecutionControls = areCampaignExecutionControlsAvailable();
 
   return (
     <div className="space-y-6">
@@ -54,6 +56,7 @@ export async function AutomationPreviewPage({
         title={m.emailAutomationActivationPanelTitle({}, { locale })}
       >
         <AutomationActivationPanel
+          allowExecutionControls={allowExecutionControls}
           automation={shown}
           locale={locale}
           settled={settled}

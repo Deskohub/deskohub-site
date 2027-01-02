@@ -2,7 +2,7 @@ import {
   type AutomationFlowType,
   AutomationFlow as automationFlowContractSchema,
 } from "@deskohub/workspace-admin-api";
-import { Effect, Layer, Option, Schema } from "effect";
+import { Context, Effect, Layer, Option, Schema } from "effect";
 import { TestClock } from "effect/testing";
 import { WorkspaceDatabase } from "@/db/database.service";
 import { emailCampaignAudiences } from "@/db/schema";
@@ -22,10 +22,23 @@ import type { connectWorkspacePostgresTestDatabase } from "@/shared/testing/work
 import type { AutomationPreviewId } from "../automation-identifiers";
 import { AutomationLifecycle } from "./automation-lifecycle.service";
 import { loadAutomationWorkingCopy } from "./automation-working-copy";
+import { PassReminderWritesOpen } from "./pass-reminder-write-policy";
 
 type TestDatabase = NonNullable<
   Awaited<ReturnType<typeof connectWorkspacePostgresTestDatabase>>
 >;
+
+/** Whether the effect under test may publish or plan pass reminders. */
+export const PassReminderWritesInTest = Context.Reference<boolean>(
+  "@deskohub-workspace/testing/PassReminderWritesInTest",
+  { defaultValue: () => false }
+);
+
+/** Lets each test open pass reminder writes around the effect it runs. */
+export const passReminderWritesInTest = Layer.succeed(
+  PassReminderWritesOpen,
+  PassReminderWritesInTest
+);
 
 /** Decodes a flow fixture written as wire JSON. */
 export const automationFlowFixture = Schema.decodeUnknownSync(
@@ -63,7 +76,11 @@ export const automationLifecycleTestKit = (
         Effect.andThen(effect),
         Effect.provide(
           Layer.mergeAll(
-            AutomationLifecycle.Default.pipe(Layer.provide(databaseLayer)),
+            AutomationLifecycle.Default.pipe(
+              Layer.provide(
+                Layer.merge(databaseLayer, passReminderWritesInTest)
+              )
+            ),
             TestClock.layer()
           )
         )

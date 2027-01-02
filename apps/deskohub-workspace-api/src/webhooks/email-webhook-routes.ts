@@ -6,6 +6,7 @@ import {
   emailWebhookRefusal,
   readEmailWebhookDelivery,
 } from "@deskohub/workspace-backend/shared/backend/email/email-webhook-delivery";
+import { StandaloneBackendHost } from "@deskohub/workspace-backend/standalone-backend-host";
 import { Effect, Layer } from "effect";
 import { webhookRoute } from "./webhook-route";
 
@@ -21,7 +22,8 @@ const resendWebhookRoute = () =>
     handle: (request) =>
       readEmailWebhookDelivery(request, "resend").pipe(
         Effect.flatMap(receiveResendWebhook),
-        Effect.mapError(emailWebhookRefusal)
+        Effect.mapError(emailWebhookRefusal),
+        Effect.provide(StandaloneBackendHost)
       ),
   });
 
@@ -38,7 +40,8 @@ const postHogWebhookRoute = () =>
     handle: (request) =>
       readEmailWebhookDelivery(request, "posthog").pipe(
         Effect.flatMap(receivePostHogWebhook),
-        Effect.mapError(emailWebhookRefusal)
+        Effect.mapError(emailWebhookRefusal),
+        Effect.provide(StandaloneBackendHost)
       ),
   });
 

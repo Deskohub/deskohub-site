@@ -5,6 +5,7 @@ import {
   Effect,
   Exit,
   Option,
+  Predicate,
   Redacted,
   Schema,
   SchemaAST,
@@ -293,6 +294,8 @@ const baseline: Readonly<Record<string, string>> = {
 
 const requestId = "17";
 const streamTag = "EdgeGateway.forwardStream";
+const agentSessionTag = "Account.agentSession";
+const agentConsentTag = "Account.agentConsent";
 const webhookAttempt = {
   id: "0c6f7c38-55bb-4a6e-9d2e-0b8f3b5e7a11",
   workspaceReservationId: "72823c14-d2de-4a19-94ec-8b70ad590242",
@@ -1486,6 +1489,7 @@ const successValues = {
       invalidated: [],
     },
   ],
+  "AdminPasses.getAvailability": [true, false],
   "AdminPasses.listPasses": [
     { passes: [], total: 0, hasNextPage: false, searchIncomplete: true },
     {
@@ -2086,6 +2090,38 @@ const successValues = {
     { result: { status: "removed" }, invalidated: [] },
     { result: { status: "retryable" }, invalidated: [] },
   ],
+  "Checkout.statusPage": [
+    { result: { kind: "pass-purchase" }, invalidated: [] },
+    {
+      result: {
+        kind: "reservation",
+        status: {
+          orderId: preparedPayState.orderId,
+          status: "reservation_cancelled",
+          paymentStatus: "paid",
+          returnOutcome: "success",
+        },
+        analytics: [],
+        signInRequired: false,
+        forgetReferral: true,
+        recordedRefund: { value: 12100, exponent: 2, currency: "CZK" },
+      },
+      invalidated: [workspaceCacheTags.reservationRecords],
+    },
+    {
+      result: {
+        kind: "reservation",
+        status: {
+          orderId: preparedPayState.orderId,
+          status: "not_found",
+          returnOutcome: "success",
+        },
+        analytics: [],
+        signInRequired: true,
+      },
+      invalidated: [],
+    },
+  ],
   "Checkout.refreshReservationStatus": [
     {
       result: {
@@ -2268,6 +2304,29 @@ const successValues = {
     },
     { result: { status: "name_required" }, invalidated: [] },
   ],
+  "Passes.coworkBookingPasses": [
+    {
+      bookingPasses: { packs: [], claimedDates: [] },
+      passPurchaseOffered: true,
+    },
+    {
+      bookingPasses: {
+        packs: [
+          {
+            id: passOrderId,
+            tier: "open-space",
+            entryCount: 10,
+            entriesLeft: 4,
+            validFrom: "2026-06-01",
+            validUntil: "2026-12-01",
+            unavailableDates: ["2026-06-20"],
+          },
+        ],
+        claimedDates: ["2026-07-01"],
+      },
+      passPurchaseOffered: false,
+    },
+  ],
   "Passes.accountEntryPacks": [
     {
       result: {
@@ -2426,8 +2485,26 @@ const successValues = {
       holderAccountId: "synthetic-account",
     },
   ],
+  "Passes.entryPackGiftSignIn": [
+    null,
+    { orderId: passOrderId, email: adminEmail, alreadySignedIn: false },
+    { orderId: passOrderId, email: adminEmail, alreadySignedIn: true },
+  ],
   "Passes.resendEntryPackInvitation": ["queued", "unavailable"],
   "Passes.cancelUnlimitedAutoRenewal": ["cancelled", "unavailable"],
+  "PassesCheckout.readPage": [
+    { result: { kind: "order-locale", locale: "en-US" }, invalidated: [] },
+    {
+      result: { kind: "unlimited", buyer: { kind: "signed-out" } },
+      invalidated: [],
+    },
+    {
+      result: { kind: "entry-pack", buyer: { kind: "unavailable" } },
+      invalidated: [],
+    },
+    { result: { kind: "unlimited-continuation" }, invalidated: [] },
+    { result: { kind: "unlimited-renewal" }, invalidated: [] },
+  ],
   "PassesCheckout.beginEntryPack": [
     {
       result: {
@@ -2586,6 +2663,20 @@ const successValues = {
       },
       invalidated: [],
     },
+    {
+      result: {
+        status: {
+          status: "refunded",
+          orderId: passOrderId,
+          tier: "reserved-desk",
+          entryCount: null,
+        },
+        recordedRefund: passMoney(32_000),
+        analytics: [],
+        fulfillments: [],
+      },
+      invalidated: [],
+    },
   ],
   "Account.updateProfile": [
     {
@@ -2651,6 +2742,113 @@ const successValues = {
     { accountId: null, dotyposCustomerId: null },
   ],
   "Account.savedLocalePreference": ["en-US", null],
+  "Account.isSignedIn": [true, false],
+  [agentSessionTag]: ["signed-out", "signed-in", "deletion-pending"] as const,
+  [agentConsentTag]: [
+    {
+      client: {
+        status: "found",
+        client: { name: "Example Agent", host: "agent.example" },
+      },
+      administrator: false,
+    },
+    {
+      client: {
+        status: "found",
+        client: { name: "Local Agent" },
+      },
+      administrator: true,
+    },
+    {
+      client: { status: "unknown" },
+      administrator: false,
+    },
+    {
+      client: { status: "unavailable" },
+      administrator: "unavailable",
+    },
+  ] as const,
+  "Account.reservationCheckout": [
+    { result: { status: "signed-out" }, invalidated: [] },
+    {
+      result: {
+        status: "linked",
+        customer: {
+          contact: { name: "Synthetic Buyer", email: adminEmail, phone: null },
+          hasMarketingConsent: false,
+          lastReservation: { kind: "table", seats: 4 },
+        },
+      },
+      invalidated: [workspaceCacheTags.reservationRecords],
+    },
+    {
+      result: { status: "profile-missing", email: adminEmail },
+      invalidated: [],
+    },
+    {
+      result: {
+        status: "review-account",
+        contact: { name: "Synthetic Buyer", email: adminEmail, phone: null },
+      },
+      invalidated: [],
+    },
+    { result: { status: "support-required" }, invalidated: [] },
+    { result: { status: "unavailable" }, invalidated: [] },
+  ],
+  "Account.page": [
+    { result: { kind: "unauthenticated" }, invalidated: [] },
+    { result: { kind: "unavailable" }, invalidated: [] },
+    {
+      result: {
+        kind: "linked",
+        email: adminEmail,
+        profile: {
+          firstName: "Fixture",
+          lastName: null,
+          phone: null,
+          billing: null,
+        },
+        avatar: { kind: "hidden" },
+        deletion: "offered",
+        referralsEnabled: false,
+        localePreference: "cs-CZ",
+        history: {
+          kind: "available",
+          groups: {
+            current: [
+              {
+                id: "fixture-visit",
+                product: { kind: "table" },
+                status: "confirmed",
+                startsAt: "2099-03-04T15:00:00Z",
+                endsAt: "2099-03-04T18:00:00Z",
+                seats: 4,
+                settlement: "paid",
+                withdrawal: {
+                  eligible: true,
+                  periodEndsAt: "2099-03-04T14:00:00Z",
+                },
+              },
+            ],
+            past: [],
+            unavailable: [],
+          },
+        },
+      },
+      invalidated: [],
+    },
+  ],
+  "Account.storedProfile": [
+    { profile: null },
+    {
+      profile: {
+        firstName: "Fixture",
+        lastName: null,
+        phone: null,
+        billing: null,
+      },
+    },
+  ],
   "AccountDataExport.availability": [undefined],
   "AccountDataExport.snapshot": [
     {
@@ -3457,6 +3655,17 @@ const successValues = {
     { status: "resent" },
   ],
   "Contact.submit": [undefined],
+  "ReservationPricing.advertisedPrices": [
+    [
+      {
+        kind: "cowork",
+        advertisedPriceToken: crypto.randomUUID(),
+        quote: { coffee: false },
+        summary: { sections: [] },
+      },
+      null,
+    ],
+  ],
   "ReservationPricing.advertisement": [
     { quote: clearPriceQuote, complete: true },
   ],
@@ -3719,6 +3928,7 @@ const getCallSample = (tag: string) => {
           analytics: [],
         }),
       };
+    case "Checkout.statusPage":
     case "Checkout.refreshReservationStatus":
       return {
         request: {
@@ -3726,6 +3936,7 @@ const getCallSample = (tag: string) => {
           returnOutcome: "success",
           includeSupportContact: true,
           provider: "mock",
+          ...(tag === "Checkout.statusPage" && { referralCode: "RFL12345" }),
         },
         rejected: new CheckoutStatusUnavailable(),
       };
@@ -3800,6 +4011,13 @@ const getCallSample = (tag: string) => {
         request: {},
         rejected: new AvatarUnavailable({ reason: "namespace" }),
       };
+    case "Passes.coworkBookingPasses":
+      return {
+        request: {
+          restored: { passId: passOrderId, reservationId: "restored-cowork" },
+        },
+        rejected: new PassesUnavailable(),
+      };
     case "Passes.accountEntryPacks":
     case "Passes.accountUnlimitedPasses":
       return { request: {}, rejected: new PassesUnavailable() };
@@ -3812,6 +4030,7 @@ const getCallSample = (tag: string) => {
         rejected: new PassesUnavailable(),
       };
     case "Passes.resolveEntryPackGiftInvitation":
+    case "Passes.entryPackGiftSignIn":
       return {
         request: { secret: "synthetic-gift-secret" },
         rejected: new PassesUnavailable(),
@@ -3825,6 +4044,15 @@ const getCallSample = (tag: string) => {
       return {
         request: { orderId: passOrderId },
         rejected: new AccountAccessRefused({ reason: "unauthenticated" }),
+      };
+    case "PassesCheckout.readPage":
+      return {
+        request: {
+          kind: "order-locale",
+          product: "entry-pack",
+          orderId: passOrderId,
+        },
+        rejected: new PassCheckoutRefused(),
       };
     case "PassesCheckout.beginEntryPack":
       return {
@@ -3999,11 +4227,32 @@ const getCallSample = (tag: string) => {
         rejected: new AccountAccessRefused({ reason: "unavailable" }),
       };
     case "Account.customerLink":
+    case "Account.isSignedIn":
+    case "Account.savedLocalePreference":
+    case agentSessionTag:
       return {
         request: undefined,
         rejected: new AccountAccessRefused({ reason: "unavailable" }),
       };
-    case "Account.savedLocalePreference":
+    case agentConsentTag:
+      return {
+        request: {
+          clientId: "https://agent.example/client.json",
+          administration: true,
+        },
+        rejected: new AccountAccessRefused({ reason: "unavailable" }),
+      };
+    case "Account.reservationCheckout":
+      return {
+        request: { kind: "table" },
+        rejected: new AccountAccessRefused({ reason: "unavailable" }),
+      };
+    case "Account.page":
+      return {
+        request: { referralCode: "INVITE" },
+        rejected: new AccountAccessRefused({ reason: "unavailable" }),
+      };
+    case "Account.storedProfile":
       return {
         request: undefined,
         rejected: new AccountAccessRefused({ reason: "unavailable" }),
@@ -4100,6 +4349,33 @@ const getCallSample = (tag: string) => {
       return {
         request: capabilityRequest,
         rejected: new CapabilityExchangeRejected(),
+      };
+    case "ReservationPricing.advertisedPrices":
+      return {
+        request: {
+          requests: [
+            {
+              locale: "en-US",
+              reservation: {
+                kind: "cowork",
+                details: {
+                  kind: "cowork",
+                  entryTier: "open-space",
+                  coffee: false,
+                  date: "2026-06-11",
+                },
+              },
+            },
+            {
+              locale: "cs-CZ",
+              reservation: {
+                kind: "table",
+                details: { kind: "table", seats: 4 },
+              },
+            },
+          ],
+        },
+        rejected: new ReservationPricingUnavailable(),
       };
     case "ReservationPricing.advertisement":
       return {
@@ -4214,6 +4490,7 @@ const getCallSample = (tag: string) => {
         },
         rejected: new AdminPassChangeRefused({ reason: "refund-limit" }),
       };
+    case "AdminPasses.getAvailability":
     case "AdminPasses.listHeldChanges":
     case "AdminPasses.listUnreleased":
     case "AdminPasses.listHeldWithdrawals":
@@ -4775,7 +5052,8 @@ const getSamples = Effect.gen(function* () {
   const frame = (value: BinaryEnvelope) => binary(makeUnsafe().encode(value));
 
   for (const [tag, successes] of Object.entries(successValues)) {
-    if (tag === streamTag) continue;
+    if (tag === streamTag || tag === agentSessionTag || tag === agentConsentTag)
+      continue;
     const rpc = WorkspaceRpcs.requests.get(tag);
     if (!rpc) throw new Error(`Missing RPC: ${tag}`);
     const protectedRead =
@@ -4786,6 +5064,7 @@ const getSamples = Effect.gen(function* () {
       tag === "ReservationInvoice.manage" ||
       tag === "Checkout.reopenPaymentPage" ||
       tag === "Checkout.refreshReservationStatus" ||
+      tag === "Checkout.statusPage" ||
       tag === "Checkout.preparePaymentRetry";
     const expectedHeaders = protectedRead
       ? { ...baselineHeaders, cookie: protectedCookie }
@@ -4855,6 +5134,21 @@ const getSamples = Effect.gen(function* () {
     add("payload", "request-payload", payloadBytes, request, (bytes) =>
       decode(rpc.payloadSchema)(bytes)
     );
+    if (tag === "PassesCheckout.refreshPurchaseStatus") {
+      const siteRequest = {
+        orderId: passOrderId,
+        viewer: "site",
+        provider: "mock",
+        includeRecordedWithdrawal: true,
+      };
+      add(
+        "payload/recorded-withdrawal",
+        "request-payload",
+        binary(encode(rpc.payloadSchema)(siteRequest)),
+        siteRequest,
+        (bytes) => decode(rpc.payloadSchema)(bytes)
+      );
+    }
     const requestFrame = {
       _tag: "Request" as const,
       id: requestId,
@@ -4921,7 +5215,23 @@ const getSamples = Effect.gen(function* () {
   return samples;
 }).pipe(Effect.provide(WorkspaceRpcSerialization));
 
-const samples = Effect.runSync(getSamples);
+// Only the website paired with a preview calls these so far, so no older
+// release exists to compare with. They still exercise the request, reply and
+// refusal frames that website uses.
+const allSamples = Effect.runSync(getSamples);
+const forInstalledForm = ({ tag }: WireSample) =>
+  tag === "PassesCheckout.readPage" ||
+  tag === "Passes.coworkBookingPasses" ||
+  tag === "Account.reservationCheckout" ||
+  tag === "ReservationPricing.advertisedPrices";
+const samples = allSamples.filter((sample) => !forInstalledForm(sample));
+describe("Installed checkout form wire format", () => {
+  for (const sample of allSamples.filter(forInstalledForm)) {
+    test(sample.name, () => {
+      expect(sample.readCandidate(sample.encoded)).toEqual(sample.expected);
+    });
+  }
+});
 const cacheSamples = Effect.runSync(
   Effect.gen(function* () {
     const { codecFor } = yield* RpcSerialization.RpcSerialization;
@@ -5897,8 +6207,14 @@ test.each([
     added: { reopenLink: true },
     readOlder: readProtectedReservationBaseline,
   },
+  {
+    tag: "Legal.analyticsPreference",
+    recorded: { status: "available", granted: true },
+    added: { accountId: "synthetic-account" },
+    readOlder: readLegalBaseline,
+  },
 ] as const)(
-  "older websites drop what returning with an emailed link adds to $tag",
+  "older websites drop what this release adds to $tag",
   ({ tag, recorded, added, readOlder }) => {
     const rpc = WorkspaceRpcs.requests.get(tag);
     if (!rpc) throw new Error("Missing RPC");
@@ -5914,6 +6230,380 @@ test.each([
     expect<unknown>(readOlder(tag, "success", bytes)).toEqual(recorded);
   }
 );
+
+test("an account page says when photos upload directly, which older websites drop", () => {
+  const tag = "Account.page";
+  const rpc = WorkspaceRpcs.requests.get(tag);
+  if (!rpc) throw new Error("Missing account page RPC");
+  const linked = successValues[tag][2];
+  if (linked?.result.kind !== "linked") {
+    throw new Error("Missing linked account page fixture");
+  }
+  const withAvatar = <Avatar>(avatar: Avatar) => ({
+    ...linked,
+    result: { ...linked.result, avatar },
+  });
+  const response = withAvatar({
+    kind: "available",
+    avatar: null,
+    directUpload: true,
+  });
+  const { codecFor } = Effect.runSync(
+    RpcSerialization.RpcSerialization.pipe(
+      Effect.provide(WorkspaceRpcSerialization)
+    )
+  );
+  const codec = codecFor(rpc.successSchema);
+  const bytes = binary(Schema.encodeUnknownSync(codec)(response));
+  expect<unknown>(Schema.decodeUnknownSync(codec)(bytes)).toEqual(response);
+  // A reader from before the field drops it.
+  expect<unknown>(readAccountBaseline(tag, "success", bytes)).toEqual(
+    withAvatar({ kind: "available" })
+  );
+});
+
+test("an administrator roster entry marks the acting account, which older websites drop", () => {
+  const tag = "AdminAccess.listAdministrators";
+  const rpc = WorkspaceRpcs.requests.get(tag);
+  if (!rpc) throw new Error("Missing administrator roster RPC");
+  const recordedEntry = successValues[tag][1]?.[0];
+  if (!recordedEntry) throw new Error("Missing administrator roster fixture");
+  const otherEmail = ["other-operator", "example.test"].join(
+    String.fromCharCode(64)
+  );
+  const before = [
+    recordedEntry,
+    {
+      accountId: "synthetic-other-administrator",
+      email: otherEmail,
+      grantedBy: { accountId: adminAccountId, email: adminEmail },
+      grantedAt: "2026-09-11T09:00:00.000Z",
+    },
+  ];
+  const reporting = [
+    { ...before[0], isCurrentAccount: true },
+    { ...before[1], isCurrentAccount: false },
+  ];
+  const { codecFor } = Effect.runSync(
+    RpcSerialization.RpcSerialization.pipe(
+      Effect.provide(WorkspaceRpcSerialization)
+    )
+  );
+  const codec = codecFor(rpc.successSchema);
+  const bytes = binary(Schema.encodeUnknownSync(codec)(reporting));
+  expect<unknown>(Schema.decodeUnknownSync(codec)(bytes)).toEqual(reporting);
+  // A reader from before the field drops it.
+  expect<unknown>(readAdminAccessBaseline(tag, "success", bytes)).toEqual(
+    before
+  );
+
+  // Full RPC Exit envelope preserves both explicit true and explicit false.
+  const exitCodec = codecFor(Rpc.exitSchema(rpc));
+  const encodedExit = Schema.encodeUnknownSync(exitCodec)(
+    Exit.succeed(reporting)
+  );
+  const decodedExit = Schema.decodeUnknownSync(exitCodec)(encodedExit);
+  expect<unknown>(Exit.isSuccess(decodedExit) && decodedExit.value).toEqual(
+    reporting
+  );
+
+  // An older backend reply decodes with isCurrentAccount unambiguously absent.
+  const recordedHex = baseline[`${tag}/success/1`];
+  if (!recordedHex) throw new Error("Missing administrator roster baseline");
+  const fromOlderBackend = Schema.decodeUnknownSync(codec)(
+    Buffer.from(recordedHex, "hex")
+  );
+  expect<unknown>(fromOlderBackend).toEqual([recordedEntry]);
+  if (
+    !Array.isArray(fromOlderBackend) ||
+    !Predicate.isObject(fromOlderBackend[0])
+  ) {
+    throw new Error("Expected decoded administrator roster entry");
+  }
+  expect(Object.hasOwn(fromOlderBackend[0], "isCurrentAccount")).toBe(false);
+
+  // Explicit undefined or non-boolean values cannot impersonate absence or a flag.
+  for (const invalid of [undefined, null, "true", 1]) {
+    expect(() =>
+      Schema.decodeUnknownSync(rpc.successSchema)([
+        { ...recordedEntry, isCurrentAccount: invalid },
+      ])
+    ).toThrow();
+  }
+});
+
+describe("Account.agentSession SchemaBinary contract", () => {
+  test("round-trips request, state literals, and refusals without touching recorded baselines", () => {
+    const rpc = WorkspaceRpcs.requests.get(agentSessionTag);
+    if (!rpc) throw new Error("Missing Account.agentSession RPC");
+    const { makeUnsafe, codecFor } = Effect.runSync(
+      RpcSerialization.RpcSerialization.pipe(
+        Effect.provide(WorkspaceRpcSerialization)
+      )
+    );
+    const encode = <
+      S extends Schema.Top & { readonly EncodingServices: never },
+    >(
+      schema: S
+    ) => Schema.encodeUnknownSync(codecFor(schema));
+    const decode = <
+      S extends Schema.Top & { readonly DecodingServices: never },
+    >(
+      schema: S
+    ) => Schema.decodeUnknownSync(codecFor(schema));
+    const frame = (value: BinaryEnvelope) => binary(makeUnsafe().encode(value));
+    const decodeFrame = (bytes: Uint8Array) => {
+      const parser = makeUnsafe();
+      const midpoint = Math.floor(bytes.length / 2);
+      const frames = [
+        ...parser.decode(bytes.subarray(0, midpoint)),
+        ...parser.decode(bytes.subarray(midpoint)),
+      ];
+      expect(frames).toHaveLength(1);
+      const message = Schema.decodeUnknownSync(RpcMessage.EncodedSchema)(
+        frames[0]
+      );
+      if (message._tag === "Request") {
+        expect(
+          Schema.decodeUnknownSync(CallerHeaders)(
+            Headers.fromInput(message.headers)
+          )
+        ).toEqual({
+          ...baselineHeaders,
+          "x-deskohub-user-agent": Option.getOrThrow(caller.userAgent),
+        });
+        return {
+          ...message,
+          payload: decode(rpc.payloadSchema)(message.payload),
+        };
+      }
+      if (message._tag !== "Exit") throw new Error("Expected an exit frame");
+      const exit = decode(Rpc.exitSchema(rpc))(message.exit);
+      return {
+        _tag: message._tag,
+        requestId: message.requestId,
+        exit: Exit.isSuccess(exit)
+          ? { _tag: "Success", value: exit.value }
+          : {
+              _tag: "Failure",
+              error: Option.getOrThrow(Cause.findErrorOption(exit.cause))._tag,
+            },
+      };
+    };
+
+    const payloadBytes = binary(encode(rpc.payloadSchema)(undefined));
+    expect(decode(rpc.payloadSchema)(payloadBytes)).toBeUndefined();
+
+    const candidateHeaders = Object.entries(
+      Effect.runSync(encodeCallerHeaders(caller))
+    );
+    const requestFrameBytes = frame({
+      _tag: "Request",
+      id: requestId,
+      tag: agentSessionTag,
+      headers: candidateHeaders,
+      payload: payloadBytes,
+    });
+    expect(decodeFrame(requestFrameBytes)).toEqual({
+      _tag: "Request",
+      id: requestId,
+      tag: agentSessionTag,
+      headers: Object.entries(baselineHeaders),
+      payload: undefined,
+    });
+
+    for (const state of successValues[agentSessionTag]) {
+      const encoded = binary(encode(rpc.successSchema)(state));
+      expect(decode(rpc.successSchema)(encoded)).toBe(state);
+      const exitBytes = frame({
+        _tag: "Exit",
+        requestId,
+        exit: binary(encode(Rpc.exitSchema(rpc))(Exit.succeed(state))),
+      });
+      expect(decodeFrame(exitBytes)).toEqual({
+        _tag: "Exit",
+        requestId,
+        exit: { _tag: "Success", value: state },
+      });
+    }
+
+    expect(() =>
+      Schema.decodeUnknownSync(rpc.successSchema)("unavailable")
+    ).toThrow();
+
+    for (const [schema, error] of [
+      [rpc.errorSchema, new AccountAccessRefused({ reason: "unavailable" })],
+      [InvalidCallerHeaders, new InvalidCallerHeaders()],
+    ] as const) {
+      const encoded = binary(encode(schema)(error));
+      expect(errorFields(decode(schema)(encoded))).toEqual(errorFields(error));
+      const exitBytes = frame({
+        _tag: "Exit",
+        requestId,
+        exit: binary(encode(Rpc.exitSchema(rpc))(Exit.fail(error))),
+      });
+      expect(decodeFrame(exitBytes)).toEqual({
+        _tag: "Exit",
+        requestId,
+        exit: { _tag: "Failure", error: error._tag },
+      });
+    }
+  });
+});
+
+describe("Account.agentConsent SchemaBinary contract", () => {
+  test("round-trips request payloads, decision outcomes, and refusals without touching recorded baselines", () => {
+    const rpc = WorkspaceRpcs.requests.get(agentConsentTag);
+    if (!rpc) throw new Error("Missing Account.agentConsent RPC");
+    const { makeUnsafe, codecFor } = Effect.runSync(
+      RpcSerialization.RpcSerialization.pipe(
+        Effect.provide(WorkspaceRpcSerialization)
+      )
+    );
+    const encode = <
+      S extends Schema.Top & { readonly EncodingServices: never },
+    >(
+      schema: S
+    ) => Schema.encodeUnknownSync(codecFor(schema));
+    const decode = <
+      S extends Schema.Top & { readonly DecodingServices: never },
+    >(
+      schema: S
+    ) => Schema.decodeUnknownSync(codecFor(schema));
+    const frame = (value: BinaryEnvelope) => binary(makeUnsafe().encode(value));
+    const decodeFrame = (bytes: Uint8Array) => {
+      const parser = makeUnsafe();
+      const midpoint = Math.floor(bytes.length / 2);
+      const frames = [
+        ...parser.decode(bytes.subarray(0, midpoint)),
+        ...parser.decode(bytes.subarray(midpoint)),
+      ];
+      expect(frames).toHaveLength(1);
+      const message = Schema.decodeUnknownSync(RpcMessage.EncodedSchema)(
+        frames[0]
+      );
+      if (message._tag === "Request") {
+        expect(
+          Schema.decodeUnknownSync(CallerHeaders)(
+            Headers.fromInput(message.headers)
+          )
+        ).toEqual({
+          ...baselineHeaders,
+          "x-deskohub-user-agent": Option.getOrThrow(caller.userAgent),
+        });
+        return {
+          ...message,
+          payload: decode(rpc.payloadSchema)(message.payload),
+        };
+      }
+      if (message._tag !== "Exit") throw new Error("Expected an exit frame");
+      const exit = decode(Rpc.exitSchema(rpc))(message.exit);
+      return {
+        _tag: message._tag,
+        requestId: message.requestId,
+        exit: Exit.isSuccess(exit)
+          ? { _tag: "Success", value: exit.value }
+          : {
+              _tag: "Failure",
+              error: Option.getOrThrow(Cause.findErrorOption(exit.cause))._tag,
+            },
+      };
+    };
+
+    const candidateHeaders = Object.entries(
+      Effect.runSync(encodeCallerHeaders(caller))
+    );
+    for (const payload of [
+      { clientId: "https://agent.example/client.json", administration: false },
+      { clientId: "https://agent.example/client.json", administration: true },
+    ] as const) {
+      const payloadBytes = binary(encode(rpc.payloadSchema)(payload));
+      expect(decode(rpc.payloadSchema)(payloadBytes)).toEqual(payload);
+      const requestFrameBytes = frame({
+        _tag: "Request",
+        id: requestId,
+        tag: agentConsentTag,
+        headers: candidateHeaders,
+        payload: payloadBytes,
+      });
+      expect(decodeFrame(requestFrameBytes)).toEqual({
+        _tag: "Request",
+        id: requestId,
+        tag: agentConsentTag,
+        headers: Object.entries(baselineHeaders),
+        payload,
+      });
+    }
+
+    for (const value of successValues[agentConsentTag]) {
+      const encoded = binary(encode(rpc.successSchema)(value));
+      expect(decode(rpc.successSchema)(encoded)).toEqual(value);
+      const exitBytes = frame({
+        _tag: "Exit",
+        requestId,
+        exit: binary(encode(Rpc.exitSchema(rpc))(Exit.succeed(value))),
+      });
+      expect(decodeFrame(exitBytes)).toEqual({
+        _tag: "Exit",
+        requestId,
+        exit: { _tag: "Success", value },
+      });
+    }
+
+    expect(() =>
+      Schema.decodeUnknownSync(rpc.successSchema)({
+        client: { status: "found", client: { name: "" } },
+        administrator: false,
+      })
+    ).toThrow();
+    expect(() =>
+      Schema.decodeUnknownSync(rpc.successSchema)({
+        client: { status: "unknown" },
+        administrator: "denied",
+      })
+    ).toThrow();
+
+    for (const [schema, error] of [
+      [
+        rpc.errorSchema,
+        new AccountAccessRefused({ reason: "unauthenticated" }),
+      ],
+      [
+        rpc.errorSchema,
+        new AccountAccessRefused({ reason: "unverified-email" }),
+      ],
+      [
+        rpc.errorSchema,
+        new AccountAccessRefused({
+          reason: "link-required",
+          linkReason: "deletion-requested",
+        }),
+      ],
+      [rpc.errorSchema, new AccountAccessRefused({ reason: "unavailable" })],
+      [InvalidCallerHeaders, new InvalidCallerHeaders()],
+    ] as const) {
+      const encoded = binary(encode(schema)(error));
+      const decoded = decode(schema)(encoded);
+      expect(errorFields(decoded)).toEqual(errorFields(error));
+      if (
+        error instanceof AccountAccessRefused &&
+        decoded instanceof AccountAccessRefused
+      ) {
+        expect(decoded.linkReason).toBe(error.linkReason);
+      }
+      const exitBytes = frame({
+        _tag: "Exit",
+        requestId,
+        exit: binary(encode(Rpc.exitSchema(rpc))(Exit.fail(error))),
+      });
+      expect(decodeFrame(exitBytes)).toEqual({
+        _tag: "Exit",
+        requestId,
+        exit: { _tag: "Failure", error: error._tag },
+      });
+    }
+  });
+});
 
 describe("Workspace RPC initial SchemaBinary contract", () => {
   test("has a baseline for every sample", () => {
@@ -6011,7 +6701,10 @@ describe("Workspace RPC initial SchemaBinary contract", () => {
         reader = readCheckoutWebhookBaseline;
       } else if (sample.tag === "Checkout.reopenPaymentPage") {
         reader = readReopenPaymentPageBaseline;
-      } else if (sample.tag === "Checkout.refreshReservationStatus") {
+      } else if (
+        sample.tag === "Checkout.refreshReservationStatus" ||
+        sample.tag === "Checkout.statusPage"
+      ) {
         reader = readCheckoutStatusBaseline;
       } else if (sample.tag === "Checkout.paymentReturnDestination") {
         reader = readPaymentReturnBaseline;

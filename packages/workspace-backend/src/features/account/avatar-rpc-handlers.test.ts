@@ -17,6 +17,7 @@ import {
 import { Effect, Layer, Option, Schema } from "effect";
 import { RpcTest } from "effect/rpc";
 import { unusedWorkspaceDatabase } from "../../db/recording-database.test-utils";
+import { ordinaryHostStatement } from "../../shared/preview-host-markers.test-utils";
 import { CallerContextLive } from "../../workspace-rpc-handlers";
 import { releasedWhile } from "../feature-flags/backend/fixed-release-switches.test-utils";
 import { makeAvatarRpcHandlers } from "./avatar-rpc-handlers";
@@ -159,6 +160,7 @@ const run = <A, E>(
               releasedWhile((key) => key === "account_avatars" && released()),
               // The release audience reads it only for a signed-in caller.
               unusedWorkspaceDatabase,
+              ordinaryHostStatement,
             ])
           ),
           CallerContextLive,

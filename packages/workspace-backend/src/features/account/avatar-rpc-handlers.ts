@@ -2,7 +2,7 @@ import { CloudinaryService } from "@deskohub/cloudinary/runtime";
 import type { CustomerAccountId } from "@deskohub/workspace-domain/features/account/customer-account";
 import { isCustomerAccountRefusal } from "@deskohub/workspace-domain/features/account/customer-account";
 import { AvatarRpcs, AvatarUnavailable } from "@deskohub/workspace-rpc";
-import { Config, Effect, Layer, Schema } from "effect";
+import { Effect, Layer, Schema } from "effect";
 import {
   answerFailure,
   logUnavailableFailure,
@@ -21,9 +21,10 @@ import type { CurrentCustomerAccount } from "./backend/current-customer-account"
 import { CustomerAccountLinkRepository } from "./backend/customer-account-link.repository";
 import { CustomerAccountSections } from "./backend/customer-account-sections";
 import type { CustomerAuthentication } from "./backend/customer-authentication.service";
+import { ContainerCustomerAvatarSettings } from "./backend/customer-avatar-assets";
 import {
   type CustomerAvatarProviderError,
-  CustomerAvatarSettings,
+  type CustomerAvatarSettings,
   CustomerAvatarStagingToken,
   CustomerAvatarUnavailableError,
   commitStagedCustomerAvatar,
@@ -31,12 +32,12 @@ import {
   destroyStaging,
   livePublicIdFor,
   requireCustomerAvatarNamespace,
-  resolveCustomerAvatarNamespace,
   signCustomerAvatarUpload,
 } from "./backend/customer-avatar-storage";
 import { requireLinkedCustomerAccount } from "./backend/linked-customer-account";
 import { rpcCurrentCustomerAccount } from "./backend/rpc-current-customer-account";
 import { requireVerifiedSession } from "./backend/verified-customer-session";
+import { customerApiHost } from "./customer-api-host";
 
 /** What the avatar handlers run against; tests provide their own. */
 export type AvatarRpcDependencies =
@@ -45,29 +46,6 @@ export type AvatarRpcDependencies =
   | CustomerAccountSections
   | CurrentCustomerAccount
   | CustomerAuthentication;
-
-/**
- * The container's avatar namespace: production writes `avatars/production`,
- * a preview writes under the commit it serves, the same commit its website
- * reads from. Any other stage, such as the sandbox, fails closed.
- */
-const CustomerAvatarSettingsFromConfig = Layer.effect(
-  CustomerAvatarSettings,
-  Effect.gen(function* () {
-    const stage = yield* Config.String("WORKSPACE_DEPLOYMENT_STAGE").pipe(
-      Config.withDefault("")
-    );
-    const revision = yield* Config.String("WORKSPACE_REVISION_SHA").pipe(
-      Config.withDefault("")
-    );
-    return {
-      namespace: resolveCustomerAvatarNamespace({
-        VERCEL_ENV: stage,
-        WORKSPACE_REVISION_SHA: revision,
-      }),
-    };
-  })
-);
 
 /**
  * The verified session, the avatar release for the caller, then the
@@ -204,17 +182,20 @@ export const makeAvatarRpcHandlers = <E extends { readonly _tag: string }, R>(
         orAvatarRefused
       ),
     })
-  );
+  ).pipe(Layer.merge(customerApiHost));
+
+const avatarAccountDependencies = Layer.mergeAll(
+  ContainerCustomerAvatarSettings,
+  rpcCurrentCustomerAccount,
+  checkoutAccountAuthentication,
+  CustomerAccountSections.Default.pipe(
+    Layer.provide(CustomerAccountLinkRepository.Default),
+    Layer.provide(checkoutAccountAuthentication)
+  )
+);
 
 export const AvatarRpcHandlers = makeAvatarRpcHandlers(
-  Layer.mergeAll(
-    WorkspaceCloudinaryFromConfig,
-    CustomerAvatarSettingsFromConfig,
-    rpcCurrentCustomerAccount,
-    checkoutAccountAuthentication,
-    CustomerAccountSections.Default.pipe(
-      Layer.provide(CustomerAccountLinkRepository.Default),
-      Layer.provide(checkoutAccountAuthentication)
-    )
+  avatarAccountDependencies.pipe(
+    Layer.provideMerge(WorkspaceCloudinaryFromConfig)
   )
 );

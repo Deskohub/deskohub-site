@@ -58,14 +58,7 @@ const applyDiscountCodeOnSite = Effect.fn("checkout.applyDiscountCodeOnSite")(
     const { transport, preview } = yield* checkoutBackend;
     if (transport !== "local") {
       return yield* applyRemoteDiscountCode(input, preview).pipe(
-        Effect.provide(
-          RememberedReferral.Cookies.pipe(
-            Layer.provideMerge(
-              Layer.mergeAll(CurrentCustomerAccount.Live, ReferralService.Live)
-            ),
-            Layer.provideMerge(ReferralReleaseGateRequest)
-          )
-        )
+        Effect.provide(ReferralReleaseGateRequest)
       );
     }
 

@@ -1,4 +1,11 @@
-import { expect, test } from "bun:test";
+import { describe, expect, test } from "bun:test";
+import {
+  previewRpcPath,
+  type WorkspaceRpcPath,
+  workspaceRpcOptions,
+} from "@deskohub/workspace-backend/application-rpc-options";
+import { OrdinaryHostHasPreviewSettings } from "@deskohub/workspace-backend/shared/workspace-host";
+import { previewSettingPrefix } from "@deskohub/workspace-cloud-run/preview-environment-proof";
 import {
   backendRevisionHeader,
   cloudRunRevisionHeader,
@@ -11,14 +18,11 @@ import { workspaceScheduleContracts } from "@deskohub/workspace-infrastructure/s
 import { ConfigProvider, Effect, Layer, Schema } from "effect";
 import { HttpRouter } from "effect/http";
 import { Rpc, RpcGroup, RpcSerialization, RpcServer } from "effect/rpc";
+import { guardedCustomerReads } from "./guarded-customer-reads.test-utils";
 import { workspaceHttpRouterOptions } from "./http-server";
 import { declaredEnv } from "./preview-environment-routes.test-utils";
+import { declaredPreviewSettings } from "./preview-service-templates.test-utils";
 import { workspaceRoutes } from "./routes";
-import {
-  previewRpcPath,
-  type WorkspaceRpcPath,
-  workspaceRpcOptions,
-} from "./rpc-options";
 
 const directUrl = "postgresql://ep-synthetic.eu.aws.neon.tech/workspace";
 const pooledUrl =
@@ -51,6 +55,16 @@ const routingEnvironment = {
   WORKSPACE_PREVIEW_WORKER_ORIGIN: `https://${workerTag}---workspace-tasks-preview-759037106024.europe-west1.run.app`,
   K_REVISION: revision,
   DATABASE_URL: pooledUrl,
+};
+
+/** An ordinary deployment: a named stage and not one preview setting. */
+const ordinaryEnvironment = {
+  ...Object.fromEntries(
+    Object.keys(routingEnvironment)
+      .filter((name) => name.startsWith(previewSettingPrefix))
+      .map((name) => [name, undefined])
+  ),
+  WORKSPACE_DEPLOYMENT_STAGE: "production",
 };
 
 const EchoRpcs = RpcGroup.make(
@@ -272,13 +286,17 @@ test.each([
   }
 );
 
-test.each([undefined, "production", "sandbox"])(
-  "stage %s keeps ordinary RPC dispatch and rejects preview RPC before reading the body",
-  async (stage) => {
-    const server = startRoutes({
-      WORKSPACE_DEPLOYMENT_STAGE: stage,
-      WORKSPACE_PREVIEW_COMMIT_SHA: undefined,
-    });
+test.each([
+  ["no stage", { WORKSPACE_DEPLOYMENT_STAGE: undefined }],
+  ["production", ordinaryEnvironment],
+  [
+    "sandbox",
+    { ...ordinaryEnvironment, WORKSPACE_DEPLOYMENT_STAGE: "sandbox" },
+  ],
+] as const)(
+  "%s keeps ordinary RPC dispatch and rejects preview RPC before reading the body",
+  async (_, environment) => {
+    const server = startRoutes(environment);
     try {
       for (const supplied of [generation, ""]) {
         const request = rpcRequest(supplied, workspaceRpcOptions.path);
@@ -311,7 +329,7 @@ test.each([
   "the %s role answers the Fio account poll queue path with %i",
   async (role, status) => {
     const server = startRoutes({
-      WORKSPACE_DEPLOYMENT_STAGE: "production",
+      ...ordinaryEnvironment,
       WORKSPACE_SERVICE_ROLE: role,
     });
     try {
@@ -330,6 +348,7 @@ test.each([
 test("development accepts only authenticated ordinary RPC requests", async () => {
   const secret = crypto.randomUUID();
   const server = startRoutes({
+    ...ordinaryEnvironment,
     WORKSPACE_DEPLOYMENT_STAGE: "development",
     WORKSPACE_LOCAL_API_SECRET: secret,
   });
@@ -483,3 +502,137 @@ for (const [role, method, contracts] of [
     }
   });
 }
+
+describe("the guarded customer reads", () => {
+  const serve = async (
+    environment: Record<string, string | undefined>,
+    path: WorkspaceRpcPath
+  ) => {
+    const reads = await guardedCustomerReads();
+    const server = HttpRouter.toWebHandler(
+      workspaceRoutes(reads.routes).pipe(
+        Layer.provide(
+          ConfigProvider.layer(
+            ConfigProvider.fromEnvRecord({
+              ...routingEnvironment,
+              ...environment,
+            })
+          )
+        )
+      ),
+      workspaceHttpRouterOptions
+    );
+    const headers: Readonly<Record<string, string>> =
+      path === previewRpcPath ? { [previewGenerationHeader]: generation } : {};
+    const host = [server.handler, path, headers] as const;
+    return { reads, host, dispose: server.dispose };
+  };
+
+  test.each(["production", "sandbox"])(
+    "answer on an ordinary %s host",
+    async (stage) => {
+      const { reads, host, dispose } = await serve(
+        { ...ordinaryEnvironment, WORKSPACE_DEPLOYMENT_STAGE: stage },
+        workspaceRpcOptions.path
+      );
+      try {
+        await reads.expectAnswered(...host);
+      } finally {
+        await dispose();
+      }
+    }
+  );
+
+  test.each([
+    ["a preview that proves only its generation", {}, previewRpcPath],
+    [
+      "a preview that lost its stage",
+      { WORKSPACE_DEPLOYMENT_STAGE: undefined },
+      workspaceRpcOptions.path,
+    ],
+    [
+      "a host that names no stage",
+      { ...ordinaryEnvironment, WORKSPACE_DEPLOYMENT_STAGE: undefined },
+      workspaceRpcOptions.path,
+    ],
+    [
+      "a host that names an unknown stage",
+      { ...ordinaryEnvironment, WORKSPACE_DEPLOYMENT_STAGE: "staging" },
+      workspaceRpcOptions.path,
+    ],
+  ] as const)(
+    "refuse %s before a session is read",
+    async (_, environment, path) => {
+      const { reads, host, dispose } = await serve(environment, path);
+      try {
+        await reads.expectRefused(...host);
+      } finally {
+        await dispose();
+      }
+    }
+  );
+});
+
+describe("an ordinary stage with a preview setting", () => {
+  const roles = ["api", "tasks-worker", "scheduler-worker", "webhooks"];
+  const value = "synthetic-secret-value";
+  /** Resolves to why the service doesn't start, or to its health answer. */
+  const start = async (environment: Record<string, string | undefined>) => {
+    const server = startRoutes({ ...ordinaryEnvironment, ...environment });
+    try {
+      return await server
+        .handler(new Request("http://localhost/healthz"))
+        .then(({ status }) => status)
+        .catch((error: unknown) => error);
+    } finally {
+      await server.dispose();
+    }
+  };
+
+  const expectRefusal = (answer: unknown, name: string) => {
+    expect(answer).toBeInstanceOf(OrdinaryHostHasPreviewSettings);
+    expect(answer).toMatchObject({
+      settings: [name],
+      message: expect.stringContaining(name),
+    });
+    expect(String(answer)).not.toContain(value);
+  };
+
+  test("the declarations name the settings this must refuse", () => {
+    expect(declaredPreviewSettings()).toEqual(
+      expect.arrayContaining([
+        "WORKSPACE_PREVIEW_APPLICATION_SETTINGS",
+        "WORKSPACE_PREVIEW_CALLBACK_ORIGIN_SHA256",
+        "WORKSPACE_PREVIEW_DATABASE_VERSION",
+        "WORKSPACE_PREVIEW_RUNTIME_BINDING",
+        "WORKSPACE_PREVIEW_SIGNING_VERSION",
+      ])
+    );
+  });
+
+  test.each(["production", "development", "sandbox"])(
+    "never starts on %s, whichever setting it is",
+    async (stage) => {
+      const host = {
+        WORKSPACE_DEPLOYMENT_STAGE: stage,
+        WORKSPACE_LOCAL_API_SECRET: crypto.randomUUID(),
+      };
+      expect(await start(host)).toBe(200);
+      for (const name of [
+        ...declaredPreviewSettings(),
+        "WORKSPACE_PREVIEW_INVENTED_LATER",
+      ]) {
+        expectRefusal(await start({ ...host, [name]: value }), name);
+      }
+    }
+  );
+
+  test.each(roles)("never starts as %s", async (role) => {
+    expect(await start({ WORKSPACE_SERVICE_ROLE: role })).toBe(200);
+    const name = "WORKSPACE_PREVIEW_INVENTED_LATER";
+    expectRefusal(
+      await start({ WORKSPACE_SERVICE_ROLE: role, [name]: value }),
+      name
+    );
+  });
+});

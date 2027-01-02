@@ -2,7 +2,10 @@ import { CurrentCustomerAccount as Capability } from "@deskohub/workspace-backen
 import { Layer } from "effect";
 import { CustomerAuthentication } from "./customer-authentication.service";
 
-export { requireVerifiedIdentity } from "@deskohub/workspace-backend/features/account/backend/current-customer-account";
+export {
+  isStatusViewerSignedOut,
+  requireVerifiedIdentity,
+} from "@deskohub/workspace-backend/features/account/backend/current-customer-account";
 
 export class CurrentCustomerAccount extends Capability {
   /** The standing reading the browser session. */

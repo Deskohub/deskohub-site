@@ -14,9 +14,11 @@ import {
   runtimeFor,
   runtimeSettingsFor,
 } from "../../shared/preview-runtime.test-utils";
+import { StandaloneBackendHost } from "../../standalone-backend-host";
 import { ContainerAuthGateway } from "../account/auth/container-auth";
 import { CustomerAgentTokenAuthority } from "../account/backend/auth/customer-agent-authorization.service";
 import { CustomerAgentClientDirectory } from "../account/backend/auth/customer-agent-client-directory.service";
+import type { CustomerContainerServices } from "../customer-api/customer-container-services";
 import { ReviewAccounts } from "../review-accounts/backend/review-accounts.repository";
 import { rejectEventStreams } from "./agent-tool-mcp-handler";
 import { AgentToolViewDocuments } from "./agent-tool-view";
@@ -26,9 +28,7 @@ import { AgentToolsGateway } from "./agent-tools-gateway";
 /** What the container's process provides; providers build per request. */
 type Allowed =
   | ContainerAuthGateway
-  | WorkspaceDatabase
-  | WorkspaceDatabaseAdvisoryLock
-  | ReviewAccounts
+  | CustomerContainerServices
   | AgentToolViewDocuments;
 
 const onlyAllowed: [Layer.Services<typeof AgentToolsGatewayContainer>] extends [
@@ -102,6 +102,7 @@ const syntheticGateway = () => {
             ),
             Layer.mock(WorkspaceDatabaseAdvisoryLock, {}),
             Layer.mock(ReviewAccounts, {}),
+            StandaloneBackendHost,
             Layer.succeed(AgentToolViewDocuments, new Map()),
             Layer.succeed(ContainerAuthGateway, {
               publicOrigin: "https://workspace.example.test",

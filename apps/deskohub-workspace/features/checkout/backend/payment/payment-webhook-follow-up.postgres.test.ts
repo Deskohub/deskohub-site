@@ -1,3 +1,4 @@
+import { StandaloneHostFeatureFlagSources } from "@deskohub/workspace-backend/features/feature-flags/backend/standalone-feature-flag-sources";
 import "@/shared/testing/workspace-test-env";
 
 import { afterAll, beforeEach, describe, expect, test } from "bun:test";
@@ -153,6 +154,7 @@ describe.skipIf(!testDatabase)("Payment notification follow-up", () => {
         processMockPaymentWebhookRpc({
           notification: { eventId: id, paymentId, token },
         }).pipe(
+          Effect.provide(StandaloneHostFeatureFlagSources),
           Effect.provide(
             Layer.mergeAll(
               testDatabase.layer,

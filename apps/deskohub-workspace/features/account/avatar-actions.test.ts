@@ -2,18 +2,34 @@ import { testEmailAddress } from "@deskohub/test-email";
 import { CustomerAuthentication as CustomerAuthenticationCapability } from "@deskohub/workspace-backend/features/account/backend/customer-authentication.service";
 import "@/shared/testing/workspace-test-env";
 
-import { afterEach, beforeEach, describe, expect, mock, test } from "bun:test";
+import {
+  afterAll,
+  afterEach,
+  beforeEach,
+  describe,
+  expect,
+  mock,
+  test,
+} from "bun:test";
 import { PostHogFeatureFlagEvaluationError } from "@deskohub/analytics-posthog/feature-flags/node";
 import { CloudinaryConfigError } from "@deskohub/cloudinary";
 import { CurrentCustomerAccount } from "@deskohub/workspace-backend/features/account/backend/current-customer-account";
 import { CustomerAvatarService as CustomerAvatarCapability } from "@deskohub/workspace-backend/features/account/backend/customer-avatar.service";
+import { previewServiceOrigin } from "@deskohub/workspace-cloud-run/preview-generation";
 import {
   AvatarUnavailable,
   CallerUnauthenticated,
 } from "@deskohub/workspace-rpc";
-import { Context, Effect, Layer } from "effect";
+import { ConfigProvider, Context, Effect, Layer } from "effect";
 import { WorkspaceFeatureFlagServiceMock } from "@/features/feature-flags/backend/workspace-feature-flag.service.mock";
 import { m } from "@/features/i18n";
+import { originOf } from "@/shared/rpc/preview-cache-receiver.test-utils";
+import { openScopedSession } from "@/shared/rpc/preview-frontend-request.test-utils";
+import { runWithPreviewFrontendRequest } from "@/shared/rpc/preview-frontend-request-scope.server";
+import {
+  frontendWorld,
+  own,
+} from "@/shared/rpc/preview-frontend-session.test-utils";
 import { mockWorkspaceActionRequest } from "@/shared/testing/workspace-action-request.test-utils";
 import { AccountAvatarReleaseGate } from "./backend/account-release-gates";
 import {
@@ -28,7 +44,26 @@ import {
 const revalidatePath = mock(
   (_path: string, _type?: "layout" | "page") => undefined
 );
-const nextCache = await import("next/cache");
+const nextCache = { ...(await import("next/cache")) };
+const originalNextHeaders = { ...(await import("next/headers")) };
+const originalNextServer = { ...(await import("next/server")) };
+const originalBotId = { ...(await import("botid/server")) };
+const originalBotRuntime = {
+  ...(await import("@/shared/backend/bot-protection/bot-protection.runtime")),
+};
+const originalAuthModule = {
+  ...(await import(
+    "@/features/account/backend/customer-authentication.service"
+  )),
+};
+const originalAccountModule = {
+  ...(await import("@/features/account/backend/current-customer-account")),
+};
+const originalAvatarServiceModule = {
+  ...(await import("@/features/account/backend/customer-avatar.service")),
+};
+const originalAvatarGateLive = AccountAvatarReleaseGate.Live;
+
 mock.module("next/cache", () => ({
   ...nextCache,
   revalidatePath,
@@ -36,10 +71,12 @@ mock.module("next/cache", () => ({
   updateTag: () => undefined,
 }));
 
-await mockWorkspaceActionRequest();
+const actionRequest = await mockWorkspaceActionRequest();
 
 // The backend as the RPC transport reaches it; only rpc mode calls it.
-const rpcModule = await import("@/shared/rpc/workspace-rpc-client.server");
+const rpcModule = {
+  ...(await import("@/shared/rpc/workspace-rpc-client.server")),
+};
 type AvatarClient = Pick<
   Effect.Success<
     ReturnType<typeof import("@deskohub/workspace-rpc").makeWorkspaceRpcClient>
@@ -81,17 +118,32 @@ const avatarClient: AvatarClient = {
       invalidated: [],
     } as const),
 };
-// The transport each test selects, as WORKSPACE_AVATAR_TRANSPORT would.
-let avatarTransport: "local" | "rpc" = "local";
-const backendModule = await import(
-  "@/shared/rpc/workspace-backend-preview.server"
-);
+// When undefined, falls through to the real `avatarBackend` resolution.
+let avatarBackendOverride:
+  | Effect.Effect<
+      Effect.Success<
+        typeof import("@/shared/rpc/workspace-backend-preview.server").avatarBackend
+      >,
+      unknown
+    >
+  | undefined;
+let backendConfigLayer: Layer.Layer<never> | undefined;
+const withBackendConfig = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
+  Effect.suspend(() =>
+    backendConfigLayer === undefined
+      ? effect
+      : effect.pipe(Effect.provide(backendConfigLayer))
+  );
+const backendModule = {
+  ...(await import("@/shared/rpc/workspace-backend-preview.server")),
+};
 mock.module("@/shared/rpc/workspace-backend-preview.server", () => ({
   ...backendModule,
-  avatarBackend: Effect.sync(() => ({
-    transport: avatarTransport,
-    preview: undefined,
-  })),
+  accountBackend: withBackendConfig(backendModule.accountBackend),
+  avatarBackend: Effect.suspend(
+    () =>
+      avatarBackendOverride ?? withBackendConfig(backendModule.avatarBackend)
+  ),
 }));
 mock.module("@/shared/rpc/workspace-rpc-client.server", () => ({
   ...rpcModule,
@@ -106,14 +158,27 @@ mock.module("@/shared/rpc/workspace-rpc-client.server", () => ({
 let avatarFlag: Effect.Effect<boolean, PostHogFeatureFlagEvaluationError> =
   Effect.succeed(true);
 const readAvatarFlag = mock(() => avatarFlag);
-Object.assign(AccountAvatarReleaseGate, {
-  Live: AccountAvatarReleaseGate.Default.pipe(
-    Layer.provide(
-      WorkspaceFeatureFlagServiceMock({
-        isEnabled: () => Effect.suspend(readAvatarFlag),
-      })
-    )
-  ),
+let avatarGateLayerReads = 0;
+let avatarGateLayerBuilds = 0;
+const defaultAvatarGateLive = Layer.unwrap(
+  Effect.sync(() => {
+    avatarGateLayerBuilds += 1;
+    return AccountAvatarReleaseGate.Default.pipe(
+      Layer.provide(
+        WorkspaceFeatureFlagServiceMock({
+          isEnabled: () => Effect.suspend(readAvatarFlag),
+        })
+      )
+    );
+  })
+);
+let avatarGateLive = defaultAvatarGateLive;
+void Object.defineProperty(AccountAvatarReleaseGate, "Live", {
+  configurable: true,
+  get: () => {
+    avatarGateLayerReads += 1;
+    return avatarGateLive;
+  },
 });
 
 let currentUser: Effect.Effect<
@@ -124,7 +189,10 @@ let currentUser: Effect.Effect<
   } | null,
   unknown
 >;
-const Authentication = Context.Service<
+let authLayerReads = 0;
+let authLayerBuilds = 0;
+let sessionReads = 0;
+class Authentication extends Context.Service<
   Authentication,
   {
     readonly currentUser: Effect.Effect<
@@ -136,16 +204,26 @@ const Authentication = Context.Service<
       unknown
     >;
   }
->()(CustomerAuthenticationCapability.key);
-Object.assign(Authentication, {
-  Default: Layer.effect(
-    Authentication,
-    Effect.succeed({
+>()(CustomerAuthenticationCapability.key) {}
+const defaultAuthLayer = Layer.effect(
+  Authentication,
+  Effect.sync(() => {
+    authLayerBuilds += 1;
+    return {
       get currentUser() {
+        sessionReads += 1;
         return currentUser;
       },
-    })
-  ),
+    };
+  })
+);
+let authLayer: Layer.Layer<Authentication> = defaultAuthLayer;
+void Object.defineProperty(Authentication, "Default", {
+  configurable: true,
+  get: () => {
+    authLayerReads += 1;
+    return authLayer;
+  },
 });
 mock.module(
   "@/features/account/backend/customer-authentication.service",
@@ -165,21 +243,32 @@ type Standing =
 
 let resolve: Effect.Effect<Standing>;
 let resolverCalls = 0;
+let standingLayerReads = 0;
+let standingLayerBuilds = 0;
 const Standing = Context.Service<
   Standing,
   { readonly resolve: typeof resolve }
 >()(CurrentCustomerAccount.key);
-Object.assign(Standing, {
-  // The standing over the authentication the action provides.
-  ForProvidedAuthentication: Layer.effect(
-    Standing,
-    Effect.map(Authentication, () => ({
+const defaultStandingLayer = Layer.effect(
+  Standing,
+  Effect.map(Authentication, () => {
+    standingLayerBuilds += 1;
+    return {
       get resolve() {
         resolverCalls += 1;
         return resolve;
       },
-    }))
-  ),
+    };
+  })
+);
+let standingLayer: Layer.Layer<Standing, never, Authentication> =
+  defaultStandingLayer;
+void Object.defineProperty(Standing, "ForProvidedAuthentication", {
+  configurable: true,
+  get: () => {
+    standingLayerReads += 1;
+    return standingLayer;
+  },
 });
 mock.module("@/features/account/backend/current-customer-account", () => ({
   CurrentCustomerAccount: Standing,
@@ -205,6 +294,8 @@ type UploadOutcome =
 let uploadCalls: AvatarUploadInput[] = [];
 let uploadAccountIds: string[] = [];
 let removeCalls: string[] = [];
+let avatarServiceLayerReads = 0;
+let avatarServiceLayerBuilds = 0;
 let uploadOutcome: UploadOutcome = {
   status: "uploaded",
   avatar: {
@@ -219,29 +310,35 @@ class Avatar extends Context.Service<Avatar, AvatarOperations>()(
   CustomerAvatarCapability.key
 ) {}
 
-const AvatarLayer = Layer.succeed(Avatar, {
-  upload: (accountId, input) =>
-    Effect.gen(function* () {
-      uploadCalls.push(input);
-      uploadAccountIds.push(accountId);
-      if (uploadOutcome.status === "uploaded") {
-        return uploadOutcome.avatar;
-      }
-      if (uploadOutcome.status === "rejected") {
-        return yield* new CustomerAvatarRejectedError({
-          reason: uploadOutcome.reason,
-        });
-      }
-      return yield* new CustomerAvatarProviderError({});
-    }),
-  remove: (accountId) =>
-    Effect.suspend(() => {
-      removeCalls.push(accountId);
-      return removeOutcome.status === "removed"
-        ? Effect.succeed(undefined)
-        : Effect.fail(new CustomerAvatarProviderError({}));
-    }),
-});
+const AvatarLayer = Layer.effect(
+  Avatar,
+  Effect.sync(() => {
+    avatarServiceLayerBuilds += 1;
+    return {
+      upload: (accountId, input) =>
+        Effect.gen(function* () {
+          uploadCalls.push(input);
+          uploadAccountIds.push(accountId);
+          if (uploadOutcome.status === "uploaded") {
+            return uploadOutcome.avatar;
+          }
+          if (uploadOutcome.status === "rejected") {
+            return yield* new CustomerAvatarRejectedError({
+              reason: uploadOutcome.reason,
+            });
+          }
+          return yield* new CustomerAvatarProviderError({});
+        }),
+      remove: (accountId) =>
+        Effect.suspend(() => {
+          removeCalls.push(accountId);
+          return removeOutcome.status === "removed"
+            ? Effect.succeed(undefined)
+            : Effect.fail(new CustomerAvatarProviderError({}));
+        }),
+    };
+  })
+);
 
 mock.module("@/features/account/backend/customer-avatar.service", () => ({
   CustomerAvatarService: Avatar,
@@ -249,7 +346,49 @@ mock.module("@/features/account/backend/customer-avatar.service", () => ({
 }));
 
 let avatarLive: Layer.Layer<Avatar, CloudinaryConfigError> = AvatarLayer;
-Object.defineProperty(Avatar, "Live", { get: () => avatarLive });
+void Object.defineProperty(Avatar, "Live", {
+  configurable: true,
+  get: () => {
+    avatarServiceLayerReads += 1;
+    return avatarLive;
+  },
+});
+
+afterAll(() => {
+  avatarBackendOverride = undefined;
+  backendConfigLayer = undefined;
+  void Object.defineProperty(AccountAvatarReleaseGate, "Live", {
+    configurable: true,
+    writable: true,
+    enumerable: true,
+    value: originalAvatarGateLive,
+  });
+  mock.module(
+    "@/shared/rpc/workspace-backend-preview.server",
+    () => backendModule
+  );
+  mock.module("@/shared/rpc/workspace-rpc-client.server", () => rpcModule);
+  mock.module(
+    "@/features/account/backend/customer-authentication.service",
+    () => originalAuthModule
+  );
+  mock.module(
+    "@/features/account/backend/current-customer-account",
+    () => originalAccountModule
+  );
+  mock.module(
+    "@/features/account/backend/customer-avatar.service",
+    () => originalAvatarServiceModule
+  );
+  mock.module("next/cache", () => nextCache);
+  mock.module("next/headers", () => originalNextHeaders);
+  mock.module("next/server", () => originalNextServer);
+  mock.module("botid/server", () => originalBotId);
+  mock.module(
+    "@/shared/backend/bot-protection/bot-protection.runtime",
+    () => originalBotRuntime
+  );
+});
 
 /** A media service whose construction fails, as with invalid configuration. */
 const UnconfiguredAvatarLayer = Layer.effect(
@@ -274,11 +413,136 @@ const uploadForm = () => {
   return form;
 };
 
+const uploadFormWithTrackedFile = () => {
+  const form = uploadForm();
+  const file = form.get("file");
+  if (!(file instanceof File)) throw new Error("Missing test upload file");
+  const arrayBuffer = mock(() => Promise.resolve(pngBytes().buffer));
+  void Object.defineProperty(file, "arrayBuffer", {
+    configurable: true,
+    value: arrayBuffer,
+  });
+  return { form, arrayBuffer };
+};
+
+const resetProviderCounters = () => {
+  avatarGateLayerReads = 0;
+  avatarGateLayerBuilds = 0;
+  authLayerReads = 0;
+  authLayerBuilds = 0;
+  sessionReads = 0;
+  standingLayerReads = 0;
+  standingLayerBuilds = 0;
+  resolverCalls = 0;
+  avatarServiceLayerReads = 0;
+  avatarServiceLayerBuilds = 0;
+};
+
+const expectNoLocalAvatarAdmissionOrFileWork = (
+  arrayBuffer: ReturnType<typeof mock>
+) => {
+  expect(standingLayerReads).toBe(0);
+  expect(standingLayerBuilds).toBe(0);
+  expect(resolverCalls).toBe(0);
+  expect(avatarGateLayerReads).toBe(0);
+  expect(avatarGateLayerBuilds).toBe(0);
+  expect(readAvatarFlag).not.toHaveBeenCalled();
+  expect(avatarServiceLayerReads).toBe(0);
+  expect(avatarServiceLayerBuilds).toBe(0);
+  expect(arrayBuffer).not.toHaveBeenCalled();
+  expect(uploadCalls).toHaveLength(0);
+  expect(remoteCalls).toEqual([]);
+  expect(revalidatePath).not.toHaveBeenCalled();
+};
+
+const expectNoLocalProviderOrFileWork = (
+  arrayBuffer: ReturnType<typeof mock>
+) => {
+  expect(authLayerReads).toBe(0);
+  expect(authLayerBuilds).toBe(0);
+  expect(sessionReads).toBe(0);
+  expectNoLocalAvatarAdmissionOrFileWork(arrayBuffer);
+};
+
+const disposables: (() => Promise<void>)[] = [];
+
+const openInstalledPreview = async () => {
+  const world = frontendWorld(own);
+  const fixture = await openScopedSession(world);
+  disposables.push(async () => {
+    await fixture.close();
+    await world.dispose();
+  });
+  return {
+    origin: originOf(own),
+    session: fixture.session,
+    close: fixture.close,
+  };
+};
+
+const runInInstalledPreview = async <A>(
+  preview: Awaited<ReturnType<typeof openInstalledPreview>>,
+  run: () => Promise<A>
+): Promise<A> => {
+  const pending = runWithPreviewFrontendRequest(
+    preview.session,
+    new Request(`${preview.origin}/en-US/account`),
+    run
+  );
+  if (pending === undefined) {
+    throw new Error("Expected installed preview request scope to open");
+  }
+  return await pending;
+};
+
+const runInStalePreviewContinuation = async <A>(
+  preview: Awaited<ReturnType<typeof openInstalledPreview>>,
+  run: () => Promise<A>
+): Promise<A> => {
+  const trigger = Promise.withResolvers<void>();
+  let continuation: Promise<A> | undefined;
+  await runInInstalledPreview(preview, async () => {
+    continuation = trigger.promise.then(() => run());
+  });
+  trigger.resolve();
+  if (continuation === undefined) {
+    throw new Error("Expected stale preview continuation to be scheduled");
+  }
+  return await continuation;
+};
+
+const withBackendEnv = async <A>(
+  env: Readonly<Record<string, string | undefined>>,
+  run: () => Promise<A>
+): Promise<A> => {
+  const previous = backendConfigLayer;
+  backendConfigLayer = ConfigProvider.layer(
+    ConfigProvider.fromEnvRecord(
+      Object.fromEntries(
+        Object.entries(env).filter(
+          (entry): entry is [string, string] => entry[1] !== undefined
+        )
+      )
+    )
+  );
+  try {
+    return await run();
+  } finally {
+    backendConfigLayer = previous;
+  }
+};
+
 describe("customer avatar actions", () => {
   beforeEach(() => {
+    actionRequest.reset();
+    avatarBackendOverride = Effect.succeed({
+      transport: "local",
+      preview: undefined,
+    });
     uploadCalls = [];
     uploadAccountIds = [];
     removeCalls = [];
+    remoteCalls.length = 0;
     uploadOutcome = {
       status: "uploaded",
       avatar: {
@@ -289,14 +553,23 @@ describe("customer avatar actions", () => {
     removeOutcome = { status: "removed" };
     revalidatePath.mockClear();
     readAvatarFlag.mockClear();
+    avatarGateLive = defaultAvatarGateLive;
+    authLayer = defaultAuthLayer;
+    standingLayer = defaultStandingLayer;
     avatarLive = AvatarLayer;
     avatarFlag = Effect.succeed(true);
     currentUser = Effect.succeed(activeSession);
-    resolverCalls = 0;
+    resetProviderCounters();
     resolve = Effect.succeed({
       kind: "linked",
       account: { accountId: "@test/account-id", dotyposCustomerId: "60111" },
     });
+  });
+
+  afterEach(async () => {
+    avatarBackendOverride = undefined;
+    backendConfigLayer = undefined;
+    await Promise.all(disposables.splice(0).map((dispose) => dispose()));
   });
 
   const importActions = () => import("./avatar-actions");
@@ -321,6 +594,30 @@ describe("customer avatar actions", () => {
     expect(uploadCalls).toHaveLength(1);
     expect(uploadAccountIds).toEqual(["@test/account-id"]);
     expect(uploadCalls[0]?.bytes.byteLength).toBe(pngBytes().byteLength);
+    expect(revalidatePath).toHaveBeenCalledWith("/en-US/account", "layout");
+  });
+
+  test("allows ordinary local upload through the real local avatarBackend", async () => {
+    avatarBackendOverride = undefined;
+    const { uploadCustomerAvatar } = await importActions();
+
+    const result = await withBackendEnv(
+      {
+        WORKSPACE_AVATAR_TRANSPORT: "local",
+      },
+      () => uploadCustomerAvatar(uploadForm())
+    );
+
+    expect(result).toEqual({
+      data: {
+        status: "uploaded",
+        avatar: {
+          url: "https://res.cloudinary.test/upload/v99/avatars/x",
+          version: 99,
+        },
+      },
+    });
+    expect(uploadCalls).toHaveLength(1);
     expect(revalidatePath).toHaveBeenCalledWith("/en-US/account", "layout");
   });
 
@@ -352,7 +649,7 @@ describe("customer avatar actions", () => {
       await importActions();
 
     const uploadResult = await uploadCustomerAvatar(uploadForm());
-    const removeResult = await removeCustomerAvatar();
+    const removeResult = await removeCustomerAvatar(undefined);
 
     expect(uploadResult.serverError).toBe(
       "Your session has expired. Please sign in again."
@@ -371,7 +668,7 @@ describe("customer avatar actions", () => {
       await importActions();
 
     const uploadResult = await uploadCustomerAvatar(uploadForm());
-    const removeResult = await removeCustomerAvatar();
+    const removeResult = await removeCustomerAvatar(undefined);
 
     expect(uploadResult.serverError).toBe(
       m.accountDeletionPendingError({}, { locale: "en-US" })
@@ -386,19 +683,12 @@ describe("customer avatar actions", () => {
 
   test("rejects direct upload and removal before resolution or media work when avatars are disabled", async () => {
     avatarFlag = Effect.succeed(false);
-    const form = uploadForm();
-    const file = form.get("file");
-    if (!(file instanceof File)) throw new Error("Missing test upload file");
-    const arrayBuffer = mock(() => Promise.resolve(new ArrayBuffer(0)));
-    Object.defineProperty(file, "arrayBuffer", {
-      configurable: true,
-      value: arrayBuffer,
-    });
+    const { form, arrayBuffer } = uploadFormWithTrackedFile();
     const { uploadCustomerAvatar, removeCustomerAvatar } =
       await importActions();
 
     const uploadResult = await uploadCustomerAvatar(form);
-    const removeResult = await removeCustomerAvatar();
+    const removeResult = await removeCustomerAvatar(undefined);
 
     const unavailableMessage = m.accountUnavailableDescription(
       {},
@@ -421,19 +711,12 @@ describe("customer avatar actions", () => {
         cause: new Error("flag unavailable"),
       })
     );
-    const form = uploadForm();
-    const file = form.get("file");
-    if (!(file instanceof File)) throw new Error("Missing test upload file");
-    const arrayBuffer = mock(() => Promise.resolve(new ArrayBuffer(0)));
-    Object.defineProperty(file, "arrayBuffer", {
-      configurable: true,
-      value: arrayBuffer,
-    });
+    const { form, arrayBuffer } = uploadFormWithTrackedFile();
     const { uploadCustomerAvatar, removeCustomerAvatar } =
       await importActions();
 
     const uploadResult = await uploadCustomerAvatar(form);
-    const removeResult = await removeCustomerAvatar();
+    const removeResult = await removeCustomerAvatar(undefined);
 
     const unavailableMessage = m.accountUnavailableDescription(
       {},
@@ -453,7 +736,7 @@ describe("customer avatar actions", () => {
       await importActions();
 
     const uploadResult = await uploadCustomerAvatar(uploadForm());
-    const removeResult = await removeCustomerAvatar();
+    const removeResult = await removeCustomerAvatar(undefined);
 
     const unavailableMessage = m.accountUnavailableDescription(
       {},
@@ -471,7 +754,7 @@ describe("customer avatar actions", () => {
       await importActions();
 
     const uploadResult = await uploadCustomerAvatar(uploadForm());
-    const removeResult = await removeCustomerAvatar();
+    const removeResult = await removeCustomerAvatar(undefined);
 
     const sessionExpiredMessage = m.accountSessionExpired(
       {},
@@ -484,7 +767,7 @@ describe("customer avatar actions", () => {
   test("removes the avatar and revalidates the account path", async () => {
     const { removeCustomerAvatar } = await importActions();
 
-    const result = await removeCustomerAvatar();
+    const result = await removeCustomerAvatar(undefined);
 
     expect(result).toEqual({ data: { status: "removed" } });
     expect(removeCalls).toEqual(["@test/account-id"]);
@@ -495,7 +778,7 @@ describe("customer avatar actions", () => {
     removeOutcome = { status: "retryable" };
     const { removeCustomerAvatar } = await importActions();
 
-    const result = await removeCustomerAvatar();
+    const result = await removeCustomerAvatar(undefined);
 
     expect(result).toEqual({ data: { status: "retryable" } });
     expect(revalidatePath).not.toHaveBeenCalled();
@@ -504,17 +787,29 @@ describe("customer avatar actions", () => {
 
 describe("customer avatar actions over RPC", () => {
   beforeEach(() => {
-    avatarTransport = "rpc";
+    actionRequest.reset();
+    avatarBackendOverride = Effect.succeed({
+      transport: "rpc",
+      preview: undefined,
+    });
     remoteFailure = undefined;
     remoteCalls.length = 0;
+    uploadCalls = [];
     removeCalls = [];
     revalidatePath.mockClear();
+    readAvatarFlag.mockClear();
+    avatarGateLive = defaultAvatarGateLive;
+    authLayer = defaultAuthLayer;
+    standingLayer = defaultStandingLayer;
     avatarFlag = Effect.succeed(true);
     avatarLive = AvatarLayer;
     currentUser = Effect.succeed(activeSession);
+    resetProviderCounters();
   });
-  afterEach(() => {
-    avatarTransport = "local";
+  afterEach(async () => {
+    avatarBackendOverride = undefined;
+    backendConfigLayer = undefined;
+    await Promise.all(disposables.splice(0).map((dispose) => dispose()));
   });
 
   const importActions = () => import("./avatar-actions");
@@ -522,7 +817,7 @@ describe("customer avatar actions over RPC", () => {
   test("issues signed upload parameters from the backend", async () => {
     const { prepareCustomerAvatarUpload } = await importActions();
 
-    const result = await prepareCustomerAvatarUpload();
+    const result = await prepareCustomerAvatarUpload(undefined);
 
     expect(result).toEqual({ data: ticket });
     expect(remoteCalls).toEqual([["prepare"]]);
@@ -544,13 +839,28 @@ describe("customer avatar actions over RPC", () => {
     expect(revalidatePath).toHaveBeenCalledWith("/en-US/account", "layout");
   });
 
-  test("removes through the backend, never the local media service", async () => {
+  test("removes through the backend, never the local media service or local admission providers", async () => {
     const { removeCustomerAvatar } = await importActions();
 
-    const result = await removeCustomerAvatar();
+    const result = await withBackendEnv(
+      {
+        VERCEL_ENV: "production",
+        WORKSPACE_DEPLOYMENT_STAGE: "production",
+        WORKSPACE_ACCOUNT_TRANSPORT: "rpc",
+      },
+      () => removeCustomerAvatar(undefined)
+    );
 
     expect(result).toEqual({ data: { status: "removed" } });
     expect(removeCalls).toEqual([]);
+    expect(authLayerReads).toBe(0);
+    expect(authLayerBuilds).toBe(0);
+    expect(standingLayerReads).toBe(0);
+    expect(standingLayerBuilds).toBe(0);
+    expect(avatarGateLayerReads).toBe(0);
+    expect(avatarGateLayerBuilds).toBe(0);
+    expect(avatarServiceLayerReads).toBe(0);
+    expect(avatarServiceLayerBuilds).toBe(0);
     expect(remoteCalls).toEqual([["remove"]]);
     expect(revalidatePath).toHaveBeenCalledWith("/en-US/account", "layout");
   });
@@ -559,7 +869,7 @@ describe("customer avatar actions over RPC", () => {
     avatarFlag = Effect.succeed(false);
     const { removeCustomerAvatar } = await importActions();
 
-    await removeCustomerAvatar();
+    await removeCustomerAvatar(undefined);
 
     expect(remoteCalls).toEqual([["remove"]]);
   });
@@ -583,14 +893,196 @@ describe("customer avatar actions over RPC", () => {
   );
 
   test("refuses direct upload parameters in local mode", async () => {
-    avatarTransport = "local";
+    avatarBackendOverride = Effect.succeed({
+      transport: "local",
+      preview: undefined,
+    });
     const { prepareCustomerAvatarUpload, commitCustomerAvatarUpload } =
       await importActions();
 
-    expect((await prepareCustomerAvatarUpload()).serverError).toBeString();
+    expect(
+      (await prepareCustomerAvatarUpload(undefined)).serverError
+    ).toBeString();
     expect(
       (await commitCustomerAvatarUpload({ token: ticket.token })).serverError
     ).toBeString();
     expect(remoteCalls).toEqual([]);
   });
+
+  test("refuses raw uploadCustomerAvatar over RPC in the action locale before building local providers or reading the file", async () => {
+    authLayer = Layer.unwrap(
+      Effect.die(new Error("Synthetic broken auth layer"))
+    );
+    standingLayer = Layer.unwrap(
+      Effect.die(new Error("Synthetic broken account layer"))
+    );
+    avatarGateLive = Layer.unwrap(
+      Effect.die(new Error("Synthetic broken gate layer"))
+    );
+    avatarLive = UnconfiguredAvatarLayer;
+
+    const { uploadCustomerAvatar } = await importActions();
+    const rpcEnv = {
+      VERCEL_ENV: "production",
+      WORKSPACE_DEPLOYMENT_STAGE: "production",
+      WORKSPACE_ACCOUNT_TRANSPORT: "rpc",
+    };
+
+    const enUpload = uploadFormWithTrackedFile();
+    expect(
+      await withBackendEnv(rpcEnv, () => uploadCustomerAvatar(enUpload.form))
+    ).toEqual({
+      serverError: m.accountUnavailableDescription({}, { locale: "en-US" }),
+    });
+    expectNoLocalProviderOrFileWork(enUpload.arrayBuffer);
+
+    actionRequest.setReferer("https://deskohub.test/cs-CZ/account");
+    const csUpload = uploadFormWithTrackedFile();
+    expect(
+      await withBackendEnv(rpcEnv, () => uploadCustomerAvatar(csUpload.form))
+    ).toEqual({
+      serverError: m.accountUnavailableDescription({}, { locale: "cs-CZ" }),
+    });
+    expectNoLocalProviderOrFileWork(csUpload.arrayBuffer);
+  });
+
+  test("refuses raw uploadCustomerAvatar in active, closed, and invalidated registered preview scopes before building local providers or reading the file", async () => {
+    avatarBackendOverride = undefined;
+    authLayer = Layer.unwrap(
+      Effect.die(new Error("Synthetic broken auth layer"))
+    );
+    standingLayer = Layer.unwrap(
+      Effect.die(new Error("Synthetic broken account layer"))
+    );
+    avatarGateLive = Layer.unwrap(
+      Effect.die(new Error("Synthetic broken gate layer"))
+    );
+    avatarLive = UnconfiguredAvatarLayer;
+
+    const preview = await openInstalledPreview();
+    const { uploadCustomerAvatar } = await importActions();
+
+    const activeUpload = uploadFormWithTrackedFile();
+    expect(
+      await runInInstalledPreview(preview, () =>
+        uploadCustomerAvatar(activeUpload.form)
+      )
+    ).toEqual({
+      serverError: m.accountUnavailableDescription({}, { locale: "en-US" }),
+    });
+    expectNoLocalProviderOrFileWork(activeUpload.arrayBuffer);
+
+    actionRequest.setReferer("https://deskohub.test/cs-CZ/account");
+    const staleUpload = uploadFormWithTrackedFile();
+    expect(
+      await runInStalePreviewContinuation(preview, () =>
+        uploadCustomerAvatar(staleUpload.form)
+      )
+    ).toEqual({
+      serverError: m.accountUnavailableDescription({}, { locale: "cs-CZ" }),
+    });
+    expectNoLocalProviderOrFileWork(staleUpload.arrayBuffer);
+
+    actionRequest.setReferer("https://deskohub.test/en-US/account");
+    const invalidatedUpload = uploadFormWithTrackedFile();
+    expect(
+      await runInInstalledPreview(preview, async () => {
+        await preview.close();
+        return await uploadCustomerAvatar(invalidatedUpload.form);
+      })
+    ).toEqual({
+      serverError: m.accountUnavailableDescription({}, { locale: "en-US" }),
+    });
+    expectNoLocalProviderOrFileWork(invalidatedUpload.arrayBuffer);
+  });
+
+  test.each([
+    {
+      label: "disabled transport value",
+      accountLocal: true,
+      env: {
+        VERCEL_ENV: "production",
+        WORKSPACE_DEPLOYMENT_STAGE: "production",
+        WORKSPACE_API_ORIGIN: undefined,
+        WORKSPACE_AVATAR_TRANSPORT: "disabled",
+      },
+    },
+    {
+      label: "malformed transport value",
+      accountLocal: true,
+      env: {
+        VERCEL_ENV: "production",
+        WORKSPACE_DEPLOYMENT_STAGE: "production",
+        WORKSPACE_API_ORIGIN: undefined,
+        WORKSPACE_AVATAR_TRANSPORT: "not-a-transport",
+      },
+    },
+    {
+      label: "unverified preview RPC transport without preview API origin",
+      accountLocal: true,
+      env: {
+        VERCEL_ENV: "preview",
+        WORKSPACE_DEPLOYMENT_STAGE: "preview",
+        WORKSPACE_API_ORIGIN: undefined,
+        WORKSPACE_AVATAR_TRANSPORT: "rpc",
+      },
+    },
+    {
+      label: "unverified preview API origin",
+      accountLocal: false,
+      env: {
+        VERCEL_ENV: "preview",
+        WORKSPACE_DEPLOYMENT_STAGE: "preview",
+        WORKSPACE_API_ORIGIN: "https://unverified.example.test",
+        WORKSPACE_AVATAR_TRANSPORT: "local",
+      },
+    },
+    {
+      label: "preview API origin with incomplete preview binding",
+      accountLocal: false,
+      env: {
+        VERCEL_ENV: "preview",
+        WORKSPACE_DEPLOYMENT_STAGE: "preview",
+        WORKSPACE_RUNTIME_HOST: "vercel",
+        WORKSPACE_API_ORIGIN: previewServiceOrigin("api"),
+        WORKSPACE_AVATAR_TRANSPORT: "local",
+        VERCEL_GIT_COMMIT_SHA: undefined,
+        VERCEL_DEPLOYMENT_ID: undefined,
+        VERCEL_GIT_COMMIT_REF: undefined,
+      },
+    },
+  ])(
+    "refuses raw uploadCustomerAvatar on $label before building local providers or reading the file",
+    async ({ accountLocal, env }) => {
+      avatarBackendOverride = undefined;
+      standingLayer = Layer.unwrap(
+        Effect.die(new Error("Synthetic broken account layer"))
+      );
+      avatarGateLive = Layer.unwrap(
+        Effect.die(new Error("Synthetic broken gate layer"))
+      );
+      avatarLive = UnconfiguredAvatarLayer;
+      if (!accountLocal) {
+        authLayer = Layer.unwrap(
+          Effect.die(new Error("Synthetic broken auth layer"))
+        );
+      }
+
+      const { uploadCustomerAvatar } = await importActions();
+      const { form, arrayBuffer } = uploadFormWithTrackedFile();
+
+      const result = await withBackendEnv(env, () =>
+        uploadCustomerAvatar(form)
+      );
+
+      expect(result).toEqual({
+        serverError: m.accountUnavailableDescription({}, { locale: "en-US" }),
+      });
+      if (accountLocal) {
+        expectNoLocalAvatarAdmissionOrFileWork(arrayBuffer);
+      } else {
+        expectNoLocalProviderOrFileWork(arrayBuffer);
+      }
+    }
+  );
 });

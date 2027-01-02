@@ -123,7 +123,11 @@ mock.module("@/features/passes/backend/pass-purchase-buyer", () => ({
 mock.module("@/features/discounts/discount-code-entry.server", () => ({
   getDiscountCodeEntryEnabled: Effect.succeed(false),
 }));
+const unlimitedPurchases = await import(
+  "@/features/passes/backend/unlimited-pass-purchase"
+);
 mock.module("@/features/passes/backend/unlimited-pass-purchase", () => ({
+  ...unlimitedPurchases,
   readUnlimitedCheckoutRenewal: (passId: OrderId, resumePending: boolean) => {
     if (!buyerSignedIn || passId !== renewalSource) {
       return Effect.succeed(undefined);

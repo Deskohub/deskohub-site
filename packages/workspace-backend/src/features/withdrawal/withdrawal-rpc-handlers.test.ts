@@ -17,6 +17,7 @@ import {
 import { Effect, Layer, Option, Schema } from "effect";
 import { RpcTest } from "effect/rpc";
 import { CallerContextLive } from "../../workspace-rpc-handlers";
+import { StandaloneHostFeatureFlagSources } from "../feature-flags/backend/standalone-feature-flag-sources";
 import { contractWithdrawalFixture } from "./backend/contract-withdrawal.test-utils";
 import {
   WithdrawalNameRequiredError,
@@ -87,7 +88,7 @@ const harness = (recording: (seen: Seen) => WithdrawalRecording["Service"]) => {
               clientAddress: Option.none(),
               userAgent: Option.none(),
             })
-          )
+          ).pipe(Layer.provide(StandaloneHostFeatureFlagSources))
         )
       )
     );

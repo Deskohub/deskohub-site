@@ -1,6 +1,7 @@
 import type { EffectDrizzleQueryError } from "drizzle-orm/effect-core";
 import { Context, Effect, Layer, Option } from "effect";
 import { WorkspaceDatabase } from "../db/database.service";
+import { HostFeatureFlagSources } from "../features/feature-flags/backend/host-feature-flag-sources";
 import { dispatchDeliveryReport } from "../shared/backend/email/delivery-reports";
 import { postHogDeliveryReport } from "../shared/backend/email/posthog-delivery-report";
 import { PostHogEmailDeliveryRepository } from "../shared/backend/email/posthog-email-deliveries.repository";
@@ -45,6 +46,7 @@ export class WorkerPostHogEmailDeliveryPolling extends Context.Service<
         Effect.gen(function* () {
           const deploymentEnvironment = yield* deploymentStageConfig;
           const repository = yield* PostHogEmailDeliveryRepository;
+          const flagSources = yield* HostFeatureFlagSources;
           return {
             poll: (trigger: PostHogEmailDeliveryPollTrigger) =>
               pollPostHogEmailDeliveries({
@@ -57,6 +59,8 @@ export class WorkerPostHogEmailDeliveryPolling extends Context.Service<
                       deploymentEnvironment,
                     }),
                     standaloneDeliveryReportHandlers
+                  ).pipe(
+                    Effect.provideService(HostFeatureFlagSources, flagSources)
                   ),
               }).pipe(
                 Effect.provideService(

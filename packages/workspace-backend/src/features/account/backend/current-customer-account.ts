@@ -418,3 +418,22 @@ export class CurrentCustomerAccount extends Context.Service<
     )
   );
 }
+
+/**
+ * Whether no account is signed in, or only one awaiting deletion; an
+ * unreadable session isn't signed out.
+ */
+export const isStatusViewerSignedOut = Effect.fn(
+  "checkout.status.readSignedOut"
+)(
+  function* () {
+    const current = yield* CurrentCustomerAccount;
+    const standing = yield* current.peek;
+    // A session awaiting deletion can't book or link, so it reads as signed
+    // out; an unverified or unreadable account doesn't.
+    return (
+      standing.kind === "signed-out" || standing.kind === "deletion-pending"
+    );
+  },
+  Effect.orElseSucceed(() => false)
+);

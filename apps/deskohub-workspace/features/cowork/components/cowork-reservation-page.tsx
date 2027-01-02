@@ -12,10 +12,8 @@ import {
 } from "@deskohub/workspace-domain/features/reservation/cowork-reservation.i18n";
 import { coworkSelectionLink } from "@deskohub/workspace-domain/features/reservation/cowork-selection-link";
 import { getCoworkPageOfferings } from "@deskohub/workspace-domain/features/reservation/reservation-page-offerings";
-import { Effect, Layer } from "effect";
+import { Effect } from "effect";
 import { redirect } from "next/navigation";
-import { WorkspaceDatabase } from "@/db/database.service";
-import { CurrentCustomerAccount } from "@/features/account/backend/current-customer-account";
 import { getAccountSignInPath } from "@/features/account/routes";
 import {
   isWorkspaceCoworkCurrentProductTier,
@@ -35,16 +33,12 @@ import {
 } from "@/features/reservation/routes";
 import { getCoworkAvailabilityQueries } from "@/features/reservation/workspace-availability";
 import { preloadTeamTableSeatCapacities } from "@/features/team-table/backend/team-table-capacity-preload.server";
-import { runWorkspaceEffectOrElse } from "@/shared/backend/workspace-effect";
 import { Button } from "@/shared/components/ui/button";
 import { CardContent } from "@/shared/components/ui/card";
 import { PanelCard } from "@/shared/components/ui/panel-card";
 import { getSearchParam } from "@/shared/utils";
 import { toURLSearchParams } from "@/shared/utils/search-params";
-import {
-  loadCoworkCustomerPasses,
-  unreadCoworkCustomerPasses,
-} from "../backend/cowork-customer-passes";
+import { loadCoworkFormPasses } from "../backend/cowork-passes-transport.server";
 import { isLinkedWorkstationAutoAdded } from "../cowork-workstation-origin-link";
 import {
   CoworkReservationForm,
@@ -184,18 +178,10 @@ export const coworkReservationPage = createReservationPage({
         redirect(`${bookingPath}?${params}`);
       }
     }
-    const customerPasses = await loadCoworkCustomerPasses(
-      restoredReservation?.entryPack
-    ).pipe(
-      Effect.provide(
-        Layer.mergeAll(WorkspaceDatabase.Default, CurrentCustomerAccount.Live)
-      ),
-      runWorkspaceEffectOrElse("cowork.load-booking-passes", {
-        boundary: "page",
-        failureCode: "cowork.booking-passes-unavailable",
-        orElse: () => unreadCoworkCustomerPasses,
-      })
-    );
+    const customerPasses = await loadCoworkFormPasses({
+      locale,
+      restored: restoredReservation?.entryPack,
+    });
     return { ...pageData, ...customerPasses };
   },
   pathname: coworkReservationPath,

@@ -30,10 +30,14 @@ export type AccountAnalyticsDecisionForDevice = {
   readonly decidedAt: Temporal.Instant;
 };
 
-/** The analytics preference account preferences show. */
+/** The analytics preference, with the signed-in account that holds it. */
 export type AnalyticsPreferenceState =
   | { readonly status: "signed-out" }
-  | { readonly status: "available"; readonly granted: boolean };
+  | {
+      readonly status: "available";
+      readonly granted: boolean;
+      readonly accountId: CustomerAccountId;
+    };
 
 /** The signed-in account this request may record a decision for. */
 const activeSession = Effect.gen(function* () {
@@ -206,9 +210,11 @@ export const readAnalyticsPreference = Effect.fn(
   }
 
   const ledger = yield* AnalyticsConsentLedger;
-  const current = yield* ledger.currentDecision(session.value.accountId);
+  const { accountId } = session.value;
+  const current = yield* ledger.currentDecision(accountId);
   return {
     status: "available",
+    accountId,
     granted: Option.exists(current, ({ decision }) => decision === "grant"),
   } satisfies AnalyticsPreferenceState;
 });

@@ -8,7 +8,9 @@ import { m } from "@/features/administration/i18n";
 import { defineAdministrationAction } from "@/features/administrators/server/administration-request.server";
 import {
   createReusableEmail as createLibraryEmail,
+  createReusableEmailFromBackend,
   writeReusableEmail as writeLibraryEmail,
+  writeReusableEmailFromBackend,
 } from "@/features/emails/admin/email-administration-transport.server";
 import type { Locale } from "@/features/i18n";
 import { emailsEditorActionFailureCopy } from "../editor/editor-action-failure-copy";
@@ -28,6 +30,8 @@ const createReusableEmailAction = defineAdministrationAction(
     ),
     capabilities,
     failureCopy: emailsEditorActionFailureCopy,
+    installed: ({ title }, _context, client) =>
+      createReusableEmailFromBackend(client, title),
     revalidates: () => [libraryHref],
   },
   Effect.fn("createReusableEmail")(function* (
@@ -62,6 +66,8 @@ const writeReusableEmailAction = defineAdministrationAction(
     ),
     capabilities,
     failureCopy: emailsEditorActionFailureCopy,
+    installed: (input, _context, client) =>
+      writeReusableEmailFromBackend(client, input),
     publicFailure: (failure, locale) => {
       if (
         failure._tag === "EmailPublicationInvalid" ||

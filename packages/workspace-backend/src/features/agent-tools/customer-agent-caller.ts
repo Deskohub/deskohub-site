@@ -36,8 +36,8 @@ export type SignedInAgentToolRequirements =
 
 /**
  * How a signed-in tool call builds the services it reads the customer
- * through. Every call defaults to the token-backed services; a test
- * provides its own to read a fixed customer instead.
+ * through. The API binds the token-backed account services to its host.
+ * The website uses the standalone services. Tests can supply a fixed customer.
  */
 export const CustomerAgentCallServices = Context.Reference<{
   readonly forCaller: (
