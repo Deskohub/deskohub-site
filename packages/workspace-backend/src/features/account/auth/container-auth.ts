@@ -201,6 +201,86 @@ export const makeContainerSignIn = Effect.fnUntraced(function* (
   };
 });
 
+interface WorkspaceAuthHost {
+  readonly auth: ReturnType<typeof makeWorkspaceAuth>;
+  readonly publicOrigin: string;
+  readonly mcpResource: string;
+  /**
+   * Completes the headers of a call made for a caller, who forwards only a
+   * cookie. A host whose Better Auth reads its base URL from each request
+   * names its own host here.
+   */
+  readonly callerHeaders?: (headers: Headers) => Headers;
+}
+
+/** The sign-in services the handlers read, over the host's Better Auth. */
+export const workspaceAuthServices = Effect.fnUntraced(function* ({
+  auth,
+  publicOrigin,
+  mcpResource,
+  callerHeaders = (headers) => headers,
+}: WorkspaceAuthHost) {
+  // Direct calls resolve the dynamic base URL from a host; the MCP
+  // resource's host is trusted and needs no request store.
+  const serverHeaders = () => new Headers({ host: new URL(mcpResource).host });
+  const clientDirectory = yield* CustomerAgentClientDirectory.pipe(
+    Effect.provide(
+      CustomerAgentClientDirectory.fromAuthority({
+        findPublicClient: (clientId) =>
+          auth.api.findCustomerAgentClient({
+            body: { clientId },
+            headers: serverHeaders(),
+          }),
+      })
+    )
+  );
+
+  return Context.make(ContainerAuthGateway, {
+    publicOrigin,
+    handler: auth.handler,
+    isTrustedOrigin: async (origin) =>
+      (await auth.$context).isTrustedOrigin(origin),
+  }).pipe(
+    Context.add(CustomerAgentTokenAuthority, {
+      resource: mcpResource,
+      validateAccessToken: (token) =>
+        auth.api.verifyCustomerAgentAccessToken({
+          body: { token },
+          headers: serverHeaders(),
+        }),
+      findUser: async (accountId) =>
+        (await auth.$context).internalAdapter.findUserById(accountId),
+    }),
+    Context.add(CustomerAgentClientDirectory, clientDirectory),
+    Context.add(
+      ContainerAccountReaders,
+      ContainerAccountReaders.fromAuthority(
+        {
+          listPasskeys: ({ headers }) =>
+            auth.api.listPasskeys({ headers: callerHeaders(headers) }),
+          getOAuthConsents: ({ headers }) =>
+            auth.api.getOAuthConsents({ headers: callerHeaders(headers) }),
+        },
+        clientDirectory
+      )
+    ),
+    Context.add(WorkspaceSessionAuthority, {
+      getSession: ({ headers, query }) =>
+        auth.api.getSession({ headers: callerHeaders(headers), query }),
+    }),
+    Context.add(AccountDeletionAuthority, {
+      deleteUser: async (headers) => {
+        const deleted = await auth.api.deleteUser({
+          body: {},
+          headers: callerHeaders(headers),
+          returnHeaders: true,
+        });
+        return deleted.headers;
+      },
+    })
+  );
+});
+
 export const ContainerAuthLive = Layer.effectContext(
   Effect.gen(function* () {
     const configuredOrigin = yield* Config.option(
@@ -317,54 +397,10 @@ export const ContainerAuthLive = Layer.effectContext(
       deleteAccount,
     });
 
-    const clientDirectory = yield* CustomerAgentClientDirectory.pipe(
-      Effect.provide(
-        CustomerAgentClientDirectory.fromAuthority({
-          findPublicClient: (clientId) =>
-            auth.api.findCustomerAgentClient({
-              body: { clientId },
-              headers: new Headers({ host: new URL(mcp.resource).host }),
-            }),
-        })
-      )
-    );
-
-    return Context.make(ContainerAuthGateway, {
+    return yield* workspaceAuthServices({
+      auth,
       publicOrigin,
-      handler: auth.handler,
-      isTrustedOrigin: async (origin) =>
-        (await auth.$context).isTrustedOrigin(origin),
-    }).pipe(
-      Context.add(CustomerAgentTokenAuthority, {
-        resource: mcp.resource,
-        validateAccessToken: (token) =>
-          auth.api.verifyCustomerAgentAccessToken({
-            body: { token },
-            // Direct calls resolve the dynamic base URL from a host; the MCP
-            // resource's host is trusted and needs no request store.
-            headers: new Headers({ host: new URL(mcp.resource).host }),
-          }),
-        findUser: async (accountId) =>
-          (await auth.$context).internalAdapter.findUserById(accountId),
-      }),
-      Context.add(CustomerAgentClientDirectory, clientDirectory),
-      Context.add(
-        ContainerAccountReaders,
-        ContainerAccountReaders.fromAuthority(auth.api, clientDirectory)
-      ),
-      Context.add(WorkspaceSessionAuthority, {
-        getSession: (input) => auth.api.getSession(input),
-      }),
-      Context.add(AccountDeletionAuthority, {
-        deleteUser: async (headers) => {
-          const deleted = await auth.api.deleteUser({
-            body: {},
-            headers,
-            returnHeaders: true,
-          });
-          return deleted.headers;
-        },
-      })
-    );
+      mcpResource: mcp.resource,
+    });
   })
 );

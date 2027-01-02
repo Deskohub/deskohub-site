@@ -1,7 +1,6 @@
-import { StandaloneBackendHost } from "@deskohub/workspace-backend/standalone-backend-host";
 import "@/shared/testing/workspace-test-env";
 
-import { afterEach, expect, mock, spyOn, test } from "bun:test";
+import { afterAll, afterEach, expect, mock, spyOn, test } from "bun:test";
 import { AsyncLocalStorage } from "node:async_hooks";
 import { DotyposService } from "@deskohub/dotypos";
 import { testEmailAddress } from "@deskohub/test-email";
@@ -22,6 +21,7 @@ import type { AuthoritySession } from "@deskohub/workspace-backend/features/acco
 import { WorkspaceSessionAuthority } from "@deskohub/workspace-backend/features/account/auth/rpc-session";
 import { ReviewAccounts } from "@deskohub/workspace-backend/features/review-accounts/backend/review-accounts.repository";
 import { previewExternalProviders } from "@deskohub/workspace-backend/shared/preview-external-providers";
+import { StandaloneBackendHost } from "@deskohub/workspace-backend/standalone-backend-host";
 import { previewApiRoutes } from "@deskohub/workspace-cloud-run/preview-api-routes";
 import {
   backendRevisionHeader,
@@ -152,6 +152,17 @@ mock.module("@/features/account/server/auth.server", () => ({
   },
 }));
 
+// The backend an ordinary deployment serves itself, over each test's sessions.
+let inProcessGetSession: (headers: Headers) => Promise<AuthoritySession> =
+  async () => null;
+const inProcessRequests = mock((request: Request) =>
+  inProcessBackend.handler(request)
+);
+const startInProcessBackend = mock(async () => inProcessRequests);
+mock.module("@/shared/rpc/in-process-workspace-backend.server", () => ({
+  startInProcessWorkspaceBackend: startInProcessBackend,
+}));
+
 mock.module("@/features/mobile-distribution/install-bar", () => ({
   InstallBar: ({ locale, placement }: { locale: string; placement: string }) =>
     createElement("aside", { "data-offer": `${locale}-${placement}` }),
@@ -208,14 +219,9 @@ interface InstalledAccountApiOptions {
   readonly reviewFails?: boolean;
 }
 
-const serveInstalledAccountApi = (
-  expected: PreviewProofTarget,
-  options: InstalledAccountApiOptions
-) => {
-  const forwardedCookies: Array<string | null> = [];
-  const rawResponses: string[] = [];
-  const env = apiEnv(expected);
-  const handlersLayer = Layer.mergeAll(
+/** The account handlers over the sessions a test's sign-in authority answers. */
+const accountHandlers = (options: InstalledAccountApiOptions) =>
+  Layer.mergeAll(
     AccountRpcHandlers,
     RequireCustomerLive,
     AccountPageRpcHandlers,
@@ -228,10 +234,7 @@ const serveInstalledAccountApi = (
       Layer.mergeAll(
         untouchedDatabase,
         Layer.succeed(WorkspaceSessionAuthority, {
-          getSession: async ({ headers }) => {
-            forwardedCookies.push(headers.get("cookie"));
-            return await options.getSession(headers);
-          },
+          getSession: ({ headers }) => options.getSession(headers),
         }),
         Layer.mock(ReviewAccounts)({
           isReviewAccount: () =>
@@ -247,7 +250,45 @@ const serveInstalledAccountApi = (
                 )
               : Effect.succeed(options.review ?? false),
         }),
-        Layer.succeed(ContainerAccountReaders, null),
+        Layer.succeed(ContainerAccountReaders, null)
+      )
+    )
+  );
+
+const accountRpcRoutes = (path: "/rpc" | "/rpc/preview") =>
+  RpcServer.layerHttp({
+    group: AccountRpcs.merge(AccountPageRpcs),
+    path,
+    protocol: "http",
+    disableFatalDefects: true,
+  });
+
+const inProcessBackend = HttpRouter.toWebHandler(
+  accountRpcRoutes("/rpc").pipe(
+    Layer.provide(
+      accountHandlers({ getSession: (headers) => inProcessGetSession(headers) })
+    )
+  ),
+  { disableLogger: true }
+);
+afterAll(() => inProcessBackend.dispose());
+
+const serveInstalledAccountApi = (
+  expected: PreviewProofTarget,
+  options: InstalledAccountApiOptions
+) => {
+  const forwardedCookies: Array<string | null> = [];
+  const rawResponses: string[] = [];
+  const env = apiEnv(expected);
+  const handlersLayer = accountHandlers({
+    ...options,
+    getSession: async (headers) => {
+      forwardedCookies.push(headers.get("cookie"));
+      return await options.getSession(headers);
+    },
+  }).pipe(
+    Layer.provide(
+      Layer.merge(
         previewExternalProviders({
           binding: bindingFor(expected),
           role: "api",
@@ -268,13 +309,7 @@ const serveInstalledAccountApi = (
       env,
       databaseUrl: Redacted.make(syntheticDatabaseUrl),
     },
-    (path) =>
-      RpcServer.layerHttp({
-        group: AccountRpcs.merge(AccountPageRpcs),
-        path,
-        protocol: "http",
-        disableFatalDefects: true,
-      }).pipe(Layer.provide(handlersLayer))
+    (path) => accountRpcRoutes(path).pipe(Layer.provide(handlersLayer))
   );
   const server = HttpRouter.toWebHandler(routes, { disableLogger: true });
   disposables.push(() => server.dispose());
@@ -319,51 +354,139 @@ afterEach(() => {
   connectionError = undefined;
   localGetSession.mockClear();
   localGetSessionImpl = async () => null;
+  inProcessGetSession = async () => null;
+  startInProcessBackend.mockClear();
   workspaceLogs.reset();
 });
 
-test("retains ordinary local CustomerAuthentication behavior outside installed preview", async () => {
-  localGetSessionImpl = async () => ({ user: verifiedUser });
+test("asks the backend an ordinary deployment serves itself, forwarding only the session cookie", async () => {
+  const forwarded: Array<string | null> = [];
+  const signedInAs = async (user: typeof verifiedUser | null) => {
+    inProcessGetSession = async (headers) => {
+      forwarded.push(headers.get("cookie"));
+      return user && { user };
+    };
+    return await withRequestHeaders(new Headers({ cookie: noisyCookies }), () =>
+      isCustomerSignedIn()
+    );
+  };
+
+  expect(await signedInAs(verifiedUser)).toBe(true);
+  const pendingDeletion = { deletionRequestedAt: new Date(0) };
+  expect(
+    await signedInAs(Object.assign({}, verifiedUser, pendingDeletion))
+  ).toBe(true);
+  expect(await signedInAs({ ...verifiedUser, emailVerified: false })).toBe(
+    false
+  );
+  expect(await signedInAs(null)).toBe(false);
+  expect(forwarded).toEqual(Array(4).fill(sessionCookie));
+  expect(localGetSession).not.toHaveBeenCalled();
+});
+
+test("doesn't ask the backend about a visitor without a session cookie", async () => {
+  await expect(
+    withRequestHeaders(new Headers({ cookie: "NEXT_LOCALE=cs-CZ" }), () =>
+      isCustomerSignedIn()
+    )
+  ).resolves.toBe(false);
+  expect(startInProcessBackend).not.toHaveBeenCalled();
+  expect(reportedReadFailures()).toEqual([]);
+});
+
+test("reads a visitor as signed out when the backend can't tell", async () => {
+  inProcessGetSession = async () => {
+    throw new Error("Synthetic authority failure");
+  };
+  const signedIn = () =>
+    withRequestHeaders(new Headers({ cookie: sessionCookie }), () =>
+      isCustomerSignedIn()
+    );
+  await expect(signedIn()).resolves.toBe(false);
+
+  startInProcessBackend.mockRejectedValueOnce(
+    new Error("Synthetic startup failure")
+  );
+  await expect(signedIn()).resolves.toBe(false);
+  expect(reportedReadFailures()).toHaveLength(1);
+  expect(localGetSession).not.toHaveBeenCalled();
+});
+
+test("gives a stalled backend three seconds, not counting its start", async () => {
+  const asked = Promise.withResolvers<void>();
+  inProcessGetSession = () => {
+    asked.resolve();
+    return new Promise(() => {});
+  };
+  const starting = Promise.withResolvers<void>();
+  const start = Promise.withResolvers<void>();
+  startInProcessBackend.mockImplementationOnce(async () => {
+    starting.resolve();
+    await start.promise;
+    return inProcessRequests;
+  });
+  const runtime = await import("@/shared/backend/workspace-effect");
+  const run = runtime.runWorkspaceEffect;
+  const timed = spyOn(runtime, "runWorkspaceEffect").mockImplementationOnce(
+    (operation, options) =>
+      <A, E>(effect: Effect.Effect<A, E>) =>
+        run(
+          operation,
+          options
+        )(
+          Effect.gen(function* () {
+            const pending = yield* Effect.forkChild(effect);
+            yield* Effect.promise(() => starting.promise);
+            yield* TestClock.adjust("10 seconds");
+            start.resolve();
+            yield* Effect.promise(() => asked.promise);
+            yield* TestClock.adjust("2999 millis");
+            expect(pending.pollUnsafe()).toBeUndefined();
+            yield* TestClock.adjust("1 millis");
+            return yield* Fiber.join(pending);
+          }).pipe(Effect.provide(TestClock.layer()))
+        )
+  );
+
   const signedIn = await withRequestHeaders(
     new Headers({ cookie: sessionCookie }),
     () => isCustomerSignedIn()
+  ).finally(() => timed.mockRestore());
+
+  expect(signedIn).toBe(false);
+  expect(reportedReadFailures()).toHaveLength(1);
+});
+
+test("never serves the backend itself in production, where a missing origin reads as signed out", async () => {
+  const runtime = await import("@/shared/backend/workspace-effect");
+  const run = runtime.runWorkspaceEffect;
+  const inProduction = spyOn(
+    runtime,
+    "runWorkspaceEffect"
+  ).mockImplementationOnce(
+    (operation, options) =>
+      <A, E>(effect: Effect.Effect<A, E>) =>
+        run(
+          operation,
+          options
+        )(
+          effect.pipe(
+            Effect.provide(
+              ConfigProvider.layer(
+                ConfigProvider.fromEnvRecord({ VERCEL_ENV: "production" })
+              )
+            )
+          )
+        )
   );
-  expect(signedIn).toBe(true);
-  expect(connectionCalls).toBe(1);
-  expect(localGetSession).toHaveBeenCalledTimes(1);
-
-  localGetSessionImpl = async () => ({
-    user: { ...verifiedUser, deletionRequestedAt: new Date(0) },
-  });
   await expect(
     withRequestHeaders(new Headers({ cookie: sessionCookie }), () =>
       isCustomerSignedIn()
-    )
-  ).resolves.toBe(true);
-
-  localGetSessionImpl = async () => ({
-    user: { ...verifiedUser, emailVerified: false },
-  });
-  await expect(
-    withRequestHeaders(new Headers({ cookie: sessionCookie }), () =>
-      isCustomerSignedIn()
-    )
+    ).finally(() => inProduction.mockRestore())
   ).resolves.toBe(false);
-
-  localGetSessionImpl = async () => null;
-  await expect(
-    withRequestHeaders(new Headers(), () => isCustomerSignedIn())
-  ).resolves.toBe(false);
-
-  localGetSessionImpl = async () => {
-    throw new Error("Local authority failed");
-  };
-  await expect(
-    withRequestHeaders(new Headers({ cookie: sessionCookie }), () =>
-      isCustomerSignedIn()
-    )
-  ).resolves.toBe(false);
-  expect(reportedReadFailures()).toEqual([]);
+  expect(startInProcessBackend).not.toHaveBeenCalled();
+  expect(localGetSession).not.toHaveBeenCalled();
+  expect(reportedReadFailures()).toHaveLength(1);
 });
 
 test("propagates connection() control flow errors without swallowing them", async () => {

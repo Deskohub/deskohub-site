@@ -1,23 +1,9 @@
-import { afterEach, describe, expect, mock, test } from "bun:test";
-import { testEmailAddress } from "@deskohub/test-email";
-import { Effect, Layer } from "effect";
+import { describe, expect, mock, test } from "bun:test";
 import type { ReactNode } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
-import type { CustomerAccountSession } from "@/features/account/backend/customer-authentication.service";
-import { testSessionProfile } from "@/features/account/backend/customer-authentication.test-utils";
-import {
-  type CustomerAccountAccessError,
-  customerAccountIdSchema,
-  customerAccountUnavailable,
-} from "@/features/account/customer-account";
 import { m } from "@/features/i18n";
 
 mock.module("server-only", () => ({}));
-const nextServer = await import("next/server");
-mock.module("next/server", () => ({
-  ...nextServer,
-  connection: () => Promise.resolve(),
-}));
 mock.module("next/root-params", () => ({
   locale: () => Promise.resolve("en-US"),
 }));
@@ -35,24 +21,10 @@ mock.module("next/navigation", () => ({
   },
 }));
 
-let currentUser: Effect.Effect<
-  CustomerAccountSession | null,
-  CustomerAccountAccessError
-> = Effect.succeed(null);
-const authentication = await import(
-  "@/features/account/backend/customer-authentication.service"
-);
-/** The real service tag, read through `currentUser` above. */
-class CustomerAuthentication extends authentication.CustomerAuthentication {
-  static override Default = Layer.succeed(
-    authentication.CustomerAuthentication,
-    { currentUser: Effect.suspend(() => currentUser) }
-  );
-}
-mock.module(
-  "@/features/account/backend/customer-authentication.service",
-  () => ({ ...authentication, CustomerAuthentication })
-);
+const isCustomerSignedIn = mock(() => Promise.resolve(false));
+mock.module("@/features/account/server/customer-session.server", () => ({
+  isCustomerSignedIn,
+}));
 
 async function renderDeletedPage() {
   const { default: CustomerAccountDeletedPage } = await import("./page");
@@ -74,10 +46,6 @@ test("keeps the deleted-account page out of search results", async () => {
 });
 
 describe("CustomerAccountDeletedPage", () => {
-  afterEach(() => {
-    currentUser = Effect.succeed(null);
-  });
-
   test("offers a signed-out visitor to sign in again", async () => {
     const markup = await renderDeletedPage();
 
@@ -85,23 +53,8 @@ describe("CustomerAccountDeletedPage", () => {
     expect(signInHrefOf(markup)).toBe("/en-US/auth/sign-in");
   });
 
-  test("still offers sign-in when the session can't be read", async () => {
-    currentUser = Effect.fail(
-      customerAccountUnavailable("authentication.session")
-    );
-
-    const markup = await renderDeletedPage();
-
-    expect(signInHrefOf(markup)).toBe("/en-US/auth/sign-in");
-  });
-
   test("sends a visitor with a live session to the account", async () => {
-    currentUser = Effect.succeed({
-      accountId: customerAccountIdSchema.make("account-synthetic-1"),
-      email: testEmailAddress("synthetic.customer"),
-      deletionRequested: false,
-      ...testSessionProfile,
-    });
+    isCustomerSignedIn.mockResolvedValueOnce(true);
 
     const rendered = renderDeletedPage();
 

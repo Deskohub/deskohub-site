@@ -24,6 +24,8 @@
         "db/schema/{index,auth}.ts!",
         "emails/*.tsx!",
         "features/agent-tools/booking-widget/booking-widget.tsx!",
+        // `next.config.mjs` builds it in place of the in-process backend.
+        "shared/rpc/excluded-workspace-backend.server.ts!",
         "shared/polyfills/*.browser.ts!"
       ],
       "project": ["**/*.{ts,tsx,mjs}!"],
