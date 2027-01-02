@@ -190,6 +190,21 @@ test("binds versioned email webhook secrets to the API and the webhooks service"
   ]);
 });
 
+test("gives the key that deletes PostHog persons to the scheduler worker alone", async () => {
+  const config = await Effect.runPromise(
+    productionStackConfig({
+      ...inputs,
+      optionalSecretVersions: { POSTHOG_PERSON_PRIVACY_API_KEY: "15" },
+    })
+  );
+  expect(JSON.parse(config).secrets[0]).toEqual({
+    consumers: ["scheduler-worker"],
+    environmentVariable: "POSTHOG_PERSON_PRIVACY_API_KEY",
+    secretId: "workspace-posthog-person-privacy-api-key",
+    version: "15",
+  });
+});
+
 test("binds the active accounting snapshot key under its ID-named variable", async () => {
   const config = JSON.parse(
     await Effect.runPromise(
