@@ -287,6 +287,18 @@ const expectations: Readonly<
     answers: { webhook: [200, 200], returned: { status: "paid" } },
     records: paidPass,
   }),
+  "saved card, which only Nexi's webhook reports": () => ({
+    answers: {
+      forged: 202,
+      unconfirmed: 500,
+      before: ["pending"],
+      redelivered: 200,
+      repeated: 200,
+      saved: ["confirmed", "active VISA 1111"],
+    },
+    records: { payments: [], spots: [], followUps: [], emails: 0 },
+    errors: ["webhooks: Webhook processing failed"],
+  }),
 };
 
 interface LoggedError {

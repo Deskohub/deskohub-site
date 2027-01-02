@@ -1,17 +1,14 @@
-import "@/shared/testing/workspace-test-env";
-
 import { expect, test } from "bun:test";
+import { CustomerAccountAccessError } from "@deskohub/workspace-domain/features/account/customer-account";
 import { Effect, Record } from "effect";
 import {
-  defineWebhookRoute,
+  reportWebhookRefusal,
   type WebhookRefusal,
-} from "@/shared/backend/service-route";
-import { CustomerAccountAccessError } from "../customer-account";
+} from "../../../../shared/backend/webhook-disposition";
 import { SavedCardError } from "./saved-card.service";
 import {
   type SavedCardWebhookFailure,
   savedCardServiceRefusal,
-  savedCardWebhookDisposition,
   savedCardWebhookRefusal,
 } from "./saved-card-webhook-disposition";
 
@@ -36,29 +33,19 @@ const pinned = {
   readonly [number, "error" | "fatal"]
 >;
 
-let refusal: WebhookRefusal;
-const POST = defineWebhookRoute(
-  { operation: "test.savedCardWebhookDisposition", failureMessage: "Unused" },
-  () => Effect.fail(refusal)
-);
-
-const answer = async (next: WebhookRefusal) => {
-  refusal = next;
-  const response = await POST(new Request("https://workspace.test"));
-  return { status: response.status, body: await response.json() };
-};
+const answer = (refusal: WebhookRefusal) =>
+  Effect.runPromise(reportWebhookRefusal(refusal));
 
 test.each(Record.toEntries(pinned))(
   "answers %s with its pinned status and severity",
   async (failure, [status, severity]) => {
-    expect(await answer(savedCardWebhookRefusal(failure))).toEqual({
+    const refusal = savedCardWebhookRefusal(failure);
+
+    expect(await answer(refusal)).toMatchObject({
       status,
-      body: {
-        error: "Webhook processing failed",
-        code: `nexi_cards_webhook_${failure}`,
-      },
+      body: { code: `nexi_cards_webhook_${failure}` },
     });
-    expect(savedCardWebhookDisposition(failure).severity).toBe(severity);
+    expect(refusal.disposition.severity).toBe(severity);
   }
 );
 

@@ -62,6 +62,8 @@ type NexiOrder = {
 };
 
 const nexiOrders = new Map<string, NexiOrder>();
+/** The card contracts Nexi lists, by customer reference. */
+const nexiContracts = new Map<string, Json[]>();
 let nexiIsDown = false;
 let nexiFailingPages = 0;
 /** What Nexi answered about each order, such as "POST 200". */
@@ -106,6 +108,32 @@ export const nexi = {
     recordOperation(nexiOrder(orderId), "AUTHORIZATION", "DECLINED"),
   cancel: (orderId: string) =>
     recordOperation(nexiOrder(orderId), "AUTHORIZATION", "CANCELED"),
+  /** The customer verifies a card for zero, and Nexi keeps its contract. */
+  verifyCard: (card: {
+    readonly orderId: string;
+    readonly customerReference: string;
+    readonly contractId: string;
+    readonly securityToken: string;
+  }) => {
+    const order: NexiOrder = {
+      orderId: card.orderId,
+      amount: "0",
+      currency: "CZK",
+      securityToken: card.securityToken,
+      operations: [],
+    };
+    nexiOrders.set(order.orderId, order);
+    nexiContracts.set(card.customerReference, [
+      {
+        contractId: card.contractId,
+        contractType: "CIT",
+        paymentMethod: "CARD",
+        paymentCircuit: "VISA",
+        paymentInstrumentInfo: "***1111",
+      },
+    ]);
+    return recordOperation(order, "CARD_VERIFICATION", "EXECUTED");
+  },
   /** The body Nexi posts to the webhook about `operation`. */
   notification: (operation: NexiOperation) => ({
     eventId: randomUUID(),
@@ -194,7 +222,10 @@ const answerNexi: Handler = (exchange) => {
     });
   }
   if (method === "GET" && path.startsWith("/contracts/customers/")) {
-    return answer(200, { contracts: [] });
+    const reference = path.slice("/contracts/customers/".length);
+    return answer(200, {
+      contracts: nexiContracts.get(decodeURIComponent(reference)) ?? [],
+    });
   }
   return unexpected(exchange);
 };
