@@ -7,6 +7,12 @@ type PublicDomainSources = {
   port: string | undefined;
 };
 
+type MetadataBaseSources = {
+  vercelEnv: "production" | "preview" | "development" | undefined;
+  vercelUrl: string | undefined;
+  nodeEnv: string | undefined;
+};
+
 /**
  * Resolves the site's public origin: the browser's own origin, then the
  * deployment URL, then the production URL, then the local dev server, and
@@ -25,4 +31,24 @@ export const resolvePublicDomain = ({
     return `http://localhost:${port || 3000}`;
   }
   return `https://${siteConstants.brand.publicDomain}`;
+};
+
+/**
+ * Resolves Next.js `metadataBase` for localized canonical and alternate links.
+ * Production always uses the brand origin so deployment-specific hosts never
+ * appear in canonicals; previews use their own preview URL when available and
+ * never claim the production origin.
+ */
+export const resolveMetadataBase = ({
+  vercelEnv,
+  vercelUrl,
+  nodeEnv,
+}: MetadataBaseSources): URL | null => {
+  if (vercelEnv === "production" || (!vercelEnv && nodeEnv === "production")) {
+    return new URL(`https://${siteConstants.brand.publicDomain}`);
+  }
+  if (vercelEnv === "preview" && vercelUrl) {
+    return new URL(vercelUrl);
+  }
+  return null;
 };

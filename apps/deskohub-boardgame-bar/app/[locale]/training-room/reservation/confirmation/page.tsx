@@ -18,8 +18,9 @@ export interface RouteProps_locale {
 }
 
 export const generateMetadata = metadata({
-  title: m["trainingReservation.success.title"](),
-  description: m["trainingReservation.success.description"](),
+  title: (locale) => m["trainingReservation.success.title"]({}, { locale }),
+  description: (locale) =>
+    m["trainingReservation.success.description"]({}, { locale }),
 });
 
 // This page receives query parameters from the submission
