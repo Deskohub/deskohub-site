@@ -17,6 +17,7 @@ import {
   workspaceCacheTags,
 } from "@deskohub/workspace-rpc";
 import {
+  type Duration,
   Effect,
   Fiber,
   Layer,
@@ -867,27 +868,57 @@ describe("withdrawal RPC hosts", () => {
     }
   );
 
-  test("a settlement that outlasts the request leaves the receipt as recorded", async () => {
+  /** Records a withdrawal for `recordsFor`, then settles it without end. */
+  const recordUntil = async (recordsFor: Duration.Input) => {
+    let answeredBefore = false;
     const run = await runWithHandlers({
       host: Layer.mergeAll(
         configured({ WORKSPACE_DEPLOYMENT_STAGE: "production" }),
         TestClock.layer()
       ),
+      record: (input) =>
+        Effect.succeed({
+          withdrawal: contractWithdrawalFixture({
+            id: withdrawalId,
+            contract: input.contract,
+            accountId: input.accountId,
+            submittedAt,
+          }),
+          recorded: true,
+          receiptEmail,
+        }).pipe(Effect.delay(recordsFor)),
       settleRecorded: () => Effect.never,
       call: (client) =>
         Effect.gen(function* () {
           const recording = yield* Effect.forkChild(
             client["Withdrawals.record"]({ contract: reservationContract })
           );
-          yield* TestClock.adjust("20 seconds");
-          return yield* Fiber.join(recording);
+          yield* TestClock.adjust("19 seconds");
+          answeredBefore = recording.pollUnsafe() !== undefined;
+          yield* TestClock.adjust("5 seconds");
+          const answer = recording.pollUnsafe();
+          yield* Fiber.interrupt(recording);
+          return answer?._tag ?? "no answer";
         }),
     });
-    expect(run.exit).toMatchObject({
-      _tag: "Success",
-      value: { result: { status: "withdrawn", recorded: true } },
-    });
-    expect(run.settledCalls).toHaveLength(1);
+    return { ...run, answeredBefore };
+  };
+
+  test.each(["0 seconds", "15 seconds"] as const)(
+    "a settlement that never ends behind a recording of %s answers before the caller gives up",
+    async (recordsFor) => {
+      const run = await recordUntil(recordsFor);
+      expect(run.exit).toMatchObject({ _tag: "Success", value: "Success" });
+      expect(run.settledCalls).toHaveLength(1);
+      // The website acts on the answer, so only once this run has ended.
+      expect(run.answeredBefore).toBe(false);
+    }
+  );
+
+  test("a recording that used up the request leaves the settlement to the schedule", async () => {
+    const run = await recordUntil("21 seconds");
+    expect(run.exit).toMatchObject({ _tag: "Success", value: "Success" });
+    expect(run.settledCalls).toEqual([]);
   });
 
   test("real WithdrawalRpcHandlers fails closed when installed preview omits dotypos even with ambient DOTYPOS credentials", async () => {

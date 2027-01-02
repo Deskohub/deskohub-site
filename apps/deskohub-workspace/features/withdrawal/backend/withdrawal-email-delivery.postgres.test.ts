@@ -277,6 +277,19 @@ const setUp = async () => {
         settled: withdrawal.settledAt !== null,
       };
     },
+    /**
+     * Whether a website release from before `takeRecordingClaim` would settle
+     * now. Once the backend answered, it read the withdrawal and settled only
+     * if the claim was still the one the recording took.
+     */
+    olderWebsiteSettles: async () => {
+      const { settlementClaimedAt } = Option.getOrThrow(
+        await runtime.runPromise(
+          onRepository((repository) => repository.findByContract(contract))
+        )
+      );
+      return settlementClaimedAt?.equals(submittedAt) ?? false;
+    },
   };
 };
 
@@ -359,6 +372,42 @@ describe.skipIf(!database)("Withdrawal email delivery on Postgres", () => {
       expect(withdrawal.delivered()).toEqual(once);
       expect(withdrawal.cancellations()).toBe(1);
       expect(await withdrawal.progress()).toMatchObject({ settled: true });
+    }
+  );
+
+  test.each([
+    ["finished", () => "answers"],
+    ["failed a step", () => "refuses"],
+  ] as const)(
+    "an older website release leaves a backend run that %s alone",
+    async (_how, outcome) => {
+      const withdrawal = await setUp();
+      // Only a backend that never started leaves the withdrawal to it.
+      expect(await withdrawal.olderWebsiteSettles()).toBe(true);
+      withdrawal.onSend(outcome);
+      await withdrawal.run(withdrawal.firstRun);
+      expect(await withdrawal.olderWebsiteSettles()).toBe(false);
+    }
+  );
+
+  test.each(
+    emails.flatMap((email) =>
+      (["stops before", "stops after"] as const).map(
+        (outcome) => [outcome, email] as const
+      )
+    )
+  )(
+    "an older website release leaves a backend run that %s the %s alone",
+    async (outcome, email) => {
+      const withdrawal = await setUp();
+      withdrawal.onSend((category) =>
+        category === email ? outcome : "answers"
+      );
+      const backend = withdrawal.fork(withdrawal.firstRun);
+      await withdrawal.untilSuspended();
+      expect(await withdrawal.olderWebsiteSettles()).toBe(false);
+      await withdrawal.run(Fiber.interrupt(backend));
+      expect(await withdrawal.olderWebsiteSettles()).toBe(false);
     }
   );
 

@@ -13,10 +13,14 @@ import {
   WithdrawalRpcs,
   WithdrawalUnavailable,
 } from "@deskohub/workspace-rpc";
-import { Cause, Duration, Effect, Layer, Option, Predicate } from "effect";
+import { Cause, Effect, Layer, Option, Predicate } from "effect";
 import { answerFailure } from "../../shared/answer-unavailable";
 import { collectCacheInvalidation } from "../../shared/cache-invalidation";
 import { catchRecoverableCause } from "../../shared/recoverable-cause";
+import {
+  type RequestFollowUp,
+  startRequestFollowUp,
+} from "../../shared/request-follow-up";
 import { accountAccessRefused } from "../account/account-rpc-handlers";
 import { AccountFeatureWithheldError } from "../account/backend/account-feature-withheld";
 import { checkoutAccountAuthentication } from "../checkout/checkout-discount-runtime";
@@ -67,13 +71,6 @@ const contractRef = (contract: {
   readonly id: string;
 }): WithdrawableContractRef => ({ kind: contract.kind, id: contract.id });
 
-/**
- * How long a customer's request settles the withdrawal it recorded. The
- * receipt goes out first, and the scheduled settlement finishes what is left.
- * It stays below the 25 seconds after which a preview's website gives up.
- */
-const requestSettlementBudget = Duration.seconds(20);
-
 const settlementFailureTag = (cause: Cause.Cause<unknown>): string =>
   Option.match(Cause.findErrorOption(cause), {
     onSome: (error) =>
@@ -122,14 +119,18 @@ export const makeWithdrawalRpcHandlers = <
 
   /**
    * The withdrawal is already recorded, so nothing here changes the answer.
-   * The scheduled settlement finishes what a failure or the time limit leaves.
+   * The receipt goes out first, and the scheduled settlement finishes what a
+   * failure or the end of the request's time leaves.
    */
   const settle = Effect.fn("withdrawals.settleInRequest")(
-    function* (input: {
-      readonly contract: WithdrawableContractRef;
-      readonly receiptEmail: string;
-      readonly submittedAt: Temporal.Instant;
-    }) {
+    function* (
+      input: {
+        readonly contract: WithdrawableContractRef;
+        readonly receiptEmail: string;
+        readonly submittedAt: Temporal.Instant;
+      },
+      _withinRequest: RequestFollowUp
+    ) {
       if (!settlement)
         return yield* new WithdrawalUnavailableError({
           message: "Withdrawal settlement is unavailable.",
@@ -139,9 +140,8 @@ export const makeWithdrawalRpcHandlers = <
         withdrawals.settleRecorded(input)
       ).pipe(Effect.provide(settlement));
     },
-    (effect, { contract }) =>
-      effect.pipe(
-        Effect.timeout(requestSettlementBudget),
+    (effect, { contract }, withinRequest) =>
+      withinRequest(effect).pipe(
         catchRecoverableCause((cause) =>
           Effect.logWarning(
             "Recorded withdrawal left for the scheduled settlement"
@@ -179,49 +179,54 @@ export const makeWithdrawalRpcHandlers = <
       },
       "Withdrawals.record": ({ contract, refundTermsKey, customerName }) => {
         const ref = contractRef(contract);
-        return refusedAs(
-          collectCacheInvalidation(
-            onWithdrawalHost(ref, () =>
-              forCustomer(({ accountId, locale, recording: service }) =>
-                service.record({
-                  accountId,
-                  locale,
-                  contract: ref,
-                  ...(refundTermsKey !== undefined && { refundTermsKey }),
-                  ...(customerName !== undefined && { customerName }),
-                })
-              ).pipe(
-                Effect.tap(({ withdrawal, recorded, receiptEmail }) =>
-                  recorded
-                    ? settle({
-                        contract: ref,
-                        receiptEmail,
-                        submittedAt: withdrawal.submittedAt,
-                      })
-                    : Effect.void
-                ),
-                Effect.map(({ withdrawal, recorded, receiptEmail }) => ({
-                  status: "withdrawn" as const,
-                  recorded,
-                  receipt: toWithdrawalReceiptData({
-                    withdrawalId: withdrawal.id,
-                    submittedAt: withdrawal.submittedAt,
-                    refundAmount: withdrawal.refundAmount,
-                    receiptEmail,
-                  }),
-                })),
-                Effect.catchTags({
-                  WithdrawalRefusedError: ({ reason }) =>
-                    Effect.succeed({ status: "refused" as const, reason }),
-                  WithdrawalNameRequiredError: () =>
-                    Effect.succeed({ status: "name_required" as const }),
-                  WithdrawalRefundChangedError: ({ quote }) =>
-                    Effect.succeed({
-                      status: "refund_changed" as const,
-                      quote: toWithdrawalQuoteData(quote),
+        return Effect.flatMap(startRequestFollowUp, (withinRequest) =>
+          refusedAs(
+            collectCacheInvalidation(
+              onWithdrawalHost(ref, () =>
+                forCustomer(({ accountId, locale, recording: service }) =>
+                  service.record({
+                    accountId,
+                    locale,
+                    contract: ref,
+                    ...(refundTermsKey !== undefined && { refundTermsKey }),
+                    ...(customerName !== undefined && { customerName }),
+                  })
+                ).pipe(
+                  Effect.tap(({ withdrawal, recorded, receiptEmail }) =>
+                    recorded
+                      ? settle(
+                          {
+                            contract: ref,
+                            receiptEmail,
+                            submittedAt: withdrawal.submittedAt,
+                          },
+                          withinRequest
+                        )
+                      : Effect.void
+                  ),
+                  Effect.map(({ withdrawal, recorded, receiptEmail }) => ({
+                    status: "withdrawn" as const,
+                    recorded,
+                    receipt: toWithdrawalReceiptData({
+                      withdrawalId: withdrawal.id,
+                      submittedAt: withdrawal.submittedAt,
+                      refundAmount: withdrawal.refundAmount,
+                      receiptEmail,
                     }),
-                }),
-                Effect.provide(recording)
+                  })),
+                  Effect.catchTags({
+                    WithdrawalRefusedError: ({ reason }) =>
+                      Effect.succeed({ status: "refused" as const, reason }),
+                    WithdrawalNameRequiredError: () =>
+                      Effect.succeed({ status: "name_required" as const }),
+                    WithdrawalRefundChangedError: ({ quote }) =>
+                      Effect.succeed({
+                        status: "refund_changed" as const,
+                        quote: toWithdrawalQuoteData(quote),
+                      }),
+                  }),
+                  Effect.provide(recording)
+                )
               )
             )
           )
