@@ -1,0 +1,32 @@
+---
+import { type Locale, locales, m } from "../../features/i18n";
+
+type Props = {
+  locale: Locale;
+  markCurrent?: boolean;
+};
+
+const { locale, markCurrent = true } = Astro.props;
+---
+
+<nav
+  class="portal-locale-switch"
+  aria-label={m.portalLanguageSwitcherAriaLabel({}, { locale })}
+>
+  {
+    locales.map((switchLocale) => {
+      const isActive = markCurrent && switchLocale === locale;
+      return (
+        <a
+          class:list={["portal-locale-link", isActive && "is-active"]}
+          href={`/${switchLocale}/`}
+          hreflang={switchLocale}
+          lang={switchLocale}
+          aria-current={isActive ? "page" : undefined}
+        >
+          {m.portalLanguageName({}, { locale: switchLocale })}
+        </a>
+      );
+    })
+  }
+</nav>

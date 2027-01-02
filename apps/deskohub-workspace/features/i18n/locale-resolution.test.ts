@@ -80,7 +80,16 @@ describe("Workspace locale resolution", () => {
   });
 
   test("a request that states no language falls back to Czech", () => {
-    for (const acceptLanguage of [undefined, "", "*", "en;q=0"]) {
+    for (const acceptLanguage of [
+      undefined,
+      "",
+      "*",
+      "en;q=0",
+      "en;Q=0",
+      "en_GB",
+      "123-en",
+      ",,, ;;;",
+    ]) {
       expect(
         resolveWorkspaceLocale(
           sources({ pathname: "/", acceptLanguage }),
@@ -112,7 +121,14 @@ describe("Workspace locale resolution", () => {
   });
 
   test("a reader of only unserved languages gets English", () => {
-    for (const acceptLanguage of ["ru", "fr-FR,fr;q=0.9", "pl-PL,pl;q=0.9"]) {
+    for (const acceptLanguage of [
+      "ru",
+      "fr-FR,fr;q=0.9",
+      "pl-PL,pl;q=0.9",
+      "i-klingon",
+      "x-private",
+      "i-klingon, x-private;q=0.5",
+    ]) {
       expect(
         resolveWorkspaceLocale(
           sources({ pathname: "/faq", acceptLanguage }),

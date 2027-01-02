@@ -180,6 +180,7 @@
       "version": "0.1.0",
       "dependencies": {
         "@astrojs/vercel": "11.0.3",
+        "@deskohub/i18n": "workspace:*",
         "@inlang/paraglide-js": "^2.2.0",
         "astro": "7.1.0",
       },
@@ -384,7 +385,7 @@
     },
     "apps/dhw": {
       "name": "dhw",
-      "version": "1.43.0",
+      "version": "1.50.0",
       "dependencies": {
         "@deskohub/i18n": "workspace:*",
         "@deskohub/workspace-admin-api": "workspace:*",

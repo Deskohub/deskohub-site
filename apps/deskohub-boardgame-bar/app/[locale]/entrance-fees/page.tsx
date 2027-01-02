@@ -4,8 +4,8 @@ import { metadata } from "@/shared/utils/metadata";
 import type { RouteProps_locale } from "../route";
 
 export const generateMetadata = metadata({
-  title: m["entranceFees.pageTitle"](),
-  description: m["entranceFees.pageDescription"](),
+  title: (locale) => m["entranceFees.pageTitle"]({}, { locale }),
+  description: (locale) => m["entranceFees.pageDescription"]({}, { locale }),
 });
 
 export default async function EntranceFeesPage({ params }: RouteProps_locale) {
