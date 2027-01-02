@@ -23,6 +23,8 @@ import {
 import { NodeCrypto } from "@effect/platform-node";
 import { Effect, Layer, Redacted } from "effect";
 import { cliSessions, emailCampaignAudiences } from "@/db/schema";
+import { insertPreviewPaymentOrders } from "@/features/administration/preview-payment-orders.test-utils";
+import { workspaceReservationIdSchema } from "@/features/reservation/persistence-contracts";
 import { workspaceFixtures } from "@/shared/testing/workspace-fixtures.test-utils";
 import {
   createWorkspacePostgresSuiteDatabase,
@@ -37,6 +39,10 @@ const openAdministration = async (
   prNumber: number,
   title: string
 ) => {
+  const reservationId = workspaceReservationIdSchema.make(crypto.randomUUID());
+  const { nexiOrderId, mockOrderId } = await Effect.runPromise(
+    insertPreviewPaymentOrders(database.db, reservationId)
+  );
   const session = await Effect.gen(function* () {
     const actor = yield* workspaceFixtures(database.db).account(title, {
       roles: ["administrator"],
@@ -72,11 +78,10 @@ const openAdministration = async (
       ...runtimeSettingsFor(runtime),
       CHECKOUT_PAY_STATE_KEYS: `test:${Buffer.alloc(32, 1).toString("base64url")}`,
       IGLOOHOME_ALGOPIN_TARGET_DEVICE_ID: "device",
-      NEXI_API_ORIGIN: "https://nexi.example.test",
-      NEXI_API_KEY: "synthetic-nexi-key",
     }),
     previewExternalProviders({
       role: "api",
+      checkoutPayment: "mock",
       binding: bindingFor(runtime),
       dotypos: preview.dotypos,
       calendar: preview.calendar,
@@ -92,29 +97,74 @@ const openAdministration = async (
 
   const version = minimumDhwVersions["campaigns.listCampaignAudiences"];
   if (!version) throw new Error("Missing campaign audience version");
-  const list = async (credential?: typeof session) => {
+  const read = async (path: string, credential?: typeof session) => {
     const headers = new Headers({ [dhwVersionHeader]: version });
     if (credential) {
       headers.set("authorization", `Bearer ${Redacted.value(credential)}`);
     }
     const response = await gateway(
-      new Request(`${publicOrigin}/api/v1/cli/campaign-audiences`, { headers })
+      new Request(`${publicOrigin}/api/v1/cli/${path}`, { headers })
     );
     expect(response.headers.get("cache-control")).toBe("private, no-store");
-    if (credential === session) {
-      expect(response.status).toBe(200);
-      expect(await response.json()).toEqual([
-        expect.objectContaining({ title }),
-      ]);
-    } else {
-      expect(response.status).toBe(401);
-    }
+    expect(response.status).toBe(credential === session ? 200 : 401);
+    if (credential === session) return response.json();
   };
-  return { session, list };
+  const list = async (credential?: typeof session) => {
+    const audiences = await read("campaign-audiences", credential);
+    const orders = await read(
+      "orders?from=2001-10-01&to=2001-10-07",
+      credential
+    );
+    if (credential !== session) return;
+    expect(audiences).toEqual([expect.objectContaining({ title })]);
+    expect(orders).toEqual({
+      items: [
+        expect.objectContaining({
+          orderId: nexiOrderId,
+          provider: null,
+          providerStatus: "unavailable",
+          providerAvailable: false,
+          link: expect.objectContaining({ reservationId }),
+          passLink: null,
+        }),
+      ],
+      providerAvailable: false,
+      truncated: false,
+    });
+  };
+  const checkDetails = async (otherOrderId: typeof nexiOrderId) => {
+    expect(await read(`orders/${nexiOrderId}`, session)).toMatchObject({
+      orderId: nexiOrderId,
+      providerStatus: "unavailable",
+      link: { reservationId },
+      passLink: null,
+    });
+    for (const orderId of [mockOrderId, otherOrderId]) {
+      expect(await read(`orders/${orderId}`, session)).toMatchObject({
+        orderId,
+        provider: null,
+        providerAvailable: false,
+        providerStatus: "unavailable",
+        link: null,
+        passLink: null,
+      });
+    }
+    expect(
+      await read("operations?from=2001-10-01&to=2001-10-07", session)
+    ).toEqual({ items: [], providerAvailable: false, truncated: false });
+    expect(await read("operations/unlinked", session)).toMatchObject({
+      operation: null,
+      providerAvailable: false,
+      providerStatus: "unavailable",
+      linkedReservationId: null,
+      linkedPassId: null,
+    });
+  };
+  return { session, list, nexiOrderId, checkDetails };
 };
 
 test.skipIf(!process.env.WORKSPACE_TEST_DATABASE_URL)(
-  "parallel administration gateways authenticate each request and list only their own campaign audiences",
+  "parallel administration gateways authenticate each request and show only their own audiences and Nexi orders",
   async () => {
     const left = requireTestDatabase(
       await createWorkspacePostgresSuiteDatabase("preview_admin_left")
@@ -132,6 +182,10 @@ test.skipIf(!process.env.WORKSPACE_TEST_DATABASE_URL)(
         await Promise.all([beta.list(), alpha.list()]);
         await Promise.all([alpha.list(beta.session), beta.list(alpha.session)]);
         await Promise.all([beta.list(beta.session), alpha.list(alpha.session)]);
+        await Promise.all([
+          alpha.checkDetails(beta.nexiOrderId),
+          beta.checkDetails(alpha.nexiOrderId),
+        ]);
       } finally {
         await right.close();
       }
