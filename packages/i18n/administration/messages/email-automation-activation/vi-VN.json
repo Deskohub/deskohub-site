@@ -116,5 +116,11 @@
   "emailAutomationActivationMissingEmail": "Viết nội dung email hoặc chọn email dùng lại đã xuất bản.",
   "emailAutomationActivationLinkedEmailUnavailable": "Email được liên kết chưa được xuất bản hoặc không khớp mục đích chiến dịch. Vui lòng chọn email khác.",
   "emailAutomationActivationMissingFallbackContent": "Thêm phiên bản tiếng Séc làm ngôn ngữ dự phòng cho người nhận.",
-  "emailAutomationActivationPassReminderPurpose": "Lời nhắc gói cần mục đích chiến dịch tiếp thị."
+  "emailAutomationActivationPassReminderPurpose": "Lời nhắc gói cần mục đích chiến dịch tiếp thị.",
+  "emailAutomationActivationPassRemindersUnavailable": "Sự kiện kích hoạt lời nhắc gói hiện không khả dụng.",
+  "emailAutomationActivationPassReminderTriggerInUse": "Một chiến dịch đang hoạt động khác đã sử dụng sự kiện kích hoạt lời nhắc gói này.",
+  "emailAutomationActivationFlowInvalid": "Kịch bản chưa hợp lệ. Vui lòng kiểm tra sự kiện kích hoạt, lịch chạy và điều kiện.",
+  "emailAutomationActivationAudienceFilterInvalid": "Nhóm người nhận đã chọn dùng điều kiện không được phép cho nhóm đã lưu.",
+  "emailAutomationActivationLinkedEmailTriggerMismatch": "Email được liên kết không tương thích với sự kiện kích hoạt của tự động hóa này.",
+  "emailAutomationActivationLinkedEmailDiscountUnavailable": "Email được liên kết dùng ưu đãi không còn tồn tại. Vui lòng cập nhật và xuất bản lại."
 }

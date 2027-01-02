@@ -12,6 +12,7 @@ import {
 import { DhwVersion } from "./dhw-version";
 import { EmailId } from "./email-identifiers";
 import { AdministrationDotyposCustomerId } from "./identifiers";
+import { listField, nullableField } from "./response-fields";
 import {
   CliInputInvalid,
   CliMutationInProgress,
@@ -394,6 +395,8 @@ export const AdministrationCampaignRecipientExclusionReason = Schema.Literals([
 export type AdministrationCampaignRecipientExclusionReason =
   typeof AdministrationCampaignRecipientExclusionReason.Type;
 
+const count = Schema.Int.check(Schema.isGreaterThanOrEqualTo(0));
+
 /** Who the campaign's audience reaches now, and who it can't. */
 export const AdministrationCampaignRecipientPreview = Schema.Struct({
   recipients: Schema.Array(
@@ -417,6 +420,18 @@ export const AdministrationCampaignRecipientPreview = Schema.Struct({
       duplicateCustomerIds: Schema.Array(AdministrationDotyposCustomerId),
     })
   ),
+  /** The assigned audience's title; null on servers predating this field. */
+  audienceTitle: nullableField(Schema.String),
+  /** Reachable recipient count; null on servers predating this field. */
+  totalRecipients: nullableField(count),
+  /** Languages the campaign covers; empty on servers predating this field. */
+  locales: listField(AdministrationCampaignLocale),
+  /**
+   * Opaque server-derived token binding campaign content, audience, and
+   * eligible recipients. Pass back on send so stale previews are rejected
+   * before freezing. Null on servers predating this field.
+   */
+  previewToken: nullableField(Schema.NonEmptyString),
 });
 export type AdministrationCampaignRecipientPreview =
   typeof AdministrationCampaignRecipientPreview.Type;
@@ -453,11 +468,18 @@ export type AdministrationCampaignTestSendResult =
 /** The code from the latest test email confirms the real send. */
 export const AdministrationCampaignSendInput = Schema.Struct({
   confirmationCode: Schema.Trim.check(Schema.isNonEmpty()),
+  /**
+   * Optional token from `previewCampaignRecipients`. When passed, the server
+   * verifies in one transaction that the campaign content, audience, and
+   * eligible recipients still match before freezing and sending. Older clients
+   * may omit it.
+   */
+  confirmedPreviewToken: Schema.optionalKey(
+    Schema.Trim.check(Schema.isNonEmpty())
+  ),
 });
 export type AdministrationCampaignSendInput =
   typeof AdministrationCampaignSendInput.Type;
-
-const count = Schema.Int.check(Schema.isGreaterThanOrEqualTo(0));
 
 export const AdministrationCampaignSendResult = Schema.Struct({
   sendId: AdministrationCampaignSendId,

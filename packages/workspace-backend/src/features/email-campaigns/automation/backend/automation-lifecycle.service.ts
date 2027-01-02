@@ -2,6 +2,7 @@ import {
   type AutomationActivationType as AutomationActivation,
   type AutomationDetailType as AutomationDetail,
   type AutomationFlowType as AutomationFlow,
+  type AutomationReadinessBlockerType as AutomationReadinessBlocker,
   type AutomationTriggerType as AutomationTrigger,
   type AutomationVersionDetailType as AutomationVersionDetail,
   type AutomationVersionSummaryType as AutomationVersionSummary,
@@ -41,6 +42,7 @@ import {
   AutomationTriggerInUse,
   AutomationVersionNotFound,
 } from "@deskohub/workspace-domain/features/email-campaigns/automation/errors";
+import { toOperationError } from "@deskohub/workspace-domain/features/email-campaigns/backend/campaign-operation-errors";
 import type {
   CampaignAudienceId,
   CampaignId,
@@ -96,7 +98,10 @@ import {
 import { writeCampaignContent } from "../../body/campaign-content-codec";
 import { hashCampaignContent } from "../../body/campaign-content-hash";
 import type { AutomationDraftHash } from "../automation-draft-hash";
-import { lockLinkedEmailDiscounts } from "./automation-email-discounts";
+import {
+  checkLinkedEmailDiscounts,
+  lockLinkedEmailDiscounts,
+} from "./automation-email-discounts";
 import { lockAutomationForLifecycle } from "./automation-lifecycle-lock";
 import { closePreview } from "./automation-previews";
 import { AutomationRunTransitions } from "./automation-run-transitions";
@@ -109,6 +114,7 @@ import {
 import {
   ensurePassReminderPurpose,
   ensurePassReminderWritesAllowed,
+  PassReminderWritesOpen,
 } from "./pass-reminder-write-policy";
 
 type WorkingCopyError =
@@ -452,6 +458,40 @@ const previewIsCurrent = (
   !isPassReminderTrigger(flow.trigger) ||
   nextPassReminderPreviewOccurrence(flow.trigger, now).fireAt.equals(asOf);
 
+const hasOtherActivePassReminderOwner = (
+  campaignId: CampaignId,
+  trigger: Extract<
+    AutomationTrigger,
+    { readonly _tag: "EntryPackExpiring" | "UnlimitedEnding" }
+  >
+) =>
+  Effect.flatMap(WorkspaceTransaction, ({ db }) =>
+    db
+      .select({ id: emailCampaignAutomations.campaignId })
+      .from(emailCampaignAutomations)
+      .innerJoin(
+        emailCampaigns,
+        eq(emailCampaigns.id, emailCampaignAutomations.campaignId)
+      )
+      .innerJoin(
+        emailCampaignAutomationVersions,
+        eq(
+          emailCampaignAutomationVersions.id,
+          emailCampaignAutomations.activeVersionId
+        )
+      )
+      .where(
+        and(
+          ne(emailCampaignAutomations.campaignId, campaignId),
+          eq(emailCampaigns.status, "active"),
+          eq(emailCampaignAutomationVersions.purpose, "marketing"),
+          eq(emailCampaignAutomationVersions.triggerKind, trigger._tag)
+        )
+      )
+      .limit(1)
+      .pipe(Effect.map(([owner]) => owner !== undefined))
+  );
+
 /** Check the published owner after the lock wait, in a fresh statement snapshot. */
 const passReminderOwnership = Effect.fn(
   "AutomationLifecycle.passReminderOwnership"
@@ -461,31 +501,11 @@ const passReminderOwnership = Effect.fn(
   now: Temporal.Instant
 ) {
   if (!isPassReminderTrigger(trigger)) return { at: now, available: true };
-  const { db } = yield* WorkspaceTransaction;
   yield* WorkspaceLocks.passReminderCampaign(trigger._tag);
-  const [owner] = yield* db
-    .select({ id: emailCampaignAutomations.campaignId })
-    .from(emailCampaignAutomations)
-    .innerJoin(
-      emailCampaigns,
-      eq(emailCampaigns.id, emailCampaignAutomations.campaignId)
-    )
-    .innerJoin(
-      emailCampaignAutomationVersions,
-      eq(
-        emailCampaignAutomationVersions.id,
-        emailCampaignAutomations.activeVersionId
-      )
-    )
-    .where(
-      and(
-        ne(emailCampaignAutomations.campaignId, campaignId),
-        eq(emailCampaigns.status, "active"),
-        eq(emailCampaignAutomationVersions.purpose, "marketing"),
-        eq(emailCampaignAutomationVersions.triggerKind, trigger._tag)
-      )
-    )
-    .limit(1);
+  const ownedByOther = yield* hasOtherActivePassReminderOwner(
+    campaignId,
+    trigger
+  );
   // Read the time after the wait. A campaign must start accepting before
   // 10:00 Prague time to enter that day's fire.
   const at = yield* lifecycleInstant;
@@ -494,7 +514,7 @@ const passReminderOwnership = Effect.fn(
   );
   return {
     at: at.equals(dueAt) ? at.add({ microseconds: 1 }) : at,
-    available: owner === undefined,
+    available: !ownedByOther,
   };
 });
 
@@ -647,27 +667,34 @@ const validatePublishableFlow = (
     Effect.andThen(validateEditableFlow(flow, purpose))
   );
 
-const ensureReferencesExist = (flow: AutomationFlow) =>
+const checkReferencesExist = (
+  flow: AutomationFlow,
+  options: { readonly lock: boolean }
+) =>
   Effect.flatMap(WorkspaceTransaction, ({ db }) => {
     const { savedAudienceIds, campaignIds } = automationFlowReferences(flow);
-    return Effect.all({
-      audiences:
-        savedAudienceIds.length === 0
-          ? Effect.succeed([])
-          : db
+    const audienceQuery =
+      savedAudienceIds.length === 0
+        ? Effect.succeed([])
+        : (() => {
+            const base = db
               .select({ id: emailCampaignAudiences.id })
               .from(emailCampaignAudiences)
-              .where(inArray(emailCampaignAudiences.id, [...savedAudienceIds]))
-              // Held until commit, so deleting a referenced audience waits
-              // for this write and then sees the reference (audience-in-use).
-              .for("share"),
-      campaigns:
-        campaignIds.length === 0
-          ? Effect.succeed([])
-          : db
-              .select({ id: emailCampaigns.id })
-              .from(emailCampaigns)
-              .where(inArray(emailCampaigns.id, [...campaignIds])),
+              .where(inArray(emailCampaignAudiences.id, [...savedAudienceIds]));
+            // Held until commit on writes, so deleting a referenced audience waits
+            // for this write and then sees the reference (audience-in-use).
+            return options.lock ? base.for("share") : base;
+          })();
+    const campaignQuery =
+      campaignIds.length === 0
+        ? Effect.succeed([])
+        : db
+            .select({ id: emailCampaigns.id })
+            .from(emailCampaigns)
+            .where(inArray(emailCampaigns.id, [...campaignIds]));
+    return Effect.all({
+      audiences: audienceQuery,
+      campaigns: campaignQuery,
     }).pipe(
       Effect.flatMap(({ audiences, campaigns }) => {
         const missingAudiences = missingIds(savedAudienceIds, audiences);
@@ -689,6 +716,9 @@ const ensureReferencesExist = (flow: AutomationFlow) =>
       })
     );
   });
+
+const ensureReferencesExist = (flow: AutomationFlow) =>
+  checkReferencesExist(flow, { lock: true });
 
 const missingIds = <Id extends string>(
   wanted: readonly Id[],
@@ -1180,6 +1210,202 @@ const endActiveRuns = (input: {
       )
   );
 
+/**
+ * Evaluates every activation rule against the working copy without taking
+ * write locks. Runs for every non-archived, unpublished state — including
+ * when an older dry run is still marked `Ready` — so stale dry runs never
+ * hide a blocker (closed pass-reminder writes, archived audience, etc.).
+ */
+const collectAutomationReadinessBlockers = Effect.fn(
+  "AutomationLifecycle.collectReadinessBlockers"
+)(function* (
+  copy: AutomationWorkingCopy,
+  activation: AutomationActivation
+): Effect.fn.Return<
+  readonly AutomationReadinessBlocker[],
+  DatabaseQueryError,
+  WorkspaceTransaction
+> {
+  if (copy.campaign.status === "archived" || activation._tag === "Published") {
+    return [];
+  }
+  const blockers: AutomationReadinessBlocker[] = [];
+  const add = (code: string, section: "flow" | "email", message: string) => {
+    blockers.push({ code, section, message });
+  };
+
+  if (Option.isNone(copy.flow)) {
+    add(
+      "missing-flow",
+      "flow",
+      "Save a flow before running a dry run or activating this automation."
+    );
+  } else {
+    const flow = copy.flow.value;
+    if (isPassReminderTrigger(flow.trigger)) {
+      const writesOpen = yield* Effect.flatMap(
+        PassReminderWritesOpen,
+        (open) => open
+      );
+      if (!writesOpen) {
+        add(
+          "pass-reminders-unavailable",
+          "flow",
+          "Pass reminder triggers are unavailable."
+        );
+      }
+      if (copy.campaign.purpose !== "marketing") {
+        add(
+          "pass-reminder-purpose",
+          "email",
+          "Pass reminders require a marketing campaign."
+        );
+      }
+      if (copy.campaign.status !== "paused") {
+        const ownedByOther = yield* hasOtherActivePassReminderOwner(
+          copy.campaign.id,
+          flow.trigger
+        );
+        if (ownedByOther) {
+          add(
+            "pass-reminder-trigger-in-use",
+            "flow",
+            toOperationError(
+              new AutomationTriggerInUse({ campaignId: copy.campaign.id })
+            ).message
+          );
+        }
+      }
+    }
+    const flowIssue = yield* validateAutomationFlow(flow).pipe(
+      Effect.tap((validated) =>
+        checkReferencesExist(validated, { lock: false })
+      ),
+      Effect.as<string | undefined>(undefined),
+      Effect.catchTags({
+        AutomationFlowInvalid: (err) => Effect.succeed(err.message),
+        AutomationScheduleMinutesNotAllowed: (err) =>
+          Effect.succeed(toOperationError(err).message),
+        AutomationCalendarNeverOccurs: (err) =>
+          Effect.succeed(toOperationError(err).message),
+      })
+    );
+    if (flowIssue !== undefined) {
+      add("flow-invalid", "flow", flowIssue);
+    }
+  }
+
+  if (Option.isNone(copy.audience)) {
+    add(
+      "missing-audience",
+      "email",
+      "Select an audience before running a dry run or activating this automation."
+    );
+  } else {
+    const audience = copy.audience.value;
+    if (audience.archivedAt !== null) {
+      add(
+        "archived-audience",
+        "email",
+        "The selected audience is archived. Choose an active audience."
+      );
+    }
+    const filterIssue = yield* ensureSavedAudienceFilter(audience.filter).pipe(
+      Effect.as<string | undefined>(undefined),
+      Effect.catchTag("AudienceFilterContextInvalid", (err) =>
+        Effect.succeed(toOperationError(err).message)
+      )
+    );
+    if (filterIssue !== undefined) {
+      add("audience-filter-invalid", "email", filterIssue);
+    }
+  }
+
+  const audienceFilter = Option.map(copy.audience, ({ filter }) => filter);
+  if (copy.campaign.emailId !== null) {
+    if (Option.isNone(copy.publishedEmail)) {
+      add(
+        "linked-email-unavailable",
+        "email",
+        "The linked library email is archived or has no published version. Select another published email."
+      );
+    } else {
+      const publication = copy.publishedEmail.value;
+      const written = writtenCampaignContent(publication.document);
+      if (Option.isSome(written)) {
+        if (
+          !campaignContentCoversAudience({
+            content: written.value,
+            audienceFilter,
+          })
+        ) {
+          add(
+            "missing-fallback-content",
+            "email",
+            "Czech (cs-CZ) content is required unless the audience is restricted to a single language the email covers."
+          );
+        }
+      } else {
+        if (
+          !Object.hasOwn(publication.document.translations, requiredEmailLocale)
+        ) {
+          add(
+            "missing-fallback-content",
+            "email",
+            "The linked email requires Czech (cs-CZ) fallback content."
+          );
+        }
+        if (Option.isSome(copy.flow)) {
+          const triggerIssue =
+            yield* validatePublishedEmailForAutomationTrigger(
+              publication.document,
+              copy.flow.value.trigger
+            ).pipe(
+              Effect.as<string | undefined>(undefined),
+              Effect.catchTag("AutomationFlowInvalid", (err) =>
+                Effect.succeed(err.message)
+              )
+            );
+          if (triggerIssue !== undefined) {
+            add("linked-email-trigger-mismatch", "email", triggerIssue);
+          }
+        }
+        const discountIssue = yield* checkLinkedEmailDiscounts(
+          publication.document,
+          { lock: false }
+        ).pipe(
+          Effect.as<string | undefined>(undefined),
+          Effect.catchTag("AutomationFlowInvalid", (err) =>
+            Effect.succeed(err.message)
+          )
+        );
+        if (discountIssue !== undefined) {
+          add("linked-email-discount-unavailable", "email", discountIssue);
+        }
+      }
+    }
+  } else if (Object.keys(copy.campaign.content).length === 0) {
+    add(
+      "missing-email",
+      "email",
+      "Write the email content or link a published email."
+    );
+  } else if (
+    !campaignContentCoversAudience({
+      content: copy.campaign.content,
+      audienceFilter,
+    })
+  ) {
+    add(
+      "missing-fallback-content",
+      "email",
+      "Czech (cs-CZ) content is required unless the audience is restricted to a single language the email covers."
+    );
+  }
+
+  return blockers;
+});
+
 // --- Reads ------------------------------------------------------------------
 
 const readDetail = (
@@ -1207,12 +1433,16 @@ const readDetail = (
       Effect.bind("activation", ({ copy, activeVersion }) =>
         activationOf({ copy, activeVersion })
       ),
+      Effect.bind("readinessBlockers", ({ copy, activation }) =>
+        collectAutomationReadinessBlockers(copy, activation)
+      ),
       Effect.map(
         ({
           copy,
           activeVersion,
           versionCount,
           activation,
+          readinessBlockers,
         }): AutomationDetail => ({
           campaignId,
           status: copy.campaign.status,
@@ -1231,6 +1461,7 @@ const readDetail = (
             ({ draftHash }) => !Option.contains(copy.draftHash, draftHash)
           ),
           activation,
+          readinessBlockers,
           acceptingSince: copy.automation.acceptingSince?.toString() ?? null,
           pausedAt: copy.automation.pausedAt?.toString() ?? null,
           archivedAt: copy.automation.archivedAt?.toString() ?? null,

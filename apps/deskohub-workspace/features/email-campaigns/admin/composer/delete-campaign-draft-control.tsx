@@ -7,6 +7,7 @@ import { ConfirmDialog } from "@/features/administration/confirm-dialog";
 import { m } from "@/features/administration/i18n";
 import { getLocalizedPagePath } from "@/features/i18n/routing";
 import { Button } from "@/shared/components/ui/button";
+import { useAllowNextUnload } from "@/shared/components/unsaved-changes-guard";
 import { useRouteLocale } from "@/shared/i18n/route-locale";
 import type { CampaignId } from "../../campaign-identifiers";
 import type { CampaignOperationFailureCopy } from "../campaign-operation-failure";
@@ -22,19 +23,25 @@ const draftDeleteFailureCopy: CampaignOperationFailureCopy = {
 
 export function DeleteCampaignDraftControl({
   campaignId,
+  onDeleted,
 }: {
   readonly campaignId: CampaignId;
+  readonly onDeleted?: () => void;
 }) {
   const router = useRouter();
   const locale = useRouteLocale();
+  const allowNextUnload = useAllowNextUnload();
   const [open, setOpen] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const { execute, isExecuting } = useCampaignOperation("deleteCampaign", {
     failureCopy: draftDeleteFailureCopy,
-    onSuccess: () =>
+    onSuccess: () => {
+      allowNextUnload();
+      onDeleted?.();
       router.push(
         getLocalizedPagePath(locale, "/[locale]/admin/email-campaigns")
-      ),
+      );
+    },
     onFailure: setError,
   });
 
@@ -46,8 +53,8 @@ export function DeleteCampaignDraftControl({
         setError(null);
       }}
       trigger={
-        <Button type="button" variant="ghost" size="sm">
-          <Trash2 className="size-4" aria-hidden />
+        <Button type="button" variant="ghost" size="sm" wrap>
+          <Trash2 className="size-4 shrink-0" aria-hidden />
           {m.emailCampaignsDraftDelete({}, { locale })}
         </Button>
       }

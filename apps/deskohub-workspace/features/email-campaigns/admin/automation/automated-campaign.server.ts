@@ -1,7 +1,6 @@
 import "server-only";
 
 import type {
-  AdministrationCampaignAudience,
   AdministrationCampaignDetail,
   AutomationDetail,
 } from "@deskohub/workspace-admin-api";
@@ -21,7 +20,6 @@ import {
 export interface AutomatedCampaign {
   readonly campaign: AdministrationCampaignDetail;
   readonly automation: AutomationDetail;
-  readonly audience?: AdministrationCampaignAudience | null;
 }
 
 /**
@@ -42,15 +40,7 @@ export const loadAutomatedCampaign = cache(
         const automation = yield* invokeCampaignOperation("getAutomation", {
           campaignId,
         });
-        const audience =
-          campaign.audienceId === null
-            ? null
-            : yield* invokeCampaignOperation("getCampaignAudience", {
-                audienceId: campaign.audienceId,
-              }).pipe(
-                Effect.catchTag("OperationNotFound", () => Effect.succeed(null))
-              );
-        return { campaign, automation, audience };
+        return { campaign, automation };
       }).pipe(
         Effect.catchTag("OperationNotFound", () =>
           Effect.fail(new AdministrationRecordNotFound())

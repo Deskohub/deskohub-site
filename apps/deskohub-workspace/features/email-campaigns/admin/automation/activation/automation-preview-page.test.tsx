@@ -10,12 +10,10 @@ import {
 } from "bun:test";
 import assert from "node:assert/strict";
 import type {
-  AdministrationCampaignAudience,
   AdministrationCampaignDetail,
   AutomationDetail,
   AutomationDryRun,
 } from "@deskohub/workspace-admin-api";
-import { AdministrationCampaignAudienceId } from "@deskohub/workspace-admin-api";
 import { cleanup, fireEvent, render } from "@testing-library/react";
 import { m } from "@/features/administration/i18n";
 import { RouteLocaleProvider } from "@/shared/i18n/route-locale";
@@ -31,7 +29,6 @@ import { describeCampaignOperationFailure } from "../../campaign-operation-failu
 import {
   activeVersionFixture,
   automatedCampaignFixture,
-  automationAudienceFixture,
   automationDetailFixture,
   fixtureCampaignId,
 } from "./automation-detail.test-utils";
@@ -70,8 +67,7 @@ const label = {
 
 const renderPage = async (
   automation: AutomationDetail,
-  campaign: AdministrationCampaignDetail = automatedCampaignFixture(),
-  audience?: AdministrationCampaignAudience | null
+  campaign: AdministrationCampaignDetail = automatedCampaignFixture()
 ) =>
   render(
     <RouteLocaleProvider locale={locale}>
@@ -80,7 +76,6 @@ const renderPage = async (
           automated: {
             campaign,
             automation,
-            audience,
           },
         })
       }
@@ -417,14 +412,29 @@ describe("AutomationPreviewPage activation gate", () => {
     expect(bar.style.width).toBe("30%");
   });
 
-  test("lists missing trigger, audience, and email with tab links and disables Run dry run", async () => {
+  test("renders server readiness blockers with tab links and disables Run dry run", async () => {
     const view = await renderPage(
-      automationDetailFixture({ flow: null, trigger: null }),
-      automatedCampaignFixture("Title only", {
-        audienceId: null,
-        locales: [],
-      }),
-      null
+      automationDetailFixture({
+        flow: null,
+        trigger: null,
+        readinessBlockers: [
+          {
+            code: "missing-flow",
+            section: "flow",
+            message: "Save a flow.",
+          },
+          {
+            code: "missing-audience",
+            section: "email",
+            message: "Select an audience.",
+          },
+          {
+            code: "missing-email",
+            section: "email",
+            message: "Write the email.",
+          },
+        ],
+      })
     );
 
     const links = view.getAllByRole("link");
@@ -453,15 +463,9 @@ describe("AutomationPreviewPage activation gate", () => {
     expect(controls(view).run?.hasAttribute("disabled")).toBe(true);
   });
 
-  test("shows no checklist and enables Run dry run once trigger, active audience, and Czech email are ready", async () => {
-    const audienceId = AdministrationCampaignAudienceId.make("active-audience");
+  test("shows no checklist and enables Run dry run when server reports no readiness blockers", async () => {
     const view = await renderPage(
-      automationDetailFixture(),
-      automatedCampaignFixture("Ready automation", {
-        audienceId,
-        locales: ["cs-CZ", "en-US"],
-      }),
-      automationAudienceFixture(audienceId, "Active regulars")
+      automationDetailFixture({ readinessBlockers: [] })
     );
 
     expect(
@@ -472,27 +476,38 @@ describe("AutomationPreviewPage activation gate", () => {
     expect(controls(view).run?.hasAttribute("disabled")).toBe(false);
   });
 
-  test("blocks Run dry run when the selected audience is archived", async () => {
-    const audienceId =
-      AdministrationCampaignAudienceId.make("archived-audience");
+  test("shows closed pass-reminder blocker and disables Activate even when an older dry run is Ready", async () => {
     const view = await renderPage(
-      automationDetailFixture(),
-      automatedCampaignFixture("Archived audience automation", {
-        audienceId,
-        locales: ["cs-CZ"],
-      }),
-      automationAudienceFixture(
-        audienceId,
-        "Old list",
-        "2026-09-01T08:00:00.000Z"
-      )
+      automationDetailFixture({
+        activation: ready,
+        trigger: { kind: "entry-pack-expiring", frequency: null },
+        readinessBlockers: [
+          {
+            code: "pass-reminders-unavailable",
+            section: "flow",
+            message: "Pass reminder triggers are unavailable.",
+          },
+          {
+            code: "synthetic-future-blocker",
+            section: "email",
+            message: "Future server blocker message.",
+          },
+        ],
+      })
     );
 
     expect(
       view.getByText(
-        new RegExp(m.emailAutomationActivationAudienceArchived({}, { locale }))
+        new RegExp(
+          m.emailAutomationActivationPassRemindersUnavailable({}, { locale })
+        )
       )
     ).toBeTruthy();
-    expect(controls(view).run?.hasAttribute("disabled")).toBe(true);
+    expect(view.getByText(/Future server blocker message\./)).toBeTruthy();
+    expect(
+      view.queryByText(m.emailAutomationActivationReady({}, { locale }))
+    ).toBeNull();
+    expect(controls(view).activate?.hasAttribute("disabled")).toBe(true);
+    expect(controls(view).runAgain?.hasAttribute("disabled")).toBe(true);
   });
 });

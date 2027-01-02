@@ -45,5 +45,7 @@ export const audienceCountFailureCopy: CampaignOperationFailureCopy = {
       m.emailCampaignsAudienceSaveFailedCheckFilters({}, { locale }),
     "audience-filter-context": (locale) =>
       m.emailCampaignsAudienceSaveFilterUnavailable({}, { locale }),
+    "recipient-resolution-unavailable": (locale) =>
+      m.emailCampaignsAudienceEditorCountFailed({}, { locale }),
   },
 };

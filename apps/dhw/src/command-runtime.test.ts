@@ -281,6 +281,10 @@ const confirmedCommands: ReadonlyArray<ConfirmedCommand> = [
           ],
           exclusions: [],
           duplicates: [],
+          audienceTitle: "Synthetic audience",
+          totalRecipients: 1,
+          locales: ["cs-CZ", "en-US"],
+          previewToken: "synthetic-preview-token",
         } as never),
     },
   },
@@ -296,6 +300,7 @@ const confirmedCommands: ReadonlyArray<ConfirmedCommand> = [
         Effect.succeed({
           activation: { _tag: "PreviewRequired" },
           trigger: null,
+          readinessBlockers: [],
         } as never),
     },
   },

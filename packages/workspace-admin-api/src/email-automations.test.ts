@@ -254,12 +254,48 @@ describe("automation responses", () => {
       versionCount: 0,
       pendingChanges: false,
       activation: { _tag: "PreviewRequired" },
+      readinessBlockers: [],
       acceptingSince: null,
       pausedAt: null,
       archivedAt: null,
       nextFireAt: null,
       updatedAt: "2026-10-19T10:00:00.000Z",
     });
+  });
+
+  test("decode a server's readiness blockers including unknown future codes", () => {
+    const detail = Result.getOrThrow(
+      Schema.decodeUnknownResult(AutomationDetail)({
+        campaignId: "campaign-1",
+        status: "draft",
+        readinessBlockers: [
+          {
+            code: "pass-reminders-unavailable",
+            section: "flow",
+            message: "Pass reminder triggers are unavailable.",
+          },
+          {
+            code: "synthetic-future-blocker",
+            section: "email",
+            message: "A future server check blocked activation.",
+          },
+        ],
+        updatedAt: "2026-10-19T10:00:00.000Z",
+      })
+    );
+
+    expect(detail.readinessBlockers).toEqual([
+      {
+        code: "pass-reminders-unavailable",
+        section: "flow",
+        message: "Pass reminder triggers are unavailable.",
+      },
+      {
+        code: "synthetic-future-blocker",
+        section: "email",
+        message: "A future server check blocked activation.",
+      },
+    ]);
   });
 
   test("decode an older server's run and counts with contacts and skip reasons unknown", () => {

@@ -69,7 +69,15 @@ const audienceFixture = (title = "Regular visitors") => ({
   updatedAt: "2026-10-01T08:00:00.000Z",
 });
 
-const recipientsFixture = (count: number) => ({
+const recipientsFixture = (
+  count: number,
+  overrides: Partial<{
+    readonly audienceTitle: string | null;
+    readonly totalRecipients: number | null;
+    readonly locales: readonly string[];
+    readonly previewToken: string | null;
+  }> = {}
+) => ({
   recipients: Array.from({ length: count }, (_, index) => ({
     customerId: `cust-${index + 1}`,
     locale: index % 2 === 0 ? "cs-CZ" : "en-US",
@@ -77,6 +85,11 @@ const recipientsFixture = (count: number) => ({
   })),
   exclusions: [],
   duplicates: [],
+  audienceTitle: "Regular visitors",
+  totalRecipients: count,
+  locales: ["cs-CZ", "en-US"],
+  previewToken: `preview-token-${count}`,
+  ...overrides,
 });
 
 const openDialog = async (
@@ -188,7 +201,7 @@ describe("CampaignConfirmSendDialog", () => {
     });
     operations.respond("previewCampaignRecipients", {
       _tag: "Success",
-      output: recipientsFixture(0),
+      output: recipientsFixture(0, { audienceTitle: "Empty segment" }),
     });
 
     expect(within(dialog).getByText("Spring hours")).toBeTruthy();
@@ -287,5 +300,85 @@ describe("CampaignConfirmSendDialog", () => {
 
     expect(operations.requests("getCampaign")).toHaveLength(2);
     expect(operations.requests("previewCampaignRecipients")).toHaveLength(2);
+  });
+
+  test("passes previewToken on confirm and reloads fresh count when server reports recipients-changed", async () => {
+    const view = await openDialog("en-US");
+    const dialog = view.getByRole("dialog");
+
+    operations.respond("getCampaign", {
+      _tag: "Success",
+      output: campaignFixture(),
+    });
+    operations.respond("getCampaignAudience", {
+      _tag: "Success",
+      output: audienceFixture("Regular visitors"),
+    });
+    operations.respond("previewCampaignRecipients", {
+      _tag: "Success",
+      output: recipientsFixture(3, { previewToken: "token-v1" }),
+    });
+
+    const input = within(dialog).getByLabelText(
+      m.emailCampaignsSendConfirmCodeLabel({}, { locale: "en-US" })
+    );
+    await act(async () => {
+      fireEvent.input(input, { target: { value: "ABCD-EFGH" } });
+    });
+    await act(async () => {
+      fireEvent.click(dialogSubmitButton(dialog));
+    });
+
+    expect(operations.requests("sendCampaign")).toEqual([
+      {
+        operation: "sendCampaign",
+        input: {
+          campaignId,
+          confirmationCode: "ABCD-EFGH",
+          confirmedPreviewToken: "token-v1",
+        },
+      },
+    ]);
+
+    operations.respond("sendCampaign", {
+      _tag: "Failure",
+      code: "recipients-changed",
+      message: "Recipients changed",
+    });
+
+    expect(
+      within(dialog).getByText(
+        m.emailCampaignsSendConfirmRecipientsChanged({}, { locale: "en-US" })
+      )
+    ).toBeTruthy();
+    expect(operations.requests("previewCampaignRecipients")).toHaveLength(2);
+
+    operations.respond("getCampaign", {
+      _tag: "Success",
+      output: campaignFixture(),
+    });
+    operations.respond("getCampaignAudience", {
+      _tag: "Success",
+      output: audienceFixture("Regular visitors"),
+    });
+    operations.respond("previewCampaignRecipients", {
+      _tag: "Success",
+      output: recipientsFixture(2, { previewToken: "token-v2" }),
+    });
+
+    expect(
+      within(dialog).getByText(
+        m.emailCampaignsSendConfirmRecipientCount(
+          { count: 2 },
+          { locale: "en-US" }
+        )
+      )
+    ).toBeTruthy();
+    expect(dialogSubmitButton(dialog).textContent).toBe(
+      m.emailCampaignsSendConfirmSubmitWithCount(
+        { count: 2 },
+        { locale: "en-US" }
+      )
+    );
   });
 });

@@ -1447,5 +1447,6 @@
     }
   ],
   "emailCampaignsAudienceEditorCountStale": "Podmienky sa zmenili. Pre aktuálny počet ich spočítajte znova.",
-  "emailCampaignsAudienceEditorCountFailed": "Nepodarilo sa spočítať príjemcov. Skúste to znova."
+  "emailCampaignsAudienceEditorCountFailed": "Nepodarilo sa spočítať príjemcov. Skúste to znova.",
+  "emailCampaignsSendConfirmRecipientsChanged": "Počet príjemcov sa pred odoslaním zmenil. Skontrolujte aktuálny počet a odoslanie potvrďte znova."
 }

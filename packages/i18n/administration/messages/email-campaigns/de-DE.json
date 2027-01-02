@@ -1365,5 +1365,6 @@
     }
   ],
   "emailCampaignsAudienceEditorCountStale": "Die Bedingungen wurden geändert. Zählen Sie erneut für eine aktuelle Zahl.",
-  "emailCampaignsAudienceEditorCountFailed": "Die Empfänger konnten nicht gezählt werden. Versuchen Sie es erneut."
+  "emailCampaignsAudienceEditorCountFailed": "Die Empfänger konnten nicht gezählt werden. Versuchen Sie es erneut.",
+  "emailCampaignsSendConfirmRecipientsChanged": "Die Empfängerzahl hat sich vor dem Versand geändert. Prüfen Sie die aktualisierte Zahl und bestätigen Sie erneut."
 }

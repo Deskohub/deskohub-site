@@ -22,7 +22,10 @@ import {
   type CampaignOperationCause,
   toOperationError,
 } from "@deskohub/workspace-domain/features/email-campaigns/backend/campaign-operation-errors";
-import { campaignContentLocaleOrder } from "@deskohub/workspace-email-body/features/email-campaigns/recipient-locale";
+import {
+  campaignContentLocaleOrder,
+  campaignContentLocales,
+} from "@deskohub/workspace-email-body/features/email-campaigns/recipient-locale";
 import { Context, Effect, Layer, Match, Option, Schema } from "effect";
 import { WorkspaceDatabase } from "../../../db/database.service";
 import type { CampaignRow } from "../../../db/schema";
@@ -63,6 +66,10 @@ import {
   toAdministrationCampaignSummary,
   toAdministrationSendStatus,
 } from "./campaign-operation-projections";
+import {
+  resolveCampaignContentHash,
+  signCampaignRecipientPreviewToken,
+} from "./campaign-preview-token";
 import { sampleCampaignEmailContent } from "./campaign-published-email";
 import { CampaignRecipientService } from "./campaign-recipient.service";
 import { CampaignSendService } from "./campaign-send.service";
@@ -296,9 +303,22 @@ const makeCampaignOperationHandlers = Effect.gen(function* () {
       });
     }
     const audience = yield* audiences.get(campaign.audienceId);
+    const linked = campaign.emailId
+      ? yield* campaigns.getLinkedEmail(campaign)
+      : undefined;
+    const locales = campaign.emailId
+      ? linkedLocales(linked)
+      : campaignContentLocales(campaign.content);
     const resolution = yield* recipients.resolve({
       purpose: campaign.purpose,
       filter: audience.filter,
+    });
+    const previewToken = yield* signCampaignRecipientPreviewToken({
+      campaignId: campaign.id,
+      contentHash: resolveCampaignContentHash(campaign, linked),
+      audienceId: audience.id,
+      audienceFilter: audience.filter,
+      recipients: resolution.recipients,
     });
     return {
       recipients: resolution.recipients.map(
@@ -315,6 +335,10 @@ const makeCampaignOperationHandlers = Effect.gen(function* () {
         })
       ),
       duplicates: resolution.duplicates,
+      audienceTitle: audience.title,
+      totalRecipients: resolution.recipients.length,
+      locales,
+      previewToken,
     };
   });
 
@@ -354,24 +378,8 @@ const makeCampaignOperationHandlers = Effect.gen(function* () {
       decodeAudienceFilter(filter).pipe(
         Effect.tap(ensureSavedAudienceFilter),
         Effect.flatMap((decoded) =>
-          Effect.all(
-            {
-              operational: recipients.resolve({
-                purpose: "operational",
-                filter: decoded,
-              }),
-              marketing: recipients.resolve({
-                purpose: "marketing",
-                filter: decoded,
-              }),
-            },
-            { concurrency: 1 }
-          )
-        ),
-        Effect.map(({ operational, marketing }) => ({
-          totalRecipients: operational.recipients.length,
-          marketingRecipients: marketing.recipients.length,
-        }))
+          recipients.countByPurpose({ filter: decoded })
+        )
       ),
     listCampaignTemplates: () =>
       Effect.succeed(

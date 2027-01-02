@@ -118,5 +118,11 @@
   "emailAutomationActivationMissingEmail": "Schreiben Sie die E-Mail oder wählen Sie eine veröffentlichte wiederverwendbare E-Mail aus.",
   "emailAutomationActivationLinkedEmailUnavailable": "Die verknüpfte E-Mail ist nicht veröffentlicht oder passt nicht zum Kampagnenzweck. Wählen Sie eine andere aus.",
   "emailAutomationActivationMissingFallbackContent": "Ergänzen Sie die tschechische E-Mail als Ausweichsprache für Empfänger.",
-  "emailAutomationActivationPassReminderPurpose": "Paketerinnerungen erfordern den Kampagnenzweck Marketing."
+  "emailAutomationActivationPassReminderPurpose": "Paketerinnerungen erfordern den Kampagnenzweck Marketing.",
+  "emailAutomationActivationPassRemindersUnavailable": "Auslöser für Paketerinnerungen sind derzeit nicht verfügbar.",
+  "emailAutomationActivationPassReminderTriggerInUse": "Eine andere aktive Kampagne verwendet diesen Auslöser für Paketerinnerungen bereits.",
+  "emailAutomationActivationFlowInvalid": "Der Ablauf ist noch nicht gültig. Prüfen Sie Auslöser, Zeitplan und Bedingungen.",
+  "emailAutomationActivationAudienceFilterInvalid": "Die ausgewählte Zielgruppe enthält Bedingungen, die für gespeicherte Zielgruppen nicht zulässig sind.",
+  "emailAutomationActivationLinkedEmailTriggerMismatch": "Die verknüpfte E-Mail ist nicht mit dem Auslöser dieser Automatisierung kompatibel.",
+  "emailAutomationActivationLinkedEmailDiscountUnavailable": "Die verknüpfte E-Mail verwendet einen Rabatt, der nicht mehr existiert. Aktualisieren und veröffentlichen Sie sie erneut."
 }

@@ -29,6 +29,7 @@ import {
   FormMessage,
 } from "@/shared/components/ui/form";
 import { Input } from "@/shared/components/ui/input";
+import { useAllowNextUnload } from "@/shared/components/unsaved-changes-guard";
 import { useRouteLocale } from "@/shared/i18n/route-locale";
 import {
   type AudienceFilter,
@@ -83,6 +84,7 @@ export function AudienceEditorPage({
   readonly lookups?: AudienceValueLookups;
 }) {
   const locale = useRouteLocale();
+  const [deleted, setDeleted] = useState(false);
   return (
     <AdministrationPage>
       <AdministrationPageHeader
@@ -101,7 +103,10 @@ export function AudienceEditorPage({
               ) : (
                 <ArchiveAudienceControl audienceId={audience.id} />
               )}
-              <DeleteAudienceControl audienceId={audience.id} />
+              <DeleteAudienceControl
+                audienceId={audience.id}
+                onDeleted={() => setDeleted(true)}
+              />
             </div>
           ) : null
         }
@@ -111,7 +116,7 @@ export function AudienceEditorPage({
           {m.emailCampaignsAudienceEditorArchivedNotice({}, { locale })}
         </AdministrationAlert>
       ) : null}
-      <AudienceForm audience={audience} lookups={lookups} />
+      <AudienceForm audience={audience} deleted={deleted} lookups={lookups} />
     </AdministrationPage>
   );
 }
@@ -127,9 +132,11 @@ const audienceFormDefaults = (audience: AudienceEditorData | undefined) =>
 
 function AudienceForm({
   audience,
+  deleted,
   lookups,
 }: {
   readonly audience: AudienceEditorData | undefined;
+  readonly deleted: boolean;
   readonly lookups: AudienceValueLookups;
 }) {
   const router = useRouter();
@@ -146,7 +153,7 @@ function AudienceForm({
   const { isDirty } = useFormState({ control: form.control });
   useAdminUnsavedChanges({
     dirty: isDirty,
-    enabled: !created,
+    enabled: !created && !deleted,
   });
 
   const showSaveFailure = (message: string) =>
@@ -254,17 +261,16 @@ function AudienceForm({
 
         <AudienceFormFeedback feedback={feedback} />
 
-        <div className="flex items-center justify-end gap-3 border-navy-blue/10 border-t pt-5">
-          <Button asChild variant="ghost">
+        <div className="flex flex-wrap items-center justify-end gap-3 border-navy-blue/10 border-t pt-5">
+          <Button asChild variant="ghost" wrap>
             <Link href={audienceListHref}>
               {m.emailCampaignsAudienceEditorCancel({}, { locale })}
             </Link>
           </Button>
           <Button
             type="submit"
-            disabled={
-              isExecuting || (audience !== undefined && !form.formState.isDirty)
-            }
+            wrap
+            disabled={isExecuting || (audience !== undefined && !isDirty)}
           >
             {isExecuting
               ? m.emailCampaignsAudienceEditorSaving({}, { locale })
@@ -350,8 +356,9 @@ function AudienceFilterSummary({
           size="sm"
           type="button"
           variant="secondary"
+          wrap
         >
-          <Users aria-hidden className="size-4" />
+          <Users aria-hidden className="size-4 shrink-0" />
           {count.isExecuting
             ? m.emailCampaignsAudienceEditorCounting({}, { locale })
             : m.emailCampaignsAudienceEditorCountButton({}, { locale })}
@@ -497,19 +504,25 @@ function UnarchiveAudienceControl({
 
 function DeleteAudienceControl({
   audienceId,
+  onDeleted,
 }: {
   readonly audienceId: CampaignAudienceId;
+  readonly onDeleted: () => void;
 }) {
   const router = useRouter();
   const locale = useRouteLocale();
+  const allowNextUnload = useAllowNextUnload();
   const [open, setOpen] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const { execute, isExecuting } = useCampaignOperation(
     "deleteCampaignAudience",
     {
       failureCopy: audienceDeleteFailureCopy,
-      onSuccess: () =>
-        router.push(localizeAdministrationHref(audienceListHref, locale)),
+      onSuccess: () => {
+        allowNextUnload();
+        onDeleted();
+        router.push(localizeAdministrationHref(audienceListHref, locale));
+      },
       onFailure: setError,
     }
   );
@@ -522,8 +535,8 @@ function DeleteAudienceControl({
         setError(null);
       }}
       trigger={
-        <Button type="button" variant="ghost" size="sm">
-          <Trash2 className="size-4" aria-hidden />
+        <Button type="button" variant="ghost" size="sm" wrap>
+          <Trash2 className="size-4 shrink-0" aria-hidden />
           {m.emailCampaignsAudienceDelete({}, { locale })}
         </Button>
       }

@@ -28644,6 +28644,54 @@
                           ],
                           "additionalProperties": false
                         }
+                      },
+                      "audienceTitle": {
+                        "anyOf": [
+                          {
+                            "type": "string"
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ]
+                      },
+                      "totalRecipients": {
+                        "anyOf": [
+                          {
+                            "type": "integer",
+                            "minimum": 0,
+                            "maximum": 9007199254740991
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ]
+                      },
+                      "locales": {
+                        "type": "array",
+                        "items": {
+                          "type": "string",
+                          "enum": [
+                            "en-US",
+                            "cs-CZ",
+                            "de-DE",
+                            "uk-UA",
+                            "sk-SK",
+                            "vi-VN",
+                            "hi-IN"
+                          ]
+                        }
+                      },
+                      "previewToken": {
+                        "anyOf": [
+                          {
+                            "type": "string",
+                            "minLength": 1
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ]
                       }
                     },
                     "required": [
@@ -29259,6 +29307,9 @@
                   "type": "object",
                   "properties": {
                     "confirmationCode": {
+                      "type": "string"
+                    },
+                    "confirmedPreviewToken": {
                       "type": "string"
                     }
                   },
@@ -30063,6 +30114,12 @@
                       "activation": {
                         "$ref": "#/components/schemas/AutomationActivation"
                       },
+                      "readinessBlockers": {
+                        "type": "array",
+                        "items": {
+                          "$ref": "#/components/schemas/AutomationReadinessBlocker"
+                        }
+                      },
                       "acceptingSince": {
                         "anyOf": [
                           {
@@ -30432,6 +30489,12 @@
                       },
                       "activation": {
                         "$ref": "#/components/schemas/AutomationActivation"
+                      },
+                      "readinessBlockers": {
+                        "type": "array",
+                        "items": {
+                          "$ref": "#/components/schemas/AutomationReadinessBlocker"
+                        }
                       },
                       "acceptingSince": {
                         "anyOf": [
@@ -31838,6 +31901,12 @@
                       "activation": {
                         "$ref": "#/components/schemas/AutomationActivation"
                       },
+                      "readinessBlockers": {
+                        "type": "array",
+                        "items": {
+                          "$ref": "#/components/schemas/AutomationReadinessBlocker"
+                        }
+                      },
                       "acceptingSince": {
                         "anyOf": [
                           {
@@ -32210,6 +32279,12 @@
                       "activation": {
                         "$ref": "#/components/schemas/AutomationActivation"
                       },
+                      "readinessBlockers": {
+                        "type": "array",
+                        "items": {
+                          "$ref": "#/components/schemas/AutomationReadinessBlocker"
+                        }
+                      },
                       "acceptingSince": {
                         "anyOf": [
                           {
@@ -32581,6 +32656,12 @@
                       },
                       "activation": {
                         "$ref": "#/components/schemas/AutomationActivation"
+                      },
+                      "readinessBlockers": {
+                        "type": "array",
+                        "items": {
+                          "$ref": "#/components/schemas/AutomationReadinessBlocker"
+                        }
                       },
                       "acceptingSince": {
                         "anyOf": [
@@ -37746,6 +37827,32 @@
         "type": "string",
         "minLength": 1,
         "description": "Database-generated identifier of one automation dry run."
+      },
+      "AutomationReadinessBlocker": {
+        "type": "object",
+        "properties": {
+          "code": {
+            "type": "string",
+            "minLength": 1
+          },
+          "section": {
+            "type": "string",
+            "enum": [
+              "flow",
+              "email"
+            ]
+          },
+          "message": {
+            "type": "string",
+            "minLength": 1
+          }
+        },
+        "required": [
+          "code",
+          "section",
+          "message"
+        ],
+        "additionalProperties": false
       },
       "AutomationRunId": {
         "type": "string",

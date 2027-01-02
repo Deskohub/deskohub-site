@@ -16,7 +16,6 @@ import {
   AutomationDryRunResults,
   isPastPassForecast,
 } from "./automation-dry-run-results";
-import { automationReadinessBlockers } from "./automation-readiness";
 
 /** The dry run when it failed or was superseded, which shows no results. */
 const settledDryRun = (dryRun: AutomationDryRun | undefined) =>
@@ -26,12 +25,13 @@ const settledDryRun = (dryRun: AutomationDryRun | undefined) =>
 
 /**
  * The dry-run preview of the working copy, then activation. The tab follows
- * `automation.activation` and enables Activate only for `Ready`. It never
- * grants readiness itself, and withdraws it only from a pass forecast whose
- * fire passed while the page loaded, as the port would on the next read.
+ * `automation.activation` and `automation.readinessBlockers` from the server
+ * and enables Activate only for `Ready` with no blockers. It never grants
+ * readiness itself, and withdraws it only from a pass forecast whose fire
+ * passed while the page loaded, as the port would on the next read.
  */
 export async function AutomationPreviewPage({
-  automated: { campaign, automation, audience },
+  automated: { automation },
   searchParams = {},
 }: {
   readonly automated: AutomatedCampaign;
@@ -47,11 +47,6 @@ export async function AutomationPreviewPage({
     isPastPassForecast(dryRun, now)
       ? { ...automation, activation: { _tag: "PreviewRequired" } }
       : automation;
-  const blockers = automationReadinessBlockers({
-    campaign,
-    automation: shown,
-    audience,
-  });
 
   return (
     <div className="space-y-6">
@@ -60,7 +55,6 @@ export async function AutomationPreviewPage({
       >
         <AutomationActivationPanel
           automation={shown}
-          blockers={blockers}
           locale={locale}
           settled={settled}
         />

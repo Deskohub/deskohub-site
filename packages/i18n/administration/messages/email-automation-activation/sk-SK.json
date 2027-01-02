@@ -122,5 +122,11 @@
   "emailAutomationActivationMissingEmail": "Napíšte e-mail alebo vyberte zverejnený opakovane použiteľný e-mail.",
   "emailAutomationActivationLinkedEmailUnavailable": "Prepojený e-mail nie je zverejnený alebo nezodpovedá účelu kampane. Vyberte iný.",
   "emailAutomationActivationMissingFallbackContent": "Doplňte českú verziu e-mailu ako záložný jazyk pre príjemcov.",
-  "emailAutomationActivationPassReminderPurpose": "Pripomienky balíkov vyžadujú marketingový účel kampane."
+  "emailAutomationActivationPassReminderPurpose": "Pripomienky balíkov vyžadujú marketingový účel kampane.",
+  "emailAutomationActivationPassRemindersUnavailable": "Spúšťače pripomienok balíkov nie sú momentálne dostupné.",
+  "emailAutomationActivationPassReminderTriggerInUse": "Tento spúšťač pripomienok balíkov už používa iná aktívna kampaň.",
+  "emailAutomationActivationFlowInvalid": "Postup ešte nie je platný. Skontrolujte spúšťač, plán a podmienky.",
+  "emailAutomationActivationAudienceFilterInvalid": "Vybrané publikum používa podmienky, ktoré pre uložené publikum nie sú povolené.",
+  "emailAutomationActivationLinkedEmailTriggerMismatch": "Prepojený e-mail nie je zlučiteľný so spúšťačom tejto automatizácie.",
+  "emailAutomationActivationLinkedEmailDiscountUnavailable": "Prepojený e-mail používa zľavu, ktorá už neexistuje. Upravte ho a znova zverejnite."
 }

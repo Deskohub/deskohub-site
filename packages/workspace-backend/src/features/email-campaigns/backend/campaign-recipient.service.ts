@@ -77,6 +77,11 @@ type CampaignRecipientQuery = {
   readonly facts?: AudienceFactSource;
 };
 
+export type CampaignRecipientPurposeCounts = {
+  readonly totalRecipients: number;
+  readonly marketingRecipients: number;
+};
+
 export interface ICampaignRecipientService {
   /**
    * Resolves an audience filter to campaign recipients. It never returns a
@@ -88,10 +93,21 @@ export interface ICampaignRecipientService {
     CampaignRecipientResolution,
     CampaignRecipientResolutionError
   >;
+  /**
+   * Counts reachable operational and marketing-consented recipients from one
+   * candidate load, one fact resolution, and one Dotypos profile read.
+   */
+  readonly countByPurpose: (input: {
+    readonly filter: AudienceFilter;
+  }) => Effect.Effect<
+    CampaignRecipientPurposeCounts,
+    CampaignRecipientResolutionError
+  >;
 }
 
 type Candidate = AudienceCandidate & {
   readonly latestReservationAt: Temporal.Instant | null;
+  readonly hasActiveMarketingConsent: boolean;
 };
 
 type EligibleRecipient = CampaignRecipient & Candidate;
@@ -166,6 +182,59 @@ export class CampaignRecipientService extends Context.Service<
             ),
             Effect.withSpan("CampaignRecipientService.resolve")
           ),
+        countByPurpose: ({ filter }: { readonly filter: AudienceFilter }) =>
+          Effect.Do.pipe(
+            Effect.bind("candidates", () =>
+              candidates
+                .listCandidates({ purpose: "operational" })
+                .pipe(
+                  Effect.mapError(CampaignRecipientResolutionError.database)
+                )
+            ),
+            Effect.bind("context", () =>
+              currentInstant.pipe(Effect.map(audienceEvaluationAt))
+            ),
+            Effect.bind("facts", ({ context }) =>
+              audienceFacts.resolve({
+                filter,
+                contexts: [context],
+                scope: AudienceScope.All(),
+              })
+            ),
+            Effect.let("localMatches", ({ candidates, context, facts }) =>
+              selectLocalMatches({ candidates, filter, context, facts })
+            ),
+            Effect.bind("profiles", ({ localMatches }) =>
+              audienceFacts.profiles({
+                customers: localMatches.map(
+                  ({ dotyposCustomerId }) => dotyposCustomerId
+                ),
+              })
+            ),
+            Effect.map(({ localMatches, profiles, context, facts }) => {
+              const operational = classifyRecipients({
+                localMatches,
+                profiles,
+                filter,
+                context,
+                facts,
+              });
+              const marketing = classifyRecipients({
+                localMatches: localMatches.filter(
+                  ({ hasActiveMarketingConsent }) => hasActiveMarketingConsent
+                ),
+                profiles,
+                filter,
+                context,
+                facts,
+              });
+              return {
+                totalRecipients: operational.recipients.length,
+                marketingRecipients: marketing.recipients.length,
+              };
+            }),
+            Effect.withSpan("CampaignRecipientService.countByPurpose")
+          ),
       } satisfies ICampaignRecipientService;
     })
   );
@@ -185,6 +254,7 @@ const toCandidate = (facts: CampaignCandidateFacts): Candidate => ({
   hasAccount: facts.hasAccount,
   latestReservationAt: facts.latestReservationAt,
   locale: resolveRecipientLocale(facts),
+  hasActiveMarketingConsent: facts.hasActiveMarketingConsent,
 });
 
 type Evaluation = {

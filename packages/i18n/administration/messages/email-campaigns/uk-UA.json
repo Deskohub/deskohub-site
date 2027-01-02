@@ -1447,5 +1447,6 @@
     }
   ],
   "emailCampaignsAudienceEditorCountStale": "Умови змінилися. Порахуйте ще раз, щоб отримати актуальну кількість.",
-  "emailCampaignsAudienceEditorCountFailed": "Не вдалося порахувати одержувачів. Спробуйте ще раз."
+  "emailCampaignsAudienceEditorCountFailed": "Не вдалося порахувати одержувачів. Спробуйте ще раз.",
+  "emailCampaignsSendConfirmRecipientsChanged": "Кількість одержувачів змінилася перед надсиланням. Перевірте оновлену кількість і підтвердіть надсилання ще раз."
 }

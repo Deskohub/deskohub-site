@@ -1402,5 +1402,6 @@
     }
   ],
   "emailCampaignsAudienceEditorCountStale": "Conditions changed. Count again for an up-to-date number.",
-  "emailCampaignsAudienceEditorCountFailed": "Could not count recipients. Try again."
+  "emailCampaignsAudienceEditorCountFailed": "Could not count recipients. Try again.",
+  "emailCampaignsSendConfirmRecipientsChanged": "Eligible recipients changed before sending. Review the updated count and confirm again."
 }

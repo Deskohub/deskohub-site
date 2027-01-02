@@ -1324,5 +1324,6 @@
     }
   ],
   "emailCampaignsAudienceEditorCountStale": "Điều kiện đã thay đổi. Vui lòng đếm lại để cập nhật số lượng.",
-  "emailCampaignsAudienceEditorCountFailed": "Không thể đếm người nhận. Vui lòng thử lại."
+  "emailCampaignsAudienceEditorCountFailed": "Không thể đếm người nhận. Vui lòng thử lại.",
+  "emailCampaignsSendConfirmRecipientsChanged": "Số người nhận hợp lệ đã thay đổi trước khi gửi. Vui lòng kiểm tra lại số lượng mới và xác nhận lại."
 }

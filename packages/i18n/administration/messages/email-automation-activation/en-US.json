@@ -118,5 +118,11 @@
   "emailAutomationActivationMissingEmail": "Write the email or select a published reusable email.",
   "emailAutomationActivationLinkedEmailUnavailable": "The linked email isn't published or doesn't match the campaign purpose. Select another one.",
   "emailAutomationActivationMissingFallbackContent": "Add the Czech email as the fallback language for recipients.",
-  "emailAutomationActivationPassReminderPurpose": "Pass reminders require the marketing campaign purpose."
+  "emailAutomationActivationPassReminderPurpose": "Pass reminders require the marketing campaign purpose.",
+  "emailAutomationActivationPassRemindersUnavailable": "Pass reminder triggers are currently unavailable.",
+  "emailAutomationActivationPassReminderTriggerInUse": "Another active campaign already uses this pass reminder trigger.",
+  "emailAutomationActivationFlowInvalid": "The flow isn’t valid yet. Review the trigger, schedule, and conditions.",
+  "emailAutomationActivationAudienceFilterInvalid": "The selected audience uses conditions that aren’t allowed for saved audiences.",
+  "emailAutomationActivationLinkedEmailTriggerMismatch": "The linked email isn’t compatible with this automation’s trigger.",
+  "emailAutomationActivationLinkedEmailDiscountUnavailable": "The linked email uses a discount that no longer exists. Update and republish it."
 }

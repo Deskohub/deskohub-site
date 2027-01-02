@@ -1365,5 +1365,6 @@
     }
   ],
   "emailCampaignsAudienceEditorCountStale": "शर्तें बदल गई हैं। ताज़ा संख्या के लिए फिर से गिनें।",
-  "emailCampaignsAudienceEditorCountFailed": "प्राप्तकर्ताओं की गिनती नहीं हो सकी। फिर से कोशिश करें।"
+  "emailCampaignsAudienceEditorCountFailed": "प्राप्तकर्ताओं की गिनती नहीं हो सकी। फिर से कोशिश करें।",
+  "emailCampaignsSendConfirmRecipientsChanged": "भेजने से पहले पात्र प्राप्तकर्ताओं की संख्या बदल गई है। अद्यतन संख्या की समीक्षा करें और फिर से पुष्टि करें।"
 }

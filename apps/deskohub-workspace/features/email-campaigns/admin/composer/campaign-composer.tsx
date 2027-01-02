@@ -7,7 +7,7 @@ import type {
   EmailTriggerEvent,
 } from "@deskohub/workspace-admin-api";
 import { useState } from "react";
-import { useForm, useWatch } from "react-hook-form";
+import { useForm, useFormState, useWatch } from "react-hook-form";
 import { m } from "@/features/administration/i18n";
 import { useAdminUnsavedChanges } from "@/features/administration/use-admin-unsaved-changes";
 import type { Locale } from "@/features/i18n";
@@ -165,6 +165,7 @@ export function CampaignComposer({
       ? selectedLocale
       : publishedLocales[0]) ?? locale;
 
+  const [exited, setExited] = useState(false);
   const { created, creating, refreshing, save, saveError, saving } =
     useCampaignComposerSave({
       audience,
@@ -177,10 +178,10 @@ export function CampaignComposer({
       purposeOf: ownText.purposeOf,
       routeLocale,
     });
-  const unsavedChanges = form.formState.isDirty;
+  const { isDirty: unsavedChanges } = useFormState({ control: form.control });
   useAdminUnsavedChanges({
     dirty: unsavedChanges,
-    enabled: !campaign?.readOnly && !created,
+    enabled: !campaign?.readOnly && !created && !exited,
   });
 
   const saveState = (
@@ -213,6 +214,8 @@ export function CampaignComposer({
           campaign={campaign}
           delivery={delivery}
           locale={routeLocale}
+          onDeleted={() => setExited(true)}
+          onSent={() => setExited(true)}
           saveButton={saveButton}
           saveState={saveState}
           title={title}

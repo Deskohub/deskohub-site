@@ -476,7 +476,13 @@ const formatRecipientPreview = (
   preview: AdministrationCampaignRecipientPreviewType
 ) =>
   [
-    `Recipients: ${preview.recipients.length}`,
+    ...(preview.audienceTitle === null
+      ? []
+      : [`Audience: ${preview.audienceTitle}`]),
+    ...(preview.locales.length === 0
+      ? []
+      : [`Languages: ${preview.locales.join(", ")}`]),
+    `Recipients: ${preview.totalRecipients ?? preview.recipients.length}`,
     ...preview.recipients.map((recipient) =>
       [recipient.customerId, recipient.locale, recipient.email].join("\t")
     ),
@@ -492,6 +498,9 @@ const formatRecipientPreview = (
         `skips ${duplicate.duplicateCustomerIds.join(",")}`,
       ].join("\t")
     ),
+    ...(preview.previewToken === null
+      ? []
+      : [`Preview token: ${preview.previewToken}`]),
   ].join("\n");
 
 const campaignsSettingsCommand = Command.make("settings", {}, () =>
@@ -555,44 +564,60 @@ const campaignsSendCommand = Command.make(
     code: Flag.String("code").pipe(
       Flag.withDescription("Confirmation code from the latest test email")
     ),
+    previewToken: Flag.String("preview-token").pipe(
+      Flag.optional,
+      Flag.withDescription(
+        "Opaque token from dhw campaigns recipients to verify recipients have not changed before sending"
+      )
+    ),
     yes: confirmationFlag,
   },
-  ({ campaignId, code, yes }) =>
+  ({ campaignId, code, previewToken, yes }) =>
     runAuthenticatedCommand((api, accessToken, json) =>
       Effect.gen(function* () {
         const confirmationCode = yield* requireText("code", code);
+        let confirmedPreviewToken = Option.isSome(previewToken)
+          ? yield* requireText("preview-token", previewToken.value)
+          : undefined;
         if (!yes) {
           const campaign = yield* api.getCampaign(accessToken, campaignId);
           const preview = yield* api.previewCampaignRecipients(
             accessToken,
             campaignId
           );
-          const count = preview.recipients.length;
+          const count = preview.totalRecipients ?? preview.recipients.length;
           if (count === 0) {
             return yield* new InvalidMutationInputError({
               message: `Campaign "${campaign.title}" (${campaign.id}) reaches 0 recipients right now, so nothing can be sent.`,
             });
           }
-          const audience =
-            campaign.audienceId === null
+          const audienceTitle =
+            preview.audienceTitle ??
+            (campaign.audienceId === null
               ? null
-              : yield* api.getCampaignAudience(
+              : (yield* api.getCampaignAudience(
                   accessToken,
                   campaign.audienceId
-                );
+                )).title);
+          const locales =
+            preview.locales.length > 0 ? preview.locales : campaign.locales;
           const confirmed = yield* confirmChange(
             "campaigns.sendCampaign",
             yes,
             json,
-            `Send ${campaign.purpose} campaign "${campaign.title}" (${campaign.id}) to ${count} ${count === 1 ? "recipient" : "recipients"} (audience: ${audience?.title ?? "None"}, languages: ${campaign.locales.join(", ") || "None"})? This cannot be undone.`
+            `Send ${campaign.purpose} campaign "${campaign.title}" (${campaign.id}) to ${count} ${count === 1 ? "recipient" : "recipients"} (audience: ${audienceTitle ?? "None"}, languages: ${locales.join(", ") || "None"})? This cannot be undone.`
           );
           if (!confirmed) {
             yield* reportCancellation(json);
             return;
           }
+          confirmedPreviewToken ??= preview.previewToken ?? undefined;
         }
         const result = yield* api.sendCampaign(accessToken, campaignId, {
           confirmationCode,
+          ...(confirmedPreviewToken !== undefined && {
+            confirmedPreviewToken,
+          }),
         });
         yield* Console.log(
           json

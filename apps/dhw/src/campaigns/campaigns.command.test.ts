@@ -114,6 +114,10 @@ const recipientPreview = Schema.decodeUnknownSync(
       duplicateCustomerIds: ["103"],
     },
   ],
+  audienceTitle: "Czech members",
+  totalRecipients: 1,
+  locales: ["cs-CZ", "en-US"],
+  previewToken: "preview-token-1",
 });
 const sendStatus = Schema.decodeUnknownSync(
   AdministrationCampaignSendStatusResult
@@ -799,12 +803,15 @@ describe("dhw campaigns inspection", () => {
     );
     expect(human.output.join("\n")).toBe(
       [
+        "Audience: Czech members",
+        "Languages: cs-CZ, en-US",
         "Recipients: 1",
         `101\tcs-CZ\t${recipientEmail}`,
         "Exclusions: 1",
         "102\tmissing-email",
         "Shared emails: 1",
         `${recipientEmail}\tmails 101\tskips 103`,
+        "Preview token: preview-token-1",
       ].join("\n")
     );
 
@@ -933,14 +940,21 @@ describe("dhw campaigns sending", () => {
 
     expect(error).toMatchObject({ _tag: "ConfirmationRequiredError" });
     expect(calls.map(([name]) => name)).toContain("previewCampaignRecipients");
-    expect(calls.map(([name]) => name)).toContain("getCampaignAudience");
     expect(calls.map(([name]) => name)).not.toContain("sendCampaign");
   });
 
   test("refuses to confirm a send when the audience currently reaches 0 recipients", async () => {
     const { calls, layer } = makeCampaignLayer({
       previewCampaignRecipients: () =>
-        Effect.succeed({ recipients: [], exclusions: [], duplicates: [] }),
+        Effect.succeed({
+          recipients: [],
+          exclusions: [],
+          duplicates: [],
+          audienceTitle: "Czech members",
+          totalRecipients: 0,
+          locales: ["cs-CZ", "en-US"],
+          previewToken: "preview-token-empty",
+        }),
     });
 
     const error = await runFailure(
@@ -955,7 +969,7 @@ describe("dhw campaigns sending", () => {
     expect(calls.map(([name]) => name)).not.toContain("sendCampaign");
   });
 
-  test("sends with the trimmed confirmation code", async () => {
+  test("sends with the trimmed confirmation code and optional preview token", async () => {
     const { calls, layer, output } = makeCampaignLayer();
 
     await run(
@@ -971,6 +985,29 @@ describe("dhw campaigns sending", () => {
         "Sending campaign campaign-1 to 3 recipients (send send-1).",
         "Follow progress with: dhw campaigns status campaign-1",
       ].join("\n"),
+    ]);
+
+    const withToken = makeCampaignLayer();
+    await run(
+      [
+        "campaigns",
+        "send",
+        "campaign-1",
+        "--code",
+        "ABC123",
+        "--preview-token",
+        " token-abc ",
+        "--yes",
+      ],
+      withToken.layer
+    ).pipe(Effect.runPromise);
+
+    expect(withToken.calls).toEqual([
+      [
+        "sendCampaign",
+        "campaign-1",
+        { confirmationCode: "ABC123", confirmedPreviewToken: "token-abc" },
+      ],
     ]);
   });
 

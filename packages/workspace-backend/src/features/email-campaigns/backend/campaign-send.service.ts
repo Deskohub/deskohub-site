@@ -3,14 +3,13 @@ import type { Locale } from "@deskohub/i18n/paraglide/runtime";
 import { reportVerdict } from "@deskohub/workspace-domain/features/admin-cli/administration-action";
 import type { AudienceFilter } from "@deskohub/workspace-domain/features/email-campaigns/audience-filter";
 import type {
-  CampaignAudienceId,
   CampaignConfirmationCode,
   CampaignId,
   CampaignSendId,
 } from "@deskohub/workspace-domain/features/email-campaigns/campaign-identifiers";
 import {
   CampaignAudienceMissing,
-  type CampaignAudienceNotFound,
+  CampaignAudienceNotFound,
   type CampaignConfirmationRejected,
   CampaignContentMissing,
   type CampaignDeliveryMismatch,
@@ -23,6 +22,7 @@ import {
   type CampaignNotRetryable,
   CampaignReadOnly,
   type CampaignRecipientResolutionError,
+  CampaignRecipientsChanged,
   type CampaignRecipientsOutsideTestDomain,
   type CampaignSigningKeyInvalid,
   CampaignTestRecipientInvalid,
@@ -36,6 +36,7 @@ import {
   campaignContentLocales,
 } from "@deskohub/workspace-email-body/features/email-campaigns/recipient-locale";
 import { NodeCrypto } from "@effect/platform-node";
+import { eq } from "drizzle-orm";
 import type { EffectDrizzleQueryError } from "drizzle-orm/effect-core";
 import {
   Array as Arr,
@@ -49,13 +50,19 @@ import {
   Schema,
 } from "effect";
 import type { SqlError } from "effect/sql";
-import { WorkspaceDatabase } from "../../../db/database.service";
-import type { CampaignAudienceRow, CampaignRow } from "../../../db/schema";
+import {
+  WorkspaceDatabase,
+  WorkspaceTransaction,
+} from "../../../db/database.service";
+import {
+  type CampaignAudienceRow,
+  type CampaignRow,
+  emailCampaignAudiences,
+} from "../../../db/schema";
 import { WorkspaceServerAnalyticsLayer } from "../../../shared/backend/analytics/workspace-server-analytics";
 import { WorkspaceDotyposLayer } from "../../../shared/backend/config/dotypos.config";
 import { WorkspaceEmailLayer } from "../../../shared/backend/config/email.config";
 import { QueuePublisher } from "../../../shared/backend/queue/queue-publisher";
-import { hashCampaignContent } from "../body/campaign-content-hash";
 import { CampaignEmailOccasion, campaignEmailMessage } from "../campaign-email";
 import { ensureCampaignRecipientsAllowed } from "../recipient-domain-guard";
 import { AudienceFactsService } from "./audience-facts.service";
@@ -65,8 +72,12 @@ import { CampaignCandidateRepository } from "./campaign-candidate.repository";
 import { CampaignConfirmationCodeService } from "./campaign-confirmation-code.service";
 import { CampaignEmailConfig } from "./campaign-email.config";
 import {
+  resolveCampaignContentHash,
+  verifyCampaignRecipientPreviewToken,
+} from "./campaign-preview-token";
+import {
+  type CampaignEmailPublication,
   getCampaignEmailPublication,
-  hashPublishedCampaignEmail,
   sampleCampaignEmailContent,
   writtenCampaignContent,
 } from "./campaign-published-email";
@@ -138,14 +149,16 @@ export interface ICampaignSendService {
     | CampaignSendingSetupError
   >;
   /**
-   * Checks the content covers the current audience and resolves it, then
-   * confirms the code and freezes the recipients with the audience snapshot
-   * in one transaction, and queues the delivery. A coverage, resolution, or
-   * guard failure leaves the code and the Draft untouched.
+   * Locks the campaign and audience, checks coverage, resolves live
+   * recipients, verifies `confirmedPreviewToken` when passed, confirms the
+   * code, and freezes the recipients with the audience snapshot all in one
+   * transaction, then queues the delivery. A coverage, resolution, stale
+   * preview, or guard failure leaves the code and the Draft untouched.
    */
   readonly send: (input: {
     readonly campaignId: CampaignId;
     readonly confirmationCode: string;
+    readonly confirmedPreviewToken?: string;
   }) => Effect.Effect<
     CampaignSendStarted,
     | CampaignNotFound
@@ -157,6 +170,7 @@ export interface ICampaignSendService {
     | CampaignFallbackContentMissing
     | CampaignRecipientResolutionError
     | CampaignRecipientsOutsideTestDomain
+    | CampaignRecipientsChanged
     | CampaignNoRecipients
     | CampaignDeliveryQueueFailed
     | DatabaseError
@@ -284,9 +298,12 @@ export class CampaignSendService extends Context.Service<
 
       const ensureContentCoversAudience = (input: {
         readonly campaign: CampaignRow;
+        readonly publication?:
+          | Pick<CampaignEmailPublication, "document">
+          | undefined;
         readonly audienceFilter: Option.Option<AudienceFilter>;
       }) =>
-        writtenContent(input.campaign).pipe(
+        writtenContent(input.campaign, input.publication).pipe(
           Effect.filterOrFail(
             Option.match({
               // Publishing already requires a language every recipient reaches.
@@ -306,30 +323,30 @@ export class CampaignSendService extends Context.Service<
         );
 
       /** The campaign's texts: its own, or those of its written library email. */
-      const writtenContent = (campaign: CampaignRow) =>
-        campaign.emailId === null
-          ? Effect.succeedSome(campaign.content)
-          : getCampaignEmailPublication(db, campaign.emailId).pipe(
-              Effect.map((publication) =>
-                Option.fromUndefinedOr(publication).pipe(
-                  Option.flatMap(({ document }) =>
-                    writtenCampaignContent(document)
-                  )
-                )
-              )
-            );
+      const writtenContent = (
+        campaign: CampaignRow,
+        publication?: Pick<CampaignEmailPublication, "document"> | undefined
+      ) => {
+        if (campaign.emailId === null) {
+          return Effect.succeedSome(campaign.content);
+        }
+        if (publication !== undefined) {
+          return Effect.succeed(writtenCampaignContent(publication.document));
+        }
+        return getCampaignEmailPublication(db, campaign.emailId).pipe(
+          Effect.map((resolved) =>
+            Option.fromUndefinedOr(resolved).pipe(
+              Option.flatMap(({ document }) => writtenCampaignContent(document))
+            )
+          )
+        );
+      };
 
       const issueTestCode = (campaign: CampaignRow, publication: Publication) =>
         confirmation
           .issue({
             campaignId: campaign.id,
-            contentHash: publication
-              ? hashPublishedCampaignEmail(publication)
-              : hashCampaignContent({
-                  purpose: campaign.purpose,
-                  templateKey: campaign.templateKey,
-                  locales: campaign.content,
-                }),
+            contentHash: resolveCampaignContentHash(campaign, publication),
           })
           .pipe(
             // Preview inboxes are Console-only, so the code is read here.
@@ -407,18 +424,33 @@ export class CampaignSendService extends Context.Service<
           Effect.mapError((cause) => new CampaignEmailDeliveryFailed({ cause }))
         );
 
-      const assignedAudience = (campaign: CampaignRow) =>
-        Effect.succeed(campaign.audienceId).pipe(
-          Effect.filterOrFail(
-            (audienceId): audienceId is CampaignAudienceId =>
-              audienceId !== null,
-            () => new CampaignAudienceMissing({ campaignId: campaign.id })
-          ),
-          Effect.flatMap(audiences.get)
-        );
+      const lockAssignedAudience = Effect.fn(
+        "CampaignSendService.lockAssignedAudience"
+      )(function* (campaign: CampaignRow) {
+        if (campaign.audienceId === null) {
+          return yield* new CampaignAudienceMissing({
+            campaignId: campaign.id,
+          });
+        }
+        const { db: txDb } = yield* WorkspaceTransaction;
+        const [audience] = yield* txDb
+          .select()
+          .from(emailCampaignAudiences)
+          .where(eq(emailCampaignAudiences.id, campaign.audienceId))
+          .for("share");
+        if (!audience) {
+          return yield* new CampaignAudienceNotFound({
+            audienceId: campaign.audienceId,
+          });
+        }
+        return audience;
+      });
 
-      /** The audience's reachable recipients, guarded outside production. */
-      const resolveSendRecipients = (input: {
+      /**
+       * Resolves the audience's reachable recipients inside the send
+       * transaction and guards non-production domains.
+       */
+      const resolveLiveSendRecipients = (input: {
         readonly campaign: CampaignRow;
         readonly audience: CampaignAudienceRow;
       }) =>
@@ -429,40 +461,14 @@ export class CampaignSendService extends Context.Service<
           })
           .pipe(
             Effect.map(({ recipients }) => recipients),
-            Effect.filterOrFail(
-              (recipients) => recipients.length > 0,
-              () => new CampaignNoRecipients({ campaignId: input.campaign.id })
-            ),
             Effect.tap((recipients) =>
-              ensureRecipientsAllowed(
-                recipients.map((recipient) => recipient.email)
-              )
+              recipients.length > 0
+                ? ensureRecipientsAllowed(
+                    recipients.map((recipient) => recipient.email)
+                  )
+                : Effect.void
             )
           );
-
-      /** Consumes the code and freezes the recipients with the audience. */
-      const confirmSend = (input: {
-        readonly campaign: CampaignRow;
-        readonly audience: CampaignAudienceRow;
-        readonly recipients: readonly CampaignSendFreeze["recipients"][number][];
-        readonly confirmationCode: string;
-      }) =>
-        confirmation
-          .confirm({
-            campaignId: input.campaign.id,
-            code: input.confirmationCode,
-            send: {
-              audienceId: input.audience.id,
-              audienceFilter: input.audience.filter,
-              recipients: input.recipients.map(
-                ({ dotyposCustomerId, locale }) => ({
-                  dotyposCustomerId,
-                  locale,
-                })
-              ),
-            },
-          })
-          .pipe(Effect.map(({ sendId }) => sendId));
 
       /** Hands an attempt to the queue; a failure leaves the campaign Failed. */
       const enqueueOrFail = Effect.fn("CampaignSendService.enqueueOrFail")(
@@ -543,30 +549,76 @@ export class CampaignSendService extends Context.Service<
         ),
 
         send: Effect.fn("CampaignSendService.send")((input) =>
-          Effect.succeed(input).pipe(
-            Effect.bind("campaign", ({ campaignId }) => getDraft(campaignId)),
-            Effect.bind("audience", ({ campaign }) =>
-              assignedAudience(campaign)
-            ),
-            Effect.tap(({ campaign, audience }) =>
-              ensureContentCoversAudience({
+          confirmation
+            .confirmPrepared({
+              campaignId: input.campaignId,
+              code: input.confirmationCode,
+              prepare: Effect.fnUntraced(function* ({
                 campaign,
-                audienceFilter: Option.some(audience.filter),
-              })
-            ),
-            Effect.bind("recipients", resolveSendRecipients),
-            Effect.bind("sendId", confirmSend),
-            Effect.tap(({ campaignId, sendId }) =>
-              enqueueOrFail({ campaignId, sendId, deliveryAttempt: 1 })
-            ),
-            Effect.tap(reportDelivering),
-            Effect.map(
-              ({ sendId, recipients }): CampaignSendStarted => ({
-                sendId,
-                recipientCount: recipients.length,
-              })
+                publication,
+                contentHash,
+              }) {
+                const audience = yield* lockAssignedAudience(campaign);
+                yield* ensureContentCoversAudience({
+                  campaign,
+                  publication,
+                  audienceFilter: Option.some(audience.filter),
+                });
+                const recipients = yield* resolveLiveSendRecipients({
+                  campaign,
+                  audience,
+                });
+                if (input.confirmedPreviewToken !== undefined) {
+                  const matches = yield* verifyCampaignRecipientPreviewToken(
+                    {
+                      campaignId: campaign.id,
+                      contentHash,
+                      audienceId: audience.id,
+                      audienceFilter: audience.filter,
+                      recipients,
+                    },
+                    input.confirmedPreviewToken
+                  );
+                  if (!matches) {
+                    return yield* new CampaignRecipientsChanged({
+                      campaignId: campaign.id,
+                      recipientCount: recipients.length,
+                    });
+                  }
+                }
+                if (recipients.length === 0) {
+                  return yield* new CampaignNoRecipients({
+                    campaignId: campaign.id,
+                  });
+                }
+                return {
+                  audienceId: audience.id,
+                  audienceFilter: audience.filter,
+                  recipients: recipients.map(
+                    ({ dotyposCustomerId, locale }) => ({
+                      dotyposCustomerId,
+                      locale,
+                    })
+                  ),
+                } satisfies CampaignSendFreeze;
+              }),
+            })
+            .pipe(
+              Effect.tap(({ sendId }) =>
+                enqueueOrFail({
+                  campaignId: input.campaignId,
+                  sendId,
+                  deliveryAttempt: 1,
+                })
+              ),
+              Effect.tap(reportDelivering),
+              Effect.map(
+                ({ sendId, recipientCount }): CampaignSendStarted => ({
+                  sendId,
+                  recipientCount,
+                })
+              )
             )
-          )
         ),
 
         retryUndelivered: Effect.fn("CampaignSendService.retryUndelivered")(

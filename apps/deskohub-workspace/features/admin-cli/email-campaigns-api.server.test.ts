@@ -508,7 +508,13 @@ describe("campaign admin API", () => {
       ],
       exclusions: [{ customerId: otherCustomerId, reason: "missing-email" }],
       duplicates: [],
+      audienceTitle: "Czech customers",
+      totalRecipients: 1,
+      locales: [],
+      previewToken: expect.stringMatching(/^[0-9a-f]{64}$/),
     });
+    expect(preview.previewToken).not.toContain(customerId);
+    expect(preview.previewToken).not.toContain("campaign-recipient");
   });
 
   test("refuses a recipient preview without an audience and retries a failed resolution", async () => {

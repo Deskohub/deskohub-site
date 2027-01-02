@@ -120,5 +120,11 @@
   "emailAutomationActivationMissingEmail": "Napište e-mail nebo vyberte zveřejněný opakovaně použitelný e-mail.",
   "emailAutomationActivationLinkedEmailUnavailable": "Propojený e-mail není zveřejněný nebo neodpovídá účelu kampaně. Vyberte jiný.",
   "emailAutomationActivationMissingFallbackContent": "Doplňte českou verzi e-mailu jako záložní jazyk pro ostatní příjemce.",
-  "emailAutomationActivationPassReminderPurpose": "Připomínky balíčků vyžadují marketingový účel kampaně."
+  "emailAutomationActivationPassReminderPurpose": "Připomínky balíčků vyžadují marketingový účel kampaně.",
+  "emailAutomationActivationPassRemindersUnavailable": "Spouštěče připomínek balíčků a paušálů nejsou momentálně dostupné.",
+  "emailAutomationActivationPassReminderTriggerInUse": "Tento spouštěč připomínek už používá jiná aktivní kampaň.",
+  "emailAutomationActivationFlowInvalid": "Scénář ještě není platný. Zkontrolujte spouštěč, plán a podmínky.",
+  "emailAutomationActivationAudienceFilterInvalid": "Vybraný okruh příjemců používá podmínky, které pro uložený okruh nejsou povolené.",
+  "emailAutomationActivationLinkedEmailTriggerMismatch": "Propojený e-mail není slučitelný se spouštěčem této automatizace.",
+  "emailAutomationActivationLinkedEmailDiscountUnavailable": "Propojený e-mail používá slevu, která už neexistuje. Upravte ho a znovu zveřejněte."
 }
