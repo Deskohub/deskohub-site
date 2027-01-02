@@ -17,6 +17,7 @@ import type {
   ReservationAdministrationError,
   ReservationAdministrationService,
 } from "@deskohub/workspace-backend/features/administration/reservation-administration.service";
+import type { StandaloneHostFeatureFlagSources } from "@deskohub/workspace-backend/features/feature-flags/backend/standalone-feature-flag-sources";
 import type { WithdrawalService } from "@deskohub/workspace-backend/features/withdrawal/backend/withdrawal.service";
 import type { WithdrawalUnavailableError } from "@deskohub/workspace-backend/features/withdrawal/backend/withdrawal-recording";
 import type { CacheInvalidation } from "@deskohub/workspace-backend/shared/cache-invalidation";
@@ -87,6 +88,7 @@ interface ReservationBackend {
   readonly ReservationAccessAdministrationError: typeof ReservationAccessAdministrationError;
   readonly ReservationAdministrationError: typeof ReservationAdministrationError;
   readonly ReservationAdministrationService: typeof ReservationAdministrationService;
+  readonly StandaloneHostFeatureFlagSources: typeof StandaloneHostFeatureFlagSources;
   readonly WithdrawalService: typeof WithdrawalService;
   readonly WithdrawalUnavailableError: typeof WithdrawalUnavailableError;
   readonly CacheInvalidation: typeof CacheInvalidation;
@@ -108,6 +110,7 @@ export const installedReservations = ({
   ReservationAccessAdministrationError,
   ReservationAdministrationError,
   ReservationAdministrationService,
+  StandaloneHostFeatureFlagSources,
   WithdrawalService,
   WithdrawalUnavailableError,
   CacheInvalidation,
@@ -565,7 +568,9 @@ export const installedReservations = ({
         }).pipe(
           Layer.provide(
             Layer.mergeAll(
-              adminReservationsRpcHandlersOver(reads, writes),
+              adminReservationsRpcHandlersOver(reads, writes).pipe(
+                Layer.provide(StandaloneHostFeatureFlagSources)
+              ),
               access.layer,
               WorkspaceRpcSerialization,
               Logger.layer([])
