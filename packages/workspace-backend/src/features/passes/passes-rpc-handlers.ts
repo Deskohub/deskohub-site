@@ -3,8 +3,13 @@ import {
   type OrderId,
   orderIdSchema,
 } from "@deskohub/workspace-domain/features/order/order";
+import { workspaceReservationIdSchema } from "@deskohub/workspace-domain/features/reservation/persistence-contracts";
 import { plainDateStringSchema } from "@deskohub/workspace-domain/shared/utils/temporal";
-import { PassesRpcs, PassesUnavailable } from "@deskohub/workspace-rpc";
+import {
+  PassesRpcs,
+  PassesUnavailable,
+  RequirePassesHost,
+} from "@deskohub/workspace-rpc";
 import { Data, Effect, Layer } from "effect";
 import {
   answerFailure,
@@ -19,14 +24,17 @@ import {
 } from "../../shared/container-calendar";
 import { ContainerDotypos } from "../../shared/container-dotypos";
 import { SealedStateKeys } from "../../shared/sealed-state-keys.service";
+import { requireProvenHost } from "../../shared/workspace-host";
 import { orAccountAccessRefused } from "../account/account-rpc-handlers";
 import { CurrentCustomerAccount } from "../account/backend/current-customer-account";
 import { CustomerAccountLinkRepository } from "../account/backend/customer-account-link.repository";
 import { CustomerAccountSections } from "../account/backend/customer-account-sections";
+import { CustomerAuthentication } from "../account/backend/customer-authentication.service";
 import { CustomerDotyposAdapter } from "../account/backend/customer-dotypos-adapter.service";
 import { CustomerProfileService } from "../account/backend/customer-profile.service";
 import { rpcCurrentCustomerAccount } from "../account/backend/rpc-current-customer-account";
 import { checkoutAccountAuthentication } from "../checkout/checkout-discount-runtime";
+import { ContainerCurrentAccount } from "../customer-api/container-customer-account";
 import { AdvisoryAvailabilityInventory } from "../reservation/backend/availability-inventory";
 import { GoogleCalendarWorkspaceLimitationsService } from "../reservation/backend/google-calendar-workspace-limitations.service";
 import { WorkspaceReservationRepository } from "../reservation/backend/workspace-reservation.repository";
@@ -35,8 +43,10 @@ import {
   readAccountEntryPackHoldings,
   readAccountUnlimitedPassHoldings,
 } from "./backend/account-pass-holdings";
+import { loadCoworkCustomerPasses } from "./backend/customer-cowork-passes";
 import { resolveEntryPackGiftInvitation } from "./backend/entry-pack-gift";
 import { queueCurrentBuyerGiftResend } from "./backend/entry-pack-gift-resend";
+import { entryPackGiftSignIn } from "./backend/entry-pack-gift-sign-in";
 import { cancelSessionUnlimitedAutoRenewal } from "./backend/unlimited-auto-renewal-management";
 import { InvalidUnlimitedStartRange } from "./backend/unlimited-pass-capacity";
 import { readUnlimitedPassStartDates } from "./backend/unlimited-pass-start-dates";
@@ -53,6 +63,11 @@ const accountDependencies = Layer.mergeAll(
 
 const currentAccount = CurrentCustomerAccount.Default.pipe(
   Layer.provide(accountDependencies)
+);
+
+// The Cowork form needs only the session, so Dotypos can't withhold a pass.
+const coworkAccount = ContainerCurrentAccount.pipe(
+  Layer.provide(checkoutAccountAuthentication)
 );
 
 const profiles = CustomerProfileService.Default.pipe(
@@ -150,6 +165,17 @@ export const makePassesRpcHandlers = ({
             )
           )
         ),
+      "Passes.coworkBookingPasses": ({ restored }) =>
+        passesUnavailable(
+          loadCoworkCustomerPasses(
+            restored && {
+              passId: orderIdSchema.make(restored.passId),
+              reservationId: workspaceReservationIdSchema.make(
+                restored.reservationId
+              ),
+            }
+          ).pipe(Effect.provide(coworkAccount))
+        ),
       "Passes.unlimitedStartDates": Effect.fnUntraced(function* ({ startsOn }) {
         // A buyer's own unfinished purchases don't block them; anyone else
         // reads the anonymous availability.
@@ -186,6 +212,15 @@ export const makePassesRpcHandlers = ({
             )
           )
         ),
+      "Passes.entryPackGiftSignIn": ({ secret }) =>
+        passesUnavailable(
+          Effect.gen(function* () {
+            const invitation = yield* resolveGiftInvitation(secret);
+            if (!invitation) return null;
+            const { currentUser } = yield* CustomerAuthentication;
+            return entryPackGiftSignIn(invitation, yield* currentUser) ?? null;
+          }).pipe(Effect.provide(checkoutAccountAuthentication))
+        ),
       "Passes.resendEntryPackInvitation": ({ orderId }) =>
         passesUnavailable(resendGiftInvitation(orderIdSchema.make(orderId))),
       "Passes.cancelUnlimitedAutoRenewal": ({ orderId }) =>
@@ -193,6 +228,10 @@ export const makePassesRpcHandlers = ({
           orAccountAccessRefused
         ),
     })
+  ).pipe(
+    Layer.merge(
+      Layer.effect(RequirePassesHost, requireProvenHost(passesUnavailable))
+    )
   );
 
 export const PassesRpcHandlers = makePassesRpcHandlers();

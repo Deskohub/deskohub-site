@@ -11,6 +11,8 @@ export const maxDuration = 300;
 
 const exportCustomers = defineAdministrationListExportRoute({
   columns: getAdministrationCustomerExportColumns,
+  installed: (client, params) =>
+    client.exportAdministrationCustomers(customerListQuery.parseExport(params)),
   name: "customers",
   rows: (params, locale) =>
     exportAdministrationCustomers(

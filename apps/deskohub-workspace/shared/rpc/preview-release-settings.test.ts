@@ -372,13 +372,13 @@ const verifyWorker = async (
   expect(await own.deliver(task)).toBe(200);
   expect(own.coworkPasses).toEqual([{ topic: paid, open: expectedOpen }]);
   expect(own.deliveries).toEqual([
-    { topic: paid, mode: "preview", payload: { marker: own.generation } },
+    { topic: paid, mode: "preview", payload: { orderId: own.orderId } },
   ]);
   const callback = own.take(cache);
   expect(await other.deliver(callback)).toBe(503);
   expect(await other.deliver(callback, { rewriteRoute: true })).toBe(401);
   expect(await own.deliver(callback)).toBe(204);
-  expect(own.expired).toEqual(["tag:workspace-availability-tables"]);
+  expect(own.expired).toEqual(["tag:workspace-availability-reservations"]);
   expect(own.pending).toEqual([]);
 };
 
@@ -555,7 +555,7 @@ describe("preview release settings", () => {
     await verifyWorker(closedWorker, openWorker, false);
 
     const defaultTask = await noProfileWorker.publish("api", paid, {
-      marker: "no-profile",
+      orderId: noProfileWorker.orderId,
     });
     expect(await noProfileWorker.deliver(defaultTask)).toBe(200);
     expect(noProfileWorker.coworkPasses).toEqual([
@@ -592,7 +592,7 @@ describe("preview release settings", () => {
     ).toEqual(new WebMcpPassesClosed());
 
     const priorTask = await priorFirstWorker.publish("api", paid, {
-      marker: "before-push",
+      orderId: priorFirstWorker.orderId,
     });
 
     const updatedHosts = await pair.pushFirst();

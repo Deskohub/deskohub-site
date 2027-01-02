@@ -51,6 +51,7 @@ import {
 import { buildEntryPackBookingQuote } from "../reservation/backend/entry-pack-booking-quote";
 import { OvernightStayReleaseGate } from "../reservation/backend/overnight-stay-release-gate";
 import { AvailabilityQueryInvalid } from "../reservation/backend/workspace-availability.service";
+import { LocalAvailability } from "../reservation/backend/workspace-availability-loads";
 import {
   answerSessionApiFailure,
   type CustomerSessionApiFailure,
@@ -111,6 +112,7 @@ export const handleCustomerBookingCatalog = <R>(
       teamTableRelease,
       paymentDocuments,
     } = yield* CustomerBookingCatalogLayers;
+    const localReads = LocalAvailability.over(availability);
     const authentication = Layer.succeed(
       CustomerAuthentication,
       yield* CustomerAuthentication
@@ -180,7 +182,7 @@ export const handleCustomerBookingCatalog = <R>(
               })
               .pipe(
                 Effect.map(toCustomerAvailability),
-                Effect.provide(availability),
+                Effect.provide(localReads),
                 answerSessionApiFailure("customerApi.getAvailability")
               )
           )
@@ -203,7 +205,7 @@ export const handleCustomerBookingCatalog = <R>(
                   headers[customerAvailabilityReplacementHeader],
               })
               .pipe(
-                Effect.provide(availability),
+                Effect.provide(localReads),
                 answerSessionApiFailure("customerApi.getMeetingRoomStartTimes")
               )
           )
@@ -220,7 +222,7 @@ export const handleCustomerBookingCatalog = <R>(
               replacementToken: headers[customerAvailabilityReplacementHeader],
             })
           ),
-          Effect.provide(availability),
+          Effect.provide(localReads),
           answerAvailabilityRangeFailure(
             "customerApi.getMeetingRoomUnavailableDates"
           )

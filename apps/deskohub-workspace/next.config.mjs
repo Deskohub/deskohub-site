@@ -6,11 +6,37 @@ import { withBotId } from "botid/next/config";
 import { assertMobileWebAppExported } from "./features/mobile-web-app/mobile-web-app-export.js";
 import { configureWorkspaceBotId } from "./shared/bot-protection/bot-protection.policy.js";
 import { selectDeploymentStageSetting } from "./shared/deployment/deployment-stage-setting.js";
+import {
+  holdsInProcessBackend,
+  inProcessBackendBundle,
+} from "./shared/rpc/in-process-backend-build.js";
 
 const localeRedirectPattern = inlangSettings.locales.join("|");
 /** The stage this build serves, as the server resolves it at runtime. */
 const workspaceDeploymentStage =
   selectDeploymentStageSetting(process.env) ?? "development";
+
+/**
+ * Previews and development without a backend origin serve the Workspace
+ * backend themselves. Turbopack never compiles it for them: it is a bundle of
+ * its own, which every function ships beside the font its documents read.
+ * Every other build, including one that names no stage, replaces the module
+ * that loads it, so its functions hold no backend to fall back to.
+ */
+const inProcessBackend = holdsInProcessBackend(process.env)
+  ? {
+      outputFileTracingIncludes: {
+        "/**": [inProcessBackendBundle, "assets/fonts/Sculpin/regular.ttf"],
+      },
+    }
+  : {
+      turbopack: {
+        resolveAlias: {
+          "@/shared/rpc/in-process-workspace-backend.server":
+            "./shared/rpc/excluded-workspace-backend.server.ts",
+        },
+      },
+    };
 
 /**
  * WebMCP origin-trial tokens from a comma-separated list, for the production
@@ -41,6 +67,7 @@ const workspaceClientDeploymentStage = process.env.WORKSPACE_DEPLOYMENT_STAGE
 /** @type {import('next').NextConfig} */
 const nextConfig = {
   ...workspaceClientDeploymentStage,
+  ...inProcessBackend,
   cacheLife: {
     advertisedPricingSources: {
       stale: 30,
@@ -72,9 +99,10 @@ const nextConfig = {
       assertMobileWebAppExported(join(projectDir, "public/app")),
   },
   experimental: {
-    // `next build` holds 4–5 GB on Vercel's 8 GB build machine until a few
-    // seconds after compiling, while the page-data and static-generation workers
-    // start at up to 1 GB each. Three workers left 0.8 GB free and two 0.2 GB.
+    // `next build` still holds 4–5 GB on Vercel's 8 GB build machine for a few
+    // seconds after compiling, which itself peaks above 7 GB, while the
+    // page-data and static-generation workers start at up to 1 GB each. Three
+    // workers left 0.8 GB free and two 0.2 GB.
     cpus: 1,
     // Next's TS CLI integration needs bin tsc, which the official TS6 wrapper (tsc6-only) must not provide.
     useTypeScriptCli: false,
@@ -91,6 +119,11 @@ const nextConfig = {
     // about 1.6 GB at the compile's peak, which pushed it past Vercel's 7 GB
     // build machines.
     turbopackRustReactCompiler: true,
+    // Previews emit no browser source maps, and no function ships the server's,
+    // which cost the end of the compile about 1 GB. Other builds keep theirs:
+    // production uploads the browser's, and the build-output check reads the
+    // server's.
+    turbopackSourceMaps: workspaceDeploymentStage !== "preview",
     // Customer avatar uploads carry up to 2 MiB of raw image bytes plus the
     // Server Action / multipart envelope, so the 1 MiB default body limit is
     // too small; oversized images are rejected by the avatar policy itself.

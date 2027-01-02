@@ -1,5 +1,6 @@
 import type { AdministrationCampaignEditorContentType } from "@deskohub/workspace-admin-api";
 import { AdministrationPage } from "@/features/administration/components";
+import { areCampaignExecutionControlsAvailable } from "../installed-campaign-controls.server";
 import { CampaignComposer } from "./campaign-composer";
 import { loadCampaignComposerOptions } from "./campaign-composer-data.server";
 import {
@@ -14,10 +15,13 @@ export async function CampaignComposerPage({
   readonly campaign: AdministrationCampaignEditorContentType;
 }) {
   const options = await loadCampaignComposerOptions();
+  const allowSending = areCampaignExecutionControlsAvailable();
   return (
     <AdministrationPage>
       <CampaignComposer
         {...options}
+        adminInbox={allowSending ? options.adminInbox : null}
+        allowSending={allowSending}
         campaign={{
           id: campaign.id,
           contentLocales: campaign.locales,
@@ -33,10 +37,13 @@ export async function CampaignComposerPage({
 /** The composer for a campaign that isn't saved yet. */
 export async function NewCampaignComposerPage() {
   const options = await loadCampaignComposerOptions();
+  const allowSending = areCampaignExecutionControlsAvailable();
   return (
     <AdministrationPage>
       <CampaignComposer
         {...options}
+        adminInbox={allowSending ? options.adminInbox : null}
+        allowSending={allowSending}
         campaign={undefined}
         initialFields={newCampaignComposerFields}
       />

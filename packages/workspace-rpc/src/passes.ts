@@ -1,5 +1,5 @@
 import { Schema } from "effect";
-import { Rpc, RpcGroup } from "effect/rpc";
+import { Rpc, RpcGroup, RpcMiddleware } from "effect/rpc";
 import { AccountAccessRefused } from "./account";
 import { Mutation } from "./cache-tags";
 import { CallerContext, RequireCustomer } from "./caller";
@@ -116,6 +116,32 @@ export const AccountUnlimitedPasses = Schema.Array(
   ])
 );
 
+/** `restored` names the Entry pack a reopened reservation holds a date on. */
+export const CoworkBookingPassesRequest = Schema.Struct({
+  restored: Schema.optionalKey(
+    Schema.Struct({ passId: orderId, reservationId: Schema.NonEmptyString })
+  ),
+});
+
+/** The caller's passes as the Cowork form uses them. */
+export const CoworkBookingPasses = Schema.Struct({
+  bookingPasses: Schema.Struct({
+    packs: Schema.Array(
+      Schema.Struct({
+        id: orderId,
+        tier: passTier,
+        entryCount: entryPackSize,
+        entriesLeft: Schema.Int,
+        validFrom: plainDate,
+        validUntil: plainDate,
+        unavailableDates: Schema.optionalKey(Schema.Array(plainDate)),
+      })
+    ),
+    claimedDates: Schema.Array(plainDate),
+  }),
+  passPurchaseOffered: Schema.Boolean,
+});
+
 export const UnlimitedStartDatesRequest = Schema.Struct({
   startsOn: Schema.optionalKey(plainDate),
   /** Not read any more: the server finds the buyer's unpaid orders itself. */
@@ -158,6 +184,20 @@ export const EntryPackGiftInvitation = Schema.NullOr(
   })
 );
 
+/**
+ * Where a gift link takes this visitor: the login email to offer and the pass
+ * to open once signed in. Null when the link isn't usable, or when the
+ * visitor is signed in to an account that can't open the gift, which are
+ * deliberately the same answer. It never names the holder's account.
+ */
+export const EntryPackGiftSignIn = Schema.NullOr(
+  Schema.Struct({
+    orderId,
+    email: Schema.String,
+    alreadySignedIn: Schema.Boolean,
+  })
+);
+
 export const PassOrderRequest = Schema.Struct({ orderId });
 
 export const EntryPackInvitationResend = Schema.Literals([
@@ -174,6 +214,32 @@ export class PassesUnavailable extends Schema.TaggedError<PassesUnavailable>()(
   "PassesUnavailable",
   {}
 ) {}
+
+/** Verifies the host before `CallerContext` reads a session. */
+export class RequirePassesHost extends RpcMiddleware.Service<RequirePassesHost>()(
+  "@deskohub/workspace-rpc/RequirePassesHost",
+  { error: PassesUnavailable }
+) {}
+
+// The last middleware runs first, before CallerContext reads a session.
+const HostGuardedPassesRpcs = RpcGroup.make(
+  // Any caller may ask: one without an active session holds no pass and may
+  // buy one, as on the website's own form.
+  Rpc.make("Passes.coworkBookingPasses", {
+    payload: CoworkBookingPassesRequest,
+    success: CoworkBookingPasses,
+    error: PassesUnavailable,
+  }),
+  // Decides with the caller's own session. A session that can't be read fails
+  // the call rather than reading as signed out.
+  Rpc.make("Passes.entryPackGiftSignIn", {
+    payload: EntryPackGiftInvitationRequest,
+    success: EntryPackGiftSignIn,
+    error: PassesUnavailable,
+  })
+)
+  .middleware(CallerContext)
+  .middleware(RequirePassesHost);
 
 export class PassesRpcs extends RpcGroup.make(
   Rpc.make("Passes.accountEntryPacks", {
@@ -210,4 +276,6 @@ export class PassesRpcs extends RpcGroup.make(
     success: UnlimitedAutoRenewalCancellation,
     error: AccountAccessRefused,
   })
-).middleware(CallerContext) {}
+)
+  .middleware(CallerContext)
+  .merge(HostGuardedPassesRpcs) {}

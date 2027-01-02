@@ -9,6 +9,7 @@ import {
   makeRecordingWorkspaceDatabase,
   unusedWorkspaceDatabase,
 } from "../../db/recording-database.test-utils";
+import { StandaloneHostFeatureFlagSources } from "../../features/feature-flags/backend/standalone-feature-flag-sources";
 import { collectQueuePublications } from "../../shared/backend/queue/collected-queue-publisher";
 import {
   type PreviewExternalProviders,
@@ -106,7 +107,8 @@ const checkInactiveHost = async (
     config,
     providers ?? Layer.empty,
     Layer.mock(WorkspaceDatabaseAdvisoryLock)({}),
-    collectQueuePublications(publications)
+    collectQueuePublications(publications),
+    StandaloneHostFeatureFlagSources
   );
   const [authorized, decided, failure] = await Effect.runPromise(
     Effect.all([

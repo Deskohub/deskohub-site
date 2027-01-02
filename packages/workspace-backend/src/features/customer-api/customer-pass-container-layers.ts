@@ -24,7 +24,10 @@ import { checkoutDiscountLabels } from "../checkout/checkout-discount-labels";
 import { checkoutDiscountService } from "../checkout/checkout-discount-runtime";
 import { containerPaymentChannel } from "../checkout/container-payment-channel";
 import { decideDiscountReleaseGates } from "../discounts/discount-release-decision";
-import { StandaloneFeatureFlagSourcesLayer } from "../feature-flags/backend/standalone-feature-flag-sources";
+import {
+  HostFeatureFlagSourcesLayer,
+  withHostFeatureFlagSources,
+} from "../feature-flags/backend/host-feature-flag-sources";
 import { WorkspaceFeatureFlagService } from "../feature-flags/backend/workspace-feature-flag.service";
 import { publishedPaymentDocuments } from "../legal/published-payment-documents";
 import { CoworkPassesReleaseGate } from "../passes/backend/cowork-passes-release-gate";
@@ -55,7 +58,7 @@ import {
 
 // The container decides its release gates from the flag definitions itself.
 const featureFlags = WorkspaceFeatureFlagService.Default.pipe(
-  Layer.provide(StandaloneFeatureFlagSourcesLayer)
+  Layer.provide(HostFeatureFlagSourcesLayer)
 );
 
 const release = CoworkPassesReleaseGate.Default.pipe(
@@ -84,9 +87,12 @@ const pricing = Layer.unwrap(
   Effect.map(decideDiscountReleaseGates, checkoutDiscountService)
 ).pipe(Layer.provide(featureFlags));
 
-const documents = publishedPaymentDocuments(
-  CoworkUnlimitedAutoRenewalReleaseGate.Default.pipe(
-    Layer.provide(featureFlags)
+const documents = withHostFeatureFlagSources((flagSources) =>
+  publishedPaymentDocuments(
+    CoworkUnlimitedAutoRenewalReleaseGate.Default.pipe(
+      Layer.provide(WorkspaceFeatureFlagService.Default),
+      Layer.provide(flagSources)
+    )
   )
 );
 
@@ -179,10 +185,11 @@ const purchases = (database: Layer.Layer<WorkspaceDatabase>) =>
   passCheckoutServices({
     channel: {
       ...containerPaymentChannel,
-      passPurchase: Effect.flatMap(
-        makePassPurchaseFulfillment,
-        makeEntryPackOrderPaymentHandler
-      ).pipe(Effect.provide(documents)),
+      passPurchase: () =>
+        Effect.flatMap(
+          makePassPurchaseFulfillment,
+          makeEntryPackOrderPaymentHandler
+        ).pipe(Effect.provide(documents)),
     },
     buyer: accountDependencies,
     offer: Layer.mergeAll(documents, featureFlags, release, referrals).pipe(
@@ -244,7 +251,7 @@ export const CustomerPassContainerLayers = Layer.effect(
       currentAccount: perRequest(ContainerCurrentAccount),
       giftInvitation: perRequest(ContainerAccountSections),
       passes: CustomerPasses.Default,
-      release,
+      release: release.pipe(Layer.provide(processServices)),
       unlimitedAutoRenewalRelease: perRequest(unlimitedAutoRenewalRelease),
       renewalManagement: perRequest(renewalManagement(database)),
       database,

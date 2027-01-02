@@ -9,14 +9,12 @@ import { InvoiceEmailDeliveryService } from "../features/accounting/backend/invo
 import { ReservationInvoiceService } from "../features/accounting/backend/reservation-invoice.service";
 import { InvoiceEmailDeliveryRepository } from "../features/accounting/invoice-email-delivery.repository";
 import { WorkspaceCheckoutAccessCodeService } from "../features/checkout/backend/access-code.service";
-import { CheckoutAnalyticsDefault } from "../features/checkout/backend/analytics/checkout-analytics-live";
-import { ReservationAnalyticsPerson } from "../features/checkout/backend/analytics/reservation-analytics-person";
+import { CheckoutAnalyticsOverServices } from "../features/checkout/backend/analytics/checkout-analytics-live";
 import { FulfillmentLedger } from "../features/checkout/backend/fulfillment/fulfillment-ledger.repository";
 import { WorkspaceCheckoutNetworkDetailsService } from "../features/checkout/backend/fulfillment/network-details.service";
 import { ReservationFulfillment } from "../features/checkout/backend/fulfillment/reservation-fulfillment.service";
 import { WorkspaceReservationEmailService } from "../features/checkout/backend/fulfillment/workspace-reservation-email.service";
-import { StandaloneFeatureFlagSourcesLayer } from "../features/feature-flags/backend/standalone-feature-flag-sources";
-import { AnalyticsConsentLedger } from "../features/legal/backend/analytics-consent-ledger";
+import { HostFeatureFlagSourcesLayer } from "../features/feature-flags/backend/host-feature-flag-sources";
 import { SeatingMapReleaseGate } from "../features/reservation/backend/seating-map-release-gate";
 import { WorkspaceReservationRepository } from "../features/reservation/backend/workspace-reservation.repository";
 import { WorkspaceReservationService } from "../features/reservation/backend/workspace-reservation.service";
@@ -40,18 +38,7 @@ const fulfillmentOverHostServices = ReservationFulfillment.Default.pipe(
           )
         )
       ),
-      CheckoutAnalyticsDefault.pipe(
-        Layer.provide(
-          ReservationAnalyticsPerson.Default.pipe(
-            Layer.provide(
-              Layer.mergeAll(
-                WorkspaceReservationRepository.Default,
-                AnalyticsConsentLedger.Default
-              )
-            )
-          )
-        )
-      ),
+      CheckoutAnalyticsOverServices,
       ReservationInvoiceService.Default.pipe(
         Layer.provide(
           Layer.mergeAll(
@@ -109,7 +96,7 @@ export const WorkerReservationFulfillmentLive =
         WorkspaceIgloohomeLayer,
         WorkspaceServerAnalyticsLayer,
         SeatingMapReleaseGate.Live.pipe(
-          Layer.provide(StandaloneFeatureFlagSourcesLayer)
+          Layer.provide(HostFeatureFlagSourcesLayer)
         )
       )
     )

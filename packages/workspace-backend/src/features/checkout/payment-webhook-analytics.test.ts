@@ -4,6 +4,7 @@ import { workspaceReservationIdSchema } from "@deskohub/workspace-domain/feature
 import { ConfigProvider, Effect, Exit, Layer } from "effect";
 import { WorkspaceDatabaseAdvisoryLock } from "../../db/postgres-advisory-lock";
 import { makeRecordingWorkspaceDatabase } from "../../db/recording-database.test-utils";
+import { StandaloneHostFeatureFlagSources } from "../../features/feature-flags/backend/standalone-feature-flag-sources";
 import { collectQueuePublications } from "../../shared/backend/queue/collected-queue-publisher";
 import {
   CheckoutAnalytics,
@@ -105,6 +106,7 @@ const dependencies = Layer.mergeAll(
   database.layer,
   Layer.mock(WorkspaceDatabaseAdvisoryLock)({}),
   collectQueuePublications([]),
+  StandaloneHostFeatureFlagSources,
   ConfigProvider.layer(
     ConfigProvider.fromUnknown({ WORKSPACE_DEPLOYMENT_STAGE: "preview" })
   )

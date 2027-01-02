@@ -181,30 +181,12 @@ export async function getSiteHeaderConfig(locale: Locale) {
 }
 `;
 
-const fixtureAuthentication = `
-import { Context, Effect, Layer } from "effect";
+const fixtureCustomerSession = `
 import { headers } from "next/headers";
 
-type FixtureUser = {
-  readonly fixture: true;
-};
-
-interface FixtureAuthentication {
-  readonly currentUser: Effect.Effect<FixtureUser | null>;
-}
-
-export class CustomerAuthentication extends Context.Service<
-  CustomerAuthentication,
-  FixtureAuthentication
->()("@deskohub-workspace/account/CustomerAuthentication") {
-  static Default = Layer.succeed(this, {
-    currentUser: Effect.promise(async () => {
-      const requestHeaders = await headers();
-      return requestHeaders.get("x-deskohub-account-fixture") === "private"
-        ? { fixture: true }
-        : null;
-    }),
-  });
+export async function isCustomerSignedIn(): Promise<boolean> {
+  const requestHeaders = await headers();
+  return requestHeaders.get("${accountFixtureAuthHeader}") === "private";
 }
 `;
 
@@ -572,7 +554,7 @@ const writeFixture = async (
     "fixture/account-page.tsx": fixtureAccountPage,
     "fixture/account-passes.server.ts": fixtureAccountPasses,
     "fixture/account-page-data.server.ts": fixtureAccountPageData,
-    "fixture/customer-authentication.service.ts": fixtureAuthentication,
+    "fixture/customer-session.server.ts": fixtureCustomerSession,
     "fixture/cowork-passes-release-gate.server.ts":
       fixtureCoworkPassesReleaseGate,
     ...(realCookieConsent
@@ -648,8 +630,8 @@ const writeFixture = async (
         "@/features/account/unlimited-auto-renewal-actions": [
           "./fixture/unlimited-auto-renewal-actions.ts",
         ],
-        "@/features/account/backend/customer-authentication.service": [
-          "./fixture/customer-authentication.service.ts",
+        "@/features/account/server/customer-session.server": [
+          "./fixture/customer-session.server.ts",
         ],
         "@/env": ["./fixture/env.ts"],
         ...(realCookieConsent

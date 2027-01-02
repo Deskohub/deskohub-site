@@ -4,6 +4,7 @@ import type { WorkspaceDatabase } from "../../../db/database.service";
 import type { WorkspaceDatabaseAdvisoryLock } from "../../../db/postgres-advisory-lock";
 import type { QueuePublisher } from "../../../shared/backend/queue/queue-publisher";
 import type { AdministrationReservationReads } from "../../administration/administration-reservation-reads.service";
+import type { HostFeatureFlagSources } from "../../feature-flags/backend/host-feature-flag-sources";
 import type { HostedInvoiceSources } from "./admin-invoices-rpc-handlers";
 import type { InvoiceAdministrationService } from "./invoice-administration.service";
 
@@ -38,10 +39,13 @@ describe("live invoice administration layers", () => {
     expect([invoiceAdministration, reservationReads]).toEqual([true, true]);
   });
 
-  test("the hosted sources take the host's database instead of opening a pool", () => {
+  test("the hosted sources take the host's database, queue and flag sources instead of their own", () => {
     const hostedSources: Equals<
       RequirementsOf<typeof HostedInvoiceSources>,
-      WorkspaceDatabase | WorkspaceDatabaseAdvisoryLock
+      | WorkspaceDatabase
+      | WorkspaceDatabaseAdvisoryLock
+      | QueuePublisher
+      | HostFeatureFlagSources
     > = true;
 
     expect(hostedSources).toBe(true);
@@ -53,10 +57,12 @@ describe("live invoice administration layers", () => {
       import { HostedInvoiceSources } from ${JSON.stringify(liveModules[1])};
       import { WorkspaceDatabase } from ${JSON.stringify(new URL("../../../db/database.service.ts", import.meta.url).pathname)};
       import { WorkspaceDatabaseAdvisoryLock } from ${JSON.stringify(new URL("../../../db/postgres-advisory-lock.ts", import.meta.url).pathname)};
+      import { StandaloneBackendHost } from ${JSON.stringify(new URL("../../../standalone-backend-host.ts", import.meta.url).pathname)};
       await Effect.runPromise(Effect.scoped(Layer.build(HostedInvoiceSources.pipe(
         Layer.provide(Layer.mergeAll(
           Layer.mock(WorkspaceDatabase, {}),
-          Layer.mock(WorkspaceDatabaseAdvisoryLock, {})
+          Layer.mock(WorkspaceDatabaseAdvisoryLock, {}),
+          StandaloneBackendHost
         ))
       ))));
     `;

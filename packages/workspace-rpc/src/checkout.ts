@@ -109,15 +109,17 @@ export const ContinueReservationPaymentRequest = Schema.Struct({
   provider: paymentProvider,
 });
 
+const money = Schema.Struct({
+  value: Schema.Int,
+  exponent: Schema.Int,
+  currency: Schema.NonEmptyString,
+});
+
 const paymentAnalyticsAttempt = Schema.Struct({
   id: Schema.NonEmptyString,
   workspaceReservationId: Schema.NullOr(Schema.NonEmptyString),
   provider: Schema.Literals(["nexi", "mock", "internal", "fio"]),
-  amount: Schema.Struct({
-    value: Schema.Int,
-    exponent: Schema.Int,
-    currency: Schema.NonEmptyString,
-  }),
+  amount: money,
 });
 
 /**
@@ -230,6 +232,11 @@ export const RefreshReservationStatusRequest = Schema.Struct({
   returnOutcome: Schema.Literals(["success", "cancelled", "unknown"]),
   includeSupportContact: Schema.optionalKey(Schema.Boolean),
   provider: paymentProvider,
+});
+
+export const CheckoutStatusPageRequest = Schema.Struct({
+  ...RefreshReservationStatusRequest.fields,
+  referralCode: Schema.optionalKey(Schema.String),
 });
 
 /** A hosted payment's return, to find the app screen its checkout came from. */
@@ -423,6 +430,25 @@ export class CheckoutRpcs extends RpcGroup.make(
     success: Schema.Struct({
       destination: Schema.optionalKey(Schema.NonEmptyString),
     }),
+    error: CheckoutStatusUnavailable,
+  }),
+  /** Resolve the page before reading or refreshing any reservation. */
+  Rpc.make("Checkout.statusPage", {
+    payload: CheckoutStatusPageRequest,
+    success: Mutation(
+      Schema.Union([
+        Schema.Struct({ kind: Schema.Literal("pass-purchase") }),
+        Schema.Struct({
+          kind: Schema.Literal("reservation"),
+          status: Schema.JsonObject,
+          analytics: Schema.Array(PaymentAnalytics),
+          signInRequired: Schema.Boolean,
+          forgetReferral: Schema.optionalKey(Schema.Literal(true)),
+          reviewSandbox: Schema.optionalKey(Schema.Literal(true)),
+          recordedRefund: Schema.optionalKey(money),
+        }),
+      ])
+    ),
     error: CheckoutStatusUnavailable,
   }),
   Rpc.make("Checkout.refreshReservationStatus", {

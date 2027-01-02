@@ -3,12 +3,12 @@ import {
   DotyposRuntimeConfigSchema,
   DotyposService,
 } from "@deskohub/dotypos";
-import { Effect, Layer, Option, Schema } from "effect";
+import { Effect, Layer, Schema } from "effect";
 import { ContainerDotypos } from "../../container-dotypos";
 import { ReservationWriteInvalidation } from "../../dotypos-reservation-write-invalidation";
 import { readEnvSchema } from "../../env/env-schema-config";
 import { dotyposEnvSchema } from "../../env/workspace-env.schema";
-import { PreviewExternalProviders } from "../../preview-external-providers";
+import { previewHostConfiguration } from "../../preview-host-configuration";
 import { shareAcrossRequests } from "../../share-across-requests";
 
 export const WorkspaceDotyposRuntimeConfigLayer = Layer.effect(
@@ -36,14 +36,17 @@ const ordinaryWorkspaceDotyposLayer = shareAcrossRequests(
 );
 
 /**
- * One Dotypos adapter, and its token cache, for the whole process unless a
- * host installs `PreviewExternalProviders`, in which case it delegates to
- * `ContainerDotypos` without process-wide sharing.
+ * One Dotypos adapter, and its token cache, for the whole process unless an
+ * installed preview host is marked by `PreviewExternalProviders` or
+ * `PreviewTaskPublication`, in which case it delegates to `ContainerDotypos`
+ * without process-wide sharing.
  */
 export const WorkspaceDotyposLayer = Layer.unwrap(
-  Effect.serviceOption(PreviewExternalProviders).pipe(
-    Effect.map((preview) =>
-      Option.isSome(preview) ? ContainerDotypos : ordinaryWorkspaceDotyposLayer
+  Effect.context<never>().pipe(
+    Effect.map((services) =>
+      previewHostConfiguration(services) !== undefined
+        ? ContainerDotypos
+        : ordinaryWorkspaceDotyposLayer
     )
   )
 );

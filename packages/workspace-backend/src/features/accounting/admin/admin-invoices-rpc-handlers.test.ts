@@ -281,8 +281,8 @@ const run = (
   });
   const layer = Layer.mergeAll(
     adminInvoicesRpcHandlersOver(
-      Layer.mergeAll(invoices, previews, reads, breadcrumbs, publisher)
-    ),
+      Layer.mergeAll(invoices, previews, reads, breadcrumbs)
+    ).pipe(Layer.provide(publisher)),
     RequireAdministratorLive.pipe(
       Layer.provide(
         Layer.merge(

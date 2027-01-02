@@ -61,6 +61,8 @@ This check does not establish service health. It does not inspect service invoke
 
 The API, tasks worker and scheduler worker pin the same database secret version. Check the version and endpoint fingerprint on every revision without printing credentials. A manual worker with an invalid binding fails its startup probe and does not mount work routes. Successful startup confirms the configured endpoint only. Verify database connectivity and synthetic work separately before claiming parity. Nightly workers retain their independent lease. No scheduler jobs or task queues are enabled by this database binding.
 
+The API states this preview as an `unproven` host, so it refuses the account page, photo changes, assistant sign-in and consent, cowork passes, gift sign-in and advertised prices. This removes photo changes, which worked here when Cloudinary was configured. Check all of these on an installed preview. The rule is in `account-domain-and-routes.md` of `deskohub-workspace-account`.
+
 The preview binds a worker destination for each generation. VS#1 uses synchronous RPC and schedules no work. Non-pilot previews and frontend-only PRs keep local transport. A future shared backend baseline requires affirmative changed-path classification and an approved branch binding.
 
 ## Tear down the pilot

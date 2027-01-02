@@ -4,6 +4,7 @@ import {
   makeCloudinaryRuntimeConfigLayer,
 } from "@deskohub/cloudinary/runtime";
 import { Config, Effect, Layer, Redacted } from "effect";
+import { withPreviewExternalProvider } from "./preview-external-providers";
 
 export { CloudinaryService };
 
@@ -20,8 +21,7 @@ export const makeWorkspaceCloudinaryLayer = (
     )
   );
 
-/** The Workspace media account, read from the container's configuration. */
-export const WorkspaceCloudinaryFromConfig = Layer.unwrap(
+const ordinaryWorkspaceCloudinary = Layer.unwrap(
   Config.all({
     cloudName: Config.String("NEXT_PUBLIC_CLOUDINARY_CLOUD_NAME"),
     apiKey: Config.Redacted("CLOUDINARY_API_KEY"),
@@ -35,4 +35,14 @@ export const WorkspaceCloudinaryFromConfig = Layer.unwrap(
       })
     )
   )
+);
+
+/**
+ * The Workspace media account. Ordinary hosts read the container's Cloudinary
+ * configuration; installed preview API hosts resolve exclusively from their
+ * verified `PreviewExternalProviders` layer and fail closed otherwise.
+ */
+export const WorkspaceCloudinaryFromConfig = withPreviewExternalProvider(
+  "cloudinary",
+  ordinaryWorkspaceCloudinary
 );

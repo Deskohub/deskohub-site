@@ -25,6 +25,7 @@ export {
   type ICheckoutStatusService,
   withReviewSandboxStatus,
 } from "@deskohub/workspace-backend/features/checkout/backend/checkout/checkout-status.service";
+export { withBookedSelections } from "@deskohub/workspace-backend/features/checkout/checkout-status-view-model";
 
 /** The backend status service with the Next app's Live wiring. */
 export class CheckoutStatusService extends Backend.CheckoutStatusService {

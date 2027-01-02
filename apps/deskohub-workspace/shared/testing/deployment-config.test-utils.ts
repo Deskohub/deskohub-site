@@ -27,7 +27,7 @@ export const resetDeploymentConfig = () => {
   environment = { ...process.env };
 };
 
-const fromTestEnvironment = <A, E>(effect: Effect.Effect<A, E>) =>
+export const withTestDeploymentConfig = <A, E>(effect: Effect.Effect<A, E>) =>
   Effect.suspend(() =>
     effect.pipe(
       Effect.provide(
@@ -36,17 +36,17 @@ const fromTestEnvironment = <A, E>(effect: Effect.Effect<A, E>) =>
     )
   );
 
-const bypassSecret = fromTestEnvironment(
+const bypassSecret = withTestDeploymentConfig(
   bypass.vercelPreviewProtectionBypassSecret
 );
 const readBypassSecret = () => Effect.runSync(bypassSecret);
 
 mock.module(selectionPath, () => ({
   ...selection,
-  paymentProviderSettings: fromTestEnvironment(
+  paymentProviderSettings: withTestDeploymentConfig(
     selection.paymentProviderSettings
   ),
-  checkoutPaymentProviderMode: fromTestEnvironment(
+  checkoutPaymentProviderMode: withTestDeploymentConfig(
     selection.checkoutPaymentProviderMode
   ),
 }));

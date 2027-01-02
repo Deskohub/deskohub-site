@@ -1,5 +1,5 @@
 import { readFile } from "node:fs/promises";
-import { dirname, extname, relative, sep } from "node:path";
+import { dirname, extname, relative, resolve, sep } from "node:path";
 
 const transpilers: Readonly<Record<string, Bun.Transpiler>> = {
   ".ts": new Bun.Transpiler({ loader: "ts" }),
@@ -7,6 +7,16 @@ const transpilers: Readonly<Record<string, Bun.Transpiler>> = {
   ".js": new Bun.Transpiler({ loader: "js" }),
   ".mjs": new Bun.Transpiler({ loader: "js" }),
 };
+
+const rpcDirectory = resolve(import.meta.dir, "../rpc");
+
+/** What a production build loads in place of the in-process backend host. */
+const productionReplacements: ReadonlyMap<string, string> = new Map([
+  [
+    resolve(rpcDirectory, "in-process-workspace-backend.server.ts"),
+    resolve(rpcDirectory, "excluded-workspace-backend.server.ts"),
+  ],
+]);
 
 const isPathSpecifier = (specifier: string) =>
   specifier.startsWith(".") || specifier.startsWith("/");
@@ -40,7 +50,7 @@ export type RuntimeImportGraph = {
 
 /**
  * Every module that loading `entry`, or each of several entries, loads at
- * runtime. Imports that resolve to repository source, workspace packages
+ * runtime in production, where the website holds no in-process backend. Imports that resolve to repository source, workspace packages
  * included, are followed; installed packages are listed. Type-only imports
  * drop out when the source is transpiled, so they never count. A module
  * whose source `isReference` matches, such as a Server Action module a client
@@ -76,7 +86,7 @@ export const runtimeImportGraph = async (
     for (const { path: specifier } of imports) {
       const resolved = resolveImport(specifier, file);
       if (resolved !== undefined && isSourceModule(resolved)) {
-        pending.push(resolved);
+        pending.push(productionReplacements.get(resolved) ?? resolved);
       } else {
         packages.add(specifier);
       }

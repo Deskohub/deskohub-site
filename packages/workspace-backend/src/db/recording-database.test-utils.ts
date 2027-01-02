@@ -90,7 +90,7 @@ export const unusedWorkspaceDatabase = Layer.effect(
  * statement takes its rows from the supplied query handler or the canned queue.
  */
 export const makeRecordingWorkspaceDatabase = async (
-  answer?: (sql: string) => readonly unknown[]
+  answer?: (sql: string, params: readonly unknown[]) => readonly unknown[]
 ): Promise<RecordingWorkspaceDatabase> => {
   const statements: RecordedStatement[] = [];
   let rowsQueue: (readonly unknown[])[] = [];
@@ -113,7 +113,7 @@ export const makeRecordingWorkspaceDatabase = async (
       }
       const rows = transactionControlPattern.test(text)
         ? []
-        : (answer?.(text) ?? nextRows());
+        : (answer?.(text, values) ?? nextRows());
       statements.push({ sql: text, params: values });
       return Effect.succeed([...rows]);
     });

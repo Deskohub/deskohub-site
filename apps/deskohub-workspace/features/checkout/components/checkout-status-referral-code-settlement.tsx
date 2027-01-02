@@ -5,21 +5,13 @@ import type { PaymentState } from "@/db/schema";
 import { CurrentCustomerAccount } from "@/features/account/backend/current-customer-account";
 import {
   type CheckoutStatusKind,
-  checkoutStatusTraits,
+  hasSettledCheckoutPayment,
 } from "@/features/checkout/checkout-status-kind";
 import { ReferralService } from "@/features/referrals";
 import { ForgetRememberedReferralCode } from "@/features/referrals/forget-remembered-referral-code";
 import { ReferralReleaseGateRequest } from "@/features/referrals/referral-release-gate.server";
 import { RememberedReferral } from "@/features/referrals/remembered-referral.service";
 import { runWorkspaceEffectOrElse } from "@/shared/backend/workspace-effect";
-
-const hasSettledPayment = (
-  status: CheckoutStatusKind,
-  paymentStatus: PaymentState | undefined
-) =>
-  status === "reservation_cancelled"
-    ? paymentStatus === "paid"
-    : checkoutStatusTraits[status].paid;
 
 /**
  * Whether the status page forgets the browser's remembered referral code: its
@@ -31,7 +23,7 @@ const hasSettledPayment = (
 export const isRememberedReferralSettledByStatus = Effect.fn(
   "checkout.isRememberedReferralSettledByStatus"
 )(function* (status: CheckoutStatusKind, paymentStatus?: PaymentState) {
-  if (!hasSettledPayment(status, paymentStatus)) return false;
+  if (!hasSettledCheckoutPayment(status, paymentStatus)) return false;
   const remembered = yield* RememberedReferral;
   return yield* remembered.isSettled({ kind: "order", paid: true });
 });
@@ -45,31 +37,32 @@ export const isRememberedReferralSettledByStatus = Effect.fn(
 export async function CheckoutStatusReferralCodeSettlement({
   status,
   paymentStatus,
+  settledByBackend,
 }: {
   readonly status: CheckoutStatusKind;
   readonly paymentStatus?: PaymentState;
+  readonly settledByBackend?: boolean;
 }) {
-  if (!hasSettledPayment(status, paymentStatus)) return null;
-  const settled = await isRememberedReferralSettledByStatus(
-    status,
-    paymentStatus
-  ).pipe(
-    Effect.provide(
-      RememberedReferral.Cookies.pipe(
-        Layer.provide(
-          Layer.mergeAll(
-            CurrentCustomerAccount.Live,
-            ReferralService.Live
-          ).pipe(Layer.provideMerge(ReferralReleaseGateRequest))
+  if (!hasSettledCheckoutPayment(status, paymentStatus)) return null;
+  const settled =
+    settledByBackend ??
+    (await isRememberedReferralSettledByStatus(status, paymentStatus).pipe(
+      Effect.provide(
+        RememberedReferral.Cookies.pipe(
+          Layer.provide(
+            Layer.mergeAll(
+              CurrentCustomerAccount.Live,
+              ReferralService.Live
+            ).pipe(Layer.provideMerge(ReferralReleaseGateRequest))
+          )
         )
-      )
-    ),
-    // A settlement that can't be checked keeps the code.
-    runWorkspaceEffectOrElse("checkout.remembered-referral-code", {
-      boundary: "page",
-      failureCode: "referrals.remembered-referral.unavailable",
-      orElse: () => false,
-    })
-  );
+      ),
+      // A settlement that can't be checked keeps the code.
+      runWorkspaceEffectOrElse("checkout.remembered-referral-code", {
+        boundary: "page",
+        failureCode: "referrals.remembered-referral.unavailable",
+        orElse: () => false,
+      })
+    ));
   return settled ? <ForgetRememberedReferralCode /> : null;
 }

@@ -5,5 +5,5 @@
     "src/features/ports/transport-migration.ts",
     "src/features/ports/subscription-projections.ts"
   ],
-  "include": ["src/**/*.ts", "src/**/*.tsx"]
+  "include": ["bundle-backend.ts", "src/**/*.ts", "src/**/*.tsx"]
 }

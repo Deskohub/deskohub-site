@@ -1,13 +1,8 @@
 import { NetworkError, NexiService } from "@deskohub/nexi";
 import { Context, Effect, Layer } from "effect";
-import { FetchHttpClient } from "effect/http";
 import { WorkspaceDatabase } from "../../db/database.service";
 import { WorkspaceDotyposLayer } from "../../shared/backend/config/dotypos.config";
 import { WorkspaceNexiLayer } from "../../shared/backend/config/nexi.config";
-import {
-  postHogManagementConnection,
-  postHogRuntimeConfig,
-} from "../../shared/backend/config/posthog.config";
 import { ReservationAuthorDirectory } from "../account/backend/reservation-author-directory.service";
 import { AccountingSnapshotKeyService } from "../accounting/accounting-snapshot-key.service";
 import { AccountingStorage } from "../accounting/accounting-storage";
@@ -20,10 +15,7 @@ import { makeAdministrationReservationReads } from "./administration-reservation
 import { AdministrationCustomerDirectory } from "./customer-directory.service";
 import { PaymentAdministrationService } from "./payment-administration.service";
 import { withPreviewLocalPaymentAdministration } from "./payment-administration-provider";
-import {
-  PostHogHistoryRuntimeConfig,
-  PostHogReservationHistory,
-} from "./posthog-reservation-history";
+import { postHogReservationHistory } from "./posthog-history-config";
 
 const makeReads = Effect.gen(function* () {
   const readCore = yield* makeAdministrationReadCore;
@@ -33,24 +25,6 @@ const makeReads = Effect.gen(function* () {
     ...(yield* makeAdministrationOverviewReads),
   };
 });
-
-/** The PostHog history settings, read when the layer is built. */
-const postHogHistoryRuntimeConfigLayer = Layer.effect(
-  PostHogHistoryRuntimeConfig,
-  Effect.gen(function* () {
-    const { environment, serviceName } = yield* postHogRuntimeConfig;
-    const connection = yield* postHogManagementConnection;
-    return {
-      environment,
-      serviceName,
-      ...(connection._tag === "Some" && {
-        apiKey: connection.value.apiKey,
-        host: connection.value.host.toString(),
-        projectId: connection.value.projectId,
-      }),
-    };
-  })
-);
 
 /**
  * What administration reads about reservations and bookings: the Overview,
@@ -74,10 +48,7 @@ export class AdministrationReservationReads extends Context.Service<
       Layer.provide(
         Layer.mergeAll(
           WorkspaceDotyposLayer,
-          PostHogReservationHistory.Default.pipe(
-            Layer.provide(postHogHistoryRuntimeConfigLayer),
-            Layer.provide(FetchHttpClient.layer)
-          ),
+          postHogReservationHistory,
           withPreviewLocalPaymentAdministration(payments),
           ReservationAuthorDirectory.Default,
           WorkspaceReservationRepository.Default,

@@ -248,14 +248,22 @@ describe("readAnalyticsPreference", () => {
       decision("grant", "an-earlier-privacy-notice"),
     ]) {
       currentDecision = Effect.succeed(current);
-      expect(await read()).toEqual({ status: "available", granted: true });
+      expect(await read()).toEqual({
+        status: "available",
+        accountId,
+        granted: true,
+      });
     }
   });
 
   test("is not granted after a withdrawal or without a decision", async () => {
     for (const current of [decision("withdraw"), Option.none()]) {
       currentDecision = Effect.succeed(current);
-      expect(await read()).toEqual({ status: "available", granted: false });
+      expect(await read()).toEqual({
+        status: "available",
+        accountId,
+        granted: false,
+      });
     }
   });
 

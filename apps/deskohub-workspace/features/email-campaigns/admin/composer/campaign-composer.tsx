@@ -76,6 +76,7 @@ export type CampaignComposerCampaign = {
 
 export function CampaignComposer({
   adminInbox,
+  allowSending = true,
   audiences,
   campaign,
   initialFields,
@@ -83,6 +84,8 @@ export function CampaignComposer({
   templates,
 }: {
   readonly adminInbox: string | null;
+  /** Show sending controls and guidance about publishing an automated email. */
+  readonly allowSending?: boolean;
   readonly audiences: readonly AudienceOption[];
   readonly campaign: CampaignComposerCampaign | undefined;
   readonly initialFields: CampaignComposerFields;
@@ -207,13 +210,18 @@ export function CampaignComposer({
   return (
     <Form {...form}>
       {campaign?.delivery === "automated" ? (
-        <AutomatedEmailBar locale={routeLocale} readOnly={campaign.readOnly}>
+        <AutomatedEmailBar
+          allowPublishing={allowSending}
+          locale={routeLocale}
+          readOnly={campaign.readOnly}
+        >
           {saveState}
           {saveButton}
         </AutomatedEmailBar>
       ) : (
         <ComposerPageHeader
           adminInbox={adminInbox}
+          allowSending={allowSending}
           campaign={campaign}
           delivery={delivery}
           locale={routeLocale}

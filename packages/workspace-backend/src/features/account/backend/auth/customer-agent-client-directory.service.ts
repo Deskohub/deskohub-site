@@ -60,7 +60,7 @@ export interface CustomerAgentClientAuthority {
   readonly findPublicClient: (clientId: string) => Promise<unknown>;
 }
 
-const toClient = (
+export const publicCustomerAgentClient = (
   publicClient: typeof publicClientSchema.Type
 ): Option.Option<CustomerAgentClient> =>
   Option.all({
@@ -109,7 +109,7 @@ const directoryOver = (
       )
     );
     return Option.flatMap(found, decodePublicClient).pipe(
-      Option.flatMap(toClient)
+      Option.flatMap(publicCustomerAgentClient)
     );
   }),
 });

@@ -6,6 +6,8 @@ import {
   IgloohomeService,
 } from "@deskohub/igloohome";
 import { Config, Effect, Layer, Redacted, Schema } from "effect";
+import { onPreviewCustomerApi } from "./preview-external-providers";
+import { previewHostConfiguration } from "./preview-host-configuration";
 
 const decodeFixturePin = Schema.decodeUnknownSync(AlgoPinSchema);
 const decodeFixturePinId = Schema.decodeUnknownSync(IgloohomePinIdSchema);
@@ -41,7 +43,7 @@ const IgloohomeConfiguration = Layer.effect(
   })
 );
 
-export const ContainerIgloohome = Layer.unwrap(
+const ordinaryIgloohome = Layer.unwrap(
   Config.schema(
     Schema.Literals(["sandbox", "preview", "production"]),
     "WORKSPACE_DEPLOYMENT_STAGE"
@@ -52,4 +54,15 @@ export const ContainerIgloohome = Layer.unwrap(
         : FixtureIgloohome
     )
   )
+);
+
+// An installed API can use only its simulated lock, including when a
+// misconfigured host could also see the production credentials.
+export const ContainerIgloohome = Layer.unwrap(
+  Effect.gen(function* () {
+    if (!previewHostConfiguration(yield* Effect.context<never>())) {
+      return ordinaryIgloohome;
+    }
+    return yield* onPreviewCustomerApi(Effect.succeed(FixtureIgloohome));
+  })
 );

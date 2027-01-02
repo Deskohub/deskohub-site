@@ -12,7 +12,10 @@ import {
 } from "../../../db/schema";
 import type { CustomerReservationHistory } from "../../account/customer-reservation-history";
 import type { CheckoutStatusReturnOutcome } from "../../checkout/backend/checkout/reservation-checkout-status.service";
-import type { CheckoutStatusViewModel } from "../../checkout/checkout-status-view-model";
+import {
+  type CheckoutStatusViewModel,
+  withBookedSelections,
+} from "../../checkout/checkout-status-view-model";
 import {
   StoredReservationDetails,
   type WithStoredReservationDetails,
@@ -29,7 +32,7 @@ import {
 import { makeReviewSandboxOwnership } from "./review-sandbox-ownership";
 import {
   toReviewSandboxHistory,
-  toReviewSandboxStatus,
+  toReviewSandboxSnapshot,
 } from "./review-sandbox-projection";
 import {
   getReviewSampleReservations,
@@ -69,6 +72,61 @@ interface IReviewSandbox {
   }) => Effect.Effect<boolean, ReviewSandboxError>;
 }
 
+/** Read only after the caller has authorized the status for this order. */
+export const readReviewSandboxStatus = Effect.fn("ReviewSandbox.status")(
+  function* (input: {
+    readonly orderId: WorkspaceReservationId;
+    readonly returnOutcome: CheckoutStatusReturnOutcome;
+  }) {
+    const { db } = yield* WorkspaceDatabase;
+    const findHold = (orderId: WorkspaceReservationId) =>
+      db
+        .select()
+        .from(reviewAccountHolds)
+        .where(eq(reviewAccountHolds.id, orderId))
+        .limit(1)
+        .pipe(Effect.map((rows) => Option.fromNullishOr(rows[0])));
+
+    // Review accounts are the handful of app-directory reviewers, so
+    // checking every one's samples stays cheap; only sample IDs get here.
+    const findSample = Effect.fn("ReviewSandbox.findSample")(function* (
+      orderId: WorkspaceReservationId,
+      now: Temporal.Instant
+    ) {
+      const accounts = yield* db
+        .select({ id: customerAccounts.id })
+        .from(customerAccounts)
+        .where(
+          and(
+            eq(customerAccounts.review, true),
+            isNull(customerAccounts.deletedAt)
+          )
+        );
+      return Option.fromNullishOr(
+        accounts
+          .flatMap(({ id }) => getReviewSampleReservations(id, now))
+          .find((sample) => sample.orderId === orderId)
+      );
+    });
+
+    const now = yield* currentInstant;
+    // Like a recorded reservation's status, a hold whose document is
+    // malformed fails the lookup with the hold's order ID.
+    const reservation = isReviewSampleOrderId(input.orderId)
+      ? yield* findSample(input.orderId, now)
+      : yield* Effect.transposeOption(
+          Option.map(yield* findHold(input.orderId), (hold) =>
+            StoredReservationDetails.decodeRow(hold).pipe(
+              Effect.map((decoded) => toSandboxReservation(decoded, now))
+            )
+          )
+        );
+    return Option.map(reservation, (found) =>
+      toReviewSandboxSnapshot(found, input.returnOutcome)
+    );
+  }
+);
+
 /** The review accounts' booking sandbox. */
 export class ReviewSandbox extends Context.Service<
   ReviewSandbox,
@@ -77,7 +135,8 @@ export class ReviewSandbox extends Context.Service<
   static Default = Layer.effect(
     this,
     Effect.gen(function* () {
-      const { db } = yield* WorkspaceDatabase;
+      const database = yield* WorkspaceDatabase;
+      const { db } = database;
 
       const { prepareHold } = yield* ReviewSandboxHolds;
 
@@ -111,56 +170,16 @@ export class ReviewSandbox extends Context.Service<
         );
       });
 
-      const findHold = (orderId: WorkspaceReservationId) =>
-        db
-          .select()
-          .from(reviewAccountHolds)
-          .where(eq(reviewAccountHolds.id, orderId))
-          .limit(1)
-          .pipe(Effect.map((rows) => Option.fromNullishOr(rows[0])));
-
-      // Review accounts are the handful of app-directory reviewers, so
-      // checking every one's samples stays cheap; only sample IDs get here.
-      const findSample = Effect.fn("ReviewSandbox.findSample")(function* (
-        orderId: WorkspaceReservationId,
-        now: Temporal.Instant
-      ) {
-        const accounts = yield* db
-          .select({ id: customerAccounts.id })
-          .from(customerAccounts)
-          .where(
-            and(
-              eq(customerAccounts.review, true),
-              isNull(customerAccounts.deletedAt)
-            )
-          );
-        return Option.fromNullishOr(
-          accounts
-            .flatMap(({ id }) => getReviewSampleReservations(id, now))
-            .find((sample) => sample.orderId === orderId)
+      const status: IReviewSandbox["status"] = (input) =>
+        readReviewSandboxStatus(input).pipe(
+          Effect.provideService(WorkspaceDatabase, database),
+          Effect.map(
+            Option.map((snapshot) => ({
+              ...withBookedSelections(snapshot),
+              reviewSandbox: true as const,
+            }))
+          )
         );
-      });
-
-      const status = Effect.fn("ReviewSandbox.status")(function* (input: {
-        readonly orderId: WorkspaceReservationId;
-        readonly returnOutcome: CheckoutStatusReturnOutcome;
-      }) {
-        const now = yield* currentInstant;
-        // Like a recorded reservation's status, a hold whose document is
-        // malformed fails the lookup with the hold's order ID.
-        const reservation = isReviewSampleOrderId(input.orderId)
-          ? yield* findSample(input.orderId, now)
-          : yield* Effect.transposeOption(
-              Option.map(yield* findHold(input.orderId), (hold) =>
-                StoredReservationDetails.decodeRow(hold).pipe(
-                  Effect.map((decoded) => toSandboxReservation(decoded, now))
-                )
-              )
-            );
-        return Option.map(reservation, (found) =>
-          toReviewSandboxStatus(found, input.returnOutcome)
-        );
-      });
 
       const isOrderOf = yield* makeReviewSandboxOwnership;
 

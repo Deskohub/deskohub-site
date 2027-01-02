@@ -16,13 +16,17 @@ import {
   ContainerGoogleCalendar,
 } from "../../shared/container-calendar";
 import { ContainerDotypos } from "../../shared/container-dotypos";
+import { previewHostConfiguration } from "../../shared/preview-host-configuration";
 import { isRejectedToken } from "../../shared/sealed-state-error";
 import { SealedStateKeys } from "../../shared/sealed-state-keys.service";
 import { PayableCheckout } from "../checkout/backend/checkout/payable-checkout.service";
 import { PaymentAttemptRepository } from "../checkout/backend/repositories/payment-attempt.repository";
 import { readFaqOccupancyStats } from "../faq/backend/faq-occupancy";
+import { HostFeatureFlagSourcesLayer } from "../feature-flags/backend/host-feature-flag-sources";
 import { readOfficeReservationSeatCapacity } from "../office/backend/office-reservation-capacity";
+import { CoworkPassesReleaseGateForRun } from "../passes/backend/cowork-passes-release-gate";
 import { TeamTableInventory } from "../team-table/backend/team-table-inventory";
+import { TeamTableReleaseGateForRun } from "../team-table/backend/team-table-release-gate-run";
 import { AvailabilityClaims } from "./backend/availability-claims";
 import { AdvisoryAvailabilityInventory } from "./backend/availability-inventory";
 import { GoogleCalendarWorkspaceLimitationsService } from "./backend/google-calendar-workspace-limitations.service";
@@ -95,25 +99,39 @@ const availabilityRuntime = (calendar: typeof limitations) => {
     TeamTableInventory.Default
   );
 
-  return ({
-    coworkPasses,
-    teamTable,
-  }: Pick<AvailabilityQueryContext, "coworkPasses" | "teamTable">) => {
-    const gates = Layer.succeed(AvailabilityGates, {
-      coworkPasses: Effect.succeed(coworkPasses),
-      teamTable: Effect.succeed(teamTable),
-    });
-    return WorkspaceAvailabilityLive.pipe(
+  return <R>(gates: Layer.Layer<AvailabilityGates, never, R>) =>
+    WorkspaceAvailabilityLive.pipe(
       Layer.provide(Layer.merge(availabilityDependencies, gates)),
       Layer.provideMerge(inventoryProviders)
     );
-  };
 };
 
-const reservationAvailabilityRuntime = availabilityRuntime(limitations);
-export const checkoutReservationAvailabilityRuntime = availabilityRuntime(
+const decidedGates = ({
+  coworkPasses,
+  teamTable,
+}: Pick<AvailabilityQueryContext, "coworkPasses" | "teamTable">) =>
+  Layer.succeed(AvailabilityGates, {
+    coworkPasses: Effect.succeed(coworkPasses),
+    teamTable: Effect.succeed(teamTable),
+  });
+
+const installedAvailabilityGates = AvailabilityGates.FromReleaseGates.pipe(
+  Layer.provide(
+    Layer.merge(CoworkPassesReleaseGateForRun, TeamTableReleaseGateForRun)
+  ),
+  Layer.provide(HostFeatureFlagSourcesLayer)
+);
+
+// Checkout already decided its offers. A public preview query must use
+// the paired API's own releases even when the caller supplied other choices.
+const checkoutRuntime = availabilityRuntime(
   calendarLimitations(ContainerCheckoutGoogleCalendar)
 );
+export const checkoutReservationAvailabilityRuntime = (
+  release: Pick<AvailabilityQueryContext, "coworkPasses" | "teamTable">
+) => checkoutRuntime(decidedGates(release));
+
+const reservationAvailabilityRuntime = availabilityRuntime(limitations);
 
 const replacementServices = PayableCheckout.Default.pipe(
   Layer.provide(PaymentAttemptRepository.Default),
@@ -128,7 +146,15 @@ const queryAvailability = <A, E>(
     exclusion: WorkspaceAvailabilityOccupancyExclusion | undefined
   ) => Effect.Effect<A, E>
 ) => {
-  const availability = reservationAvailabilityRuntime(input);
+  const availability = reservationAvailabilityRuntime(
+    Layer.unwrap(
+      Effect.map(Effect.context<never>(), (host) =>
+        previewHostConfiguration(host)
+          ? installedAvailabilityGates
+          : decidedGates(input)
+      )
+    )
+  );
   return Effect.gen(function* () {
     const service = yield* WorkspaceAvailabilityService;
     const replacement = input.replacementToken

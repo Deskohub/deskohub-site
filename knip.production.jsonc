@@ -24,6 +24,8 @@
         "db/schema/{index,auth}.ts!",
         "emails/*.tsx!",
         "features/agent-tools/booking-widget/booking-widget.tsx!",
+        // `next.config.mjs` builds it in place of the in-process backend.
+        "shared/rpc/excluded-workspace-backend.server.ts!",
         "shared/polyfills/*.browser.ts!"
       ],
       "project": ["**/*.{ts,tsx,mjs}!"],
@@ -129,6 +131,9 @@
     // The email preview renders the default export, through a re-export in the
     // Workspace's `emails/` that knip doesn't follow.
     "packages/workspace-backend/src/emails/*.tsx": ["exports"],
+    // The assembly in `application-rpc.ts` takes each handler from its own
+    // module. Tests serve one handler at a time through the package root.
+    "packages/workspace-backend/src/index.ts": ["exports"],
     // Types that fail the typecheck when two lists drift apart. Nothing
     // imports them.
     "packages/workspace-admin-api/src/operation-surface-coverage.ts": ["types"],

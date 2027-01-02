@@ -25,11 +25,14 @@ import { SharedAvailabilityInventoryLive } from "@/features/reservation/backend/
 import { tableReservationPath } from "@/features/reservation/routes";
 import { TeamTableReleaseGate } from "@/features/team-table/backend/team-table-release-gate";
 import { readSharedSnapshot } from "@/shared/backend/shared-snapshot";
+import { runWorkspaceEffect } from "@/shared/backend/workspace-effect";
 import {
   type MarkdownBlocks,
   serializeMarkdown,
 } from "@/shared/markdown/markdown";
 import { moneyWithValue } from "@/shared/money/money";
+import { currentPreviewFrontendRequest } from "@/shared/rpc/preview-frontend-request-scope.server";
+import { failPreviewBackend } from "@/shared/rpc/workspace-backend-preview.server";
 import {
   type PublicPageMarkdownSources,
   publicPageMarkdown,
@@ -225,14 +228,20 @@ export const renderFromMarkdownSources = <A>(
     return { value, complete: yield* Ref.get(complete) };
   });
 
+/** A Markdown render, by the operation it is logged under. */
+interface MarkdownRender {
+  readonly operation: string;
+  readonly render: Effect.Effect<Sourced<MarkdownBlocks>>;
+}
+
 /**
  * Serializes a `"use cache"` Markdown render and shares it like other public
  * content; a render whose sources had to fall back is not shared.
  */
-export const readSharedMarkdown = async (
-  operation: string,
-  render: Effect.Effect<Sourced<MarkdownBlocks>>
-): Promise<string> => {
+export const readSharedMarkdown = async ({
+  operation,
+  render,
+}: MarkdownRender): Promise<string> => {
   const { value } = await readSharedSnapshot(
     operation,
     render.pipe(
@@ -254,21 +263,63 @@ export const readSharedMarkdown = async (
 };
 
 /**
- * A public page's Markdown in `locale`. It reads no per-request data, so it
- * is shared like other public content; a render whose sources had to fall
- * back is not shared.
+ * Answers a request with `readShared`, the `"use cache"` read of the same
+ * render. An installed PR preview renders for its own request instead: a
+ * cached function runs without the request's scope, and its entry could
+ * serve another installation. A scope that closed before or during the render
+ * is refused, since the sources answer a lost backend with catalog prices.
  */
-export async function renderPublicPageMarkdown(
+export const readMarkdownForRequest = (
+  { operation, render }: MarkdownRender,
+  readShared: () => Promise<string>
+): Promise<string> => {
+  const installed = currentPreviewFrontendRequest();
+  if (installed === undefined) return readShared();
+
+  const requireActive = Effect.suspend(() =>
+    installed.isActive()
+      ? Effect.void
+      : failPreviewBackend({ reason: "authorization" })
+  );
+  return requireActive.pipe(
+    Effect.andThen(render),
+    Effect.tap(() => requireActive),
+    Effect.map(({ value }) => serializeMarkdown(value)),
+    runWorkspaceEffect(operation, { boundary: "route" })
+  );
+};
+
+const publicPageRender = (
+  locale: Locale,
+  pathname: PublicPagePathname,
+  releases: PublicPageMarkdownReleases
+): MarkdownRender => ({
+  operation: "publicPageMarkdown.render",
+  render: renderFromMarkdownSources(locale, releases, (sources) =>
+    publicPageMarkdown[pathname].render(locale, sources)
+  ),
+});
+
+async function readSharedPublicPageMarkdown(
   locale: Locale,
   pathname: PublicPagePathname,
   releases: PublicPageMarkdownReleases
 ): Promise<string> {
   "use cache";
 
-  return await readSharedMarkdown(
-    "publicPageMarkdown.render",
-    renderFromMarkdownSources(locale, releases, (sources) =>
-      publicPageMarkdown[pathname].render(locale, sources)
-    )
-  );
+  return await readSharedMarkdown(publicPageRender(locale, pathname, releases));
 }
+
+/**
+ * A public page's Markdown in `locale`. It reads no per-request data, so it
+ * is shared like other public content, except on an installed PR preview; a
+ * render whose sources had to fall back is not shared.
+ */
+export const renderPublicPageMarkdown = (
+  locale: Locale,
+  pathname: PublicPagePathname,
+  releases: PublicPageMarkdownReleases
+): Promise<string> =>
+  readMarkdownForRequest(publicPageRender(locale, pathname, releases), () =>
+    readSharedPublicPageMarkdown(locale, pathname, releases)
+  );

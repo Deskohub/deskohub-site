@@ -1,4 +1,4 @@
-import { Effect } from "effect";
+import { Context, Effect } from "effect";
 import {
   CustomerAvatarRejectedError,
   type CustomerAvatarRejectionReason,
@@ -20,9 +20,15 @@ const customerAvatarMaxInputDimension = 10_000;
 /**
  * Sharp is a native module that loads on the first upload, never at import,
  * so a host without it, such as the bundled Workspace API image, still
- * starts. A host that cannot load it fails the upload as a defect.
+ * starts. A host that cannot load it fails the upload as a defect. A host
+ * whose bundle can't resolve it beside itself supplies its own.
  */
-const loadSharp = Effect.promise(() => import("sharp")).pipe(
+export const AvatarImageLibrary = Context.Reference(
+  "@deskohub/workspace-backend/AvatarImageLibrary",
+  { defaultValue: () => Effect.promise(() => import("sharp")) }
+);
+
+const loadSharp = Effect.flatMap(AvatarImageLibrary, (load) => load).pipe(
   Effect.map((module) => module.default)
 );
 

@@ -1,56 +1,51 @@
 import "server-only";
 
-import {
-  type AdvertisedPriceRequest,
-  advertisedPriceRequestEquals,
-  type PreloadedAdvertisedPrice,
-} from "@deskohub/workspace-domain/features/checkout/advertised-price";
-import { Cause, Effect, Exit, Layer } from "effect";
+import type { AdvertisedPriceRequest } from "@deskohub/workspace-domain/features/checkout/advertised-price";
+import { priceAdvertisedRequests } from "@deskohub/workspace-domain/features/checkout/advertised-price-batch";
+import { Effect, Layer } from "effect";
 import { buildAdvertisedPrice } from "@/features/checkout/backend/checkout/advertised-price.server";
 import { CheckoutPricingService } from "@/features/checkout/backend/checkout/checkout-pricing.service";
 import { OfficeReleaseGateRequest } from "@/features/office/backend/office-release-gate.server";
 import { ReferralReleaseGateRequest } from "@/features/referrals/referral-release-gate.server";
 import { TeamTableReleaseGate } from "@/features/team-table/backend/team-table-release-gate";
 import { SealedStateKeys } from "@/shared/backend/sealed-state-keys.service";
+import { currentPreviewFrontendRequest } from "@/shared/rpc/preview-frontend-request-scope.server";
+import { readInstalledAdvertisedPrices } from "./advertised-price-transport.server";
 import { pagePreload } from "./page-preload";
 
 export const loadAdvertisedPrices = Effect.fn(
   "reservation.loadAdvertisedPrices"
 )(function* (requests: ReadonlyArray<AdvertisedPriceRequest>) {
-  const uniqueRequests = requests.filter(
-    (request, index) =>
-      requests.findIndex((candidate) =>
-        advertisedPriceRequestEquals(candidate, request)
-      ) === index
+  return yield* priceAdvertisedRequests(requests, (request) =>
+    buildAdvertisedPrice(request).pipe(
+      Effect.provide(
+        Layer.mergeAll(OfficeReleaseGateRequest, TeamTableReleaseGate.Live)
+      )
+    )
   );
-  const results = yield* Effect.all(
-    uniqueRequests.map((request) =>
-      buildAdvertisedPrice(request).pipe(
-        Effect.provide(
-          Layer.mergeAll(OfficeReleaseGateRequest, TeamTableReleaseGate.Live)
+});
+
+/**
+ * Prices with live pricing on this website, or on an installed preview only
+ * through its paired API, whose keys, releases and sales make the offer.
+ */
+export const loadLiveAdvertisedPrices = Effect.fnUntraced(function* (
+  requests: ReadonlyArray<AdvertisedPriceRequest>
+) {
+  if (currentPreviewFrontendRequest() !== undefined) {
+    return yield* readInstalledAdvertisedPrices(requests);
+  }
+  return yield* loadAdvertisedPrices(requests).pipe(
+    Effect.provide(
+      Layer.mergeAll(
+        CheckoutPricingService.Live.pipe(
+          Layer.provideMerge(ReferralReleaseGateRequest)
         ),
-        Effect.exit,
-        Effect.flatMap(
-          Exit.match({
-            onFailure: (cause) =>
-              Cause.hasInterruptsOnly(cause)
-                ? Effect.failCause(cause)
-                : Effect.logError("Advertised price load failed", {
-                    cause,
-                    reservationKind: request.reservation.kind,
-                  }).pipe(Effect.as([])),
-            onSuccess: (advertisedPrice) =>
-              Effect.succeed<Array<PreloadedAdvertisedPrice>>([
-                { request, advertisedPrice },
-              ]),
-          })
-        )
+        SealedStateKeys.Default
       )
     ),
-    { concurrency: 6 }
+    Effect.scoped
   );
-
-  return results.flat();
 });
 
 /**
@@ -61,16 +56,4 @@ export const loadAdvertisedPrices = Effect.fn(
  */
 export const preloadPageAdvertisedPrices = (
   requests: ReadonlyArray<AdvertisedPriceRequest>
-) =>
-  loadAdvertisedPrices(requests).pipe(
-    Effect.provide(
-      Layer.mergeAll(
-        CheckoutPricingService.Live.pipe(
-          Layer.provideMerge(ReferralReleaseGateRequest)
-        ),
-        SealedStateKeys.Default
-      )
-    ),
-    Effect.scoped,
-    pagePreload("advertised prices")
-  );
+) => loadLiveAdvertisedPrices(requests).pipe(pagePreload("advertised prices"));

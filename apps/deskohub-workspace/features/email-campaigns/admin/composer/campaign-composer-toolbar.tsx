@@ -99,10 +99,12 @@ export function ComposerSaveButton({
  * published version or can't happen once archived, with the save controls.
  */
 export function AutomatedEmailBar({
+  allowPublishing,
   children,
   locale,
   readOnly,
 }: {
+  readonly allowPublishing: boolean;
   /** The save state and button. */
   readonly children: ReactNode;
   readonly locale: Locale;
@@ -110,11 +112,13 @@ export function AutomatedEmailBar({
 }) {
   return (
     <div className="mb-5 flex flex-wrap items-center justify-between gap-x-6 gap-y-3 rounded-xl border border-navy-blue/10 bg-white px-5 py-4">
-      <p className="max-w-2xl text-navy-blue/70 text-sm">
-        {readOnly
-          ? m.emailAutomationsEmailArchivedNote({}, { locale })
-          : m.emailAutomationsEmailUnpublishedNote({}, { locale })}
-      </p>
+      {(readOnly || allowPublishing) && (
+        <p className="max-w-2xl text-navy-blue/70 text-sm">
+          {readOnly
+            ? m.emailAutomationsEmailArchivedNote({}, { locale })
+            : m.emailAutomationsEmailUnpublishedNote({}, { locale })}
+        </p>
+      )}
       <div className="flex flex-wrap items-center gap-3">{children}</div>
     </div>
   );
@@ -126,6 +130,7 @@ export function AutomatedEmailBar({
  */
 export function ComposerPageHeader({
   adminInbox,
+  allowSending = true,
   campaign,
   delivery,
   locale,
@@ -137,6 +142,8 @@ export function ComposerPageHeader({
   unsavedChanges,
 }: {
   readonly adminInbox: string | null;
+  /** Show sending controls and their instructions. Grants no authority. */
+  readonly allowSending?: boolean;
   readonly campaign: CampaignComposerCampaign | undefined;
   readonly delivery: CampaignDelivery;
   readonly locale: Locale;
@@ -148,17 +155,16 @@ export function ComposerPageHeader({
   readonly unsavedChanges: boolean;
 }) {
   const savedOnce = campaign?.delivery === "once" ? campaign : undefined;
+  const description = savedOnce
+    ? m.emailCampaignsComposerDraftDescription
+    : {
+        once: m.emailCampaignsComposerNewDescription,
+        automated: m.emailAutomationsComposerNewDescription,
+      }[delivery];
   return (
     <>
       <AdministrationPageHeader
-        description={
-          savedOnce
-            ? m.emailCampaignsComposerDraftDescription({}, { locale })
-            : {
-                once: m.emailCampaignsComposerNewDescription,
-                automated: m.emailAutomationsComposerNewDescription,
-              }[delivery]({}, { locale })
-        }
+        description={allowSending ? description({}, { locale }) : undefined}
         eyebrow={m.emailCampaignsComposerEyebrow({}, { locale })}
         title={
           title.trim() ||
@@ -176,6 +182,7 @@ export function ComposerPageHeader({
           {savedOnce && (
             <CampaignSendControls
               adminInbox={adminInbox}
+              allowSending={allowSending}
               campaignId={savedOnce.id}
               contentLocales={savedOnce.contentLocales}
               onSent={onSent}

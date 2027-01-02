@@ -5,10 +5,12 @@ import {
   DotyposCustomerIdSchema,
   DotyposTableIdSchema,
 } from "@deskohub/dotypos";
+import { unusedWorkspaceDatabase } from "@deskohub/workspace-backend/db/recording-database.test-utils";
 import { AdminPassesUnavailable } from "@deskohub/workspace-rpc";
 import { Effect, Layer, Option } from "effect";
 import { orderIdSchema } from "@/features/order";
 import { workspaceReservationIdSchema } from "@/features/reservation/persistence-contracts";
+import { passDetailFixture } from "./installed-pass-attention.test-utils";
 
 let transport: "local" | "rpc" = "rpc";
 const previewModule = await import(
@@ -25,7 +27,7 @@ mock.module("@/shared/rpc/workspace-backend-preview.server", () => ({
 // Local reads run over services this test substitutes.
 const { WorkspaceDatabase } = await import("@/db/database.service");
 const originalDatabase = WorkspaceDatabase.Default;
-WorkspaceDatabase.Default = Layer.mock(WorkspaceDatabase)({});
+WorkspaceDatabase.Default = unusedWorkspaceDatabase;
 const { AdministrationCustomerDirectory } = await import(
   "@/features/administration/customer-directory.service"
 );
@@ -96,13 +98,17 @@ type PassesClient = Pick<
   | "listAdministrationReservationPassLinks"
 >;
 const remoteCalls: unknown[] = [];
-let remoteResult: Effect.Effect<unknown, unknown> = Effect.die("unset");
-const answer =
-  (name: string) =>
-  <P>(payload: P) => {
-    remoteCalls.push({ name, payload });
-    return remoteResult;
-  };
+let replies: Partial<{
+  [K in keyof PassesClient]: ReturnType<PassesClient[K]>;
+}> = {};
+const answer = <A, E>(
+  name: keyof PassesClient,
+  payload: Parameters<PassesClient[keyof PassesClient]>[0],
+  reply: Effect.Effect<A, E> | undefined
+) => {
+  remoteCalls.push({ name, payload });
+  return reply ?? Effect.die("unexpected pass request");
+};
 mock.module("@/shared/rpc/workspace-rpc-client.server", () => ({
   ...rpcModule,
   withWorkspaceRpcClient: (
@@ -111,14 +117,26 @@ mock.module("@/shared/rpc/workspace-rpc-client.server", () => ({
     run: (client: PassesClient) => Effect.Effect<unknown, unknown>
   ) =>
     run({
-      listAdministrationPasses: answer("listAdministrationPasses"),
-      getAdministrationPass: answer("getAdministrationPass"),
-      listAdministrationCustomerPasses: answer(
-        "listAdministrationCustomerPasses"
-      ),
-      listAdministrationReservationPassLinks: answer(
-        "listAdministrationReservationPassLinks"
-      ),
+      listAdministrationPasses: (payload) =>
+        answer(
+          "listAdministrationPasses",
+          payload,
+          replies.listAdministrationPasses
+        ),
+      getAdministrationPass: (payload) =>
+        answer("getAdministrationPass", payload, replies.getAdministrationPass),
+      listAdministrationCustomerPasses: (payload) =>
+        answer(
+          "listAdministrationCustomerPasses",
+          payload,
+          replies.listAdministrationCustomerPasses
+        ),
+      listAdministrationReservationPassLinks: (payload) =>
+        answer(
+          "listAdministrationReservationPassLinks",
+          payload,
+          replies.listAdministrationReservationPassLinks
+        ),
     }),
 }));
 
@@ -145,6 +163,7 @@ afterAll(() => {
 beforeEach(() => {
   localCalls.length = 0;
   remoteCalls.length = 0;
+  replies = {};
 });
 
 describe("pass administration over the Workspace backend", () => {
@@ -153,7 +172,7 @@ describe("pass administration over the Workspace backend", () => {
   });
 
   test("lists passes remotely with the administrator's filters", async () => {
-    remoteResult = Effect.succeed(page);
+    replies.listAdministrationPasses = Effect.succeed(page);
     const input = { product: "unlimited", page: 2 } as const;
 
     expect(
@@ -166,13 +185,18 @@ describe("pass administration over the Workspace backend", () => {
   });
 
   test("reads a found pass remotely and an absent one as none", async () => {
-    const pass = { deskLabels: [{ tableId, label: "Desk 1" }] };
-    remoteResult = Effect.succeed({ kind: "found", pass });
+    const pass = {
+      ...passDetailFixture,
+      pass: { ...passDetailFixture.pass, id: passId },
+      deskLabels: [{ tableId, label: "Desk 1" }],
+      actions: { adjustment: null, audit: [] },
+    };
+    replies.getAdministrationPass = Effect.succeed({ kind: "found", pass });
     expect(
       await Effect.runPromise(readAdministrationPass("en-US", passId))
     ).toEqual(Option.some(pass));
 
-    remoteResult = Effect.succeed({ kind: "absent" });
+    replies.getAdministrationPass = Effect.succeed({ kind: "absent" });
     expect(
       await Effect.runPromise(readAdministrationPass("en-US", passId))
     ).toEqual(Option.none());
@@ -183,7 +207,7 @@ describe("pass administration over the Workspace backend", () => {
   });
 
   test("keys remote reservation links by reservation", async () => {
-    remoteResult = Effect.succeed([
+    replies.listAdministrationReservationPassLinks = Effect.succeed([
       { reservationId, product: "entry-pack", passId },
     ]);
 
@@ -201,7 +225,9 @@ describe("pass administration over the Workspace backend", () => {
   });
 
   test("passes a remote failure on as unavailable", async () => {
-    remoteResult = Effect.fail(new AdminPassesUnavailable());
+    replies.listAdministrationCustomerPasses = Effect.fail(
+      new AdminPassesUnavailable()
+    );
 
     const exit = await Effect.runPromiseExit(
       readAdministrationCustomerPasses("en-US", customerId)

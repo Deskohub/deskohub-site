@@ -216,11 +216,17 @@ export class AutomationLifecycle extends Context.Service<
     this,
     Effect.gen(function* () {
       const { db, transaction } = yield* WorkspaceDatabase;
+      const passReminderWrites = Effect.provideService(
+        PassReminderWritesOpen,
+        yield* PassReminderWritesOpen
+      );
 
       const get = Effect.fn("AutomationLifecycle.get")(function* (
         campaignId: CampaignId
       ) {
-        return yield* transaction(readDetail(campaignId));
+        return yield* transaction(readDetail(campaignId)).pipe(
+          passReminderWrites
+        );
       });
 
       const updateFlow = Effect.fn("AutomationLifecycle.updateFlow")(
@@ -248,7 +254,7 @@ export class AutomationLifecycle extends Context.Service<
               ),
               Effect.flatMap(() => readDetail(input.campaignId))
             )
-          );
+          ).pipe(passReminderWrites);
         }
       );
 
@@ -258,7 +264,7 @@ export class AutomationLifecycle extends Context.Service<
           readonly previewId: AutomationPreviewId;
           readonly activatedBy: CustomerAccountId | null;
         }) {
-          return yield* transaction(activateIn(input));
+          return yield* transaction(activateIn(input)).pipe(passReminderWrites);
         }
       );
 
@@ -267,7 +273,11 @@ export class AutomationLifecycle extends Context.Service<
         target: "active" | "paused" | "archived",
         apply: (
           input: TransitionInput
-        ) => Effect.Effect<void, DatabaseQueryError | E, WorkspaceTransaction>
+        ) => Effect.Effect<
+          void,
+          DatabaseQueryError | E,
+          WorkspaceTransaction | PassReminderWritesOpen
+        >
       ) =>
         Effect.fn(name)(function* (campaignId: CampaignId) {
           return yield* transaction(
@@ -283,7 +293,7 @@ export class AutomationLifecycle extends Context.Service<
               ),
               Effect.flatMap(() => readDetail(campaignId))
             )
-          );
+          ).pipe(passReminderWrites);
         });
 
       const listVersions = Effect.fn("AutomationLifecycle.listVersions")(
@@ -339,7 +349,11 @@ export class AutomationLifecycle extends Context.Service<
     })
   );
 
-  static Live = this.Default.pipe(Layer.provide(WorkspaceDatabase.Default));
+  static Live = this.Default.pipe(
+    Layer.provide(
+      Layer.merge(WorkspaceDatabase.Default, PassReminderWritesOpen.Live)
+    )
+  );
 }
 
 /** The instant a lifecycle operation records, at microsecond precision. */
@@ -964,10 +978,20 @@ const pauseIn = ({
 const resumeIn = ({
   copy,
   now,
-}: TransitionInput): Effect.Effect<void, ResumeError, WorkspaceTransaction> =>
+}: TransitionInput): Effect.Effect<
+  void,
+  ResumeError,
+  WorkspaceTransaction | PassReminderWritesOpen
+> =>
   Effect.flatMap(
     WorkspaceTransaction,
-    ({ db }): Effect.Effect<void, ResumeError, WorkspaceTransaction> => {
+    ({
+      db,
+    }): Effect.Effect<
+      void,
+      ResumeError,
+      WorkspaceTransaction | PassReminderWritesOpen
+    > => {
       const campaignId = copy.campaign.id;
       switch (copy.campaign.status) {
         case "active":
@@ -1224,7 +1248,7 @@ const collectAutomationReadinessBlockers = Effect.fn(
 ): Effect.fn.Return<
   readonly AutomationReadinessBlocker[],
   DatabaseQueryError,
-  WorkspaceTransaction
+  WorkspaceTransaction | PassReminderWritesOpen
 > {
   if (copy.campaign.status === "archived" || activation._tag === "Published") {
     return [];
@@ -1410,7 +1434,11 @@ const collectAutomationReadinessBlockers = Effect.fn(
 
 const readDetail = (
   campaignId: CampaignId
-): Effect.Effect<AutomationDetail, WorkingCopyError, WorkspaceTransaction> =>
+): Effect.Effect<
+  AutomationDetail,
+  WorkingCopyError,
+  WorkspaceTransaction | PassReminderWritesOpen
+> =>
   Effect.flatMap(WorkspaceTransaction, ({ db }) =>
     Effect.Do.pipe(
       Effect.bind("copy", () => loadAutomationWorkingCopy(campaignId)),

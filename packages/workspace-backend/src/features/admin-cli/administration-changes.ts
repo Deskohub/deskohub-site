@@ -454,6 +454,7 @@ export const administrationRpcs = {
   "AdminInvoices.resendInvoice": "change",
 
   "AdminPasses.getPass": "read",
+  "AdminPasses.getAvailability": "read",
   "AdminPasses.listCustomerPasses": "read",
   "AdminPasses.listHeldChanges": "read",
   "AdminPasses.listHeldWithdrawals": "read",

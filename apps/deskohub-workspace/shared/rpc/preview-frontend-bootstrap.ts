@@ -62,6 +62,7 @@ const localDeployment = (
       if (!Predicate.isString(value)) return;
       selected[key] = value;
     }
+    const publicOrigin = previewFrontendOrigin(selected.VERCEL_URL);
     const label = selected.VERCEL_GIT_PULL_REQUEST_ID;
     const deploymentId = selected.VERCEL_DEPLOYMENT_ID;
     if (
@@ -74,7 +75,7 @@ const localDeployment = (
       !Schema.is(PreviewHeadRef)(selected.VERCEL_GIT_COMMIT_REF) ||
       selected.VERCEL_GIT_COMMIT_REF.startsWith("dependabot/") ||
       !Schema.is(PreviewCommitSha)(selected.VERCEL_GIT_COMMIT_SHA) ||
-      !previewFrontendOrigin(selected.VERCEL_URL) ||
+      !publicOrigin ||
       !Redacted.isRedacted(databaseUrl) ||
       !previewDatabaseEndpoint(Redacted.value(databaseUrl)) ||
       !Object.hasOwn(dependencies, "requestRecord")
@@ -84,6 +85,7 @@ const localDeployment = (
     const session = frontendSessionDependencies(dependencies);
     if (!session || !Predicate.isFunction(requestRecord)) return;
     return {
+      publicOrigin,
       prNumber: Number(label),
       deploymentId,
       env: Object.freeze(selected),
@@ -96,16 +98,13 @@ const localDeployment = (
   }
 };
 
-/** A fresh, private record read on each server startup, before any invoker mint. */
-export const previewFrontendBootstrap = (
-  input: LocalDeployment,
-  dependencies: Dependencies
+const readDeployment = (
+  snapshot: ReturnType<typeof localDeployment>
 ): Effect.Effect<
   PreviewFrontendSession,
   PreviewBackendUnavailable,
   Scope.Scope
 > => {
-  const snapshot = localDeployment(input, dependencies);
   if (!snapshot) return Effect.fail(refused());
   const { prNumber, deploymentId, env, databaseUrl, requestRecord, session } =
     snapshot;
@@ -133,3 +132,21 @@ export const previewFrontendBootstrap = (
     );
   });
 };
+
+/** Capture the request origin and the startup checks from one deployment snapshot. */
+export const preparePreviewFrontendBootstrap = (
+  input: LocalDeployment,
+  dependencies: Dependencies
+) => {
+  const snapshot = localDeployment(input, dependencies);
+  return {
+    publicOrigin: snapshot?.publicOrigin,
+    start: readDeployment(snapshot),
+  };
+};
+
+/** A fresh, private record read on each server startup, before any invoker mint. */
+export const previewFrontendBootstrap = (
+  input: LocalDeployment,
+  dependencies: Dependencies
+) => preparePreviewFrontendBootstrap(input, dependencies).start;

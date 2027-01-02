@@ -57,7 +57,6 @@ export const makeCapturePaymentAnalytics = <E, R>(
 ) =>
   Effect.fnUntraced(
     function* (events: readonly RecordedPaymentAnalytics[]) {
-      if (!events.length) return;
       const analytics = yield* CheckoutAnalytics;
       for (const recorded of events) {
         const { attempt, timestamp } = recorded;
@@ -88,9 +87,14 @@ export const makeCapturePaymentAnalytics = <E, R>(
         }
       }
     },
-    (effect) =>
-      effect.pipe(
-        Effect.provide(checkoutAnalytics),
+    (effect, events) =>
+      // The API already sends settled events. An empty reply needs no
+      // database or analytics service on the frontend.
+      Effect.suspend(() =>
+        events.length === 0
+          ? Effect.void
+          : Effect.provide(effect, checkoutAnalytics)
+      ).pipe(
         catchRecoverableCause((cause) =>
           Effect.logWarning("Checkout payment analytics were not captured", {
             cause,

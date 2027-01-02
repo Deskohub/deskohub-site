@@ -8,6 +8,7 @@ import type { Locale } from "@/features/i18n";
 import { browserModuleStubPlugin } from "@/shared/testing/browser-module-stubs.test-utils";
 import { playwrightChromiumAvailable } from "@/shared/testing/playwright-browser";
 import { compileWorkspaceAppStyles } from "@/shared/testing/workspace-app-styles.test-utils";
+import { campaignLocales } from "../../recipient-locale";
 
 const harnessOrigin = "http://campaign-composer.test";
 const desktopViewport = { height: 1212, width: 1896 } as const;
@@ -177,6 +178,46 @@ test.skipIf(!chromiumAvailable)(
     }
   }
 );
+
+for (const viewport of [mobileViewport, shortDesktopViewport]) {
+  test.skipIf(!chromiumAvailable)(
+    `keeps every campaign language inside the editor and clickable at ${viewport.width}px`,
+    async () => {
+      const page = await openCampaignComposer(viewport, "cs-CZ");
+      try {
+        const languages = page.getByRole("tablist", {
+          name: m.emailCampaignsComposerContentLanguageLabel(
+            {},
+            { locale: "cs-CZ" }
+          ),
+        });
+        const tabs = languages.getByRole("tab");
+        expect(await tabs.count()).toBe(campaignLocales.length);
+        const reachable = await languages.evaluate((list) => {
+          list.scrollIntoView({ block: "center", behavior: "instant" });
+          const bounds = list.getBoundingClientRect();
+          return Array.from(list.querySelectorAll('[role="tab"]')).every(
+            (tab) => {
+              const { left, right, top, bottom } = tab.getBoundingClientRect();
+              const target = document.elementFromPoint(
+                (left + right) / 2,
+                (top + bottom) / 2
+              );
+              return (
+                left >= bounds.left &&
+                right <= bounds.right &&
+                tab.contains(target)
+              );
+            }
+          );
+        });
+        expect(reachable).toBe(true);
+      } finally {
+        await page.close();
+      }
+    }
+  );
+}
 
 /**
  * Where the campaign actions and the preview's language controls sit after

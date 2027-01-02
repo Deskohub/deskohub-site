@@ -8,6 +8,14 @@ import {
   HttpApiSchema,
   OpenApi,
 } from "effect/http-api";
+import {
+  AccountPasskey,
+  CustomerAgentConnection,
+  CustomerAvatar,
+  CustomerAvatarPresentation,
+  isoInstant,
+  ReferralAccountOverview,
+} from "./account-read-model";
 import { CustomerLocale } from "./customer-locale";
 import {
   accountProfileSchemas,
@@ -115,106 +123,14 @@ export class CustomerDataExportUnavailable extends Schema.TaggedError<CustomerDa
 
 // Account state
 
-const isoInstant = Schema.String.annotate({
-  description: "ISO 8601 instant.",
-});
-
-export const AccountPasskey = Schema.Struct({
-  id: Schema.String,
-  /**
-   * The customer's name for it, or the provider name the server gave it.
-   * Absent for an unknown authenticator.
-   */
-  name: Schema.optional(Schema.String),
-  /** Provider resolved from the authenticator AAGUID. */
-  provider: Schema.optional(Schema.String),
-  createdAt: isoInstant,
-}).annotate({ identifier: "AccountPasskey" });
-export type AccountPasskey = typeof AccountPasskey.Type;
-
-/** An AI assistant the customer let use their account. */
-export const CustomerAgentConnection = Schema.Struct({
-  /** The customer's consent; disconnecting removes it. */
-  id: Schema.String,
-  /** The name from the assistant's metadata; absent when it gives none. */
-  name: Schema.optional(Schema.String),
-  /** The host the assistant's metadata lives on. */
-  host: Schema.optional(Schema.String),
-  /** What the customer allowed, in the consent page's order. */
-  scopes: Schema.Array(Schema.String),
-  /** Whether the administrator also let it use the administration. */
-  administration: Schema.Boolean,
-  connectedAt: isoInstant,
-}).annotate({ identifier: "CustomerAgentConnection" });
-export type CustomerAgentConnection = typeof CustomerAgentConnection.Type;
-
-export const CustomerAvatar = Schema.Struct({
-  url: Schema.String,
-  version: Schema.optional(Schema.Int),
-}).annotate({ identifier: "CustomerAvatar" });
-export type CustomerAvatar = typeof CustomerAvatar.Type;
-
-/** `hidden` while avatars aren't released. */
-export const CustomerAvatarPresentation = Schema.Union([
-  Schema.Struct({ kind: Schema.Literal("hidden") }),
-  Schema.Struct({
-    kind: Schema.Literal("available"),
-    avatar: Schema.NullOr(CustomerAvatar),
-  }),
-]).annotate({ identifier: "CustomerAvatarPresentation" });
-export type CustomerAvatarPresentation = typeof CustomerAvatarPresentation.Type;
-
-export const Money = Schema.Struct({
-  /** The amount in minor units of `exponent`. */
-  value: Schema.Int,
-  exponent: Schema.Int.check(Schema.isGreaterThanOrEqualTo(0)),
-  currency: Schema.String.check(Schema.isPattern(/^[A-Z]{3}$/)),
-}).annotate({ identifier: "Money" });
-export type Money = typeof Money.Type;
-
-const count = Schema.Int.check(Schema.isGreaterThanOrEqualTo(0));
-
-export const ReferralAccountSummary = Schema.Struct({
-  code: ReferralCode,
-  /** Every customer who joined with this customer's referral. */
-  inviteeCount: count,
-  /** Invited customers who currently count toward the referrer discount. */
-  eligibleInviteeCount: count,
-  /** Exact percentage as a canonical decimal, without a percent sign. */
-  discount: Schema.String,
-  /**
-   * Referral discounts applied to the customer's own paid bookings, less
-   * refunds, one positive total per currency, ordered by currency code.
-   */
-  savings: Schema.Array(Money),
-}).annotate({ identifier: "ReferralAccountSummary" });
-export type ReferralAccountSummary = typeof ReferralAccountSummary.Type;
-
-/**
- * The account referral summary with the customer's absolute share link and
- * the programme's discounts: per eligible invitee and for the invitee.
- */
-export const ReferralAccountOverview = Schema.Struct({
-  summary: ReferralAccountSummary,
-  shareUrl: Schema.String,
-  /**
-   * The referrer discount one eligible invitee earns, as an exact
-   * percentage like `summary.discount`. Optional, so a client keeps
-   * reading a Workspace from before it.
-   */
-  discountPerInvitee: Schema.optional(Schema.String),
-  /**
-   * The discount an invited customer gets on their first booking, as an
-   * exact percentage like `summary.discount`. Optional for the same reason.
-   */
-  invitationDiscount: Schema.optional(Schema.String),
-  /**
-   * The currency savings are counted in while `summary.savings` is still
-   * empty, so a client can show a zero amount. Optional for the same reason.
-   */
-  savingsCurrency: Schema.optional(Schema.String),
-}).annotate({ identifier: "ReferralAccountOverview" });
-export type ReferralAccountOverview = typeof ReferralAccountOverview.Type;
+export {
+  AccountPasskey,
+  CustomerAgentConnection,
+  CustomerAvatar,
+  CustomerAvatarPresentation,
+  Money,
+  ReferralAccountOverview,
+} from "./account-read-model";
 
 /**
  * Sign-in methods and connected assistants need only the session, so every

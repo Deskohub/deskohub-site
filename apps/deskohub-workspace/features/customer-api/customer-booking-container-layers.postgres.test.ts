@@ -1,3 +1,4 @@
+import { StandaloneBackendHost } from "@deskohub/workspace-backend/standalone-backend-host";
 import "@/shared/testing/workspace-test-env";
 
 import { afterAll, describe, expect, test } from "bun:test";
@@ -160,21 +161,6 @@ const makeBookingHost = async (
   const reviewAccounts = ReviewAccounts.Default.pipe(
     Layer.provide(database.layer)
   );
-  const backend = Layer.mergeAll(database.layer, advisoryLock, reviewAccounts);
-
-  // Build CustomerBookingContainerLayers with ONLY the host's process services:
-  // no ConfigProvider, no preview providers, and no caller authentication at startup.
-  const builtLayers = await Effect.runPromise(
-    Effect.all({
-      catalog: CustomerBookingCatalogLayers,
-      checkout: CustomerBookingCheckoutLayers,
-    }).pipe(
-      Effect.provide(
-        CustomerBookingContainerLayers.pipe(Layer.provide(backend))
-      )
-    )
-  );
-
   const builds = { dotypos: 0, calendar: 0, calendarResources: 0 };
   const calendarQueries: string[] = [];
   const inMemoryDotypos = makeInMemoryDotypos({
@@ -325,6 +311,26 @@ const makeBookingHost = async (
       },
       transport,
     })
+  );
+
+  const backend = Layer.mergeAll(
+    database.layer,
+    advisoryLock,
+    reviewAccounts,
+    StandaloneBackendHost.pipe(Layer.provide(requestScope))
+  );
+
+  // Build CustomerBookingContainerLayers with ONLY the host's process services:
+  // no ConfigProvider, no preview providers, and no caller authentication at startup.
+  const builtLayers = await Effect.runPromise(
+    Effect.all({
+      catalog: CustomerBookingCatalogLayers,
+      checkout: CustomerBookingCheckoutLayers,
+    }).pipe(
+      Effect.provide(
+        CustomerBookingContainerLayers.pipe(Layer.provide(backend))
+      )
+    )
   );
 
   const makeRequestServices = (session: CustomerAccountSession | null) =>

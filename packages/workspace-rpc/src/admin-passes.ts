@@ -216,6 +216,82 @@ export const AdminPassWithdrawalRetryResult = Schema.Struct({
   withdrawal: AdminPassWithdrawal,
 });
 
+const PassChangeRefusalReason = Schema.Literals([
+  "not-found",
+  "changed",
+  "pending-change",
+  "successor-present",
+  "overlapping-pass",
+  "invalid-validity",
+  "refund-limit",
+  "first-use",
+  "pending-claims",
+  "holder-unavailable",
+  "capacity",
+  "provider",
+]);
+
+/** What the forms that change a pass start from, and what each would refuse. */
+const PassAdjustment = Schema.Struct({
+  passId: AdministrationPassId,
+  /** The holder a reassignment has to replace, at this version. */
+  holderAccountId: AdministrationAccountId,
+  holderVersion: Schema.Int,
+  product: AdministrationPassProduct,
+  validFrom: PassDate,
+  validUntil: PassDate,
+  validityRange: Schema.NullOr(
+    Schema.Struct({ earliest: PassDate, latest: Schema.NullOr(PassDate) })
+  ),
+  today: PassDate,
+  paidValue: Schema.NullOr(Schema.Int),
+  complimentary: Schema.Boolean,
+  refundable: Schema.Boolean,
+  refundLimit: Schema.Int,
+  refundCredits: Schema.Array(
+    Schema.Struct({ from: PassDate, until: PassDate, value: Schema.Int })
+  ),
+  unassignedRefund: Schema.Int,
+  cancellationRefund: Schema.Int,
+  offersReassignment: Schema.Boolean,
+  refusals: Schema.Struct({
+    validity: Schema.NullOr(PassChangeRefusalReason),
+    reassign: Schema.NullOr(PassChangeRefusalReason),
+    cancel: Schema.NullOr(PassChangeRefusalReason),
+  }),
+});
+
+/**
+ * A change staff made to the pass. It names no account: neither who asked for
+ * it nor whom the pass went to.
+ */
+const PassChangeAuditEntry = Schema.Struct({
+  requestId: Schema.String,
+  requestedAt: Instant,
+  reason: Schema.String,
+  change: AdministrationHeldPassChange.fields.change,
+  status: Schema.Literals(["completed", "failed", "pending"]),
+  /** Days whose booking staff may have to check. */
+  conflicts: Schema.Array(PassDate),
+  /** Bookings that wait for staff to decide whether their entry goes back. */
+  undecided: Schema.Array(
+    Schema.Struct({
+      reservationId: AdministrationWorkspaceReservationId,
+      day: PassDate,
+    })
+  ),
+  /** Days that left the pass, by reason. */
+  givenAway: Schema.Array(PassDate),
+  cancelled: Schema.Array(PassDate),
+  passed: Schema.Array(PassDate),
+});
+
+/** The changes a pass allows now, or none, and the latest ones made to it. */
+const PassActions = Schema.Struct({
+  adjustment: Schema.NullOr(PassAdjustment),
+  audit: Schema.Array(PassChangeAuditEntry),
+});
+
 /** One pass with its payments, consent, withdrawal, entries, days and desk moves. */
 export const AdminPassDetail = Schema.Struct({
   pass: AdminPassSummary,
@@ -345,6 +421,11 @@ export const AdminPassDetail = Schema.Struct({
   ),
   /** Absent without a withdrawal, and from a backend that predates it. */
   withdrawalProgress: Schema.optionalKey(AdminPassWithdrawal),
+  /**
+   * Absent while pass administration is closed there, and from a backend that
+   * predates it.
+   */
+  actions: Schema.optionalKey(PassActions),
 });
 
 /** The pass, or none when no pass has that ID. */
@@ -451,22 +532,7 @@ export const AdminPassChangeResult = Schema.Struct({
 /** The pass refused the change; the reason says why. */
 export class AdminPassChangeRefused extends Schema.TaggedError<AdminPassChangeRefused>()(
   "AdminPassChangeRefused",
-  {
-    reason: Schema.Literals([
-      "not-found",
-      "changed",
-      "pending-change",
-      "successor-present",
-      "overlapping-pass",
-      "invalid-validity",
-      "refund-limit",
-      "first-use",
-      "pending-claims",
-      "holder-unavailable",
-      "capacity",
-      "provider",
-    ]),
-  }
+  { reason: PassChangeRefusalReason }
 ) {}
 
 /** The pass has no customer withdrawal to retry. */
@@ -488,6 +554,10 @@ export class AdminPassesUnavailable extends Schema.TaggedError<AdminPassesUnavai
  * grant.
  */
 export class AdminPassesRpcs extends RpcGroup.make(
+  Rpc.make("AdminPasses.getAvailability", {
+    success: Schema.Boolean,
+    error: AdminPassesUnavailable,
+  }),
   Rpc.make("AdminPasses.listPasses", {
     payload: AdminPassListRequest,
     success: AdminPassPage,

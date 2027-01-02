@@ -11,7 +11,7 @@ import { invoiceCancellationNoticesLayer } from "../features/accounting/backend/
 import { InvoiceEmailDeliveryService } from "../features/accounting/backend/invoice-email-delivery.service";
 import { InvoiceCancellationService } from "../features/accounting/invoice-cancellation.service";
 import { InvoiceEmailDeliveryRepository } from "../features/accounting/invoice-email-delivery.repository";
-import { StandaloneFeatureFlagSourcesLayer } from "../features/feature-flags/backend/standalone-feature-flag-sources";
+import { withHostFeatureFlagSources } from "../features/feature-flags/backend/host-feature-flag-sources";
 import { publishedPaymentDocuments } from "../features/legal/published-payment-documents";
 import { CoworkUnlimitedAutoRenewalReleaseGateForRun } from "../features/passes/backend/cowork-unlimited-auto-renewal-release-gate";
 import { makeEntryPackOrderPaymentHandler } from "../features/passes/backend/entry-pack-order-payment-handler";
@@ -65,9 +65,9 @@ const invoiceDeliveryOverDatabase = InvoiceEmailDeliveryService.Default.pipe(
 export const invoiceDelivery = invoiceDeliveryOverDatabase.pipe(
   Layer.provide(database)
 );
-export const passTerms = publishedPaymentDocuments(
-  CoworkUnlimitedAutoRenewalReleaseGateForRun.pipe(
-    Layer.provide(StandaloneFeatureFlagSourcesLayer)
+export const passTerms = withHostFeatureFlagSources((flagSources) =>
+  publishedPaymentDocuments(
+    CoworkUnlimitedAutoRenewalReleaseGateForRun.pipe(Layer.provide(flagSources))
   )
 );
 
@@ -106,25 +106,29 @@ export const passRecoveryCalendar = Layer.succeed(
   }
 );
 
-export const makeWorkerPassPurchaseOrderPaymentHandler = Effect.gen(
-  function* () {
-    const db = yield* WorkspaceDatabase;
-    const advisoryLock = yield* WorkspaceDatabaseAdvisoryLock;
-    const dotypos = yield* Effect.serviceOption(DotyposService);
-    return yield* makeEntryPackOrderPaymentHandler((orderId) => {
-      const fulfillment = Effect.flatMap(
-        makePassPurchaseFulfillment,
-        (fulfill) => fulfill(orderId)
-      );
-      const configured = Option.isSome(dotypos)
-        ? fulfillment.pipe(Effect.provideService(DotyposService, dotypos.value))
-        : fulfillment;
-      return configured.pipe(
-        Effect.provide(passFulfillmentDependencies),
-        Effect.provideService(WorkspaceDatabase, db),
-        Effect.provideService(WorkspaceDatabaseAdvisoryLock, advisoryLock),
-        Effect.mapError((cause) => new PassPurchaseFulfillmentError({ cause }))
-      );
-    }).pipe(Effect.provide(Layer.merge(passTerms, passRecoveryCalendar)));
-  }
-);
+/** Deliver paid passes using this host's database and providers. The caller
+ * supplies the documents and calendar used to admit the payment. */
+export const makePassPurchaseOrderPaymentHandler = Effect.gen(function* () {
+  const db = yield* WorkspaceDatabase;
+  const advisoryLock = yield* WorkspaceDatabaseAdvisoryLock;
+  const dotypos = yield* Effect.serviceOption(DotyposService);
+  return yield* makeEntryPackOrderPaymentHandler((orderId) => {
+    const fulfillment = Effect.flatMap(makePassPurchaseFulfillment, (fulfill) =>
+      fulfill(orderId)
+    );
+    const configured = Option.isSome(dotypos)
+      ? fulfillment.pipe(Effect.provideService(DotyposService, dotypos.value))
+      : fulfillment;
+    return configured.pipe(
+      Effect.provide(passFulfillmentDependencies),
+      Effect.provideService(WorkspaceDatabase, db),
+      Effect.provideService(WorkspaceDatabaseAdvisoryLock, advisoryLock),
+      Effect.mapError((cause) => new PassPurchaseFulfillmentError({ cause }))
+    );
+  });
+});
+
+export const makeWorkerPassPurchaseOrderPaymentHandler =
+  makePassPurchaseOrderPaymentHandler.pipe(
+    Effect.provide(Layer.merge(passTerms, passRecoveryCalendar))
+  );

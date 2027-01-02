@@ -23,6 +23,7 @@ import {
 import { testEmailAddress } from "@deskohub/test-email";
 import { listPaymentSubmitDocuments } from "@deskohub/workspace-backend/features/checkout/backend/checkout/payment-submit-documents";
 import { processMockPaymentWebhookRpc } from "@deskohub/workspace-backend/features/checkout/mock-payment-rpc";
+import { StandaloneHostFeatureFlagSources } from "@deskohub/workspace-backend/features/feature-flags/backend/standalone-feature-flag-sources";
 import {
   getPublishedPaymentDocuments,
   publishedPaymentDocuments,
@@ -1655,6 +1656,7 @@ describe.skipIf(!process.env.WORKSPACE_TEST_DATABASE_URL)(
           processMockPaymentWebhookRpc({
             notification: { eventId, paymentId, token },
           }).pipe(
+            Effect.provide(StandaloneHostFeatureFlagSources),
             Effect.provide(
               Layer.mergeAll(
                 db.layer,

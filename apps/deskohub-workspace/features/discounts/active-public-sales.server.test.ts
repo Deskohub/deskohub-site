@@ -1,3 +1,5 @@
+import type { PostHogFeatureFlagOverrides } from "@deskohub/analytics-posthog/feature-flags";
+import type { PostHogFeatureFlagDefinitions } from "@deskohub/workspace-domain/features/feature-flags/generated/contract";
 import "@/shared/testing/workspace-test-env";
 
 import { afterAll, afterEach, describe, expect, mock, test } from "bun:test";
@@ -8,6 +10,7 @@ import {
   WorkspaceFeatureFlagService,
 } from "@/features/feature-flags/backend";
 import type { GlobalRelease } from "@/features/feature-flags/backend/global-release";
+import type { ActiveSale } from "./contracts";
 import { DiscountReleaseGateService } from "./discount-release-gate.service";
 
 type LogRecord = {
@@ -19,7 +22,9 @@ const logRecords: LogRecord[] = [];
 const logger = Logger.make((options) => {
   logRecords.push({
     level: options.logLevel,
-    message: options.message[0],
+    message: Array.isArray(options.message)
+      ? options.message[0]
+      : options.message,
   });
 });
 // Resolves once the render reaches request time; a prerender never does.
@@ -32,8 +37,11 @@ const loadGlobalRelease = mock(() => Promise.resolve(calendarSalesRelease));
 mock.module("@/features/feature-flags/backend/global-release.server", () => ({
   loadGlobalRelease,
 }));
-const discoverActiveSales = mock(() =>
-  Effect.die("provider should not be called")
+const discoverActiveSales = mock(
+  (): Effect.Effect<{
+    readonly activeSales: readonly ActiveSale[];
+    readonly complete: boolean;
+  }> => Effect.die("provider should not be called")
 );
 
 const nextServer = await import("next/server");
@@ -47,13 +55,14 @@ mock.module("@/shared/backend/workspace-effect", () => ({
       Effect.runPromise(effect.pipe(Effect.provide(Logger.layer([logger])))),
 }));
 
-const CalendarDiscountProvider = Context.Service<
+class CalendarDiscountProvider extends Context.Service<
   CalendarDiscountProvider,
   { readonly discoverActiveSales: typeof discoverActiveSales }
->()("@test/CalendarDiscountProvider");
-Object.assign(CalendarDiscountProvider, {
-  Live: Layer.succeed(CalendarDiscountProvider, { discoverActiveSales }),
-});
+>()("@test/CalendarDiscountProvider") {
+  static readonly Live = Layer.succeed(CalendarDiscountProvider, {
+    discoverActiveSales,
+  });
+}
 mock.module("./calendar-discount-provider.service", () => ({
   CalendarDiscountProvider,
 }));
@@ -65,7 +74,7 @@ const originalGatesLive = DiscountReleaseGateService.Live;
 const installFeatureFlags = (
   evaluateFlags: IWorkspaceFeatureFlagService["evaluateFlags"]
 ) => {
-  Object.assign(DiscountReleaseGateService, {
+  void Object.assign(DiscountReleaseGateService, {
     Live: DiscountReleaseGateService.Default.pipe(
       Layer.provide(
         Layer.succeed(WorkspaceFeatureFlagService, {
@@ -86,7 +95,7 @@ const evaluationError = () =>
   });
 
 afterAll(() => {
-  Object.assign(DiscountReleaseGateService, { Live: originalGatesLive });
+  void Object.assign(DiscountReleaseGateService, { Live: originalGatesLive });
 });
 
 afterEach(() => {
@@ -155,5 +164,27 @@ describe("getActivePublicSales", () => {
       level: "Warn",
       message: "Release gate unavailable; it stays closed",
     });
+  });
+
+  test("uses CalendarDiscountProvider on ordinary requests when calendar sales are enabled", async () => {
+    calendarSalesRelease = "on";
+    const flags: PostHogFeatureFlagOverrides<PostHogFeatureFlagDefinitions> = {
+      calendar_sales: true,
+    };
+    const evaluateFlags: IWorkspaceFeatureFlagService["evaluateFlags"] = () =>
+      Effect.succeed({ getFlag: (key) => flags[key] });
+    installFeatureFlags(evaluateFlags);
+    discoverActiveSales.mockImplementationOnce(() =>
+      Effect.succeed({
+        activeSales: [],
+        complete: true,
+      })
+    );
+
+    await expect(
+      Effect.runPromise(getActivePublicSales({ locale: "en-US" }))
+    ).resolves.toEqual([]);
+
+    expect(discoverActiveSales).toHaveBeenCalledWith({ locale: "en-US" });
   });
 });

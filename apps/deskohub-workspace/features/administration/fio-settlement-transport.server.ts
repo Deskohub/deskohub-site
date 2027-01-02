@@ -15,11 +15,17 @@ import { paymentAttemptIdSchema } from "@/features/checkout/checkout-identifiers
 import { type OrderId, orderIdSchema } from "@/features/order/order";
 import { updateInvalidatedTags } from "@/shared/backend/cache-invalidation";
 import { withAdministrationTransport } from "@/shared/rpc/administration-transport.server";
+import type { WorkspaceRpcClient } from "@/shared/rpc/workspace-rpc-client.server";
 import { administrationFioSettlements } from "./fio-settlement-layer.server";
 
 export { FioRefundUnavailable };
 
 export type FioStaffQueue = "unmatched" | "refund_required";
+
+export interface FioSettlementQueueInput {
+  readonly kind: FioStaffQueue;
+  readonly beforeId?: string;
+}
 
 const fromWire = (
   settlement: typeof FioStaffSettlementWire.Type
@@ -43,6 +49,15 @@ const fromWire = (
       : Temporal.Instant.from(settlement.refundedAt),
 });
 
+/** The FIO movements recorded against one order read from a connected Workspace backend client. */
+export const listFioOrderMovementsFromBackend = (
+  client: WorkspaceRpcClient,
+  orderId: OrderId
+) =>
+  client
+    .listFioOrderMovements({ orderId })
+    .pipe(Effect.map((rows) => rows.map(fromWire)));
+
 /** The FIO movements recorded against one order. */
 export const listFioOrderMovements = (
   locale: SupportedLocale,
@@ -53,26 +68,52 @@ export const listFioOrderMovements = (
     Effect.flatMap(FioPaymentSettlementRepository, (settlements) =>
       settlements.listForOrder(orderId)
     ).pipe(Effect.provide(administrationFioSettlements)),
-    (client) =>
-      client
-        .listFioOrderMovements({ orderId })
-        .pipe(Effect.map((rows) => rows.map(fromWire)))
+    (client) => listFioOrderMovementsFromBackend(client, orderId)
   );
+
+/** One page of a staff FIO queue read from a connected Workspace backend client. */
+export const listFioSettlementQueueFromBackend = (
+  client: WorkspaceRpcClient,
+  input: FioSettlementQueueInput
+) =>
+  client
+    .listFioSettlementQueue(input)
+    .pipe(Effect.map((rows) => rows.map(fromWire)));
 
 /** One page of a staff FIO queue, before the given settlement. */
 export const listFioSettlementQueue = (
   locale: SupportedLocale,
-  input: { readonly kind: FioStaffQueue; readonly beforeId?: string }
+  input: FioSettlementQueueInput
 ) =>
   withAdministrationTransport(
     locale,
     Effect.flatMap(FioPaymentSettlementRepository, (settlements) =>
       settlements.listForStaff(input)
     ).pipe(Effect.provide(administrationFioSettlements)),
-    (client) =>
-      client
-        .listFioSettlementQueue(input)
-        .pipe(Effect.map((rows) => rows.map(fromWire)))
+    (client) => listFioSettlementQueueFromBackend(client, input)
+  );
+
+/**
+ * Records a manual FIO refund through a connected Workspace backend client. A
+ * remote refusal comes back as the local error, so the action's copy reads both
+ * alike, and the backend's cache tags expire here.
+ */
+export const recordFioManualRefundFromBackend = (
+  client: WorkspaceRpcClient,
+  settlementId: string
+) =>
+  client.recordFioManualRefund({ settlementId }).pipe(
+    Effect.flatMap(updateInvalidatedTags),
+    Effect.map((result) => ({
+      orderId:
+        result.orderId === undefined
+          ? null
+          : orderIdSchema.make(result.orderId),
+      refundedAt: result.refundedAt,
+    })),
+    Effect.catchTag("FioRefundUnavailable", () =>
+      Effect.fail(new FioRefundUnavailable())
+    )
   );
 
 /**
@@ -89,18 +130,5 @@ export const recordFioManualRefund = (
     recordLocalFioManualRefund(settlementId).pipe(
       Effect.provide(administrationFioSettlements)
     ),
-    (client) =>
-      client.recordFioManualRefund({ settlementId }).pipe(
-        Effect.flatMap(updateInvalidatedTags),
-        Effect.map((result) => ({
-          orderId:
-            result.orderId === undefined
-              ? null
-              : orderIdSchema.make(result.orderId),
-          refundedAt: result.refundedAt,
-        })),
-        Effect.catchTag("FioRefundUnavailable", () =>
-          Effect.fail(new FioRefundUnavailable())
-        )
-      )
+    (client) => recordFioManualRefundFromBackend(client, settlementId)
   );

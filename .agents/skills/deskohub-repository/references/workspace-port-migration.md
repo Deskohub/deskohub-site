@@ -19,6 +19,35 @@ Keep Effect services in the backend. Domain rules, persistence, provider access 
 7. **Retire legacy paths by capability.** Follow the inventory from the entry point to the core and back. Replace old registrations and remove unused duplicates in the same migration. Keep deployed RPC, HTTP, mobile and CLI clients working. Record any missing native path or constrained handoff in the journey matrix. A capability with open gaps remains unfinished.
 8. **Release.** Typecheck every consuming project. Independently validate successful use, refusal, cancellation, recovery, serialization and human confirmation. Behavioral checks verify outcomes. Compilation enforces completeness. Verify on synthetic data, obtain independent review, then supervise CI, merge and deployment. Keep renewal activation, live billing and publication of revised terms behind separate production approval.
 
+## Switching a website call to the backend
+
+A website call to the backend has one code path. Production sends it to the Workspace API. A preview or development server with no `WORKSPACE_API_ORIGIN` serves the same request itself, through the same RPC handlers, serialization and middleware. The caller never learns which, so a feature can't skip the backend in production while every test passes.
+
+To switch a caller:
+
+1. Confirm the released backend serves the RPC. Otherwise ship its handler first and switch the caller in a later release. The backend deploys before its callers.
+2. Write the call as `callWorkspaceBackend(caller, deadline, (client) => …)` from `shared/rpc/workspace-backend-call.server.ts`. Build `caller` with the narrowest `RequestCaller` that works: `customer` forwards only the session cookie. Skip the call when the request carries nothing the answer depends on, such as no session cookie.
+3. Delete the local branch in the same change: the local service, its database or provider read, and the `transport === "local"` test. Don't read a `*Backend` transport setting.
+4. Choose what a failure means for the visitor and a deadline that fits the page. Backend failures, a missing origin and the deadline all arrive as typed errors. Never answer one from a local read.
+5. Apply the cache tags the RPC returns, as its other callers do (`shared/backend/cache-invalidation.ts`). Tags the handler queues instead are applied after the response.
+6. Call it where the page already reads the request, never inside `"use cache"` or a prerender. The first call in a fresh preview or development process also starts the backend there, which can take seconds and isn't counted against the deadline.
+7. Test the caller with `suppliedWorkspaceRpcClient`, and the handler in `packages/workspace-backend`. Remove the caller's local services from the frontend boundary allowlist.
+
+`isCustomerSignedIn` (`features/account/server/customer-session.server.ts`) is the worked example.
+
+The pieces, all in `shared/rpc`:
+
+- `WorkspaceRpcConnection` chooses the host. It serves in-process only when no origin is configured, every stage the deployment names is `development` or `preview`, and the host isn't a container. Production without an origin is refused.
+- `in-process-workspace-backend.server.ts` is the host. It gives `applicationRpcRoutes` the website's queue, flag sources, sign-in and database pool. A new service in `ApplicationRpcHost` must be supplied there and in `WorkspaceBackendLive`; neither compiles without it. Keep handlers free of host choices.
+- The host states `ordinaryWorkspaceHost`, which refuses to start while any setting's name starts with `WORKSPACE_PREVIEW_`. The website must have no such setting. `in-process-backend:build` fails a preview build that has one, and `apps/deskohub-workspace/turbo.json` passes those names through so the check sees them. State the host beside the routes, outside `provideToRoutes`: inside it, the statement doesn't satisfy the handlers.
+- `in-process-backend-modules.server.ts` loads the backend. `next dev` and tests compile its source, so edits reload. A built preview loads `shared/rpc/generated/in-process-backend.mjs`, which `in-process-backend:build` bundles with the API container's bundler (`bundleBackend`). Turbopack never compiles the backend: beside the website it added about 1 GB to a compile that already needs over 7 GB, and Vercel's 8 GB build machine killed it.
+- The bundle has its own copy of every library, so only values that survive that cross into it: Effect services and layers, which Effect finds by name, and plain objects such as Better Auth and the connection pool. Never check one with `instanceof` against a class from the other side, and keep process-wide state on `globalThis`, as `cache-tag-expiry.ts` does. `in-process-workspace-backend.postgres.test.ts` runs the bundle against the website's own services.
+- Import what the host needs from the backend through `packages/workspace-backend/src/in-process-backend.ts`. A file the backend reads from the working directory needs an entry in `outputFileTracingIncludes` (`next.config.mjs`) and in the API's Dockerfile. A native module such as `sharp` is supplied by the host (`AvatarImageLibrary`), because the bundle can't resolve it on Vercel.
+- `next.config.mjs` replaces the host with `excluded-workspace-backend.server.ts` in every build that isn't a preview or development build (`holdsInProcessBackend`), and `in-process-backend:build` removes the bundle there. `in-process-workspace-backend.build.test.ts` fails if a production build holds or ships the backend again. `in-process-backend-modules.server.test.ts` fails if the website's own build would compile it.
+- Installed previews and the manual pilot keep their own bound API and its refusals. `callWorkspaceBackend` finds their binding itself.
+
+Calls that still branch on a transport setting keep their local code until their capability's parity is proven. The sign-in, customer API, assistant and `dhw` surfaces behind `EdgeGateway.forward` are wired in-process, but no caller uses them there yet. Prove each one when its caller switches.
+
 ## Change and rollback
 
 Add compatible contracts and server support before dependent clients. Old clients must tolerate additional fields. New clients must handle an older server without implying a successful mutation. The RPC client reports a method the backend doesn't have as `BackendUnavailable` with reason `unsupported`; a read the page can do without, such as an alert, uses `orWhenUnsupported` from `administration-transport.server.ts`. Merging to main publishes the native app update before the server release finishes, and the customer API refuses request fields it doesn't know. Ship the server support first and let the app send a new field in a later pull request, once that release is live. The app must still complete the request after a rollback. On rollback retain pending-payment reconciliation and access to cancellation. Revert the affected adapter and its contract change together. Never change grants or enable sales to make a demonstration work.

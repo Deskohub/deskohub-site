@@ -10,6 +10,7 @@ import { defineAdministrationAction } from "@/features/administrators/server/adm
 import { orderIdSchema } from "@/features/order";
 import {
   PassWithdrawalNotFoundError,
+  retryAdministrationPassWithdrawalFromBackend,
   retryAdministrationPassWithdrawal as retryWhereTransportPlaces,
 } from "./pass-withdrawals-transport.server";
 
@@ -24,6 +25,8 @@ const action = defineAdministrationAction(
       unexpected: m.administrationActionFailedUnexpectedly,
     },
     capabilities: Layer.empty,
+    installed: ({ passId }, _context, client) =>
+      retryAdministrationPassWithdrawalFromBackend(client, passId),
     publicFailure: (cause, locale) => {
       if (cause instanceof PassWithdrawalNotFoundError)
         return m.passesWithdrawalNotFound({}, { locale });

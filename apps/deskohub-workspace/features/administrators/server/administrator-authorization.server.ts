@@ -9,6 +9,7 @@ import { connection } from "next/server";
 import { cache } from "react";
 import { getAccountSignInPath } from "@/features/account/routes";
 import { runWorkspaceEffect } from "@/shared/backend/workspace-effect";
+import { currentPreviewFrontendRequest } from "@/shared/rpc/preview-frontend-request-scope.server";
 import { parseSameOriginPath } from "@/shared/utils/same-origin-path";
 import type { AdministratorAccountActor } from "../account-role";
 import { administrationRequestPathHeader } from "../administration-request-path";
@@ -22,13 +23,17 @@ export class AdministratorUnauthorizedError extends Data.TaggedError(
   readonly message: string;
 }> {}
 
-const unauthorized = () =>
+export const administratorUnauthorized = () =>
   new AdministratorUnauthorizedError({
     message: "Administrator authentication is required.",
   });
 
-const administratorAccess = currentAdministratorAccess.pipe(
-  Effect.provide(administratorAccessLayer)
+// The website's local services cannot use an installed preview's grant.
+// A closed request stays in scope, so a late callback also refuses.
+const administratorAccess = Effect.suspend(() =>
+  currentPreviewFrontendRequest() === undefined
+    ? currentAdministratorAccess.pipe(Effect.provide(administratorAccessLayer))
+    : Effect.succeed({ kind: "not-administrator" } as const)
 );
 
 /**
@@ -49,21 +54,23 @@ export const requireAdministratorAuthorization: Effect.Effect<
   Effect.flatMap((access) =>
     access.kind === "administrator"
       ? Effect.succeed(access.actor)
-      : Effect.fail(unauthorized())
+      : Effect.fail(administratorUnauthorized())
   ),
   Effect.withSpan("Administrator.requireAuthorization")
 );
 
-const signInPathForRequest = async () => {
+export const redirectToAdministratorSignIn = async (): Promise<never> => {
   const returnPath = parseSameOriginPath(
     (await headers()).get(administrationRequestPathHeader)
   );
   const [firstSegment] = (returnPath ?? "").split("/").slice(1, 2);
-  return getAccountSignInPath(
-    firstSegment !== undefined && isLocale(firstSegment)
-      ? firstSegment
-      : defaultLocale,
-    returnPath
+  return redirect(
+    getAccountSignInPath(
+      firstSegment !== undefined && isLocale(firstSegment)
+        ? firstSegment
+        : defaultLocale,
+      returnPath
+    )
   );
 };
 
@@ -80,7 +87,7 @@ export const authorizeAdministratorPage = cache(
     );
 
     if (access.kind === "signed-out") {
-      redirect(await signInPathForRequest());
+      return redirectToAdministratorSignIn();
     }
     if (access.kind === "not-administrator") {
       notFound();

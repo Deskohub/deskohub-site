@@ -158,6 +158,7 @@ export const makeAdministrationOperationPort = <
 >({
   group,
   operations,
+  checkAvailability,
   handlers,
   ledger,
   toOperationError,
@@ -165,6 +166,10 @@ export const makeAdministrationOperationPort = <
   /** Names the port's spans, as `<group>.invoke`. */
   readonly group: string;
   readonly operations: Ops & PortableOperations<Ops>;
+  /** Check the runtime after the grant and input, before reserving a request ID. */
+  readonly checkAvailability?: (
+    name: keyof Ops & string
+  ) => Effect.Effect<void, AdministrationOperationError>;
   readonly handlers: OperationHandlers<Ops, Cause, R, Results>;
   /** The adapter's ledger for the group's ledger operations. */
   readonly ledger: Context.Key<Ledger, OperationLedger<Ops>>;
@@ -207,6 +212,7 @@ export const makeAdministrationOperationPort = <
         handlers[name];
       return authorize.pipe(
         Effect.andThen(decodeOperationInput(operation.input, input)),
+        Effect.tap(() => checkAvailability?.(name) ?? Effect.void),
         Effect.flatMap((decoded) => {
           const applied = handle(decoded).pipe(
             Effect.mapError(toOperationError)

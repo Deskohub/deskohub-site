@@ -6,11 +6,13 @@ import {
   AdminPassesUnavailable,
   AdminPassWithdrawalNotFound,
 } from "@deskohub/workspace-rpc";
-import { Effect, Layer, Option, Schema } from "effect";
+import { Data, Effect, Layer, Option, Schema } from "effect";
 import type { WorkspaceDatabase } from "../../../db/database.service";
 import { WorkspaceDatabaseAdvisoryLock } from "../../../db/postgres-advisory-lock";
 import { answerUnavailable } from "../../../shared/answer-unavailable";
 import { collectCacheInvalidation } from "../../../shared/cache-invalidation";
+import { containerCalendarLimitations } from "../../../shared/container-availability-inventory";
+import { ContainerGoogleCalendar } from "../../../shared/container-calendar";
 import { ContainerDotypos } from "../../../shared/container-dotypos";
 import { RequireAdministratorDefault } from "../../account/auth/rpc-session";
 import {
@@ -20,15 +22,17 @@ import {
 import { AdministrationCustomerDirectory } from "../../administration/customer-directory.service";
 import { passReservationCancellerOver } from "../../administration/pass-reservation-cancellation";
 import { CurrentAdministrator } from "../../administrators/backend/current-administrator";
-import { StandaloneFeatureFlagSourcesLayer } from "../../feature-flags/backend/standalone-feature-flag-sources";
-import { GoogleCalendarWorkspaceLimitationsService } from "../../reservation/backend/google-calendar-workspace-limitations.service";
 import { WorkspaceReservationRepository } from "../../reservation/backend/workspace-reservation.repository";
-import { CoworkPassesReleaseGateForRun } from "../backend/cowork-passes-release-gate";
+import { CoworkPassesReleaseGate } from "../backend/cowork-passes-release-gate";
 import { changePass } from "./change-pass";
 import { listHeldPassChanges } from "./held-pass-changes";
+import { readAdminPassWithActions } from "./pass-action-data";
 import { passActionInputSchema } from "./pass-action-input";
+import {
+  installedPassViewsOpen,
+  passRelease,
+} from "./pass-administration-release";
 import { PassChangeRefused } from "./pass-change-records";
-import { readAdminPassView } from "./pass-detail-view";
 import {
   listAdminPasses,
   readAdminCustomerPasses,
@@ -46,6 +50,8 @@ const unavailableUnlessAnswered = answerUnavailable(
   () => new AdminPassesUnavailable()
 );
 
+class PassViewsClosed extends Data.TaggedError("PassViewsClosed") {}
+
 type PassChangeServices = Effect.Services<ReturnType<typeof changePass>>;
 
 /**
@@ -54,7 +60,8 @@ type PassChangeServices = Effect.Services<ReturnType<typeof changePass>>;
  * process without Dotypos or queue configuration still starts and answers
  * those calls as unavailable.
  */
-export const adminPassesRpcHandlersOver = <E, R, CE, CR, WE, WR>(
+export const adminPassesRpcHandlersOver = <RR, E, R, CE, CR, WE, WR>(
+  release: Layer.Layer<CoworkPassesReleaseGate, never, RR>,
   sources: Layer.Layer<AdministrationCustomerDirectory | DotyposService, E, R>,
   changes: Layer.Layer<
     Exclude<PassChangeServices, CurrentAdministrator | WorkspaceDatabase>,
@@ -65,22 +72,39 @@ export const adminPassesRpcHandlersOver = <E, R, CE, CR, WE, WR>(
 ) => {
   const withSources = <A, E2, R2>(effect: Effect.Effect<A, E2, R2>) =>
     unavailableUnlessAnswered(Effect.provide(effect, sources));
+  const passViews = installedPassViewsOpen(release).pipe(
+    Effect.filterOrFail(
+      (open) => open !== false,
+      () => new PassViewsClosed()
+    ),
+    unavailableUnlessAnswered
+  );
+  const requirePassViews = <A, E2, R2>(read: Effect.Effect<A, E2, R2>) =>
+    Effect.andThen(passViews, read);
   return AdminPassesRpcs.toLayer(
     AdminPassesRpcs.of({
+      // The navigation asks only for the release decision. It does not open the staff inbox.
+      "AdminPasses.getAvailability": () =>
+        CoworkPassesReleaseGate.isOpen.pipe(
+          Effect.provide(release),
+          unavailableUnlessAnswered
+        ),
       "AdminPasses.listPasses": (input) =>
-        listAdminPasses(input).pipe(withSources),
+        listAdminPasses(input).pipe(withSources, requirePassViews),
       "AdminPasses.getPass": ({ passId }) =>
-        readAdminPassView(passId).pipe(
+        readAdminPassWithActions(passId).pipe(
+          Effect.provide(release),
           Effect.map(
             Option.match({
               onNone: () => ({ kind: "absent" as const }),
               onSome: (pass) => ({ kind: "found" as const, pass }),
             })
           ),
-          withSources
+          withSources,
+          requirePassViews
         ),
       "AdminPasses.listCustomerPasses": ({ customerId }) =>
-        readAdminCustomerPasses(customerId).pipe(withSources),
+        readAdminCustomerPasses(customerId).pipe(withSources, requirePassViews),
       "AdminPasses.listReservationPassLinks": ({ reservationIds }) =>
         readReservationPassLinks(reservationIds).pipe(
           Effect.map((links) =>
@@ -89,7 +113,8 @@ export const adminPassesRpcHandlersOver = <E, R, CE, CR, WE, WR>(
               ...link,
             }))
           ),
-          unavailableUnlessAnswered
+          unavailableUnlessAnswered,
+          requirePassViews
         ),
       "AdminPasses.changePass": Effect.fn("AdminPasses.changePass")(
         function* ({ locale, ...payload }) {
@@ -112,6 +137,8 @@ export const adminPassesRpcHandlersOver = <E, R, CE, CR, WE, WR>(
               : undefined
         )
       ),
+      // Held-up changes are answered while passes are closed too: staff still
+      // have to settle them.
       "AdminPasses.listHeldChanges": () =>
         listHeldPassChanges().pipe(withSources),
       "AdminPasses.listUnreleased": () =>
@@ -141,10 +168,8 @@ export const adminPassesRpcHandlersOver = <E, R, CE, CR, WE, WR>(
  * and the reservation administration for released bookings.
  */
 const passChangeServices = Layer.mergeAll(
-  CoworkPassesReleaseGateForRun.pipe(
-    Layer.provide(StandaloneFeatureFlagSourcesLayer)
-  ),
-  GoogleCalendarWorkspaceLimitationsService.Live,
+  passRelease,
+  containerCalendarLimitations(ContainerGoogleCalendar),
   WorkspaceReservationRepository.Default,
   passReservationCancellerOver(reservationAdministration)
 ).pipe(
@@ -159,6 +184,7 @@ const passChangeServices = Layer.mergeAll(
  */
 export const AdminPassesRpcHandlers = Layer.mergeAll(
   adminPassesRpcHandlersOver(
+    passRelease,
     AdministrationCustomerDirectory.Default.pipe(
       Layer.provideMerge(ContainerDotypos)
     ),

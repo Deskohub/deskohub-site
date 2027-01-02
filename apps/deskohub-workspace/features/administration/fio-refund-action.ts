@@ -1,15 +1,19 @@
 "use server";
 
-import { Layer, Schema } from "effect";
+import { type Effect, Layer, Schema } from "effect";
 import { administrationRpcChange } from "@/features/admin-cli/administration-action-record.server";
 import { defineAdministrationAction } from "@/features/administrators/server/administration-request.server";
-import type { OrderId } from "@/features/order/order";
 import { administrationHref } from "./administration-href";
 import {
   FioRefundUnavailable,
+  recordFioManualRefundFromBackend,
   recordFioManualRefund as recordRefundWhereTransportPlaces,
 } from "./fio-settlement-transport.server";
 import { m } from "./i18n";
+
+type RefundReceipt = Effect.Success<
+  ReturnType<typeof recordRefundWhereTransportPlaces>
+>;
 
 const recordRefund = defineAdministrationAction(
   {
@@ -26,12 +30,14 @@ const recordRefund = defineAdministrationAction(
       unexpected: m.administrationActionFailedUnexpectedly,
     },
     capabilities: Layer.empty,
+    installed: ({ settlementId }, _context, client) =>
+      recordFioManualRefundFromBackend(client, settlementId),
     fallback: m.administrationFioRefundFailed,
     publicFailure: (failure, locale) =>
       failure instanceof FioRefundUnavailable
         ? m.administrationFioRefundUnavailable({}, { locale })
         : undefined,
-    revalidates: (_, { orderId }: { readonly orderId: OrderId | null }) => [
+    revalidates: (_, { orderId }: RefundReceipt) => [
       administrationHref("/[locale]/admin"),
       administrationHref("/[locale]/admin/orders"),
       // A transfer that belongs to no order has no page of its own.

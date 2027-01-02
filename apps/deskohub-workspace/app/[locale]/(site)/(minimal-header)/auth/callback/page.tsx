@@ -1,9 +1,6 @@
-import { Effect, Result } from "effect";
 import type { Metadata } from "next";
 import Link from "next/link";
-import { connection } from "next/server";
 import { Suspense } from "react";
-import { CustomerAuthentication } from "@/features/account/backend/customer-authentication.service";
 import { AuthCallbackLoading } from "@/features/account/components/auth-callback-loading";
 import { AuthCallbackRedirect } from "@/features/account/components/auth-callback-redirect";
 import {
@@ -11,9 +8,9 @@ import {
   readAuthCallbackReturnTo,
   signInCallbackReturnParam,
 } from "@/features/account/routes";
+import { isCustomerSignedIn } from "@/features/account/server/customer-session.server";
 import { type Locale, m } from "@/features/i18n";
 import { runWithRequestLocale } from "@/features/i18n/server/request-locale";
-import { runWorkspaceEffect } from "@/shared/backend/workspace-effect";
 import { Button } from "@/shared/components/ui/button";
 import { PanelCard } from "@/shared/components/ui/panel-card";
 import { getSearchParam, type SearchParamsRecord } from "@/shared/utils";
@@ -41,20 +38,11 @@ const CustomerAuthCallbackSession = async ({
   readonly locale: Locale;
   readonly searchParams: Promise<SearchParamsRecord>;
 }) => {
-  await connection();
-
-  const session = await Effect.flatMap(
-    CustomerAuthentication,
-    (authentication) => authentication.currentUser
-  ).pipe(
-    Effect.provide(CustomerAuthentication.Default),
-    Effect.result,
-    runWorkspaceEffect("account.callback", { boundary: "page" })
-  );
+  const signedIn = await isCustomerSignedIn();
   const returnTo = readAuthCallbackReturnTo(
     getSearchParam(await searchParams, signInCallbackReturnParam)
   );
-  if (Result.isSuccess(session) && session.success) {
+  if (signedIn) {
     return (
       <AuthCallbackRedirect
         locale={locale}

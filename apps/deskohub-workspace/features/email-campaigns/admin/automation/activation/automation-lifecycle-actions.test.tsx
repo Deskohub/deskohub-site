@@ -50,10 +50,16 @@ const label = {
 const previewHref = `/${locale}/admin/email-campaigns/${fixtureCampaignId}/preview`;
 const ownCampaign = { input: { campaignId: fixtureCampaignId } };
 
-const renderActions = (automation: AutomationDetail) =>
+const renderActions = (
+  automation: AutomationDetail,
+  allowExecutionStateChanges?: boolean
+) =>
   render(
     <RouteLocaleProvider locale={locale}>
-      <AutomationLifecycleActions automation={automation} />
+      <AutomationLifecycleActions
+        allowExecutionStateChanges={allowExecutionStateChanges}
+        automation={automation}
+      />
     </RouteLocaleProvider>
   );
 
@@ -123,6 +129,44 @@ describe("AutomationLifecycleActions", () => {
     );
 
     expect(view.container.innerHTML).toBe("");
+  });
+
+  test("hides Pause, Resume, and Archive when execution-state changes are disabled while keeping preview links", () => {
+    const draft = renderActions(
+      automationDetailFixture({ status: "draft" }),
+      false
+    );
+    expect(buttonNames(draft)).toEqual([]);
+    expect(
+      draft
+        .getByRole("link", { name: label.previewChanges })
+        .getAttribute("href")
+    ).toBe(previewHref);
+    expect(draft.queryByRole("alert")).toBeNull();
+    cleanup();
+
+    const pendingActive = renderActions(
+      published({ status: "active", pendingChanges: true }),
+      false
+    );
+    expect(buttonNames(pendingActive)).toEqual([]);
+    expect(
+      pendingActive
+        .getByRole("link", { name: label.previewChanges })
+        .getAttribute("href")
+    ).toBe(previewHref);
+    expect(pendingActive.queryByRole("alert")).toBeNull();
+    cleanup();
+
+    const liveActive = renderActions(published({ status: "active" }), false);
+    expect(liveActive.container.innerHTML).toBe("");
+    cleanup();
+
+    const paused = renderActions(
+      published({ status: "paused", pausedAt: "2026-10-04T08:00:00.000Z" }),
+      false
+    );
+    expect(paused.container.innerHTML).toBe("");
   });
 
   test.each([

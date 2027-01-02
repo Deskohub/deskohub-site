@@ -34,8 +34,8 @@ const inventory = AdvisoryAvailabilityInventory.Provider.pipe(
  * app. A status read can finalize a payment, so it settles through the same
  * assembly as checkout. `timeout` bounds one provider request.
  */
-export const paymentStatusServices = <AE, AR, SE, SR>(input: {
-  readonly channel: PaymentChannel<AE, AR>;
+export const paymentStatusServices = <AE, AR, SE, SR, HR>(input: {
+  readonly channel: PaymentChannel<AE, AR, never, never, HR>;
   readonly seatingMap: Layer.Layer<SeatingMapReleaseGate, SE, SR>;
 }) =>
   Effect.map(

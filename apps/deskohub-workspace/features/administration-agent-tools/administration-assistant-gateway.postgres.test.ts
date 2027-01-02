@@ -1,3 +1,4 @@
+import { StandaloneBackendHost } from "@deskohub/workspace-backend/standalone-backend-host";
 import "@/shared/testing/workspace-test-env";
 
 import { expect, test } from "bun:test";
@@ -100,6 +101,7 @@ test.skipIf(!testDatabase)(
       Layer.provide(
         Layer.mergeAll(
           ReviewAccounts.Default,
+          StandaloneBackendHost,
           Layer.succeed(AgentToolViewDocuments, new Map()),
           Layer.succeed(ContainerAuthGateway, {
             publicOrigin: origin,

@@ -5,7 +5,7 @@ import {
 } from "@deskohub/i18n/locale-registry";
 import * as m from "@deskohub/i18n/paraglide/messages";
 import { resendSimulatorAddress } from "@deskohub/test-email";
-import { ConfigProvider, Effect, Schema } from "effect";
+import { ConfigProvider, Effect, Layer, Schema } from "effect";
 import { WorkspaceDatabase } from "../../../db/database.service";
 import { makeRecordingWorkspaceDatabase } from "../../../db/recording-database.test-utils";
 import type { MagicLinkSendFunction } from "./auth-server";
@@ -65,7 +65,7 @@ const sentEmail = async (
   // The recipient's row: a verified email and the saved language.
   recording.setRows([savedLocale ? [[true, savedLocale]] : []]);
   await containerSendMagicLink(
-    WorkspaceDatabase.make(recording.db),
+    Layer.succeed(WorkspaceDatabase, WorkspaceDatabase.make(recording.db)),
     runEffect,
     "production"
   )({ email, url, token: "synthetic-token", ...data });

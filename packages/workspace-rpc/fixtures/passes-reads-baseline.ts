@@ -157,6 +157,16 @@ const schemasByTag: Readonly<
       })
     ),
   },
+  "Passes.entryPackGiftSignIn": {
+    request: Schema.Struct({ secret: Schema.String }),
+    success: Schema.NullOr(
+      Schema.Struct({
+        orderId: Schema.String,
+        email: Schema.String,
+        alreadySignedIn: Schema.Boolean,
+      })
+    ),
+  },
   "Passes.resendEntryPackInvitation": {
     request: orderRequest,
     success: Schema.Literals(["queued", "unavailable"]),

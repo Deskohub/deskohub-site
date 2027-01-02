@@ -54,7 +54,7 @@ const handleMockPaymentWebhook = defineWebhookRoute(
 );
 
 export const POST = async (request: Request) =>
-  previewPaymentsEnabled() &&
+  previewPaymentsEnabled("mock") &&
   (
     await runWorkspaceEffect("checkout.payment-provider-settings")(
       paymentProviderSettings

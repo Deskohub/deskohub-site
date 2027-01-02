@@ -1,14 +1,19 @@
 import type { WorkspaceReservationId } from "@deskohub/workspace-domain/features/reservation/persistence-contracts";
 import { Data, Duration, Effect, Layer } from "effect";
+import type { WorkspaceDatabase } from "../../db/database.service";
 import {
   requestPublishBudget,
   retryingQueuePublisher,
 } from "../../shared/backend/queue/collected-queue-publisher";
-import { ConfiguredCloudTasksPublisher } from "../../shared/backend/queue/configured-cloud-tasks-publisher";
 import { QueuePublisher } from "../../shared/backend/queue/queue-publisher";
 import { runReservationFulfillment } from "../../workers/reservation-fulfillment-live";
+import { HostFeatureFlagSources } from "../feature-flags/backend/host-feature-flag-sources";
 import { CheckoutAnalyticsOverDatabase } from "./backend/analytics/checkout-analytics-live";
-import type { ReservationFulfillmentRun } from "./checkout-payment-runtime";
+import { hostPaymentProvider } from "./checkout-payment-lookup";
+import type {
+  PaymentChannel,
+  ReservationFulfillmentRun,
+} from "./checkout-payment-runtime";
 
 /**
  * How long a request waits on fulfillment it runs itself. It stays well
@@ -45,18 +50,30 @@ export const boundRequestFulfillment =
 
 /**
  * The API uses Nexi unless a verified preview supplies mock payments. Queue
- * messages go to Cloud Tasks with the retries the website's get, and
+ * messages go to the host's queue with the retries the website's get, and
  * analytics to PostHog. Reservations fulfill in this process, so a zero-total
  * payment fulfills synchronously and a rejected paid-fulfillment enqueue
- * falls back to a run that does not depend on Cloud Tasks.
+ * falls back to a run that does not depend on that queue.
  */
-export const containerPaymentChannel = {
-  provider: "host" as const,
+export const containerPaymentChannel: PaymentChannel<
+  never,
+  WorkspaceDatabase,
+  never,
+  never,
+  QueuePublisher | HostFeatureFlagSources
+> = {
+  provider: hostPaymentProvider,
   publisher: Layer.unwrap(
     Effect.map(QueuePublisher, (publisher) =>
       retryingQueuePublisher(publisher, { within: requestPublishBudget })
     )
-  ).pipe(Layer.provide(ConfiguredCloudTasksPublisher)),
+  ),
   analytics: CheckoutAnalyticsOverDatabase,
-  fulfillReservation: boundRequestFulfillment(runReservationFulfillment),
+  fulfillReservation: Effect.map(HostFeatureFlagSources, (flagSources) =>
+    boundRequestFulfillment((orderId) =>
+      runReservationFulfillment(orderId).pipe(
+        Effect.provideService(HostFeatureFlagSources, flagSources)
+      )
+    )
+  ),
 };

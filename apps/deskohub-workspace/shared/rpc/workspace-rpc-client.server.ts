@@ -30,10 +30,16 @@ import {
   Schema,
 } from "effect";
 import { FetchHttpClient } from "effect/http";
+import type { RpcClient } from "effect/rpc";
 import { cookieStoreFromHeader } from "posthog-node";
 import { env } from "@/env";
 import { resolveWorkspaceLocale } from "@/features/i18n/locale-resolution";
 import { trustedClientAddressHeaders } from "@/shared/deployment/trusted-client-address";
+import {
+  inProcessRpcProtocol,
+  servesBackendInProcess,
+} from "./in-process-workspace-rpc.server";
+import { currentPreviewFrontendRequest } from "./preview-frontend-request-scope.server";
 import {
   failPreviewBackend,
   type PreviewBackendUnavailable,
@@ -216,7 +222,9 @@ interface IWorkspaceRpcConnection {
 
 /**
  * How the website reaches the Workspace backend: over its authenticated RPC
- * transport, unless a test supplies its own client. Each call gets its own
+ * transport, or through the same RPC handlers in this process where a
+ * deployment outside production names no backend origin. Production without
+ * one is refused. A test may supply its own client. Each call gets its own
  * client scope and caller headers.
  */
 export const WorkspaceRpcConnection =
@@ -229,20 +237,26 @@ export const WorkspaceRpcConnection =
           preview: WorkspacePreviewBinding | undefined,
           call: (client: WorkspaceRpcClient) => Effect.Effect<A, E>
         ) {
+          const run = <E2>(transport: Layer.Layer<RpcClient.Protocol, E2>) =>
+            makeWorkspaceRpcClient().pipe(
+              Effect.flatMap(call),
+              Effect.scoped,
+              Effect.provide(
+                Layer.merge(transport, layerCallerContextClient(caller))
+              )
+            );
+          if (preview === undefined && (yield* servesBackendInProcess)) {
+            return yield* run(inProcessRpcProtocol);
+          }
           const { audience, ...auth } = yield* authenticatedWorkspaceBackend;
           const target = preview
             ? yield* previewBackendTarget(audience, preview)
             : { url: audience };
-          const transport = layerWorkspaceRpcProtocol({
-            ...target,
-            ...auth,
-          }).pipe(Layer.provide(FetchHttpClient.layer));
-          return yield* makeWorkspaceRpcClient().pipe(
-            Effect.flatMap(call),
-            Effect.scoped,
-            Effect.provide(
-              Layer.merge(transport, layerCallerContextClient(caller))
-            )
+          return yield* run(
+            layerWorkspaceRpcProtocol({
+              ...target,
+              ...auth,
+            }).pipe(Layer.provide(FetchHttpClient.layer))
           );
         }),
       }),
@@ -259,68 +273,83 @@ export const withWorkspaceRpcClient = <A, E>(
   use: (client: WorkspaceRpcClient) => Effect.Effect<A, E>,
   policy: "standard" | "protected-reservation" | "availability" = "standard",
   previewDeadline?: Duration.Input
-) => {
-  const call = Effect.flatMap(WorkspaceRpcConnection, (connection) =>
-    connection.use(caller, preview, use)
-  ).pipe(
-    Effect.provideService(FetchHttpClient.RequestInit, {
-      cache: policy === "protected-reservation" ? "no-store" : undefined,
-    }),
-    Effect.catchDefect(
-      (
-        defect
-      ): Effect.Effect<
-        never,
-        BackendUnavailable | PreviewBackendUnavailable
-      > => {
-        let causeName = "NonErrorDefect";
-        if (Schema.isSchemaError(defect)) {
-          causeName = "SchemaError";
-        } else if (defect instanceof TypeError) {
-          causeName = "TypeError";
-        } else if (defect instanceof RangeError) {
-          causeName = "RangeError";
-        } else if (defect instanceof Error) {
-          causeName = "Error";
-        }
-        const details = { reason: "protocol" as const, causeName };
-        return preview
-          ? failPreviewBackend(details)
-          : Effect.logWarning("Workspace RPC defect", {
-              reason: details.reason,
-              causeType: causeName,
-            }).pipe(
-              Effect.andThen(
-                Effect.fail(new BackendUnavailable({ reason: "protocol" }))
-              )
-            );
+) =>
+  Effect.suspend(() => {
+    const scoped = currentPreviewFrontendRequest();
+    if (scoped) {
+      if (
+        !scoped.isActive() ||
+        (preview !== undefined && preview !== scoped.record.binding)
+      ) {
+        return failPreviewBackend({ reason: "authorization" });
       }
-    )
-  );
-  if (preview) {
-    return withPreviewBackendDeadline(
-      call.pipe(
-        Effect.catch(
-          (error): Effect.Effect<never, E | PreviewBackendUnavailable> =>
-            error instanceof BackendUnavailable
-              ? failPreviewBackend({
-                  reason: error.reason,
-                  status: error.status,
-                  causeName: error.causeName ?? "BackendUnavailable",
-                })
-              : Effect.fail(error)
-        )
-      ),
-      previewDeadline ?? "25 seconds"
-    );
-  }
-  return policy === "availability"
-    ? call.pipe(
-        Effect.timeoutOrElse({
-          duration: "25 seconds",
-          orElse: () =>
-            Effect.fail(new BackendUnavailable({ reason: "protocol" })),
-        })
+      return scoped.record.session.withClient(caller, use, previewDeadline);
+    }
+    // A binding copied out of a request cannot select the pilot client.
+    if (preview && Object.hasOwn(preview, "installed"))
+      return failPreviewBackend({ reason: "authorization" });
+
+    const call = Effect.flatMap(WorkspaceRpcConnection, (connection) =>
+      connection.use(caller, preview, use)
+    ).pipe(
+      Effect.provideService(FetchHttpClient.RequestInit, {
+        cache: policy === "protected-reservation" ? "no-store" : undefined,
+      }),
+      Effect.catchDefect(
+        (
+          defect
+        ): Effect.Effect<
+          never,
+          BackendUnavailable | PreviewBackendUnavailable
+        > => {
+          let causeName = "NonErrorDefect";
+          if (Schema.isSchemaError(defect)) {
+            causeName = "SchemaError";
+          } else if (defect instanceof TypeError) {
+            causeName = "TypeError";
+          } else if (defect instanceof RangeError) {
+            causeName = "RangeError";
+          } else if (defect instanceof Error) {
+            causeName = "Error";
+          }
+          const details = { reason: "protocol" as const, causeName };
+          return preview
+            ? failPreviewBackend(details)
+            : Effect.logWarning("Workspace RPC defect", {
+                reason: details.reason,
+                causeType: causeName,
+              }).pipe(
+                Effect.andThen(
+                  Effect.fail(new BackendUnavailable({ reason: "protocol" }))
+                )
+              );
+        }
       )
-    : call;
-};
+    );
+    if (preview) {
+      return withPreviewBackendDeadline(
+        call.pipe(
+          Effect.catch(
+            (error): Effect.Effect<never, E | PreviewBackendUnavailable> =>
+              error instanceof BackendUnavailable
+                ? failPreviewBackend({
+                    reason: error.reason,
+                    status: error.status,
+                    causeName: error.causeName ?? "BackendUnavailable",
+                  })
+                : Effect.fail(error)
+          )
+        ),
+        previewDeadline ?? "25 seconds"
+      );
+    }
+    return policy === "availability"
+      ? call.pipe(
+          Effect.timeoutOrElse({
+            duration: "25 seconds",
+            orElse: () =>
+              Effect.fail(new BackendUnavailable({ reason: "protocol" })),
+          })
+        )
+      : call;
+  });

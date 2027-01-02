@@ -8,6 +8,8 @@ import { Duration, Effect, Option } from "effect";
 import "@/shared/polyfills/temporal";
 import { WorkspaceDotyposLayer } from "@/shared/backend/config/dotypos.config";
 import { readSharedSnapshot } from "@/shared/backend/shared-snapshot";
+import { runWorkspaceEffectOrElse } from "@/shared/backend/workspace-effect";
+import { currentPreviewFrontendRequest } from "@/shared/rpc/preview-frontend-request-scope.server";
 import { remoteReservationReads } from "@/shared/rpc/reservation-reads-backend";
 import { ReservationReadsBackendLive } from "@/shared/rpc/reservation-reads-transport.server";
 
@@ -34,6 +36,29 @@ const occupancyLoadDeadline = Duration.seconds(15);
  */
 const unknownOccupancyLife = { stale: 30, revalidate: 60, expire: 300 };
 
+const lastMonth = loadFaqOccupancy.pipe(
+  Effect.map(
+    (stats): FaqOccupancyStats => ({
+      averageReservationsPerDay: stats.averageReservationsPerDay,
+      coworkSeatCapacity: stats.coworkSeatCapacity,
+    })
+  ),
+  Effect.timeout(occupancyLoadDeadline)
+);
+
+export function loadFaqOccupancyStats(): Promise<
+  FaqOccupancyStats | undefined
+> {
+  if (currentPreviewFrontendRequest() === undefined) return cachedOccupancy();
+  return lastMonth.pipe(
+    runWorkspaceEffectOrElse("faq.occupancy.load", {
+      boundary: "page",
+      failureCode: "faq.occupancy.load_failed",
+      orElse: () => undefined,
+    })
+  );
+}
+
 /**
  * The life of loaded stats. They cover last month, so they change little
  * before the next one starts, and each load reads that whole month from
@@ -50,30 +75,16 @@ const lastMonthOccupancyLife = {
  * can't provide it: under Cache Components a throwing "use cache" function
  * fails the prerender even when the caller catches it.
  */
-export async function loadFaqOccupancyStats(): Promise<
-  FaqOccupancyStats | undefined
-> {
+async function cachedOccupancy(): Promise<FaqOccupancyStats | undefined> {
   "use cache: remote";
 
-  return await readSharedSnapshot(
-    "faq.occupancy.load",
-    loadFaqOccupancy.pipe(
-      Effect.map(
-        (stats): FaqOccupancyStats => ({
-          averageReservationsPerDay: stats.averageReservationsPerDay,
-          coworkSeatCapacity: stats.coworkSeatCapacity,
-        })
-      ),
-      Effect.timeout(occupancyLoadDeadline)
-    ),
-    {
-      boundary: "page",
-      complete: { lifetime: lastMonthOccupancyLife },
-      failure: {
-        failureCode: "faq.occupancy.load_failed",
-        fallback: () => undefined,
-        lifetime: unknownOccupancyLife,
-      },
-    }
-  );
+  return await readSharedSnapshot("faq.occupancy.load", lastMonth, {
+    boundary: "page",
+    complete: { lifetime: lastMonthOccupancyLife },
+    failure: {
+      failureCode: "faq.occupancy.load_failed",
+      fallback: () => undefined,
+      lifetime: unknownOccupancyLife,
+    },
+  });
 }

@@ -8,18 +8,12 @@ import {
 import { NodeHttpServer } from "@effect/platform-node";
 import { ConfigProvider, Effect, Layer, Schema } from "effect";
 import { HttpRouter, HttpServerRequest, HttpServerResponse } from "effect/http";
-import {
-  WorkspaceDatabase,
-  type WorkspaceDatabase as WorkspaceDatabaseService,
-} from "../../db/database.service";
+import { WorkspaceDatabase } from "../../db/database.service";
 import {
   databaseClient,
   databasePostgresLayer,
 } from "../../db/database-client";
-import {
-  WorkspaceDatabaseAdvisoryLock,
-  type WorkspaceDatabaseAdvisoryLock as WorkspaceDatabaseAdvisoryLockService,
-} from "../../db/postgres-advisory-lock";
+import { WorkspaceDatabaseAdvisoryLock } from "../../db/postgres-advisory-lock";
 import {
   makeRecordingWorkspaceDatabase,
   unusedWorkspaceDatabase,
@@ -34,24 +28,19 @@ import {
   type Settings,
 } from "../../shared/preview-runtime.test-utils";
 import { recordServerSpans } from "../../shared/recording-tracer.test-utils";
+import { StandaloneBackendHost } from "../../standalone-backend-host";
 import {
   ContainerAuthGateway,
   type ContainerAuthGateway as ContainerAuthGatewayService,
 } from "../account/auth/container-auth";
-import {
-  ReviewAccounts,
-  type ReviewAccounts as ReviewAccountsService,
-} from "../review-accounts/backend/review-accounts.repository";
+import type { CustomerContainerServices } from "../customer-api/customer-container-services";
+import { ReviewAccounts } from "../review-accounts/backend/review-accounts.repository";
 import { AdminApiGatewayContainer } from "./admin-api-container";
 import { AdminApiGateway } from "./admin-api-gateway";
 import { minimumDhwVersions } from "./cli-client-version";
 
 /** What the container's process provides; providers build per request. */
-type Allowed =
-  | ContainerAuthGatewayService
-  | WorkspaceDatabaseService
-  | WorkspaceDatabaseAdvisoryLockService
-  | ReviewAccountsService;
+type Allowed = ContainerAuthGatewayService | CustomerContainerServices;
 
 const onlyAllowed: [Layer.Services<typeof AdminApiGatewayContainer>] extends [
   Allowed,
@@ -63,7 +52,8 @@ const processServices = Layer.mergeAll(
   // Building the gateway must not touch the database.
   unusedWorkspaceDatabase,
   Layer.mock(WorkspaceDatabaseAdvisoryLock)({}),
-  Layer.mock(ReviewAccounts)({})
+  Layer.mock(ReviewAccounts)({}),
+  StandaloneBackendHost
 );
 
 const buildGateway = (
@@ -141,7 +131,8 @@ const requestProcessServices = Layer.mergeAll(
     )
   ),
   Layer.mock(WorkspaceDatabaseAdvisoryLock)({}),
-  Layer.mock(ReviewAccounts)({})
+  Layer.mock(ReviewAccounts)({}),
+  StandaloneBackendHost
 );
 
 test("builds a request handler without any provider configuration", async () => {
@@ -158,6 +149,7 @@ test("the CLI answers HEAD and runs its handshake without booking providers", as
       database.layer,
       Layer.mock(WorkspaceDatabaseAdvisoryLock)({}),
       Layer.mock(ReviewAccounts)({}),
+      StandaloneBackendHost,
       ConfigProvider.layer(ConfigProvider.fromUnknown({})),
       spans.layer
     )

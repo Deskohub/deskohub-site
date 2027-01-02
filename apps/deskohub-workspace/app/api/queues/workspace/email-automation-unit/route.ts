@@ -1,5 +1,8 @@
 import { Effect, Layer } from "effect";
-import { AutomationUnitProcessor } from "@/features/email-campaigns/automation/backend/automation-unit-processor.service";
+import {
+  AutomationUnitProcessor,
+  StandaloneHostFeatureFlagSources,
+} from "@/features/email-campaigns/automation/backend/automation-unit-processor.service";
 import { automationUnitTopic } from "@/features/email-campaigns/automation/backend/automation-unit-queue.service";
 import { processAutomationUnitMessage } from "@/features/email-campaigns/automation/backend/automation-unit-queue-consumer";
 import { deliveryCustomerValueSourceLive } from "@/features/emails/values/customer/customer-value-source.service";
@@ -18,7 +21,9 @@ export const POST = defineQueueRoute(
         AutomationUnitProcessor.Live.pipe(
           Layer.provide(deliveryCustomerValueSourceLive),
           Layer.provide(SharedAvailabilityInventoryLive),
-          Layer.provide(VercelQueuePublisher)
+          Layer.provide(VercelQueuePublisher),
+          // An unattended run reads the process's own live definitions.
+          Layer.provide(StandaloneHostFeatureFlagSources)
         )
       )
     )

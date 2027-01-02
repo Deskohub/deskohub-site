@@ -63,7 +63,8 @@
         "booking-widget:build",
         "temporal-polyfill:build",
         "mobile-web-app:build",
-        "feature-flags:snapshot"
+        "feature-flags:snapshot",
+        "in-process-backend:build"
       ],
       "passThroughEnv": [
         "BETTER_AUTH_SECRETS",
@@ -115,6 +116,17 @@
     "i18n:compile": {
       "dependsOn": ["@deskohub/i18n#i18n:compile"],
       "outputs": []
+    },
+    "in-process-backend:build": {
+      "cache": false,
+      "dependsOn": [
+        "@deskohub/dotypos#generate",
+        "@deskohub/igloohome#generate",
+        "@deskohub/nexi#generate",
+        "i18n:compile",
+        "feature-flags:snapshot"
+      ],
+      "passThroughEnv": ["WORKSPACE_DEPLOYMENT_STAGE", "WORKSPACE_PREVIEW_*"]
     },
     "feature-flags:sync": {
       "cache": false,
@@ -234,8 +246,8 @@
         "$TURBO_ROOT$/apps/deskohub-mobile/public/**",
         "$TURBO_ROOT$/apps/deskohub-workspace-api/start-local.sh",
         "$TURBO_ROOT$/apps/deskohub-workspace-api/tsconfig.json",
-        "$TURBO_ROOT$/apps/deskohub-workspace-api/src/application-rpc.ts",
-        "$TURBO_ROOT$/apps/deskohub-workspace-api/src/rpc-options.ts",
+        "$TURBO_ROOT$/apps/deskohub-workspace-api/src/http-server.ts",
+        "$TURBO_ROOT$/apps/deskohub-workspace-api/src/task-consumers.ts",
         "$TURBO_ROOT$/apps/deskohub-workspace-api/src/preview-*.{mjs,ts}",
         "!$TURBO_ROOT$/apps/deskohub-workspace-api/src/preview-*.test.{mjs,ts}",
         "$TURBO_ROOT$/packages/workspace-infrastructure/tsconfig.json",
@@ -279,8 +291,8 @@
         "$TURBO_ROOT$/apps/deskohub-mobile/public/**",
         "$TURBO_ROOT$/apps/deskohub-workspace-api/start-local.sh",
         "$TURBO_ROOT$/apps/deskohub-workspace-api/tsconfig.json",
-        "$TURBO_ROOT$/apps/deskohub-workspace-api/src/application-rpc.ts",
-        "$TURBO_ROOT$/apps/deskohub-workspace-api/src/rpc-options.ts",
+        "$TURBO_ROOT$/apps/deskohub-workspace-api/src/http-server.ts",
+        "$TURBO_ROOT$/apps/deskohub-workspace-api/src/task-consumers.ts",
         "$TURBO_ROOT$/apps/deskohub-workspace-api/src/preview-*.{mjs,ts}",
         "!$TURBO_ROOT$/apps/deskohub-workspace-api/src/preview-*.test.{mjs,ts}",
         "$TURBO_ROOT$/packages/workspace-infrastructure/tsconfig.json",
@@ -324,8 +336,8 @@
         "$TURBO_ROOT$/apps/deskohub-mobile/public/**",
         "$TURBO_ROOT$/apps/deskohub-workspace-api/start-local.sh",
         "$TURBO_ROOT$/apps/deskohub-workspace-api/tsconfig.json",
-        "$TURBO_ROOT$/apps/deskohub-workspace-api/src/application-rpc.ts",
-        "$TURBO_ROOT$/apps/deskohub-workspace-api/src/rpc-options.ts",
+        "$TURBO_ROOT$/apps/deskohub-workspace-api/src/http-server.ts",
+        "$TURBO_ROOT$/apps/deskohub-workspace-api/src/task-consumers.ts",
         "$TURBO_ROOT$/apps/deskohub-workspace-api/src/preview-*.{mjs,ts}",
         "!$TURBO_ROOT$/apps/deskohub-workspace-api/src/preview-*.test.{mjs,ts}",
         "$TURBO_ROOT$/packages/workspace-infrastructure/tsconfig.json",
@@ -369,8 +381,8 @@
         "$TURBO_ROOT$/apps/deskohub-mobile/public/**",
         "$TURBO_ROOT$/apps/deskohub-workspace-api/start-local.sh",
         "$TURBO_ROOT$/apps/deskohub-workspace-api/tsconfig.json",
-        "$TURBO_ROOT$/apps/deskohub-workspace-api/src/application-rpc.ts",
-        "$TURBO_ROOT$/apps/deskohub-workspace-api/src/rpc-options.ts",
+        "$TURBO_ROOT$/apps/deskohub-workspace-api/src/http-server.ts",
+        "$TURBO_ROOT$/apps/deskohub-workspace-api/src/task-consumers.ts",
         "$TURBO_ROOT$/apps/deskohub-workspace-api/src/preview-*.{mjs,ts}",
         "!$TURBO_ROOT$/apps/deskohub-workspace-api/src/preview-*.test.{mjs,ts}",
         "$TURBO_ROOT$/packages/workspace-infrastructure/tsconfig.json",

@@ -1,3 +1,4 @@
+import { StandaloneBackendHost } from "@deskohub/workspace-backend/standalone-backend-host";
 import "@/shared/testing/workspace-test-env";
 
 import { expect, test } from "bun:test";
@@ -90,7 +91,12 @@ const openAdministration = async (
   );
   const gateway = await Effect.runPromise(
     AdminApiGateway.pipe(
-      Effect.provide(AdminApiGatewayContainer.pipe(Layer.provide(host)))
+      Effect.provide(
+        AdminApiGatewayContainer.pipe(
+          Layer.provide(StandaloneBackendHost),
+          Layer.provide(host)
+        )
+      )
     )
   );
   if (!gateway) throw new Error("Missing administration gateway");

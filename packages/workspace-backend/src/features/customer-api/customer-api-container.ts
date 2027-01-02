@@ -1,6 +1,4 @@
 import { Context, Effect, Layer, Option } from "effect";
-import { WorkspaceDatabase } from "../../db/database.service";
-import { WorkspaceDatabaseAdvisoryLock } from "../../db/postgres-advisory-lock";
 import { RequestBudget } from "../../shared/backend/request-budget/request-budget.service";
 import { withWorkspaceRequestContext } from "../../shared/backend/workspace-request-context";
 import { containerWebHandlerHost } from "../../shared/container-web-handler";
@@ -14,11 +12,11 @@ import {
 import { containerCustomerAuthentication } from "../account/auth/container-customer-authentication";
 import { CustomerRequestOrigins } from "../account/auth/customer-request-origins.service";
 import { AccountDeletionAuthority } from "../account/auth/delete-account-endpoint";
-import { ReviewAccounts } from "../review-accounts/backend/review-accounts.repository";
 import { CustomerAccountContainerLayers } from "./customer-account-container-layers";
 import { makeWorkspaceCustomerApiLayer } from "./customer-api";
 import { CustomerApiGateway } from "./customer-api-gateway";
 import { CustomerBookingContainerLayers } from "./customer-booking-container-layers";
+import { customerContainerServices } from "./customer-container-services";
 import { CustomerPassContainerLayers } from "./customer-pass-container-layers";
 import { CustomerReservationContainerLayers } from "./customer-reservation-container-layers";
 
@@ -42,22 +40,14 @@ export const CustomerApiGatewayContainer = Layer.effect(
     const readers = yield* ContainerAccountReaders;
     if (auth === null || readers === null || Option.isNone(authentication))
       return null;
-    const processContext = yield* Effect.context<
-      | WorkspaceDatabase
-      | WorkspaceDatabaseAdvisoryLock
-      | ReviewAccounts
-      | ContainerAuthGateway
-    >();
+    const authContext = yield* Effect.context<ContainerAuthGateway>();
     // Effect.context also contains the outer router's middleware. The
     // customer routes have their own request and authorization checks.
-    const shared = Layer.succeedContext(
-      processContext.pipe(
-        Context.pick(
-          WorkspaceDatabase,
-          WorkspaceDatabaseAdvisoryLock,
-          ReviewAccounts,
-          ContainerAuthGateway,
-          AccountDeletionAuthority
+    const shared = Layer.merge(
+      yield* customerContainerServices,
+      Layer.succeedContext(
+        authContext.pipe(
+          Context.pick(ContainerAuthGateway, AccountDeletionAuthority)
         )
       )
     );

@@ -1,6 +1,6 @@
 import { Schema } from "effect";
 import { Rpc, RpcGroup } from "effect/rpc";
-import { AccountAccessRefused } from "./account";
+import { AccountAccessRefused, RequireCustomerApiHost } from "./account";
 import { Mutation } from "./cache-tags";
 import { CallerContext, RequireCustomer } from "./caller";
 
@@ -73,4 +73,6 @@ export class AvatarRpcs extends RpcGroup.make(
     success: Mutation(AvatarRemoveOutcome),
     error: AvatarError,
   }).middleware(RequireCustomer)
-).middleware(CallerContext) {}
+)
+  .middleware(CallerContext)
+  .middleware(RequireCustomerApiHost) {}

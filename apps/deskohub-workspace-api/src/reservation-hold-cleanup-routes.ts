@@ -3,7 +3,6 @@ import { WorkspaceDatabaseAdvisoryLock } from "@deskohub/workspace-backend/db/po
 import { ReservationHoldCleanupService } from "@deskohub/workspace-backend/features/checkout/backend/holds/reservation-hold-cleanup.service";
 import { reservationHoldCleanupConsumer } from "@deskohub/workspace-backend/features/checkout/backend/holds/reservation-hold-cleanup-queue.service";
 import { reservationHoldCleanupTopic } from "@deskohub/workspace-backend/features/checkout/backend/holds/reservation-hold-cleanup-topic";
-import { UnpaidHoldRelease } from "@deskohub/workspace-backend/features/checkout/backend/holds/unpaid-hold-release.service";
 import { ProviderPaymentFinalizationService } from "@deskohub/workspace-backend/features/checkout/backend/payment/provider-payment-finalization.service";
 import {
   paymentFinalizationRuntime,
@@ -11,7 +10,9 @@ import {
 } from "@deskohub/workspace-backend/features/checkout/checkout-payment-runtime";
 import { containerPaymentChannel } from "@deskohub/workspace-backend/features/checkout/container-payment-channel";
 import { ContainerDotypos } from "@deskohub/workspace-backend/shared/container-dotypos";
+import { StandaloneBackendHost } from "@deskohub/workspace-backend/standalone-backend-host";
 import { WorkerCacheInvalidation } from "@deskohub/workspace-backend/workers/cache-invalidation";
+import { reservationHoldCleanupCore } from "@deskohub/workspace-backend/workers/reservation-hold-cleanup";
 import { Effect, Layer } from "effect";
 import { schedulerCronRoute, tasksQueueRoute } from "./worker-routes";
 
@@ -20,8 +21,8 @@ import { schedulerCronRoute, tasksQueueRoute } from "./worker-routes";
  * analytics. A payment it finds settles as an app checkout's does; outside
  * production it also reads the test payments a preview's website took. A
  * cancelled hold's reservation cache tags are queued for the website through
- * `WorkerCacheInvalidation`, which the Dotypos write invalidation finds in
- * the run's context.
+ * `WorkerCacheInvalidation`, which the shared cleanup core binds around each
+ * operation.
  */
 export const ReservationHoldCleanupLive = Layer.unwrap(
   Effect.map(
@@ -30,10 +31,9 @@ export const ReservationHoldCleanupLive = Layer.unwrap(
       provider: "fallback",
     }),
     (payments) =>
-      ReservationHoldCleanupService.Default.pipe(
+      reservationHoldCleanupCore.pipe(
         Layer.provide(
-          Layer.mergeAll(
-            UnpaidHoldRelease.Default,
+          Layer.merge(
             ProviderPaymentFinalizationService.Default,
             WorkspaceDatabaseAdvisoryLock.Default
           )
@@ -44,6 +44,7 @@ export const ReservationHoldCleanupLive = Layer.unwrap(
       )
   )
 ).pipe(
+  Layer.provide(StandaloneBackendHost),
   Layer.provideMerge(WorkerCacheInvalidation),
   Layer.provideMerge(WorkspaceDatabase.Default)
 );

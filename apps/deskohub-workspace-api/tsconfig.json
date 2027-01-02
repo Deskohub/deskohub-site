@@ -5,5 +5,8 @@
     "rootDir": ".",
     "composite": false
   },
+  // Bun's types declare "*.html" too, and of two matching wildcards
+  // TypeScript takes the one it loads first. Ours has to be first.
+  "files": ["src/booking-widget-html.d.ts"],
   "include": ["build.ts", "production-checkout/**/*.ts", "src/**/*.ts"]
 }

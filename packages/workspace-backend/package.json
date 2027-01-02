@@ -5,6 +5,11 @@
   "type": "module",
   "exports": {
     ".": "./src/index.ts",
+    "./application-rpc": "./src/application-rpc.ts",
+    "./application-rpc-options": "./src/application-rpc-options.ts",
+    "./bundle-backend": "./bundle-backend.ts",
+    "./in-process-backend": "./src/in-process-backend.ts",
+    "./standalone-backend-host": "./src/standalone-backend-host.ts",
     "./db/schema": "./src/db/schema/index.ts",
     "./db/*": "./src/db/*.ts",
     "./emails/_components/discount-code-email-voucher": "./src/emails/_components/discount-code-email-voucher.tsx",

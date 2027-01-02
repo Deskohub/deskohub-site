@@ -1,7 +1,5 @@
 import { afterEach, describe, expect, mock, test } from "bun:test";
-import { testEmailAddress } from "@deskohub/test-email";
-import { CustomerAuthentication as CustomerAuthenticationCapability } from "@deskohub/workspace-backend/features/account/backend/customer-authentication.service";
-import { Context, Effect, Layer } from "effect";
+import { Effect, Layer } from "effect";
 import {
   Children,
   createElement,
@@ -10,18 +8,13 @@ import {
   type ReactNode,
 } from "react";
 import { ReferralReleaseGate } from "@/features/referrals/referral-release-gate";
+import { CurrentWorkspaceRequestHeaders } from "@/shared/backend/workspace-request-context";
+import type { WorkspaceRpcClient } from "@/shared/rpc/workspace-rpc-client.server";
 import {
   renderComponentElement,
   requireElement,
 } from "@/shared/testing/route-element.test-utils";
-
-const adaEmail = testEmailAddress("ada");
-
-type TestSession = {
-  readonly accountId: string;
-  readonly email: string;
-  readonly deletionRequested: boolean;
-};
+import { suppliedWorkspaceRpcClient } from "@/shared/testing/workspace-rpc-client.test-utils";
 
 type AccountLayoutShellProps = {
   readonly locale: "en-US";
@@ -42,23 +35,10 @@ const PageNavigationBoundary = ({
 const AccountLoading = ({ locale }: { readonly locale: "en-US" }) =>
   createElement("account-loading", { locale });
 
-let currentUserEffect: Effect.Effect<TestSession | null, unknown> =
-  Effect.succeed(null);
-
-const Authentication = Context.Service<
-  Authentication,
-  { readonly currentUser: typeof currentUserEffect }
->()(CustomerAuthenticationCapability.key);
-
-const AuthenticationLayer = Layer.effect(
-  Authentication,
-  Effect.succeed({
-    get currentUser() {
-      return currentUserEffect;
-    },
-  })
-);
-Object.assign(Authentication, { Default: AuthenticationLayer });
+const sessionCookie = "__Secure-better-auth.session_token=synthetic-session";
+type SignedInAnswer = ReturnType<WorkspaceRpcClient["accountIsSignedIn"]>;
+let requestHeaders = new Headers();
+let signedInAnswer: SignedInAnswer = Effect.succeed(false);
 
 const connection = mock(() => Promise.resolve());
 const arePasskeysEnabled = mock(() => Promise.resolve(true));
@@ -89,10 +69,6 @@ mock.module("@/features/referrals/referral-release-gate.server", () => ({
     )
   ),
 }));
-mock.module(
-  "@/features/account/backend/customer-authentication.service",
-  () => ({ CustomerAuthentication: Authentication })
-);
 mock.module("@/features/account/components/account-loading", () => ({
   AccountLoading,
 }));
@@ -109,7 +85,13 @@ const actualWorkspaceEffect = await import("@/shared/backend/workspace-effect");
 mock.module("@/shared/backend/workspace-effect", () => ({
   ...actualWorkspaceEffect,
   runWorkspaceEffect: () => (effect: Effect.Effect<unknown, unknown, never>) =>
-    Effect.runPromise(effect),
+    effect.pipe(
+      Effect.provide(
+        suppliedWorkspaceRpcClient({ accountIsSignedIn: () => signedInAnswer })
+      ),
+      Effect.provideService(CurrentWorkspaceRequestHeaders, requestHeaders),
+      Effect.runPromise
+    ),
 }));
 mock.module("@/shared/components/page-navigation-boundary", () => ({
   PageNavigationBoundary,
@@ -124,25 +106,20 @@ describe("account route layout", () => {
     loadAccountPassSection.mockClear();
     runWithRequestLocale.mockClear();
     referralsEnabled = true;
-    currentUserEffect = Effect.succeed(null);
+    requestHeaders = new Headers();
+    signedInAnswer = Effect.succeed(false);
   });
 
   test.each([
-    ["anonymous", Effect.succeed(null), false],
-    [
-      "signed-in",
-      Effect.succeed({
-        accountId: "account-1",
-        email: adaEmail,
-        deletionRequested: false,
-      }),
-      true,
-    ],
-    ["auth failure", Effect.fail(new Error("synthetic auth failure")), false],
+    ["anonymous", undefined, Effect.succeed(true), false],
+    ["signed-in", sessionCookie, Effect.succeed(true), true],
+    ["ended session", sessionCookie, Effect.succeed(false), false],
+    ["backend failure", sessionCookie, Effect.die("synthetic"), false],
   ] as const)(
     "maps %s to shell navigation state without loading account data",
-    async (_state, sessionEffect, expectedSignedIn) => {
-      currentUserEffect = sessionEffect;
+    async (_state, cookie, answer, expectedSignedIn) => {
+      requestHeaders = new Headers(cookie ? { cookie } : {});
+      signedInAnswer = answer;
       const { default: AccountLayout } = await import("./layout");
       const page = createElement("page");
       const modal = createElement("modal");

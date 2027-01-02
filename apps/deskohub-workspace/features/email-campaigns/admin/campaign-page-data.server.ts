@@ -3,18 +3,11 @@ import "server-only";
 import type {
   AdministrationCampaignDetailType,
   AdministrationCampaignEditorContentType,
-  AdministrationOperationError,
 } from "@deskohub/workspace-admin-api";
 import { Effect, Option, Schema } from "effect";
 import { notFound } from "next/navigation";
 import { cache } from "react";
-import type { CurrentAdministrator } from "@/features/administrators/backend/current-administrator";
-import {
-  AdministrationRecordNotFound,
-  runAdministrationPage,
-} from "@/features/administrators/server/administration-request.server";
-import type { CampaignOperations } from "../backend/campaign-operations.service";
-import type { OperationRequestLedger } from "../backend/operation-request-ledger.service";
+import { AdministrationRecordNotFound } from "@/features/administrators/server/administration-request.server";
 import {
   type CampaignAudienceId,
   type CampaignId,
@@ -27,9 +20,11 @@ import {
   type OnceCampaignStatus,
 } from "../campaign-states";
 import {
-  campaignOperationCapabilities,
-  invokeCampaignOperation,
-} from "./campaign-operation-query.server";
+  type CampaignPageError,
+  type CampaignPageInvoker,
+  isInstalledOperationNotFound,
+  runCampaignPage,
+} from "./installed-campaigns.server";
 
 /** Decodes a campaign route segment, or renders the not-found page. */
 export const requireCampaignRouteId = (value: string): CampaignId =>
@@ -44,20 +39,16 @@ export const requireAudienceRouteId = (value: string): CampaignAudienceId =>
   );
 
 /** A campaign the port can't find answers with the not-found page. */
-const recordNotFound = <A, R>(
-  lookup: Effect.Effect<A, AdministrationOperationError, R>
-) =>
+const recordNotFound = <A, R>(lookup: Effect.Effect<A, CampaignPageError, R>) =>
   lookup.pipe(
-    Effect.catchTag("OperationNotFound", () =>
+    Effect.catchIf(isInstalledOperationNotFound, () =>
       Effect.fail(new AdministrationRecordNotFound())
     )
   );
 
 const findCampaign = cache((campaignId: CampaignId) =>
-  runAdministrationPage(
-    "email-campaigns.admin.load-campaign",
-    invokeCampaignOperation("getCampaign", { campaignId }).pipe(recordNotFound),
-    campaignOperationCapabilities
+  runCampaignPage("email-campaigns.admin.load-campaign", (invoke) =>
+    invoke("getCampaign", { campaignId }).pipe(recordNotFound)
   )
 );
 
@@ -91,12 +82,8 @@ export const loadAdminCampaign = async (
 };
 
 const findCampaignEditorContent = cache((campaignId: CampaignId) =>
-  runAdministrationPage(
-    "email-campaigns.admin.load-editor-content",
-    invokeCampaignOperation("getCampaignEditorContent", { campaignId }).pipe(
-      recordNotFound
-    ),
-    campaignOperationCapabilities
+  runCampaignPage("email-campaigns.admin.load-editor-content", (invoke) =>
+    invoke("getCampaignEditorContent", { campaignId }).pipe(recordNotFound)
   )
 );
 
@@ -121,32 +108,27 @@ export const loadCampaignEditorContent = async (
 const findTitle = <Id>(
   operation: string,
   id: Option.Option<Id>,
-  lookup: (
+  lookup: <R>(
+    invoke: CampaignPageInvoker<R>,
     id: Id
-  ) => Effect.Effect<
-    { readonly title: string },
-    AdministrationOperationError,
-    CampaignOperations | CurrentAdministrator | OperationRequestLedger
-  >
+  ) => Effect.Effect<{ readonly title: string }, CampaignPageError, R>
 ) =>
-  runAdministrationPage(
-    operation,
+  runCampaignPage(operation, (invoke) =>
     Option.match(id, {
       onNone: () => Effect.undefined,
       onSome: (decoded) =>
-        lookup(decoded).pipe(
+        lookup(invoke, decoded).pipe(
           Effect.map(({ title }): string | undefined => title),
-          Effect.catchTag("OperationNotFound", () => Effect.undefined)
+          Effect.catchIf(isInstalledOperationNotFound, () => Effect.undefined)
         ),
-    }),
-    campaignOperationCapabilities
+    })
   );
 
 export const loadCampaignBreadcrumbLabel = cache((campaignId: string) =>
   findTitle(
     "email-campaigns.admin.load-campaign-title",
     Schema.decodeOption(campaignIdSchema)(campaignId),
-    (decoded) => invokeCampaignOperation("getCampaign", { campaignId: decoded })
+    (invoke, decoded) => invoke("getCampaign", { campaignId: decoded })
   )
 );
 
@@ -154,7 +136,6 @@ export const loadAudienceBreadcrumbLabel = cache((audienceId: string) =>
   findTitle(
     "email-campaigns.admin.load-audience-title",
     Schema.decodeOption(campaignAudienceIdSchema)(audienceId),
-    (decoded) =>
-      invokeCampaignOperation("getCampaignAudience", { audienceId: decoded })
+    (invoke, decoded) => invoke("getCampaignAudience", { audienceId: decoded })
   )
 );

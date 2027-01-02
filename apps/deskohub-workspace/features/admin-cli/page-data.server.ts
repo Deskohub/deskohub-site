@@ -49,7 +49,20 @@ export const loadCliAuthenticationApproval = async (
         (client) => client.describeCliApproval({ code: decoded.value })
       );
     }),
-    Layer.empty
+    Layer.empty,
+    {
+      locale,
+      query: Effect.fnUntraced(function* (client) {
+        const decoded = Schema.decodeUnknownOption(CliAuthenticationCode)(code);
+        if (Option.isNone(decoded)) {
+          // A malformed code never reaches describeApproval, yet the paired API
+          // still checks the current session and administrator grant.
+          return yield* client.listCliSessions().pipe(Effect.as(null));
+        }
+        // The code travels to the backend only in the request body.
+        return yield* client.describeCliApproval({ code: decoded.value });
+      }),
+    }
   );
 };
 
@@ -69,6 +82,10 @@ export const loadCliSessions = async (): Promise<CliSessionsPageData> => {
       }).pipe(Effect.provide(CliAuthentication.Live)),
       (client) => client.listCliSessions()
     ),
-    Layer.empty
+    Layer.empty,
+    {
+      locale,
+      query: (client) => client.listCliSessions(),
+    }
   );
 };

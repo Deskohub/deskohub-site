@@ -11,16 +11,10 @@ import {
   answerUnavailable,
   logUnavailableCause,
 } from "../../shared/answer-unavailable";
-import { ConfiguredCloudTasksPublisher } from "../../shared/backend/queue/configured-cloud-tasks-publisher";
-import {
-  ContainerCalendarResources,
-  ContainerGoogleCalendar,
-} from "../../shared/container-calendar";
+import { ContainerAvailabilityInventory } from "../../shared/container-availability-inventory";
 import { ContainerDotypos } from "../../shared/container-dotypos";
 import { RequireAdministratorDefault } from "../account/auth/rpc-session";
 import { CurrentAdministrator } from "../administrators/backend/current-administrator";
-import { AdvisoryAvailabilityInventory } from "../reservation/backend/availability-inventory";
-import { GoogleCalendarWorkspaceLimitationsService } from "../reservation/backend/google-calendar-workspace-limitations.service";
 import { calendarExpressionPhrasingLayer } from "./backend/calendar-expression-phrasing";
 import {
   listAudienceDiscountGroups,
@@ -36,30 +30,21 @@ import { CampaignOperations } from "./backend/campaign-operations.service";
 import { OperationRequestLedger } from "./backend/operation-request-ledger.service";
 
 /**
- * The port as the Admin UI runs it, and Dotypos for the audience lookups, with advisory availability read from
- * the providers and sends queued on Cloud Tasks. The UI applies each
+ * The port as the Admin UI runs it. Each operation connects only to the
+ * providers it reads, and sends go to the host's queue. The UI applies each
  * request directly, as it does locally: Workspace RPC doesn't retry a call
  * on its own.
  */
-const operationsLive = Layer.mergeAll(
+const hostedOperations = Layer.merge(
   CampaignOperations.Live.pipe(
-    Layer.provide(calendarExpressionPhrasingLayer),
-    Layer.provide(AdvisoryAvailabilityInventory.Provider),
     Layer.provide(
       Layer.mergeAll(
-        ContainerDotypos,
-        GoogleCalendarWorkspaceLimitationsService.Default.pipe(
-          Layer.provide(
-            Layer.merge(ContainerCalendarResources, ContainerGoogleCalendar)
-          )
-        ),
-        ConfiguredCloudTasksPublisher
+        calendarExpressionPhrasingLayer,
+        ContainerAvailabilityInventory
       )
     )
   ),
-  OperationRequestLedger.unscoped,
-  ContainerDotypos,
-  PublishedCampaignEmails.Default
+  OperationRequestLedger.unscoped
 );
 
 const orUnavailable = answerUnavailable(() => new AdminCampaignsUnavailable());
@@ -105,21 +90,24 @@ const failureOf = (error: Parameters<typeof campaignOperationErrorToJson>[0]) =>
     Effect.map((encoded) => ({ _tag: "Failure" as const, error: encoded }))
   );
 
-type PortServices =
-  | CampaignOperations
-  | OperationRequestLedger
-  | DotyposService
-  | PublishedCampaignEmails;
-
-/** The handlers with each call scoped to the port it provides. */
-export const adminCampaignsRpcHandlersWith = <
-  Provided = never,
-  ProvisionError = never,
->(
-  withPort: <A, E>(
-    effect: Effect.Effect<A, E, PortServices>
-  ) => Effect.Effect<A, E | ProvisionError, Provided>
-) =>
+/**
+ * The handlers, each over the one source it reads, built for each call. A
+ * container without a source refuses the calls that read it as unavailable
+ * instead of stopping the Workspace API at startup.
+ */
+export const adminCampaignsRpcHandlersOver = <E1, R1, E2, R2, E3, R3>({
+  operations,
+  publishedEmails,
+  dotypos,
+}: {
+  readonly operations: Layer.Layer<
+    CampaignOperations | OperationRequestLedger,
+    E1,
+    R1
+  >;
+  readonly publishedEmails: Layer.Layer<PublishedCampaignEmails, E2, R2>;
+  readonly dotypos: Layer.Layer<DotyposService, E3, R3>;
+}) =>
   AdminCampaignsRpcs.toLayer(
     AdminCampaignsRpcs.of({
       "AdminCampaigns.runOperation": (call) =>
@@ -127,18 +115,20 @@ export const adminCampaignsRpcHandlersWith = <
           Effect.flatMap(({ actor }) =>
             runOperation(call).pipe(
               Effect.provideService(CurrentAdministrator, actor),
-              withPort
+              Effect.provide(operations)
             )
           ),
           orUnavailable
         ),
       "AdminCampaigns.listPublishedEmails": () =>
-        withPort(PublishedCampaignEmails.use((emails) => emails.list)).pipe(
+        PublishedCampaignEmails.use((emails) => emails.list).pipe(
+          Effect.provide(publishedEmails),
           orUnavailable,
           Effect.withSpan("AdminCampaigns.listPublishedEmails")
         ),
       "AdminCampaigns.listDiscountGroups": () =>
-        withPort(listAudienceDiscountGroups).pipe(
+        listAudienceDiscountGroups.pipe(
+          Effect.provide(dotypos),
           orUnavailable,
           Effect.withSpan("AdminCampaigns.listDiscountGroups")
         ),
@@ -147,14 +137,13 @@ export const adminCampaignsRpcHandlersWith = <
 
 /**
  * The campaign administration handlers and the administrator gate they run
- * behind. The port and its providers are built for each call, so a
- * container without Dotypos or the database refuses the call as
- * unavailable instead of stopping the Workspace API at startup.
+ * behind.
  */
 export const AdminCampaignsRpcHandlers = Layer.merge(
-  adminCampaignsRpcHandlersWith<
-    Layer.Services<typeof operationsLive>,
-    Layer.Error<typeof operationsLive>
-  >((effect) => Effect.provide(effect, operationsLive)),
+  adminCampaignsRpcHandlersOver({
+    operations: hostedOperations,
+    publishedEmails: PublishedCampaignEmails.Default,
+    dotypos: ContainerDotypos,
+  }),
   RequireAdministratorDefault
 );

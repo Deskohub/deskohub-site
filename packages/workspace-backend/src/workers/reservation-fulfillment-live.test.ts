@@ -9,6 +9,7 @@ import { workspaceDatabaseLayer } from "../db/database-provider";
 import { makeRecordingWorkspaceDatabase } from "../db/recording-database.test-utils";
 import { FulfillmentLedger } from "../features/checkout/backend/fulfillment/fulfillment-ledger.repository";
 import { ReservationFulfillment } from "../features/checkout/backend/fulfillment/reservation-fulfillment.service";
+import { StandaloneHostFeatureFlagSources } from "../features/feature-flags/backend/standalone-feature-flag-sources";
 import type { SeatingMapReleaseGate } from "../features/reservation/backend/seating-map-release-gate";
 import type { ServerAnalytics } from "../shared/backend/analytics/server-analytics.service";
 import { WorkerPaidFulfillmentTriggerLive } from "./paid-fulfillment-triggers";
@@ -94,7 +95,7 @@ test("the Cloud Run trigger and its fulfillment service read the same worker dat
           ConfigProvider.layer(
             ConfigProvider.fromEnvRecord(productionPlaceholderConfig)
           )
-        )
+        ).pipe(Layer.merge(StandaloneHostFeatureFlagSources))
       )
     )
   );
@@ -102,7 +103,13 @@ test("the Cloud Run trigger and its fulfillment service read the same worker dat
 
 test("WorkerReservationFulfillmentLive builds from production provider config and fails without required settings", async () => {
   const built = await Effect.runPromiseExit(
-    Effect.scoped(Layer.build(WorkerReservationFulfillmentLive)).pipe(
+    Effect.scoped(
+      Layer.build(
+        WorkerReservationFulfillmentLive.pipe(
+          Layer.provide(StandaloneHostFeatureFlagSources)
+        )
+      )
+    ).pipe(
       Effect.provide(
         ConfigProvider.layer(
           ConfigProvider.fromEnvRecord(productionPlaceholderConfig)
@@ -115,7 +122,13 @@ test("WorkerReservationFulfillmentLive builds from production provider config an
   const { CHECKOUT_PAY_STATE_KEYS: _omittedKeys, ...withoutSealedKeys } =
     productionPlaceholderConfig;
   const missingSealedKeys = await Effect.runPromiseExit(
-    Effect.scoped(Layer.build(WorkerReservationFulfillmentLive)).pipe(
+    Effect.scoped(
+      Layer.build(
+        WorkerReservationFulfillmentLive.pipe(
+          Layer.provide(StandaloneHostFeatureFlagSources)
+        )
+      )
+    ).pipe(
       Effect.provide(
         ConfigProvider.layer(ConfigProvider.fromEnvRecord(withoutSealedKeys))
       )
@@ -128,7 +141,13 @@ test("WorkerReservationFulfillmentLive builds from production provider config an
     ...withoutDeviceId
   } = productionPlaceholderConfig;
   const missingDeviceId = await Effect.runPromiseExit(
-    Effect.scoped(Layer.build(WorkerReservationFulfillmentLive)).pipe(
+    Effect.scoped(
+      Layer.build(
+        WorkerReservationFulfillmentLive.pipe(
+          Layer.provide(StandaloneHostFeatureFlagSources)
+        )
+      )
+    ).pipe(
       Effect.provide(
         ConfigProvider.layer(ConfigProvider.fromEnvRecord(withoutDeviceId))
       )
