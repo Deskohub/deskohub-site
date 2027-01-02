@@ -659,6 +659,39 @@ describe("dhw invoices", () => {
     ]);
   });
 
+  test("narrows the list on the server and refuses one the server didn't narrow", async () => {
+    const filters = [
+      ["--number", "2026-42"],
+      ["--customer", "customer-1"],
+      ["--reservation", "01980000-0000-7000-8000-0000000000d2"],
+      ["--pass", "01980000-0000-7000-8000-00000000000b"],
+      ["--payment", "overdue"],
+      ["--delivery", "needs_attention"],
+    ];
+    const list = ["--json", "invoices", "list", ...filters.flat()];
+    const invoices = { ...page, items: [], filtersApplied: true };
+
+    const { calls } = await runInspection(list, { listInvoices: invoices });
+    expect(calls).toEqual([
+      [
+        "listInvoices",
+        {
+          number: "2026-42",
+          customerId: "customer-1",
+          reservationId: "01980000-0000-7000-8000-0000000000d2",
+          passId: "01980000-0000-7000-8000-00000000000b",
+          payment: "overdue",
+          delivery: "needs_attention",
+        },
+      ],
+    ]);
+    expect(
+      runInspection(list, {
+        listInvoices: { ...invoices, filtersApplied: false },
+      })
+    ).rejects.toBeDefined();
+  });
+
   test("shows an invoice and its lines", async () => {
     const detail = {
       ...invoice(invoiceId, accepted, false),
