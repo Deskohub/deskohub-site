@@ -8,7 +8,7 @@ const navItemVariants = cva(
   {
     variants: {
       layout: {
-        row: "min-h-10 w-full justify-start rounded-2xl px-3 py-2 text-left leading-snug whitespace-normal focus-visible:ring-inset",
+        row: "min-h-10 w-full justify-start rounded-2xl px-3 py-2 text-left leading-snug whitespace-normal focus-visible:ring-inset @max-[18rem]:gap-1.5 @max-[18rem]:px-2",
         tab: "min-h-11 justify-center rounded-none px-3 whitespace-nowrap focus-visible:ring-inset md:rounded-2xl",
         icon: "size-10 justify-center rounded-full p-0 focus-visible:ring-inset",
         step: "flex h-full min-w-0 rounded-2xl border px-4 py-3 text-sm uppercase tracking-[0.14em] lg:gap-2 lg:px-3 lg:text-xs lg:tracking-[0.08em]",
@@ -20,7 +20,7 @@ const navItemVariants = cva(
         translucent: "",
       },
       caps: {
-        true: "text-sm uppercase tracking-[0.12em]",
+        true: "text-sm uppercase tracking-[0.12em] @max-[18rem]:tracking-normal",
         false: "",
       },
       active: {

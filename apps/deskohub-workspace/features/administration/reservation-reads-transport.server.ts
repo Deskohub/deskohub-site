@@ -143,6 +143,7 @@ export const loadAdministrationReservationDetailRemote =
             ...detail,
             dotyposCancellation: detail.dotyposCancellation ?? null,
             restorationOwed: detail.restorationOwed ?? null,
+            paymentFacts: detail.paymentFacts ?? null,
             unsettledPayments: detail.unsettledPayments ?? [],
             orders: detail.orders.map(orderFromWire),
           }

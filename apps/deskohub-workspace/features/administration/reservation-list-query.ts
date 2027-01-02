@@ -73,6 +73,22 @@ export type ReservationListQuery = ReturnType<
  */
 export const reservationListQuery = {
   ...reservationListParams,
+  /**
+   * The list narrowed to one customer, with the same filters and order. A
+   * range the list only fell back to gives way to the customer's whole history.
+   */
+  customerHref: (
+    { from, to, ...kept }: ReservationListQuery,
+    customerId: NonNullable<ReservationListQuery["customerId"]>
+  ) => {
+    const fallback = getAdministrationReservationListDateRange(kept);
+    const isChosen = from !== fallback?.from || to !== fallback?.to;
+    return reservationListParams.href({
+      ...kept,
+      ...(isChosen && { from, to }),
+      customerId,
+    });
+  },
   formSchema: reservationFilterFormSchema,
   formValues: (
     query: ReservationListQuery

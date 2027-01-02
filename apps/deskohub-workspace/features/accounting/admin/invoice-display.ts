@@ -1,3 +1,4 @@
+import type { InvoiceDeliveryProgress } from "@deskohub/workspace-domain/features/accounting/invoice-delivery-progress";
 import type { InvoiceArchiveError } from "@/features/accounting/invoice-archive";
 import type {
   InvoiceCancellationError,
@@ -17,6 +18,29 @@ import type {
   InvoiceAdministrationCustomerErrorReason,
   InvoiceAdministrationListItem,
 } from "./invoice-administration.service";
+
+/** How far the invoice's emails got, as the list shows and filters it. */
+export const getInvoiceDeliveryProgressLabel = (
+  progress: InvoiceDeliveryProgress,
+  locale: Locale
+) =>
+  ({
+    needs_attention: m.accountingInvoiceDeliveryNeedsResend,
+    sending: m.accountingInvoiceDeliverySending,
+    sent: m.accountingInvoiceDeliverySent,
+  })[progress]({}, { locale });
+
+/** Names how the invoice is paid, as its badge shows and the list filters it. */
+export const getInvoicePaymentStatusLabel = (
+  status: InvoiceAdministrationListItem["paymentStatus"],
+  locale: Locale
+) =>
+  ({
+    paid: m.accountingInvoicePaymentPaid,
+    issued: m.accountingInvoicePaymentIssued,
+    due: m.accountingInvoicePaymentDue,
+    overdue: m.accountingInvoicePaymentOverdue,
+  })[status]({}, { locale });
 
 /** Names where the invoice came from; a pass purchase by its product. */
 export const getInvoiceSourceLabel = (

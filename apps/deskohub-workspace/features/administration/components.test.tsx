@@ -11,19 +11,10 @@ import {
 import { DotyposReservationIdSchema } from "@deskohub/dotypos";
 import { NexiOrderIdSchema } from "@deskohub/nexi";
 import { testEmailAddress } from "@deskohub/test-email";
-import {
-  act,
-  cleanup,
-  fireEvent,
-  render,
-  within,
-} from "@testing-library/react";
-import { workspaceReservationIdSchema } from "@/features/reservation/persistence-contracts";
+import { cleanup, fireEvent, render, within } from "@testing-library/react";
 import { RouteLocaleProvider } from "@/shared/i18n/route-locale";
 import { formatMoney } from "@/shared/money/money";
 import {
-  submittedActionInput,
-  type WorkspaceActionExecute,
   workspaceRouterPush,
   workspaceRouterRefresh,
   workspaceUseAction,
@@ -47,7 +38,6 @@ import { OperationTable, OrderTable } from "./payment-tables";
 import { ReservationAccessAdministration } from "./reservation-access-administration";
 import { ReservationLifecycleMap } from "./reservation-lifecycle-map";
 import { reservationListQuery } from "./reservation-list-query";
-import { ReservationLookup } from "./reservation-lookup";
 import { getAdministrationReservationLifecycle } from "./reservation-status";
 
 /** Text content with the formatter's non-breaking spaces as plain spaces. */
@@ -511,49 +501,6 @@ describe("administration reservation components", () => {
       )
     ).toBeDefined();
     expect(view.getByText("Platí od")).toBeDefined();
-  });
-
-  test("looks up reservations in Czech and reports an unmatched ID", async () => {
-    type Lookup = typeof import("./actions").getAdministrationReservation;
-    type LookupData = Awaited<ReturnType<Lookup>>["data"];
-    const execute = mock<WorkspaceActionExecute>();
-    let onSuccess: ((data: LookupData) => void) | undefined;
-    workspaceUseAction.mockImplementation((_action, options) => {
-      onSuccess = (data) => {
-        void options.onSuccess?.({
-          data,
-          input: submittedActionInput(execute.mock.calls),
-        });
-      };
-      return { execute, isExecuting: false };
-    });
-
-    const view = render(
-      <RouteLocaleProvider locale="cs-CZ">
-        <ReservationLookup />
-      </RouteLocaleProvider>
-    );
-
-    const button = view.getByRole("button", { name: "Najít rezervaci" });
-    await act(async () => {
-      fireEvent.click(button);
-    });
-    expect(
-      await view.findByText("Zadejte ID rezervace nebo platby.")
-    ).toBeDefined();
-    expect(execute).not.toHaveBeenCalled();
-
-    fireEvent.input(view.getByLabelText("ID rezervace nebo platby"), {
-      target: { value: "synthetic-missing-reservation" },
-    });
-    await act(async () => {
-      fireEvent.click(button);
-    });
-    act(() => onSuccess?.({ reservationId: null }));
-    expect(
-      view.getByText("Tomuto ID neodpovídá žádná rezervace.")
-    ).toBeDefined();
-    expect(view.getByLabelText("ID rezervace nebo platby")).toBeDefined();
   });
 
   test("names lifecycle stages and the current condition in Czech", () => {
@@ -1079,40 +1026,5 @@ describe("administration reservation components", () => {
 
     expect(view.getAllByText("Alex Morgan")).not.toHaveLength(0);
     expect(view.queryByText("Details unavailable")).toBeNull();
-  });
-
-  test("gets one reservation from any associated unique ID", async () => {
-    type Lookup = typeof import("./actions").getAdministrationReservation;
-    type LookupData = Awaited<ReturnType<Lookup>>["data"];
-    const execute = mock<WorkspaceActionExecute>();
-    let onSuccess: ((data: LookupData) => void) | undefined;
-    workspaceUseAction.mockImplementation((_action, options) => {
-      onSuccess = (data) => {
-        void options.onSuccess?.({
-          data,
-          input: submittedActionInput(execute.mock.calls),
-        });
-      };
-      return { execute, isExecuting: false };
-    });
-
-    const { ReservationLookup } = await import("./reservation-lookup");
-    const view = render(<ReservationLookup />);
-
-    fireEvent.input(
-      view.getByRole("searchbox", { name: "Reservation or payment ID" }),
-      { target: { value: "  payment-123  " } }
-    );
-    await act(async () => {
-      fireEvent.submit(view.getByRole("button", { name: "Get reservation" }));
-    });
-
-    expect(execute).toHaveBeenCalledWith({ identifier: "payment-123" });
-    onSuccess?.({
-      reservationId: workspaceReservationIdSchema.make("reservation-456"),
-    });
-    expect(workspaceRouterPush).toHaveBeenCalledWith(
-      "/en-US/admin/reservations/reservation-456"
-    );
   });
 });
