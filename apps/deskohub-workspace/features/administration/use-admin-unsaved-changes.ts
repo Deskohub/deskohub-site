@@ -9,17 +9,25 @@ import {
   useState,
 } from "react";
 import { m } from "@/features/administration/i18n";
-import { useUnsavedChanges } from "@/shared/components/unsaved-changes-guard";
+import {
+  type UnsavedChangesRegistration,
+  useConfirmDiscardChanges,
+  useUnsavedChanges,
+} from "@/shared/components/unsaved-changes-guard";
 import { useRouteLocale } from "@/shared/i18n/route-locale";
 
-type ScopedGuardRegistration = {
-  readonly enabled: () => boolean;
-  readonly isDirty: () => boolean;
-  readonly message: () => string;
+type ConfirmDiscardOptions = {
+  /**
+   * Covers the single same-document history traverse triggered immediately
+   * after this confirmation (e.g. an intercepted dialog calling `router.back()`),
+   * without waiving unrelated dirty editors outside this scope.
+   */
+  readonly allowNextTraverse?: boolean;
 };
 
 type UnsavedChangesScope = {
-  readonly register: (registration: ScopedGuardRegistration) => () => void;
+  readonly confirmDiscard: (options?: ConfirmDiscardOptions) => boolean;
+  readonly register: (registration: UnsavedChangesRegistration) => () => void;
 };
 
 const UnsavedChangesScopeContext = createContext<UnsavedChangesScope | null>(
@@ -39,8 +47,18 @@ export const AdminUnsavedChangesScopeProvider =
  * first when dirty and closes immediately when clean or after saving.
  */
 export function useAdminUnsavedChangesScope() {
-  const registrationsRef = useRef(new Set<ScopedGuardRegistration>());
+  const confirmGlobal = useConfirmDiscardChanges();
+  const confirmGlobalRef = useRef(confirmGlobal);
+  useLayoutEffect(() => {
+    confirmGlobalRef.current = confirmGlobal;
+  });
+  const registrationsRef = useRef(new Set<UnsavedChangesRegistration>());
   const [scope] = useState<UnsavedChangesScope>(() => ({
+    confirmDiscard: (options) =>
+      confirmGlobalRef.current({
+        allowNextTraverse: options?.allowNextTraverse,
+        registrations: registrationsRef.current,
+      }),
     register: (registration) => {
       registrationsRef.current.add(registration);
       return () => {
@@ -48,15 +66,7 @@ export function useAdminUnsavedChangesScope() {
       };
     },
   }));
-  const confirmDiscard = () => {
-    for (const registration of registrationsRef.current) {
-      if (registration.enabled() && registration.isDirty()) {
-        return window.confirm(registration.message());
-      }
-    }
-    return true;
-  };
-  return { scope, confirmDiscard };
+  return { scope, confirmDiscard: scope.confirmDiscard };
 }
 
 /**
@@ -78,26 +88,15 @@ export function useAdminUnsavedChanges({
 }) {
   const locale = useRouteLocale();
   const scope = useContext(UnsavedChangesScopeContext);
+  const confirmGlobal = useConfirmDiscardChanges();
   const resolvedMessage =
     message ?? m.shellUnsavedChangesLeaveConfirm({}, { locale });
   const checkDirty = isDirty ?? (() => dirty);
-  const optionsRef = useRef({
+
+  const registration = useUnsavedChanges({
     enabled,
     isDirty: checkDirty,
     message: resolvedMessage,
-  });
-  const [registration] = useState<ScopedGuardRegistration>(() => ({
-    enabled: () => optionsRef.current.enabled,
-    isDirty: () => optionsRef.current.isDirty(),
-    message: () => optionsRef.current.message,
-  }));
-
-  useLayoutEffect(() => {
-    optionsRef.current = {
-      enabled,
-      isDirty: checkDirty,
-      message: resolvedMessage,
-    };
   });
 
   useEffect(() => {
@@ -105,9 +104,13 @@ export function useAdminUnsavedChanges({
     return scope.register(registration);
   }, [registration, scope]);
 
-  useUnsavedChanges({
-    enabled,
-    isDirty: checkDirty,
-    message: resolvedMessage,
-  });
+  const confirmDiscard = (options?: ConfirmDiscardOptions) =>
+    scope
+      ? scope.confirmDiscard(options)
+      : confirmGlobal({
+          allowNextTraverse: options?.allowNextTraverse,
+          registrations: new Set([registration]),
+        });
+
+  return { confirmDiscard };
 }

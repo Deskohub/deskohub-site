@@ -222,6 +222,7 @@ type CampaignApi = Pick<
 const makeCampaignLayer = (overrides: Partial<CampaignApi> = {}) => {
   const calls: Array<readonly [string, ...ReadonlyArray<unknown>]> = [];
   const output: string[] = [];
+  const errorOutput: string[] = [];
   const record =
     <Args extends ReadonlyArray<unknown>, A>(
       name: string,
@@ -338,6 +339,9 @@ const makeCampaignLayer = (overrides: Partial<CampaignApi> = {}) => {
   });
   const console = Layer.succeed(Console.Console, {
     ...globalThis.console,
+    error: (...args: ReadonlyArray<unknown>) => {
+      errorOutput.push(args.join(" "));
+    },
     log: (...args: ReadonlyArray<unknown>) => {
       output.push(args.join(" "));
     },
@@ -345,6 +349,7 @@ const makeCampaignLayer = (overrides: Partial<CampaignApi> = {}) => {
 
   return {
     calls,
+    errorOutput,
     output,
     layer: Layer.mergeAll(
       api,
@@ -1049,6 +1054,64 @@ describe("dhw campaigns sending", () => {
         "Follow progress with: dhw campaigns status campaign-1",
       ].join("\n"),
     ]);
+  });
+
+  test("warns on stderr and keeps one JSON result on stdout for --json --yes without --preview-token", async () => {
+    const withoutToken = makeCampaignLayer();
+    await run(
+      [
+        "--json",
+        "campaigns",
+        "send",
+        "campaign-1",
+        "--code",
+        "ABC123",
+        "--yes",
+      ],
+      withoutToken.layer
+    ).pipe(Effect.runPromise);
+
+    expect(withoutToken.calls).toEqual([
+      ["sendCampaign", "campaign-1", { confirmationCode: "ABC123" }],
+    ]);
+    expect(withoutToken.output).toHaveLength(1);
+    expect(JSON.parse(withoutToken.output[0]!)).toEqual({
+      sendId: sendStatus.send!.sendId,
+      recipientCount: 3,
+    });
+    expect(withoutToken.errorOutput).toEqual([
+      "Warning: sent with --yes and without --preview-token; recipient changes since preview were not compared.",
+    ]);
+
+    const withToken = makeCampaignLayer();
+    await run(
+      [
+        "--json",
+        "campaigns",
+        "send",
+        "campaign-1",
+        "--code",
+        "ABC123",
+        "--preview-token",
+        "token-abc",
+        "--yes",
+      ],
+      withToken.layer
+    ).pipe(Effect.runPromise);
+
+    expect(withToken.calls).toEqual([
+      [
+        "sendCampaign",
+        "campaign-1",
+        { confirmationCode: "ABC123", confirmedPreviewToken: "token-abc" },
+      ],
+    ]);
+    expect(withToken.output).toHaveLength(1);
+    expect(JSON.parse(withToken.output[0]!)).toEqual({
+      sendId: sendStatus.send!.sendId,
+      recipientCount: 3,
+    });
+    expect(withToken.errorOutput).toEqual([]);
   });
 
   test("requires --yes to delete or retry under --json", async () => {

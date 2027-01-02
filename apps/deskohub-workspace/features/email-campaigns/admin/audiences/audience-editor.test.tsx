@@ -60,6 +60,9 @@ const { captureCampaignOperations } = await import(
 );
 const { audienceHref } = await import("./audience-list");
 const { AudienceEditorPage } = await import("./audience-editor");
+const { UnsavedChangesProvider } = await import(
+  "@/shared/components/unsaved-changes-guard"
+);
 
 const locale = "en-US";
 const operations = captureCampaignOperations();
@@ -106,9 +109,14 @@ const savedAudience = (
 const renderEditor = (audience?: AudienceEditorData) =>
   render(
     <RouteLocaleProvider locale={locale}>
-      <AudienceEditorPage audience={audience} />
+      <UnsavedChangesProvider>
+        <AudienceEditorPage audience={audience} />
+      </UnsavedChangesProvider>
     </RouteLocaleProvider>
   );
+
+const beforeUnloadWarned = () =>
+  !window.dispatchEvent(new Event("beforeunload", { cancelable: true }));
 
 type View = ReturnType<typeof renderEditor>;
 
@@ -281,6 +289,53 @@ describe("a saved audience", () => {
     // The saved values become the form's new baseline.
     expect(titleInput(view).value).toBe("Synthetic regulars, renamed");
     expect(submitButton(view).disabled).toBe(true);
+  });
+
+  test("locks creation inputs while creating and navigating so in-flight edits cannot be lost", async () => {
+    const view = renderEditor();
+    await typeTitle(view, "First");
+    await submit(view);
+    expect(operations.requests("createCampaignAudience")).toHaveLength(1);
+    expect(titleInput(view).disabled).toBe(true);
+    expect(titleInput(view).closest("form")?.hasAttribute("inert")).toBe(true);
+
+    await typeTitle(view, "Second");
+    expect(titleInput(view).value).toBe("First");
+
+    operations.respond("createCampaignAudience", {
+      _tag: "Success",
+      output: savedAudience({ title: "First" }),
+    });
+    expect(titleInput(view).disabled).toBe(true);
+    expect(titleInput(view).closest("form")?.hasAttribute("inert")).toBe(true);
+    expect(beforeUnloadWarned()).toBe(false);
+    expect(workspaceRouterPush).toHaveBeenCalledTimes(1);
+  });
+
+  test("keeps edits typed during an update and leaves the unsaved-changes guard active", async () => {
+    const view = renderEditor(savedAudience());
+    await typeTitle(view, "First");
+    await submit(view);
+    expect(operations.requests("updateCampaignAudience")).toEqual([
+      {
+        operation: "updateCampaignAudience",
+        input: { audienceId, title: "First", filter: everyone },
+      },
+    ]);
+
+    await typeTitle(view, "Second");
+    expect(titleInput(view).value).toBe("Second");
+    expect(beforeUnloadWarned()).toBe(true);
+
+    operations.respond("updateCampaignAudience", {
+      _tag: "Success",
+      output: savedAudience({ title: "First" }),
+    });
+
+    expect(titleInput(view).value).toBe("Second");
+    expect(beforeUnloadWarned()).toBe(true);
+    expect(submitButton(view).disabled).toBe(false);
+    expect(workspaceRouterPush).not.toHaveBeenCalled();
   });
 
   test("an archived audience says so and offers restoring it", () => {

@@ -1,6 +1,7 @@
 "use client";
 
 import { useRouter } from "next/navigation";
+import { useState } from "react";
 import { m } from "@/features/administration/i18n";
 import {
   AdminUnsavedChangesScopeProvider,
@@ -35,23 +36,27 @@ export function CustomerVoucherCreationForm({
   const router = useRouter();
   const locale = useRouteLocale();
   const allowNextUnload = useAllowNextUnload();
+  const [navigatingAway, setNavigatingAway] = useState(false);
 
   return (
-    <CreateVoucherForm
-      customer={customer}
-      onCreated={() => {
-        allowNextUnload();
-        if (completion === "back") router.back();
-        else
-          router.replace(
-            getLocalizedPagePath(
-              locale,
-              "/[locale]/admin/customers/[customerId]",
-              { customerId: customer.id }
-            )
-          );
-      }}
-    />
+    <div inert={navigatingAway}>
+      <CreateVoucherForm
+        customer={customer}
+        onCreated={() => {
+          setNavigatingAway(true);
+          allowNextUnload();
+          if (completion === "back") router.back();
+          else
+            router.replace(
+              getLocalizedPagePath(
+                locale,
+                "/[locale]/admin/customers/[customerId]",
+                { customerId: customer.id }
+              )
+            );
+        }}
+      />
+    </div>
   );
 }
 
@@ -69,7 +74,7 @@ export function CustomerVoucherCreationDialog({
       <Dialog
         onOpenChange={(open) => {
           if (!open) {
-            if (!confirmDiscard()) return;
+            if (!confirmDiscard({ allowNextTraverse: true })) return;
             router.back();
           }
         }}

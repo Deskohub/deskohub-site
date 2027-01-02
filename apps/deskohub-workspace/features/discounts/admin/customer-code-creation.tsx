@@ -30,10 +30,7 @@ import {
   FormLabel,
   FormMessage,
 } from "@/shared/components/ui/form";
-import {
-  useAllowNextUnload,
-  useConfirmDiscardChanges,
-} from "@/shared/components/unsaved-changes-guard";
+import { useAllowNextUnload } from "@/shared/components/unsaved-changes-guard";
 import { useRouteLocale } from "@/shared/i18n/route-locale";
 import { defaultWorkspaceCurrencyCode } from "@/shared/money/currencies";
 import { useWorkspaceAction } from "@/shared/utils/use-workspace-action";
@@ -85,9 +82,9 @@ export function DiscountCodeCreationForm({
   const router = useRouter();
   const locale = useRouteLocale();
   const allowNextUnload = useAllowNextUnload();
-  const confirmDiscardChanges = useConfirmDiscardChanges();
   const [error, setError] = useState<string | null>(null);
   const [success, setSuccess] = useState<string | null>(null);
+  const [navigatingAway, setNavigatingAway] = useState(false);
   const customerPath = customerId
     ? administrationHref("/[locale]/admin/customers/[customerId]", {
         customerId,
@@ -107,10 +104,11 @@ export function DiscountCodeCreationForm({
     ),
   });
   const { isDirty } = useFormState({ control: form.control });
-  useAdminUnsavedChanges({
+  const { confirmDiscard } = useAdminUnsavedChanges({
     dirty: isDirty,
-    enabled: success === null,
-    isDirty: () => success === null && form.formState.isDirty,
+    enabled: success === null && !navigatingAway,
+    isDirty: () =>
+      success === null && !navigatingAway && form.formState.isDirty,
   });
   const checkFormMessage = () =>
     m.discountsCodeCreateFailedCheckForm({}, { locale });
@@ -123,6 +121,7 @@ export function DiscountCodeCreationForm({
         router.refresh();
         return;
       }
+      setNavigatingAway(true);
       allowNextUnload();
       close();
     },
@@ -156,6 +155,7 @@ export function DiscountCodeCreationForm({
     <Form {...form}>
       <form
         aria-label={m.discountsCodeCreateSubmit({}, { locale })}
+        inert={isExecuting || navigatingAway}
         noValidate
         onSubmit={form.handleSubmit(submit)}
       >
@@ -195,7 +195,8 @@ export function DiscountCodeCreationForm({
         <DiscountCodeCreationActions
           isExecuting={isExecuting}
           onCancel={() => {
-            if (!confirmDiscardChanges()) return;
+            if (!confirmDiscard({ allowNextTraverse: completion === "back" }))
+              return;
             close();
           }}
           showCancel={Boolean(customerId)}

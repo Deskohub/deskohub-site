@@ -649,18 +649,25 @@ const campaignsSendCommand = Command.make(
             confirmedPreviewToken,
           }),
         });
+        if (json) {
+          if (yes && confirmedPreviewToken === undefined) {
+            yield* Console.error(
+              "Warning: sent with --yes and without --preview-token; recipient changes since preview were not compared."
+            );
+          }
+          yield* Console.log(JSON.stringify(result));
+          return;
+        }
         yield* Console.log(
-          json
-            ? JSON.stringify(result)
-            : [
-                ...(yes && confirmedPreviewToken === undefined
-                  ? [
-                      "Note: sent with --yes and without --preview-token; recipient changes since preview were not compared.",
-                    ]
-                  : []),
-                `Sending campaign ${campaignId} to ${result.recipientCount} recipients (send ${result.sendId}).`,
-                `Follow progress with: dhw campaigns status ${campaignId}`,
-              ].join("\n")
+          [
+            ...(yes && confirmedPreviewToken === undefined
+              ? [
+                  "Note: sent with --yes and without --preview-token; recipient changes since preview were not compared.",
+                ]
+              : []),
+            `Sending campaign ${campaignId} to ${result.recipientCount} recipients (send ${result.sendId}).`,
+            `Follow progress with: dhw campaigns status ${campaignId}`,
+          ].join("\n")
         );
       })
     )

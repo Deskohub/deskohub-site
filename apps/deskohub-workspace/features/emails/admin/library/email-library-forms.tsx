@@ -58,10 +58,13 @@ export function CreateReusableEmailForm() {
         error.serverError ?? m.emailsActionFailedUnexpectedly({}, { locale })
       ),
   });
+  const creationLocked = create.isExecuting || created;
   return (
     <form
       className="flex max-w-lg flex-wrap items-end gap-3"
+      inert={creationLocked}
       onSubmit={form.handleSubmit(({ title }) => {
+        if (creationLocked) return;
         setError(undefined);
         const trimmed = title.trim();
         if (trimmed) create.execute({ title: trimmed });
@@ -73,11 +76,11 @@ export function CreateReusableEmailForm() {
         <Input
           id={titleId}
           required
-          disabled={create.isExecuting}
+          disabled={creationLocked}
           {...form.register("title")}
         />
       </div>
-      <Button type="submit" disabled={create.isExecuting}>
+      <Button type="submit" disabled={creationLocked}>
         {m.emailsLibraryCreate({}, { locale })}
       </Button>
       <p

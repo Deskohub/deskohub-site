@@ -37,7 +37,7 @@ export function CustomerDiscountCodeCreationDialog({
       <Dialog
         onOpenChange={(open) => {
           if (!open) {
-            if (!confirmDiscard()) return;
+            if (!confirmDiscard({ allowNextTraverse: true })) return;
             router.back();
           }
         }}

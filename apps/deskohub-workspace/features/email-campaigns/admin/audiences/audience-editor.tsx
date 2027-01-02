@@ -154,15 +154,19 @@ function AudienceForm({
   useAdminUnsavedChanges({
     dirty: isDirty,
     enabled: !created && !deleted,
+    isDirty: () => !created && !deleted && form.formState.isDirty,
   });
 
   const showSaveFailure = (message: string) =>
     setFeedback({ kind: "error", message });
   const create = useCampaignOperation("createCampaignAudience", {
     failureCopy: audienceSaveFailureCopy,
-    onSuccess: (createdAudience) => {
+    onSuccess: (createdAudience, { audience: submitted }) => {
       setCreated(true);
-      form.reset(form.getValues());
+      form.reset({
+        title: submitted.title,
+        filter: submitted.filter,
+      });
       router.push(
         localizeAdministrationHref(audienceHref(createdAudience.id), locale)
       );
@@ -172,7 +176,9 @@ function AudienceForm({
   const update = useCampaignOperation("updateCampaignAudience", {
     failureCopy: audienceSaveFailureCopy,
     onSuccess: (_updated, { title, filter }) => {
-      form.reset({ title, filter });
+      // Rebase defaults onto the submitted snapshot while retaining live edits
+      // typed while the save was in flight so newer changes stay unsaved.
+      form.reset({ title, filter }, { keepValues: true });
       setFeedback({
         kind: "success",
         message: m.emailCampaignsAudienceEditorSaved({}, { locale }),
@@ -181,6 +187,7 @@ function AudienceForm({
     },
     onFailure: showSaveFailure,
   });
+  const creationLocked = !audience && (create.isExecuting || created);
   const isExecuting = create.isExecuting || update.isExecuting;
 
   const submitLabel = audience
@@ -194,7 +201,11 @@ function AudienceForm({
       <form
         noValidate
         className="space-y-6"
+        // Creating navigates to the new audience's page, which would drop
+        // edits made meanwhile, so the form waits through navigation.
+        inert={creationLocked}
         onSubmit={form.handleSubmit((values) => {
+          if (creationLocked) return;
           setFeedback(null);
           if (audience) update.execute({ audienceId: audience.id, ...values });
           else {
@@ -217,6 +228,10 @@ function AudienceForm({
                 <FormControl>
                   <Input
                     {...field}
+                    disabled={creationLocked}
+                    onChange={(event) => {
+                      if (!creationLocked) field.onChange(event);
+                    }}
                     placeholder={m.emailCampaignsAudienceEditorTitlePlaceholder(
                       {},
                       { locale }
@@ -245,7 +260,9 @@ function AudienceForm({
             render={({ field }) => (
               <AudienceFilterBuilder
                 value={asRootGroup(field.value)}
-                onChange={field.onChange}
+                onChange={(next) => {
+                  if (!creationLocked) field.onChange(next);
+                }}
                 path="filter"
                 errorAt={errorAt}
                 lookups={lookups}

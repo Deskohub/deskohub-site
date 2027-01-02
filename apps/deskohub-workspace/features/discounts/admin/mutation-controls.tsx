@@ -151,6 +151,7 @@ export function MutationForm<Input extends FieldValues, Values = Input>({
     <Form {...form}>
       <form
         className={cn(compact && "grid gap-3")}
+        inert={resetOnSuccessTo === "initial" && isExecuting}
         noValidate
         onSubmit={(event) => {
           // Before validation, so a refused submit clears the message too.

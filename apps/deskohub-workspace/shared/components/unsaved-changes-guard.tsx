@@ -16,29 +16,48 @@ type UnsavedChangesOptions = {
   readonly message: string;
 };
 
-type GuardRegistration = {
+export type UnsavedChangesRegistration = {
   readonly enabled: () => boolean;
   readonly isDirty: () => boolean;
   readonly message: () => string;
 };
 
+type ConfirmUnsavedChangesOptions = {
+  readonly allowNextTraverse?: boolean;
+  readonly registrations?: ReadonlySet<UnsavedChangesRegistration>;
+};
+
 type UnsavedChangesContextValue = {
   readonly allowNextUnload: () => void;
-  readonly confirm: () => boolean;
-  readonly register: (registration: GuardRegistration) => () => void;
+  readonly confirm: (options?: ConfirmUnsavedChangesOptions) => boolean;
+  readonly register: (registration: UnsavedChangesRegistration) => () => void;
   readonly sync: () => void;
 };
 
+function confirmRegistrationSet(
+  registrations: ReadonlySet<UnsavedChangesRegistration>
+): "clean" | "accepted" | "declined" {
+  for (const registration of registrations) {
+    if (registration.enabled() && registration.isDirty()) {
+      return window.confirm(registration.message()) ? "accepted" : "declined";
+    }
+  }
+  return "clean";
+}
+
 const defaultContext: UnsavedChangesContextValue = {
   allowNextUnload: () => {},
-  confirm: () => true,
+  confirm: (options) =>
+    options?.registrations
+      ? confirmRegistrationSet(options.registrations) !== "declined"
+      : true,
   register: () => () => {},
   sync: () => {},
 };
 
 const UnsavedChangesContext = createContext(defaultContext);
 
-function hasDirtyGuard(registrations: ReadonlySet<GuardRegistration>) {
+function hasDirtyGuard(registrations: ReadonlySet<UnsavedChangesRegistration>) {
   return [...registrations].some(
     ({ enabled, isDirty }) => enabled() && isDirty()
   );
@@ -49,22 +68,46 @@ export function UnsavedChangesProvider({
 }: {
   readonly children: ReactNode;
 }) {
-  const registrationsRef = useRef(new Set<GuardRegistration>());
+  const registrationsRef = useRef(new Set<UnsavedChangesRegistration>());
   const allowNextUnloadRef = useRef(false);
+  const approvedForNextTraverseRef =
+    useRef<ReadonlySet<UnsavedChangesRegistration> | null>(null);
+  const approvedTraverseTimerRef = useRef<ReturnType<typeof setTimeout> | null>(
+    null
+  );
   const [hasDirty, setHasDirty] = useState(false);
 
   const [context] = useState<UnsavedChangesContextValue>(() => {
+    const clearApprovedTraverse = () => {
+      if (approvedTraverseTimerRef.current !== null) {
+        clearTimeout(approvedTraverseTimerRef.current);
+        approvedTraverseTimerRef.current = null;
+      }
+      approvedForNextTraverseRef.current = null;
+    };
+
     const sync = () => {
       const dirty = hasDirtyGuard(registrationsRef.current);
-      if (!dirty) allowNextUnloadRef.current = false;
+      if (!dirty) {
+        allowNextUnloadRef.current = false;
+        clearApprovedTraverse();
+      }
       setHasDirty(dirty);
     };
 
-    const confirm = () => {
-      for (const registration of registrationsRef.current) {
-        if (registration.enabled() && registration.isDirty()) {
-          return window.confirm(registration.message());
-        }
+    const confirm = (options?: ConfirmUnsavedChangesOptions) => {
+      const targets = options?.registrations ?? registrationsRef.current;
+      const outcome = confirmRegistrationSet(targets);
+      if (outcome === "declined") return false;
+      if (outcome === "accepted" && options?.allowNextTraverse) {
+        clearApprovedTraverse();
+        approvedForNextTraverseRef.current = new Set(targets);
+        // Expire the one-shot traverse approval if the caller's exit never
+        // triggers a cancelable history traverse (e.g. empty history stack).
+        approvedTraverseTimerRef.current = setTimeout(
+          clearApprovedTraverse,
+          250
+        );
       }
       return true;
     };
@@ -87,6 +130,17 @@ export function UnsavedChangesProvider({
       sync,
     };
   });
+
+  useEffect(
+    () => () => {
+      if (approvedTraverseTimerRef.current !== null) {
+        clearTimeout(approvedTraverseTimerRef.current);
+        approvedTraverseTimerRef.current = null;
+      }
+      approvedForNextTraverseRef.current = null;
+    },
+    []
+  );
 
   useEffect(() => {
     if (!hasDirty) return;
@@ -116,7 +170,24 @@ export function UnsavedChangesProvider({
         return;
       }
 
-      if (!context.confirm()) event.preventDefault();
+      const approved = approvedForNextTraverseRef.current;
+      if (approvedTraverseTimerRef.current !== null) {
+        clearTimeout(approvedTraverseTimerRef.current);
+        approvedTraverseTimerRef.current = null;
+      }
+      approvedForNextTraverseRef.current = null;
+
+      const remaining = approved
+        ? new Set(
+            [...registrationsRef.current].filter(
+              (registration) => !approved.has(registration)
+            )
+          )
+        : registrationsRef.current;
+
+      if (confirmRegistrationSet(remaining) === "declined") {
+        event.preventDefault();
+      }
     };
 
     globalThis.addEventListener("beforeunload", handleBeforeUnload);
@@ -127,7 +198,7 @@ export function UnsavedChangesProvider({
       globalThis.removeEventListener("beforeunload", handleBeforeUnload);
       navigation?.removeEventListener("navigate", handleNavigate);
     };
-  }, [context, hasDirty]);
+  }, [hasDirty]);
 
   return (
     <UnsavedChangesContext.Provider value={context}>
@@ -140,10 +211,10 @@ export function useUnsavedChanges({
   enabled,
   isDirty,
   message,
-}: UnsavedChangesOptions) {
+}: UnsavedChangesOptions): UnsavedChangesRegistration {
   const context = useContext(UnsavedChangesContext);
   const optionsRef = useRef({ enabled, isDirty, message });
-  const [registration] = useState<GuardRegistration>(() => ({
+  const [registration] = useState<UnsavedChangesRegistration>(() => ({
     enabled: () => optionsRef.current.enabled,
     isDirty: () => optionsRef.current.isDirty(),
     message: () => optionsRef.current.message,
@@ -155,6 +226,8 @@ export function useUnsavedChanges({
   });
 
   useEffect(() => context.register(registration), [context, registration]);
+
+  return registration;
 }
 
 export function useConfirmDiscardChanges() {
