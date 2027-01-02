@@ -12,6 +12,7 @@ const installedCampaignOperationPolicy = {
   archiveCampaignAudience: "allowed",
   unarchiveCampaignAudience: "allowed",
   deleteCampaignAudience: "allowed",
+  countCampaignAudienceRecipients: "allowed",
   listCampaignTemplates: "allowed",
   previewCampaignTemplate: "allowed",
   listCampaigns: "allowed",

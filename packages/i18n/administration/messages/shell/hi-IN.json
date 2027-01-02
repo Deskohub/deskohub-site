@@ -56,5 +56,6 @@
   "shellBreadcrumbCampaignEmail": "Email",
   "shellBreadcrumbCampaignPreview": "प्रीव्यू और सक्रियण",
   "shellBreadcrumbCampaignRuns": "रन का लॉग",
-  "shellBreadcrumbCampaignRun": "रन"
+  "shellBreadcrumbCampaignRun": "रन",
+  "shellUnsavedChangesLeaveConfirm": "आपके पास न सहेजे गए बदलाव हैं। क्या आप इस पेज से बाहर जाकर उन्हें हटाना चाहते हैं?"
 }

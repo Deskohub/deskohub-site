@@ -4,7 +4,7 @@ import { formatCurrencyName } from "@deskohub/i18n/currency";
 import { Option } from "effect";
 import { ArrowUpRight, Pencil, Plus, Save } from "lucide-react";
 import { useRouter } from "next/navigation";
-import { useMemo, useState } from "react";
+import { useMemo, useRef, useState } from "react";
 import { useFormContext, useWatch } from "react-hook-form";
 import { AdministrationLink as Link } from "@/features/administration/admin-link";
 import {
@@ -18,6 +18,11 @@ import {
 } from "@/features/administration/data-table";
 import { m } from "@/features/administration/i18n";
 import { MoneyInput } from "@/features/administration/money-input";
+import {
+  AdminUnsavedChangesScopeProvider,
+  useAdminUnsavedChanges,
+  useAdminUnsavedChangesScope,
+} from "@/features/administration/use-admin-unsaved-changes";
 import type { DiscountAdjustment } from "@/features/discounts/contracts";
 import {
   type DiscountLabels,
@@ -166,6 +171,14 @@ export function DiscountCodesAdminTable({
 }) {
   const locale = useRouteLocale();
   const [expandedId, setExpandedId] = useState<DiscountCodeId | null>(null);
+  const { scope, confirmDiscard } = useAdminUnsavedChangesScope();
+  const toggleExpanded = (codeId: DiscountCodeId, expanded: boolean) => {
+    const nextId = expanded ? null : codeId;
+    if (expandedId !== null && expandedId !== nextId && !confirmDiscard()) {
+      return;
+    }
+    setExpandedId(nextId);
+  };
   const discountLabels = useMemo(
     () =>
       new Map(
@@ -271,9 +284,7 @@ export function DiscountCodesAdminTable({
       data={codes}
       expandedId={expandedId}
       getRowId={(code) => code.id}
-      onRowActivate={(code, expanded) =>
-        setExpandedId(expanded ? null : code.id)
-      }
+      onRowActivate={(code, expanded) => toggleExpanded(code.id, expanded)}
       renderActions={(code, expanded) => (
         <RowActions
           confirmation={m.discountsCodeDeleteConfirmation(
@@ -288,23 +299,25 @@ export function DiscountCodesAdminTable({
           expanded={expanded}
           keepDeleteVisible
           deletion={{ kind: "delete-code", id: code.id }}
-          onEdit={() => setExpandedId(expanded ? null : code.id)}
+          onEdit={() => toggleExpanded(code.id, expanded)}
         />
       )}
       renderExpanded={(code) => (
-        <div className="grid gap-7">
-          <CodeAndDiscountEditor
-            code={code}
-            discount={discounts.find(({ id }) => id === code.discountId)}
-            discounts={discounts}
-            onDeleted={() => setExpandedId(null)}
-          />
-          <PromotionCustomersPanel
-            audienceCustomerIds={code.audienceCustomerIds}
-            code={code.code}
-            promotion={{ kind: "discount-code", id: code.id }}
-          />
-        </div>
+        <AdminUnsavedChangesScopeProvider value={scope}>
+          <div className="grid gap-7">
+            <CodeAndDiscountEditor
+              code={code}
+              discount={discounts.find(({ id }) => id === code.discountId)}
+              discounts={discounts}
+              onDeleted={() => setExpandedId(null)}
+            />
+            <PromotionCustomersPanel
+              audienceCustomerIds={code.audienceCustomerIds}
+              code={code.code}
+              promotion={{ kind: "discount-code", id: code.id }}
+            />
+          </div>
+        </AdminUnsavedChangesScopeProvider>
       )}
     />
   );
@@ -317,6 +330,14 @@ export function VouchersAdminTable({
 }) {
   const locale = useRouteLocale();
   const [expandedId, setExpandedId] = useState<VoucherId | null>(null);
+  const { scope, confirmDiscard } = useAdminUnsavedChangesScope();
+  const toggleExpanded = (voucherId: VoucherId, expanded: boolean) => {
+    const nextId = expanded ? null : voucherId;
+    if (expandedId !== null && expandedId !== nextId && !confirmDiscard()) {
+      return;
+    }
+    setExpandedId(nextId);
+  };
   const columns = useMemo<AdministrationDataTableColumn<VoucherTableItem>[]>(
     () => [
       {
@@ -377,7 +398,7 @@ export function VouchersAdminTable({
       expandedId={expandedId}
       getRowId={(voucher) => voucher.id}
       onRowActivate={(voucher, expanded) =>
-        setExpandedId(expanded ? null : voucher.id)
+        toggleExpanded(voucher.id, expanded)
       }
       renderActions={(voucher, expanded) => (
         <RowActions
@@ -396,18 +417,20 @@ export function VouchersAdminTable({
           expanded={expanded}
           keepDeleteVisible
           deletion={{ kind: "delete-voucher", id: voucher.id }}
-          onEdit={() => setExpandedId(expanded ? null : voucher.id)}
+          onEdit={() => toggleExpanded(voucher.id, expanded)}
         />
       )}
       renderExpanded={(voucher) => (
-        <div className="grid gap-7">
-          <VoucherEditor voucher={voucher} />
-          <PromotionCustomersPanel
-            audienceCustomerIds={voucher.audienceCustomerIds}
-            code={voucher.code}
-            promotion={{ kind: "voucher", id: voucher.id }}
-          />
-        </div>
+        <AdminUnsavedChangesScopeProvider value={scope}>
+          <div className="grid gap-7">
+            <VoucherEditor voucher={voucher} />
+            <PromotionCustomersPanel
+              audienceCustomerIds={voucher.audienceCustomerIds}
+              code={voucher.code}
+              promotion={{ kind: "voucher", id: voucher.id }}
+            />
+          </div>
+        </AdminUnsavedChangesScopeProvider>
       )}
     />
   );
@@ -459,10 +482,11 @@ export function VoucherEditor({
               mutation={{ kind: "delete-voucher", id: voucher.id }}
               onDeleted={
                 deleteRedirect
-                  ? () =>
+                  ? () => {
                       router.push(
                         localizeAdministrationHref(deleteRedirect, locale)
-                      )
+                      );
+                    }
                   : undefined
               }
             />
@@ -529,6 +553,18 @@ export function CalendarSalesAdminTable({
   const [expandedReference, setExpandedReference] = useState<string | null>(
     null
   );
+  const { scope, confirmDiscard } = useAdminUnsavedChangesScope();
+  const toggleExpanded = (reference: string, expanded: boolean) => {
+    const nextReference = expanded ? null : reference;
+    if (
+      expandedReference !== null &&
+      expandedReference !== nextReference &&
+      !confirmDiscard()
+    ) {
+      return;
+    }
+    setExpandedReference(nextReference);
+  };
   const discountsById = useMemo(
     () => new Map(discounts.map((discount) => [discount.id, discount])),
     [discounts]
@@ -615,9 +651,7 @@ export function CalendarSalesAdminTable({
       expandedId={expandedReference}
       getRowId={getRowReference}
       onRowActivate={(event, expanded) =>
-        setExpandedReference(
-          expanded ? null : getRowReference(event, events.indexOf(event))
-        )
+        toggleExpanded(getRowReference(event, events.indexOf(event)), expanded)
       }
       renderActions={(event, expanded) => {
         const discount = getDiscount(event);
@@ -644,10 +678,9 @@ export function CalendarSalesAdminTable({
                 )}
                 expanded={expanded}
                 onClick={() =>
-                  setExpandedReference(
+                  toggleExpanded(
+                    getRowReference(event, events.indexOf(event)),
                     expanded
-                      ? null
-                      : getRowReference(event, events.indexOf(event))
                   )
                 }
                 size="icon"
@@ -663,11 +696,13 @@ export function CalendarSalesAdminTable({
       renderExpanded={(event) => {
         const discount = getDiscount(event);
         return discount ? (
-          <DiscountEditor
-            deletable={false}
-            discount={discount}
-            onDeleted={() => setExpandedReference(null)}
-          />
+          <AdminUnsavedChangesScopeProvider value={scope}>
+            <DiscountEditor
+              deletable={false}
+              discount={discount}
+              onDeleted={() => setExpandedReference(null)}
+            />
+          </AdminUnsavedChangesScopeProvider>
         ) : null;
       }}
       tableClassName="min-w-[760px]"
@@ -1256,6 +1291,27 @@ export function DiscountCodeConfigurationFields({
   const { control, setValue } =
     useFormContext<DiscountCodeConfigurationFormValues>();
   const codeInputId = fieldId("code", code?.id);
+  const partialDatesRef = useRef({ validFrom: false, validUntil: false });
+  const [hasPartialDate, setHasPartialDate] = useState(false);
+  const reportPartialDate = (
+    field: "validFrom" | "validUntil",
+    partial: boolean
+  ) => {
+    if (partialDatesRef.current[field] === partial) return;
+    partialDatesRef.current = { ...partialDatesRef.current, [field]: partial };
+    setHasPartialDate(
+      partialDatesRef.current.validFrom || partialDatesRef.current.validUntil
+    );
+  };
+  useAdminUnsavedChanges({
+    dirty: hasPartialDate,
+    isDirty: () =>
+      partialDatesRef.current.validFrom || partialDatesRef.current.validUntil,
+    onDiscard: () => {
+      partialDatesRef.current = { validFrom: false, validUntil: false };
+      setHasPartialDate(false);
+    },
+  });
 
   return (
     <div className="grid gap-5">
@@ -1338,6 +1394,9 @@ export function DiscountCodeConfigurationFields({
                   {...field}
                   dateLabel={m.discountsValidFromLabel({}, { locale })}
                   displayValue={false}
+                  onPartialDraftChange={(partial) =>
+                    reportPartialDate("validFrom", partial)
+                  }
                   timeLabel={m.discountsValidFromTimeLabel({}, { locale })}
                 />
                 <FormMessage />
@@ -1356,6 +1415,9 @@ export function DiscountCodeConfigurationFields({
                   {...field}
                   dateLabel={m.discountsValidUntilLabel({}, { locale })}
                   displayValue={false}
+                  onPartialDraftChange={(partial) =>
+                    reportPartialDate("validUntil", partial)
+                  }
                   timeLabel={m.discountsValidUntilTimeLabel({}, { locale })}
                 />
                 <FormMessage />

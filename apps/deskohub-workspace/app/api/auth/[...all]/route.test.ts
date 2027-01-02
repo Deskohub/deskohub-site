@@ -298,6 +298,107 @@ describe("Better Auth route wrapper", () => {
     }
   });
 
+  describe("a person opening a sign-in link", () => {
+    const callback = encodeURIComponent("/de-DE/auth/callback?returnTo=x");
+    const openLink = (query: string, accept = "text/html,*/*;q=0.8") =>
+      callRoute(`/magic-link/verify?${query}`, "GET", {
+        headers: { accept, "accept-language": "de-DE" },
+      });
+    const problemPage = `https://${HOST}/de-DE/link-problem/sign-in`;
+
+    test.each([
+      "callbackURL=%2Fde-DE%2Fauth%2Fcall",
+      `callbackURL=${callback}`,
+      `callbackURL=${callback}&token=`,
+      "token=synthetic",
+      "token=synthetic&callbackURL=",
+    ])("doesn't verify a link cut off before its end (%#)", async (query) => {
+      const verify = mock(() => cannedResponse({ status: 200 }));
+      handlerOverride = verify;
+
+      const response = await openLink(query);
+
+      expect(verify).not.toHaveBeenCalled();
+      expect(response.status).toBe(303);
+      expect(response.headers.get("location")).toBe(problemPage);
+    });
+
+    const unavailablePage = (reason: string) =>
+      `https://${HOST}/de-DE/link-unavailable/${reason}`;
+
+    test.each([
+      [400, problemPage],
+      [429, unavailablePage("busy")],
+      [500, unavailablePage("outage")],
+      [503, unavailablePage("outage")],
+    ])("shows a page instead of a bare %i", async (answer, page) => {
+      handlerOverride = () =>
+        cannedResponse({ status: answer, body: "synthetic reason" });
+      const response = await openLink(
+        `callbackURL=${callback}&token=synthetic`
+      );
+
+      expect(response.status).toBe(303);
+      expect(response.headers.get("location")).toBe(page);
+      expect(response.headers.get("cache-control")).toBe("private, no-store");
+    });
+
+    test("shows a page when verifying crashes", async () => {
+      handlerOverride = () => {
+        throw new Error("Synthetic verification crash");
+      };
+      const response = await openLink(
+        `callbackURL=${callback}&token=synthetic`
+      );
+      expect(response.headers.get("location")).toBe(unavailablePage("outage"));
+    });
+
+    test.each([
+      callback,
+      encodeURIComponent("/"),
+      encodeURIComponent("/app/auth/web-callback"),
+    ])("continues a whole link (%#)", async (callbackURL) => {
+      handlerOverride = () =>
+        cannedResponse({ status: 302, headers: { location: "/synthetic" } });
+      const response = await openLink(
+        `token=synthetic&callbackURL=${callbackURL}`
+      );
+      expect(response.status).toBe(302);
+      expect(response.headers.get("location")).toBe("/synthetic");
+    });
+
+    test("explains a failure that would land on the site's start", async () => {
+      const cookies = ["first=1; Path=/", "second=2; Path=/"];
+      handlerOverride = () => {
+        const response = cannedResponse({
+          status: 302,
+          headers: { location: "/?error=INVALID_TOKEN", "x-synthetic": "kept" },
+        });
+        for (const cookie of cookies) {
+          response.headers.append("set-cookie", cookie);
+        }
+        return response;
+      };
+      const response = await openLink("callbackURL=%2F&token=synthetic");
+      expect(response.headers.get("location")).toBe(problemPage);
+      expect(response.headers.getSetCookie()).toEqual(cookies);
+      expect(response.headers.get("x-synthetic")).toBe("kept");
+    });
+
+    test("leaves a program's request to Better Auth", async () => {
+      handlerOverride = () => cannedResponse({ status: 400, body: "reason" });
+      for (const accept of [
+        "application/json",
+        "application/json,text/html;q=0",
+        "application/json,text/html;q=0.1",
+      ]) {
+        const response = await openLink("token=synthetic", accept);
+        expect(response.status).toBe(400);
+        expect(await response.text()).toBe("reason");
+      }
+    });
+  });
+
   test("returns 413 before RPC serialization", async () => {
     rpcMode = "rpc";
     forwarded = undefined;

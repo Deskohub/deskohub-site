@@ -158,14 +158,15 @@ test("a preview without a verified Dotypos capability refuses customer operation
         name,
         groups: { failure: { _tag: "AdminCampaignsUnavailable" } },
       });
-      for (const operation of [
-        "previewCampaignRecipients",
-        "dryRunAutomation",
-      ]) {
+      for (const [operation, input] of [
+        ["previewCampaignRecipients", { campaignId: campaign.id }],
+        ["dryRunAutomation", { campaignId: campaign.id }],
+        ["countCampaignAudienceRecipients", { filter: audience.filter }],
+      ] as const) {
         expect({
           name,
           operation,
-          answer: await api.run(operation, { campaignId: campaign.id }),
+          answer: await api.run(operation, input),
         }).toMatchObject({
           name,
           operation,
@@ -186,7 +187,7 @@ test("a preview without a verified Dotypos capability refuses customer operation
   expect(requests.mock.calls).toEqual([]);
 });
 
-test("a verified Dotypos capability alone serves discount groups and recipient previews", async () => {
+test("a verified Dotypos capability alone serves discount groups, recipient counts and previews", async () => {
   const { customers } = campaignDotypos();
   const api = await campaignApi(installedHost({ dotypos: customers }));
 
@@ -194,6 +195,16 @@ test("a verified Dotypos capability alone serves discount groups and recipient p
     expect(
       await api.call((client) => client["AdminCampaigns.listDiscountGroups"]())
     ).toMatchObject({ success: [{ id: "10", name: "Members" }] });
+    expect(
+      await api.run("countCampaignAudienceRecipients", {
+        filter: audience.filter,
+      })
+    ).toMatchObject({
+      success: {
+        _tag: "Success",
+        output: { totalRecipients: 1, marketingRecipients: 0 },
+      },
+    });
     expect(
       await api.run("previewCampaignRecipients", { campaignId: campaign.id })
     ).toMatchObject({
@@ -276,6 +287,9 @@ test("an account without the administrator grant reaches no campaign on a previe
   });
   const answers = [
     await api.run("listCampaigns"),
+    await api.run("countCampaignAudienceRecipients", {
+      filter: audience.filter,
+    }),
     await api.run("dryRunAutomation", { campaignId: campaign.id }),
     await api.call((client) => client["AdminCampaigns.listPublishedEmails"]()),
     await api.call((client) => client["AdminCampaigns.listDiscountGroups"]()),
@@ -293,6 +307,13 @@ test("an ordinary host reads its database without provider settings and refuses 
 
   expect(await api.run("listCampaigns")).toMatchObject({
     success: { _tag: "Success", output: [{ id: campaign.id }] },
+  });
+  expect(
+    await api.run("countCampaignAudienceRecipients", {
+      filter: audience.filter,
+    })
+  ).toMatchObject({
+    success: { _tag: "Failure", error: { _tag: "OperationUnavailable" } },
   });
   expect(
     await api.run("previewCampaignRecipients", { campaignId: campaign.id })

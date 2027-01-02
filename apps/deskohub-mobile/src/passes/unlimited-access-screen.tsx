@@ -5,13 +5,15 @@ import {
 import { useAtomRefresh, useAtomValue } from "@effect/atom-react";
 import { DateTime } from "effect";
 import { AsyncResult, Atom } from "effect/reactivity";
-import { Stack, useFocusEffect, useIsFocused } from "expo-router";
+import { Stack, useFocusEffect, useIsFocused, useRouter } from "expo-router";
 import DoorOpen from "lucide-react-native/icons/door-open";
+import Search from "lucide-react-native/icons/search";
 import { useCallback, useEffect, useRef } from "react";
 import { AppState, StyleSheet, View } from "react-native";
 import { secondClock } from "../account/reservations/access-clock";
 import { accessPinGroups } from "../account/reservations/access-pin-groups";
 import { CopyPin, PinDigits } from "../account/reservations/access-screen";
+import { isNotFound } from "../account/reservations/order-status-screen";
 import { pragueToday } from "../booking/selection/prague-date";
 import {
   formatPragueTimeAt,
@@ -21,8 +23,10 @@ import { AsyncView } from "../customer-api/async-view";
 import { useAppLocale } from "../i18n/locale-context";
 import { m } from "../i18n/messages";
 import { StackHeader } from "../navigation/navigation";
+import { openContactPage } from "../routing/open-contact-page";
 import { Card } from "../ui/card";
 import { Button } from "../ui/controls";
+import { EmptyState } from "../ui/empty-state";
 import { Icon } from "../ui/icon";
 import { Notice } from "../ui/notice";
 import { ScrollScreen } from "../ui/scroll-screen";
@@ -54,8 +58,35 @@ function MissingPass() {
   return (
     <ScrollScreen>
       <Stack.Screen options={{ title: m.passes_door_code({}, { locale }) }} />
-      <Notice tone="error" message={m.passes_not_found({}, { locale })} />
+      <PassNotFound />
     </ScrollScreen>
+  );
+}
+
+/** The pass isn't the signed-in account's, or its link was cut off. */
+function PassNotFound() {
+  const locale = useAppLocale();
+  const router = useRouter();
+  return (
+    <Card>
+      <EmptyState
+        icon={Search}
+        title={m.passes_not_found({}, { locale })}
+        live="polite"
+      >
+        <View style={styles.actions}>
+          <Button
+            label={m.account_section_passes({}, { locale })}
+            onPress={() => router.dismissTo("/account/passes")}
+          />
+          <Button
+            variant="quiet"
+            label={m.reservations_contact({}, { locale })}
+            onPress={() => openContactPage()}
+          />
+        </View>
+      </EmptyState>
+    </Card>
   );
 }
 
@@ -138,39 +169,43 @@ function HeldUnlimitedAccess({ passId }: { readonly passId: string }) {
           canShow ? <DoorCodeBand access={value} /> : loading && <LoadingBand />
         }
       >
-        <AsyncView
-          loading={
-            <Card>
-              <View style={styles.period}>
-                <Skeleton width="52%" height={22} />
-                <Skeleton width="100%" height={18} />
-              </View>
-            </Card>
-          }
-          result={result}
-          onRetry={refresh}
-          errorMessage={(error) =>
-            error._tag === "NotFound" || error._tag === "FeatureUnavailable"
-              ? m.passes_not_found({}, { locale })
-              : undefined
-          }
-        >
-          {() =>
-            value !== undefined && (
-              <>
-                <Notice tone="info" message={notice} />
-                {"day" in value && <PassAccessPeriod access={value} />}
-                {(expired || needsNextDay || value.state === "retry") && (
-                  <Button
-                    label={m.account_retry({}, { locale })}
-                    disabled={result.waiting}
-                    onPress={refresh}
-                  />
-                )}
-              </>
-            )
-          }
-        </AsyncView>
+        {isNotFound(result) ? (
+          <PassNotFound />
+        ) : (
+          <AsyncView
+            loading={
+              <Card>
+                <View style={styles.period}>
+                  <Skeleton width="52%" height={22} />
+                  <Skeleton width="100%" height={18} />
+                </View>
+              </Card>
+            }
+            result={result}
+            onRetry={refresh}
+            errorMessage={(error) =>
+              error._tag === "NotFound" || error._tag === "FeatureUnavailable"
+                ? m.passes_not_found({}, { locale })
+                : undefined
+            }
+          >
+            {() =>
+              value !== undefined && (
+                <>
+                  <Notice tone="info" message={notice} />
+                  {"day" in value && <PassAccessPeriod access={value} />}
+                  {(expired || needsNextDay || value.state === "retry") && (
+                    <Button
+                      label={m.account_retry({}, { locale })}
+                      disabled={result.waiting}
+                      onPress={refresh}
+                    />
+                  )}
+                </>
+              )
+            }
+          </AsyncView>
+        )}
       </ScrollScreen>
     </>
   );
@@ -291,6 +326,7 @@ function PassAccessPeriod({
 }
 
 const styles = StyleSheet.create({
+  actions: { alignSelf: "stretch", gap: space.sm },
   hero: {
     gap: space.md,
     padding: space.gutter,

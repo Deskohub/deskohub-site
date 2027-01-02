@@ -58,6 +58,10 @@ const resolution = {
   ],
   exclusions: [],
   duplicates: [],
+  audienceTitle: "Czech speakers",
+  totalRecipients: 1,
+  locales: ["cs-CZ"],
+  previewToken: "synthetic-preview-token",
 } as const;
 
 const port = stubCampaignPageQueries();

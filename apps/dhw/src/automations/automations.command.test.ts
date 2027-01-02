@@ -75,7 +75,8 @@ const frequencyFor = (calendar: { readonly minutes: ReadonlyArray<number> }) =>
 
 const automationFor = (
   calendar: { readonly minutes: ReadonlyArray<number> },
-  activation: object = { _tag: "PreviewRequired" }
+  activation: object = { _tag: "PreviewRequired" },
+  overrides: object = {}
 ) =>
   Schema.decodeUnknownSync(AutomationDetail)({
     campaignId,
@@ -86,11 +87,13 @@ const automationFor = (
     versionCount: 0,
     pendingChanges: true,
     activation,
+    readinessBlockers: [],
     acceptingSince: null,
     pausedAt: null,
     archivedAt: null,
     nextFireAt: null,
     updatedAt: timestamp,
+    ...overrides,
   });
 
 const dryRunFor = (
@@ -842,6 +845,62 @@ describe("dhw automations activate", () => {
     expect(fake.output).toEqual([
       "Automation campaign-1 has nothing to activate: its working copy is the active version.",
     ]);
+  });
+
+  test("refuses activation when server readiness blockers exist, even with an older ready dry run", async () => {
+    const blockers = [
+      {
+        code: "pass-reminders-unavailable",
+        section: "flow",
+        message: "Pass reminder triggers are unavailable.",
+      },
+      {
+        code: "archived-audience",
+        section: "email",
+        message:
+          "The selected audience is archived. Choose an active audience.",
+      },
+    ];
+    const fake = makeAutomationLayer({
+      getAutomation: () =>
+        Effect.succeed(
+          automationFor(
+            hourly,
+            { _tag: "Ready", previewId, draftHash: "hash-1" },
+            { readinessBlockers: blockers }
+          )
+        ),
+    });
+
+    const error = await runFailure(
+      ["automations", "activate", campaignId, "--preview", previewId, "--yes"],
+      fake.layer
+    );
+
+    expect(error).toMatchObject({ _tag: "AutomationNotReadyError" });
+    expect(String((error as { message?: unknown }).message)).toContain(
+      "Pass reminder triggers are unavailable."
+    );
+    expect(String((error as { message?: unknown }).message)).toContain(
+      "The selected audience is archived."
+    );
+    expect(fake.calls).toEqual([]);
+
+    const showFake = makeAutomationLayer({
+      getAutomation: () =>
+        Effect.succeed(
+          automationFor(
+            hourly,
+            { _tag: "Ready", previewId, draftHash: "hash-1" },
+            { readinessBlockers: blockers }
+          )
+        ),
+    });
+    await runSuccess(["automations", "show", campaignId], showFake.layer);
+    expect(showFake.output.join("\n")).toContain("Readiness\tBlocked (2)");
+    expect(showFake.output.join("\n")).toContain(
+      "Blocker\tflow\tpass-reminders-unavailable\tPass reminder triggers are unavailable."
+    );
   });
 });
 

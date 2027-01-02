@@ -1786,5 +1786,42 @@ describe.skipIf(!testDatabase)(
         detail.flow
       );
     });
+
+    test("reports server readinessBlockers including closed pass-reminder writes even with an older Ready dry run", async () => {
+      const passFlow = automationFlowFixture({
+        trigger: { _tag: "EntryPackExpiring", daysBeforeExpiry: 7 },
+        steps: [{ _tag: "Send", id: "send" }],
+      });
+      const { campaignId } = await seedDraft({ flow: passFlow });
+      const previewId = await seedPreview(campaignId, { status: "completed" });
+      const { fireAt } = nextPassReminderPreviewOccurrence(
+        { _tag: "EntryPackExpiring", daysBeforeExpiry: 7 },
+        now
+      );
+      await pool.query(
+        "update email_campaign_automation_previews set as_of = $2 where id = $1",
+        [previewId, fireAt.toString()]
+      );
+
+      const closed = await run(
+        lifecycle((l) => l.get(campaignId)).pipe(
+          Effect.provideService(PassReminderWritesOpen, Effect.succeed(false))
+        )
+      );
+      expect(closed.activation._tag).toBe("Ready");
+      expect(closed.readinessBlockers).toContainEqual(
+        expect.objectContaining({
+          code: "pass-reminders-unavailable",
+          section: "flow",
+        })
+      );
+
+      const open = await run(
+        lifecycle((l) => l.get(campaignId)).pipe(
+          Effect.provideService(PassReminderWritesOpen, Effect.succeed(true))
+        )
+      );
+      expect(open.readinessBlockers).toEqual([]);
+    });
   }
 );

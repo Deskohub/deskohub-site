@@ -251,6 +251,12 @@ export const makeCampaignTenantFixtures = (
   };
 
   const recipientPreview = {
+    campaignTitle: onceDraft.title,
+    campaignPurpose: onceDraft.purpose,
+    audienceTitle: audienceActive.title,
+    totalRecipients: 1,
+    locales: onceDraft.locales,
+    previewToken: null,
     recipients: [
       {
         customerId: syntheticIds.customerId,

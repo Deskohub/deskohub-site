@@ -854,8 +854,241 @@ describe.skipIf(!database)("one-off campaigns with a published offer", () => {
     );
     expect(skipped.rows.map(({ skip_reason }) => skip_reason)).toEqual([
       "consent-withdrawn",
-      "missing-email-language",
     ]);
+    // The Hindi recipient was excluded before freezing because the published
+    // marketing offer only covers Czech and English.
+    const frozenIds = await pool.query<{ dotypos_customer_id: string }>(
+      "select dotypos_customer_id from email_campaign_recipients where send_id = $1",
+      [run.sendId]
+    );
+    expect(
+      frozenIds.rows.map(({ dotypos_customer_id }) => dotypos_customer_id)
+    ).not.toContain(run.recipients[3].dotyposCustomerId);
+  });
+
+  test("excludes language-ineligible marketing recipients from preview, comparison, and zero check", async () => {
+    const tag = "language-zero";
+    const { campaign, draft, runOperations, sending, recipients } =
+      await (async () => {
+        const hindiCustomer = {
+          dotyposCustomerId: DotyposCustomerIdSchema.make(`${tag}-hindi`),
+          locale: "hi-IN" as const,
+          email: testEmailAddress(`${tag}-hindi`),
+        };
+        const testMessages: EmailMessage[] = [];
+        const testEmail = Layer.succeed(EmailServiceTag, {
+          send: (message) =>
+            Effect.sync(() => {
+              testMessages.push(message);
+              return { id: "synthetic-test-mail" };
+            }),
+          sendBatch: () => Effect.succeed([]),
+        });
+        const config = Layer.succeed(CampaignEmailConfig, {
+          deploymentEnvironment: "preview",
+          from: { email: sender },
+          replyTo: { email: sender },
+          adminInbox,
+        });
+        const sending = Layer.mergeAll(
+          CampaignService.Default,
+          CampaignAudienceService.Default,
+          EmailPersistence.Default,
+          CampaignSendService.Default.pipe(
+            Layer.provide(
+              Layer.mergeAll(
+                CampaignService.Default,
+                CampaignAudienceService.Default,
+                CampaignConfirmationCodeService.Default.pipe(
+                  Layer.provide(NodeCrypto.layer)
+                ),
+                Layer.mock(CampaignRecipientService, {
+                  resolve: () =>
+                    Effect.succeed({
+                      recipients: [hindiCustomer],
+                      exclusions: [],
+                      duplicates: [],
+                    }),
+                }),
+                config,
+                testEmail,
+                Layer.succeed(CampaignSendQueueService, {
+                  enqueue: () => Effect.void,
+                })
+              )
+            )
+          )
+        ).pipe(
+          Layer.provideMerge(Logger.layer([])),
+          Layer.provideMerge(database.layer)
+        );
+        const operations = CampaignOperations.Default.pipe(
+          Layer.provide(calendarExpressionPhrasingLayer),
+          Layer.provide(
+            Layer.mergeAll(
+              sending,
+              Layer.mock(AccountRoleGrants, {
+                has: () => Effect.succeed(true),
+              }),
+              Layer.mock(CampaignRecipientService, {
+                resolve: () =>
+                  Effect.succeed({
+                    recipients: [hindiCustomer],
+                    exclusions: [],
+                    duplicates: [],
+                  }),
+              }),
+              Layer.mock(CampaignSendStatusService, {}),
+              automationServiceStubs()
+            )
+          )
+        );
+        const runOperations = <A, E>(
+          use: (
+            port: CampaignOperations["Service"]
+          ) => Effect.Effect<
+            A,
+            E,
+            CurrentAdministrator | OperationRequestLedger
+          >
+        ) =>
+          Effect.runPromise(
+            CampaignOperations.pipe(
+              Effect.flatMap(use),
+              Effect.provide(operations),
+              Effect.provide(OperationRequestLedger.unscoped),
+              Effect.provideService(CurrentAdministrator, {
+                accountId: customerAccountIdSchema.make(
+                  "synthetic-administrator"
+                ),
+                email: adminInbox,
+              })
+            )
+          );
+        const discountId = storedDiscountIdSchema.make(crypto.randomUUID());
+        await Effect.runPromise(
+          db.insert(discounts).values({
+            id: discountId,
+            labels: { "cs-CZ": "Sleva", "en-US": "Offer" },
+            percentageBasisPoints: 1500,
+          })
+        );
+        await Effect.runPromise(
+          db.insert(discountProductTargets).values({
+            discountId,
+            productTarget: { kind: "cowork" },
+          })
+        );
+        const { campaign, draft } = await Effect.runPromise(
+          Effect.gen(function* () {
+            const emails = yield* EmailPersistence;
+            const reusable = yield* emails.create({
+              title: "Czech and English marketing offer",
+              draft: { purpose: "marketing", templateKey: "workspace" },
+            });
+            const draft = Schema.decodeUnknownSync(EmailDraft)({
+              purpose: "marketing",
+              templateKey: "workspace",
+              structure: [
+                {
+                  _tag: "Offer",
+                  id: "offer",
+                  value: "offer",
+                  labelKey: "book",
+                  href: invite,
+                  prefillDiscountCode: true,
+                },
+              ],
+              translations: {
+                "cs-CZ": {
+                  subject: [{ _tag: "Text", text: "Nabídka" }],
+                  texts: { book: [{ _tag: "Text", text: "Rezervovat" }] },
+                },
+                "en-US": {
+                  subject: [{ _tag: "Text", text: "Offer" }],
+                  texts: { book: [{ _tag: "Text", text: "Book" }] },
+                },
+              },
+              values: [
+                {
+                  name: "offer",
+                  source: {
+                    kind: "discount",
+                    discountId,
+                    validDays: 30,
+                    maxUses: 1,
+                    maxUsesPerCustomer: 1,
+                  },
+                },
+              ],
+            });
+            yield* writeEmailDraft({
+              emailId: reusable.id,
+              draft,
+              publish: true,
+            });
+            const audience = yield* (yield* CampaignAudienceService).create({
+              title: "Hindi-only synthetic audience",
+              filter: everyoneFilter,
+            });
+            const campaign = yield* (yield* CampaignService).create({
+              title: "Hindi-excluded offer campaign",
+              emailId: reusable.id,
+              purpose: "marketing",
+              templateKey: "workspace",
+              audienceId: audience.id,
+              content: {},
+            });
+            return { campaign, draft };
+          }).pipe(Effect.provide(sending))
+        );
+        await Effect.runPromise(
+          Effect.flatMap(CampaignSendService, (sends) =>
+            sends.testSend({ campaignId: campaign.id, extraRecipients: [] })
+          ).pipe(Effect.provide(sending))
+        );
+        const code = testMessages
+          .find(({ subject }) => subject === "[TEST] Offer")
+          ?.text?.match(/: ([A-Z2-9]{8})\b/)?.[1];
+        assert(code, "Expected test-send confirmation code");
+        return {
+          campaign,
+          draft,
+          runOperations,
+          sending,
+          recipients: { code },
+        };
+      })();
+
+    const preview = await runOperations((port) =>
+      port.invoke("previewCampaignRecipients", { campaignId: campaign.id })
+    );
+    expect(preview.totalRecipients).toBe(0);
+    expect(preview.recipients).toEqual([]);
+    expect(preview.campaignTitle).toBe("Hindi-excluded offer campaign");
+    expect(preview.campaignPurpose).toBe("marketing");
+    expect(preview.locales).toEqual(["en-US", "cs-CZ"]);
+
+    const sendExit = await Effect.runPromiseExit(
+      Effect.flatMap(CampaignSendService, (sends) =>
+        sends.send({
+          campaignId: campaign.id,
+          confirmationCode: recipients.code,
+          confirmedPreviewToken: preview.previewToken ?? undefined,
+        })
+      ).pipe(Effect.provide(sending))
+    );
+    expect(Exit.isFailure(sendExit)).toBe(true);
+    if (Exit.isFailure(sendExit)) {
+      const error = Cause.squash(sendExit.cause);
+      expect(error).toMatchObject({ _tag: "CampaignNoRecipients" });
+    }
+    const frozenSends = await pool.query(
+      "select 1 from email_campaign_sends where campaign_id = $1",
+      [campaign.id]
+    );
+    expect(frozenSends.rowCount).toBe(0);
+    expect(draft.purpose).toBe("marketing");
   });
 
   test("linked campaign writes, list and detail show current draft and frozen send locales", async () => {

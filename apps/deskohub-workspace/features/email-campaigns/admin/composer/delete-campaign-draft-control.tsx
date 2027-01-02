@@ -22,8 +22,10 @@ const draftDeleteFailureCopy: CampaignOperationFailureCopy = {
 
 export function DeleteCampaignDraftControl({
   campaignId,
+  onDeleted,
 }: {
   readonly campaignId: CampaignId;
+  readonly onDeleted?: () => void;
 }) {
   const router = useRouter();
   const locale = useRouteLocale();
@@ -31,10 +33,12 @@ export function DeleteCampaignDraftControl({
   const [error, setError] = useState<string | null>(null);
   const { execute, isExecuting } = useCampaignOperation("deleteCampaign", {
     failureCopy: draftDeleteFailureCopy,
-    onSuccess: () =>
+    onSuccess: () => {
+      onDeleted?.();
       router.push(
         getLocalizedPagePath(locale, "/[locale]/admin/email-campaigns")
-      ),
+      );
+    },
     onFailure: setError,
   });
 
@@ -46,8 +50,8 @@ export function DeleteCampaignDraftControl({
         setError(null);
       }}
       trigger={
-        <Button type="button" variant="ghost" size="sm">
-          <Trash2 className="size-4" aria-hidden />
+        <Button type="button" variant="ghost" size="sm" wrap>
+          <Trash2 className="size-4 shrink-0" aria-hidden />
           {m.emailCampaignsDraftDelete({}, { locale })}
         </Button>
       }

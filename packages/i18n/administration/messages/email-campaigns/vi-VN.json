@@ -1268,5 +1268,62 @@
   "emailCampaignsSendingFailureEmailSetupMissing": "Email chiến dịch chưa được cấu hình cho bản triển khai này. Vui lòng yêu cầu nhà phát triển kiểm tra các biến môi trường cho email chiến dịch.",
   "emailCampaignsComposerEditPublishedEmail": "Chỉnh sửa email trong thư viện",
   "emailCampaignsComposerPublishedEmailPurposeMismatch": "Mục đích của email này không còn khớp với chiến dịch. Mục đích quyết định người nhận có cần đồng ý nhận email tiếp thị hay không. Chọn email khác, hoặc chuyển sang “Viết trong chiến dịch”, lưu rồi chọn lại email này.",
-  "emailCampaignsComposerPublishedEmailTriggerMismatch": "Email này dùng giá trị kích hoạt không khớp với điều kiện kích hoạt của tự động hóa này. Hãy chọn email phù hợp hoặc cập nhật luồng."
+  "emailCampaignsComposerPublishedEmailTriggerMismatch": "Email này dùng giá trị kích hoạt không khớp với điều kiện kích hoạt của tự động hóa này. Hãy chọn email phù hợp hoặc cập nhật luồng.",
+  "emailCampaignsSendConfirmLoading": "Đang tải thông tin chiến dịch và số lượng người nhận…",
+  "emailCampaignsSendConfirmLoadFailed": "Không thể tải số lượng người nhận hiện tại. Vui lòng thử lại.",
+  "emailCampaignsSendConfirmSummaryCampaign": "Chiến dịch",
+  "emailCampaignsSendConfirmSummaryPurpose": "Mục đích",
+  "emailCampaignsSendConfirmSummaryAudience": "Nhóm người nhận",
+  "emailCampaignsSendConfirmSummaryLanguages": "Ngôn ngữ",
+  "emailCampaignsSendConfirmSummaryRecipients": "Người nhận",
+  "emailCampaignsSendConfirmSummaryNone": "Không có",
+  "emailCampaignsSendConfirmNoAudience": "Chiến dịch này chưa có nhóm người nhận. Vui lòng chọn trước khi gửi.",
+  "emailCampaignsSendConfirmNoLanguages": "Chiến dịch này chưa có nội dung email. Vui lòng viết nội dung hoặc chọn email đã xuất bản.",
+  "emailCampaignsSendConfirmZeroRecipients": "Nhóm người nhận này hiện không có ai, nên không thể gửi chiến dịch.",
+  "emailCampaignsSendConfirmRecipientCount": [
+    {
+      "declarations": [
+        "input count",
+        "local countPlural = count: plural",
+        "local formattedCount = count: number"
+      ],
+      "selectors": ["countPlural"],
+      "match": {
+        "countPlural=other": "{formattedCount} người nhận"
+      }
+    }
+  ],
+  "emailCampaignsSendConfirmSubmitWithCount": [
+    {
+      "declarations": [
+        "input count",
+        "local countPlural = count: plural",
+        "local formattedCount = count: number"
+      ],
+      "selectors": ["countPlural"],
+      "match": {
+        "countPlural=other": "Gửi cho {formattedCount} người nhận"
+      }
+    }
+  ],
+  "emailCampaignsAudienceEditorCountButton": "Đếm người nhận",
+  "emailCampaignsAudienceEditorCounting": "Đang đếm…",
+  "emailCampaignsAudienceEditorCountResult": [
+    {
+      "declarations": [
+        "input total",
+        "input marketing",
+        "local totalPlural = total: plural",
+        "local formattedTotal = total: number",
+        "local formattedMarketing = marketing: number"
+      ],
+      "selectors": ["totalPlural"],
+      "match": {
+        "totalPlural=other": "Hiện tiếp cận {formattedTotal} người ({formattedMarketing} người đồng ý tiếp thị)."
+      }
+    }
+  ],
+  "emailCampaignsAudienceEditorCountStale": "Điều kiện đã thay đổi. Vui lòng đếm lại để cập nhật số lượng.",
+  "emailCampaignsAudienceEditorCountFailed": "Không thể đếm người nhận. Vui lòng thử lại.",
+  "emailCampaignsSendConfirmRecipientsChanged": "Số người nhận hợp lệ đã thay đổi trước khi gửi. Vui lòng kiểm tra lại số lượng mới và xác nhận lại."
 }
