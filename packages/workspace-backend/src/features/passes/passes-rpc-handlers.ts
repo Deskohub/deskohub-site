@@ -19,16 +19,18 @@ import {
   ContainerGoogleCalendar,
 } from "../../shared/container-calendar";
 import { ContainerDotypos } from "../../shared/container-dotypos";
-import { onPreviewCustomerApi } from "../../shared/preview-external-providers";
+import { onCustomerApiHost } from "../../shared/preview-host-configuration";
 import { SealedStateKeys } from "../../shared/sealed-state-keys.service";
 import { orAccountAccessRefused } from "../account/account-rpc-handlers";
 import { CurrentCustomerAccount } from "../account/backend/current-customer-account";
 import { CustomerAccountLinkRepository } from "../account/backend/customer-account-link.repository";
 import { CustomerAccountSections } from "../account/backend/customer-account-sections";
+import { CustomerAuthentication } from "../account/backend/customer-authentication.service";
 import { CustomerDotyposAdapter } from "../account/backend/customer-dotypos-adapter.service";
 import { CustomerProfileService } from "../account/backend/customer-profile.service";
 import { rpcCurrentCustomerAccount } from "../account/backend/rpc-current-customer-account";
 import { checkoutAccountAuthentication } from "../checkout/checkout-discount-runtime";
+import { ContainerCurrentAccount } from "../customer-api/container-customer-account";
 import { AdvisoryAvailabilityInventory } from "../reservation/backend/availability-inventory";
 import { GoogleCalendarWorkspaceLimitationsService } from "../reservation/backend/google-calendar-workspace-limitations.service";
 import { WorkspaceReservationRepository } from "../reservation/backend/workspace-reservation.repository";
@@ -40,6 +42,7 @@ import {
 import { loadCoworkCustomerPasses } from "./backend/customer-cowork-passes";
 import { resolveEntryPackGiftInvitation } from "./backend/entry-pack-gift";
 import { queueCurrentBuyerGiftResend } from "./backend/entry-pack-gift-resend";
+import { entryPackGiftSignIn } from "./backend/entry-pack-gift-sign-in";
 import { cancelSessionUnlimitedAutoRenewal } from "./backend/unlimited-auto-renewal-management";
 import { InvalidUnlimitedStartRange } from "./backend/unlimited-pass-capacity";
 import { readUnlimitedPassStartDates } from "./backend/unlimited-pass-start-dates";
@@ -56,6 +59,11 @@ const accountDependencies = Layer.mergeAll(
 
 const currentAccount = CurrentCustomerAccount.Default.pipe(
   Layer.provide(accountDependencies)
+);
+
+// The Cowork form needs only the session, so Dotypos can't withhold a pass.
+const coworkAccount = ContainerCurrentAccount.pipe(
+  Layer.provide(checkoutAccountAuthentication)
 );
 
 const profiles = CustomerProfileService.Default.pipe(
@@ -162,7 +170,7 @@ export const makePassesRpcHandlers = ({
                 restored.reservationId
               ),
             }
-          ).pipe(Effect.provide(currentAccount), onPreviewCustomerApi)
+          ).pipe(Effect.provide(coworkAccount), onCustomerApiHost)
         ),
       "Passes.unlimitedStartDates": Effect.fnUntraced(function* ({ startsOn }) {
         // A buyer's own unfinished purchases don't block them; anyone else
@@ -198,6 +206,18 @@ export const makePassesRpcHandlers = ({
                   }
                 : null
             )
+          )
+        ),
+      "Passes.entryPackGiftSignIn": ({ secret }) =>
+        passesUnavailable(
+          Effect.gen(function* () {
+            const invitation = yield* resolveGiftInvitation(secret);
+            if (!invitation) return null;
+            const { currentUser } = yield* CustomerAuthentication;
+            return entryPackGiftSignIn(invitation, yield* currentUser) ?? null;
+          }).pipe(
+            Effect.provide(checkoutAccountAuthentication),
+            onCustomerApiHost
           )
         ),
       "Passes.resendEntryPackInvitation": ({ orderId }) =>

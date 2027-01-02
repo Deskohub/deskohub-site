@@ -101,6 +101,11 @@ const AnalyticsPreferenceState = Schema.Union([
   Schema.Struct({
     status: Schema.Literal("available"),
     granted: Schema.Boolean,
+    /**
+     * The signed-in account that holds the preference, from its verified
+     * session. Absent only from an API released before the field.
+     */
+    accountId: Schema.optionalKey(Schema.NonEmptyString),
   }),
 ]);
 

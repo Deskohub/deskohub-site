@@ -33,7 +33,7 @@ import { previewApiRoutes } from "@deskohub/workspace-cloud-run/preview-api-rout
 import { previewRpcPath } from "@deskohub/workspace-cloud-run/preview-generation";
 import {
   AccountPageRpcs,
-  RequireAccountPageHost,
+  RequireCustomerApiHost,
   WorkspaceRpcSerialization,
 } from "@deskohub/workspace-rpc";
 import {
@@ -366,11 +366,12 @@ const answering = (
 ): AccountHandlers =>
   Layer.mergeAll(
     previewCallerLayer,
-    Layer.succeed(RequireAccountPageHost, (call) => call),
+    Layer.succeed(RequireCustomerApiHost, (call) => call),
     AccountPageRpcs.toLayer({
       "Account.page": () => Effect.die("Unexpected account page read"),
       "Account.agentSession": () => Effect.die("Unexpected session read"),
       "Account.agentConsent": () => Effect.die("Unexpected consent read"),
+      "Account.storedProfile": () => Effect.die("Unexpected profile read"),
       "Account.reservationCheckout": () =>
         Effect.succeed({
           result: answer(),

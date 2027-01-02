@@ -19,7 +19,7 @@ import {
   Caller,
   CallerContext,
   decodeCallerHeaders,
-  RequireAccountPageHost,
+  RequireCustomerApiHost,
   WorkspaceRpcSerialization,
 } from "@deskohub/workspace-rpc";
 import { Effect, Layer, Redacted, Schema } from "effect";
@@ -107,6 +107,7 @@ const openPreviewWithAccountApi = async (
       Effect.die("Unexpected assistant consent read"),
     "Account.reservationCheckout": () =>
       Effect.die("Unexpected reservation checkout read"),
+    "Account.storedProfile": () => Effect.die("Unexpected stored profile read"),
     "Account.page": () =>
       Effect.succeed({
         result: pageAnswer,
@@ -129,7 +130,7 @@ const openPreviewWithAccountApi = async (
         Layer.provide(
           Layer.mergeAll(
             callerLayer,
-            Layer.succeed(RequireAccountPageHost, (call) => call),
+            Layer.succeed(RequireCustomerApiHost, (call) => call),
             handlers,
             WorkspaceRpcSerialization
           )
@@ -352,11 +353,7 @@ describe("loadCustomerAccountPage avatar routing", () => {
   test.each([
     {
       label: "an existing avatar",
-      wireAvatar: {
-        kind: "available",
-        avatar: { url: "https://res.cloudinary.test/v7/a", version: 7 },
-      } as const,
-      expectedAvatar: {
+      avatar: {
         kind: "available",
         avatar: { url: "https://res.cloudinary.test/v7/a", version: 7 },
         directUpload: true,
@@ -364,44 +361,36 @@ describe("loadCustomerAccountPage avatar routing", () => {
     },
     {
       label: "an empty initials avatar",
-      wireAvatar: {
-        kind: "available",
-        avatar: null,
-      } as const,
-      expectedAvatar: {
+      avatar: {
         kind: "available",
         avatar: null,
         directUpload: true,
       } as const,
     },
+    {
+      label: "an API that says nothing about direct uploads",
+      avatar: { kind: "available", avatar: null } as const,
+    },
   ])(
-    "marks directUpload on the verified installed API path for $label",
-    async ({ wireAvatar, expectedAvatar }) => {
-      const preview = await openPreviewWithAccountApi(() => ({
+    "shows the avatar exactly as the installed API answers for $label",
+    async ({ avatar }) => {
+      const answer = {
         kind: "linked",
         email: customerEmail,
         deletion: "offered",
         assistants: [],
         profile,
-        avatar: wireAvatar,
+        avatar,
         referralsEnabled: false,
         history: emptyHistory,
-      }));
+      } as const;
+      const preview = await openPreviewWithAccountApi(() => answer);
 
       const state = await runInInstalledPreview(preview, () =>
         loadCustomerAccountPage()
       );
 
-      expect(state).toEqual({
-        kind: "linked",
-        email: customerEmail,
-        deletion: "offered",
-        assistants: [],
-        profile,
-        avatar: expectedAvatar,
-        referralsEnabled: false,
-        history: emptyHistory,
-      });
+      expect(state).toEqual(answer);
       expect(preview.apiCalls()).toBe(1);
       expect(localCapabilitiesCalls).toBe(0);
     }

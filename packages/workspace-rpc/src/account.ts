@@ -1,6 +1,6 @@
 import { supportedLocales } from "@deskohub/i18n/locale-registry";
 import { Schema } from "effect";
-import { Rpc, RpcGroup } from "effect/rpc";
+import { Rpc, RpcGroup, RpcMiddleware } from "effect/rpc";
 import { Mutation } from "./cache-tags";
 import { CallerContext, RequireCustomer } from "./caller";
 
@@ -53,6 +53,15 @@ export class AccountAccessRefused extends Schema.TaggedError<AccountAccessRefuse
       ])
     ),
   }
+) {}
+
+/**
+ * Verifies the API host before `CallerContext` reads the customer's session.
+ * An ordinary host passes; a preview must prove its whole installation.
+ */
+export class RequireCustomerApiHost extends RpcMiddleware.Service<RequireCustomerApiHost>()(
+  "@deskohub/workspace-rpc/RequireCustomerApiHost",
+  { error: AccountAccessRefused }
 ) {}
 
 const OptionalText = Schema.optional(Schema.String);

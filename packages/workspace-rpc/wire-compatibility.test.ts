@@ -2485,6 +2485,11 @@ const successValues = {
       holderAccountId: "synthetic-account",
     },
   ],
+  "Passes.entryPackGiftSignIn": [
+    null,
+    { orderId: passOrderId, email: adminEmail, alreadySignedIn: false },
+    { orderId: passOrderId, email: adminEmail, alreadySignedIn: true },
+  ],
   "Passes.resendEntryPackInvitation": ["queued", "unavailable"],
   "Passes.cancelUnlimitedAutoRenewal": ["cancelled", "unavailable"],
   "PassesCheckout.readPage": [
@@ -2831,6 +2836,17 @@ const successValues = {
         },
       },
       invalidated: [],
+    },
+  ],
+  "Account.storedProfile": [
+    { profile: null },
+    {
+      profile: {
+        firstName: "Fixture",
+        lastName: null,
+        phone: null,
+        billing: null,
+      },
     },
   ],
   "AccountDataExport.availability": [undefined],
@@ -4014,6 +4030,7 @@ const getCallSample = (tag: string) => {
         rejected: new PassesUnavailable(),
       };
     case "Passes.resolveEntryPackGiftInvitation":
+    case "Passes.entryPackGiftSignIn":
       return {
         request: { secret: "synthetic-gift-secret" },
         rejected: new PassesUnavailable(),
@@ -4233,6 +4250,11 @@ const getCallSample = (tag: string) => {
     case "Account.page":
       return {
         request: { referralCode: "INVITE" },
+        rejected: new AccountAccessRefused({ reason: "unavailable" }),
+      };
+    case "Account.storedProfile":
+      return {
+        request: undefined,
         rejected: new AccountAccessRefused({ reason: "unavailable" }),
       };
     case "AccountDataExport.availability":
@@ -5193,8 +5215,9 @@ const getSamples = Effect.gen(function* () {
   return samples;
 }).pipe(Effect.provide(WorkspaceRpcSerialization));
 
-// Preview-only methods have no older release to compare with. They still
-// exercise the request, reply and refusal frames used by the paired website.
+// Only the website paired with a preview calls these so far, so no older
+// release exists to compare with. They still exercise the request, reply and
+// refusal frames that website uses.
 const allSamples = Effect.runSync(getSamples);
 const forInstalledForm = ({ tag }: WireSample) =>
   tag === "PassesCheckout.readPage" ||
@@ -6076,8 +6099,14 @@ test.each([
     added: { reopenLink: true },
     readOlder: readProtectedReservationBaseline,
   },
+  {
+    tag: "Legal.analyticsPreference",
+    recorded: { status: "available", granted: true },
+    added: { accountId: "synthetic-account" },
+    readOlder: readLegalBaseline,
+  },
 ] as const)(
-  "older websites drop what returning with an emailed link adds to $tag",
+  "older websites drop what this release adds to $tag",
   ({ tag, recorded, added, readOlder }) => {
     const rpc = WorkspaceRpcs.requests.get(tag);
     if (!rpc) throw new Error("Missing RPC");
@@ -6093,6 +6122,37 @@ test.each([
     expect<unknown>(readOlder(tag, "success", bytes)).toEqual(recorded);
   }
 );
+
+test("an account page says when photos upload directly, which older websites drop", () => {
+  const tag = "Account.page";
+  const rpc = WorkspaceRpcs.requests.get(tag);
+  if (!rpc) throw new Error("Missing account page RPC");
+  const linked = successValues[tag][2];
+  if (linked?.result.kind !== "linked") {
+    throw new Error("Missing linked account page fixture");
+  }
+  const withAvatar = <Avatar>(avatar: Avatar) => ({
+    ...linked,
+    result: { ...linked.result, avatar },
+  });
+  const response = withAvatar({
+    kind: "available",
+    avatar: null,
+    directUpload: true,
+  });
+  const { codecFor } = Effect.runSync(
+    RpcSerialization.RpcSerialization.pipe(
+      Effect.provide(WorkspaceRpcSerialization)
+    )
+  );
+  const codec = codecFor(rpc.successSchema);
+  const bytes = binary(Schema.encodeUnknownSync(codec)(response));
+  expect<unknown>(Schema.decodeUnknownSync(codec)(bytes)).toEqual(response);
+  // A reader from before the field drops it.
+  expect<unknown>(readAccountBaseline(tag, "success", bytes)).toEqual(
+    withAvatar({ kind: "available" })
+  );
+});
 
 test("an administrator roster entry marks the acting account, which older websites drop", () => {
   const tag = "AdminAccess.listAdministrators";

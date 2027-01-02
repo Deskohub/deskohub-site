@@ -29,7 +29,7 @@ import {
   ContainerGoogleCalendar,
 } from "../../shared/container-calendar";
 import { ContainerDotypos } from "../../shared/container-dotypos";
-import { onPreviewCustomerApi } from "../../shared/preview-external-providers";
+import { onCustomerApiHost } from "../../shared/preview-host-configuration";
 import { SealedStateKeys } from "../../shared/sealed-state-keys.service";
 import { decideReleaseForCaller } from "../account/auth/caller-release";
 import { buildAdvertisedPrice } from "../checkout/backend/checkout/advertised-price";
@@ -187,7 +187,7 @@ export const ReservationPricingRpcHandlers = ReservationPricingRpcs.toLayer(
         onExcessProperty: "error",
       })(requests).pipe(
         Effect.flatMap(offerAdvertisedPrices),
-        onPreviewCustomerApi,
+        onCustomerApiHost,
         orUnavailable
       ),
   })

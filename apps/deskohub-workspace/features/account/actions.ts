@@ -1,5 +1,6 @@
 "use server";
 
+import { readStoredCustomerProfile } from "@deskohub/workspace-backend/features/account/backend/stored-customer-profile";
 import { Data, Effect, Layer, Match, Schema } from "effect";
 import { revalidatePath } from "next/cache";
 import { accountActionError } from "@/features/account/account-action-guards";
@@ -15,7 +16,6 @@ import type { CompanyLookupOutcome } from "@/features/account/backend/company-lo
 import type { CustomerAccountDeletionResult } from "@/features/account/backend/current-account-deletion";
 import { CurrentCustomerAccount } from "@/features/account/backend/current-customer-account";
 import { CustomerProfileService } from "@/features/account/backend/customer-profile.service";
-import { peekLinkedCustomerAccount } from "@/features/account/backend/linked-customer-account";
 import { acknowledgeReferralNoticeWithTransport } from "@/features/account/backend/referrals-transport.server";
 import {
   type CustomerProfile,
@@ -86,16 +86,7 @@ const readCustomerProfileAction = defineWorkspaceAction(
     logInput: false,
   },
   (_input, { locale }) =>
-    peekLinkedCustomerAccount.pipe(
-      Effect.flatMap((account) =>
-        Effect.flatMap(CustomerProfileService, (profiles) =>
-          profiles.load(account)
-        )
-      ),
-      Effect.catchIf(
-        ({ linkReason }) => linkReason === "not-found",
-        () => Effect.succeed(null)
-      ),
+    readStoredCustomerProfile.pipe(
       Effect.map((profile: CustomerProfile | null) => ({ profile })),
       Effect.mapError(accountActionError(locale)),
       Effect.provide(

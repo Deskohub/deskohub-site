@@ -12,6 +12,7 @@ import {
 } from "@deskohub/workspace-backend/features/account/auth/rpc-session";
 import type { HeldEntryPack } from "@deskohub/workspace-backend/features/passes/backend/held-entry-packs";
 import { ReviewAccounts } from "@deskohub/workspace-backend/features/review-accounts/backend/review-accounts.repository";
+import { previewTaskPublication } from "@deskohub/workspace-backend/shared/backend/queue/preview-task-publication";
 import { previewExternalProviders } from "@deskohub/workspace-backend/shared/preview-external-providers";
 import { makePreviewHarness } from "@deskohub/workspace-backend/shared/preview-external-providers.test-utils";
 import { configured } from "@deskohub/workspace-backend/shared/preview-runtime.test-utils";
@@ -257,20 +258,20 @@ const open = async (
     target = own,
     sessionReadFails = false,
     olderApi = false,
-    ordinaryApi = false,
+    incompleteApi = false,
   }: {
     readonly target?: PreviewProofTarget;
     readonly sessionReadFails?: boolean;
     readonly olderApi?: boolean;
-    readonly ordinaryApi?: boolean;
+    readonly incompleteApi?: boolean;
   } = {}
 ) => {
   const host = await makeHost(ledger);
   const { dotypos, calendarResources, calendar } = makePreviewHarness("cowork");
   const services = Layer.mergeAll(
     configured({ ...apiEnv(target), DATABASE_URL: syntheticDatabaseUrl }),
-    ordinaryApi
-      ? Layer.empty
+    incompleteApi
+      ? previewTaskPublication(undefined)
       : previewExternalProviders({
           binding: bindingFor(target),
           role: "api",
@@ -431,10 +432,10 @@ test("reads each customer's own passes from the API paired with the website they
   expect(websiteBuilds).toBe(0);
 });
 
-test("an ordinary API cannot access a customer through the installed form", async () => {
+test("an API whose installation is incomplete cannot access a customer", async () => {
   const preview = await open(
     { packs: { ada: [entryPack()] } },
-    { ordinaryApi: true }
+    { incompleteApi: true }
   );
   expect(await loadOn(preview, "ada")).toEqual(unread);
   expect(preview.reads).toEqual([]);

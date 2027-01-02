@@ -18,6 +18,7 @@ import {
   releasedWhile,
 } from "@deskohub/workspace-backend/features/feature-flags/backend/fixed-release-switches.test-utils";
 import { ReservationPricingRpcHandlers } from "@deskohub/workspace-backend/features/reservation/pricing-rpc-handlers";
+import { previewTaskPublication } from "@deskohub/workspace-backend/shared/backend/queue/preview-task-publication";
 import {
   CalendarResourceConfig,
   CalendarResourceConfigSchema,
@@ -225,7 +226,8 @@ interface PreviewSite {
   readonly truncated?: true;
   /** The API revision doesn't serve the read yet. */
   readonly unsupported?: boolean;
-  readonly ordinary?: boolean;
+  /** The API holds only part of its installation. */
+  readonly incomplete?: boolean;
 }
 
 const openSite = async (target: PreviewProofTarget, site: PreviewSite) => {
@@ -250,13 +252,13 @@ const openSite = async (target: PreviewProofTarget, site: PreviewSite) => {
       : []
   );
   const lock = makeRecordingAdvisoryLock();
-  let ordinaryGateReads = 0;
+  let incompleteGateReads = 0;
   const host = Layer.mergeAll(
     lock.layer,
     database.layer,
-    site.ordinary
+    site.incomplete
       ? releasedWhile(() => {
-          ordinaryGateReads++;
+          incompleteGateReads++;
           return false;
         })
       : onlyReleased(...(site.released ?? ["calendar_sales"])),
@@ -265,8 +267,8 @@ const openSite = async (target: PreviewProofTarget, site: PreviewSite) => {
       DATABASE_URL: syntheticDatabaseUrl,
       CHECKOUT_PAY_STATE_KEYS: keys,
     }),
-    site.ordinary
-      ? Layer.empty
+    site.incomplete
+      ? previewTaskPublication(undefined)
       : previewExternalProviders({
           binding: bindingFor(target),
           role: "api",
@@ -383,7 +385,7 @@ const openSite = async (target: PreviewProofTarget, site: PreviewSite) => {
     run,
     database,
     lock,
-    ordinaryGateReads: () => ordinaryGateReads,
+    incompleteGateReads: () => incompleteGateReads,
     calls: () =>
       world.envelopes.filter(({ url }) => url.endsWith(previewRpcPath)),
     /** What the offer holds, for the preview that made it. */
@@ -611,10 +613,7 @@ describe("advertised prices on an installed preview", () => {
       { answer: () => Effect.fail(new ReservationPricingUnavailable()) },
     ],
     ["doesn't serve the read", { unsupported: true }],
-    [
-      "is an ordinary server with no preview installation",
-      { ordinary: true, released: [] },
-    ],
+    ["holds only part of its installation", { incomplete: true, released: [] }],
     ["answers fewer prices than asked", { answer: () => Effect.succeed([]) }],
     [
       "answers a price it can't have made",
@@ -658,7 +657,7 @@ describe("advertised prices on an installed preview", () => {
     async (_, broken) => {
       const site = await openSite(own, { ...ownSite, ...broken });
       const visible = await expectNoOffer(site);
-      if (broken.ordinary) expect(site.ordinaryGateReads()).toBe(0);
+      if (broken.incomplete) expect(site.incompleteGateReads()).toBe(0);
       expect(visible.includes(secretMarker)).toBe(false);
     }
   );

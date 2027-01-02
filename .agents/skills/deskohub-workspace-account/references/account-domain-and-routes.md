@@ -508,6 +508,17 @@ glossary defines the customer account, reservation author, and tombstone.
   Apply the returned invalidations on the requesting website. Keep
   reservation access codes behind their separate authorized request.
   The ordinary website keeps its existing account loaders.
+- The API answers the `AccountPageRpcs` and `AvatarRpcs` on an ordinary
+  host, such as production, with its own settings (`customerApiHost`).
+  `Passes.coworkBookingPasses` and `ReservationPricing.advertisedPrices`
+  follow the same rule through `onCustomerApiHost`. A host with any
+  preview marker must be a verified preview API, so a partial or stale
+  installation is refused before the session is read. Use this rule for a
+  new customer read. Never add a preview-only refusal or a second flag.
+- `Account.storedProfile` and the website's `readCustomerProfileAction` read
+  the profile after an unclear save, both through
+  `readStoredCustomerProfile`. It never links or creates a customer: no
+  link, or a link whose customer is gone, answers null.
 - The header checks `isCurrentAccountAdministrator` on every request.
   Both the desktop button and the mobile menu hide Admin while the check
   is pending and on any failure. An installed preview asks its paired API

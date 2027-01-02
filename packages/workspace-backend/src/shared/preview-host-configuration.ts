@@ -5,7 +5,10 @@ import {
   explicitConfiguration,
   inheritedConfiguration,
 } from "./env/inherited-configuration";
-import { PreviewExternalProviders } from "./preview-external-providers";
+import {
+  onPreviewCustomerApi,
+  PreviewExternalProviders,
+} from "./preview-external-providers";
 
 /**
  * Either preview service marks an installed host, even if its binding is
@@ -22,6 +25,21 @@ export const previewHostConfiguration = (
 
   return explicitConfiguration(services);
 };
+
+/**
+ * Run a customer read on a host allowed to answer it. An ordinary host, such
+ * as production, reads with its own settings. Either preview marker requires
+ * a verified preview API, so a partial or stale installation is refused and
+ * never treated as ordinary.
+ */
+export const onCustomerApiHost = Effect.fnUntraced(function* <A, E, R>(
+  read: Effect.Effect<A, E, R>
+) {
+  const services = yield* Effect.context<never>();
+  return yield* previewHostConfiguration(services) === undefined
+    ? read
+    : onPreviewCustomerApi(read);
+});
 
 /**
  * Carry the host's provider choices into work that connects later. An

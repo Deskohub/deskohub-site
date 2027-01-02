@@ -38,15 +38,17 @@ for the server-action upload path.
 ## Installed previews
 
 The website reads `Account.page` from its installed API. On a linked account
-with an available avatar, the website adds `directUpload: true` to the page
-model. It asks the API to sign the upload and commit the staged photo. Only
+with an available avatar, the API answers `directUpload: true` in the page
+model; the app contract has no such field. The website then asks the API to
+sign the upload and commit the staged photo. Only
 the local avatar transport may read a file in the website Server Action.
 Native and PWA clients send multipart files to the Customer API and remove
 photos on the same route. The CLI and MCP open the signed-in profile page
 for these changes.
 
-Check the installed host before looking up the caller's session for
-`Account.page` and avatar RPCs. The API derives the preview namespace from
+Check the host before looking up the caller's session for `Account.page` and
+avatar RPCs. An ordinary host uses its own settings; one with any preview
+marker must be a verified preview API. That API derives the preview namespace from
 `WORKSPACE_PREVIEW_COMMIT_SHA`. Two installations at the same commit
 can have identical public IDs, so each needs its own synthetic media store.
 Keep session checks, the avatar release gate and the account lock in the

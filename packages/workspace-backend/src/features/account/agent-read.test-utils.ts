@@ -8,6 +8,7 @@ import { makeRecordingAdvisoryLock } from "../../db/postgres-advisory-lock.test-
 import { makeRecordingWorkspaceDatabase } from "../../db/recording-database.test-utils";
 import { previewExternalProviders } from "../../shared/preview-external-providers";
 import { makePreviewHarness } from "../../shared/preview-external-providers.test-utils";
+import { validTaskPublicationFor } from "../../shared/preview-host-markers.test-utils";
 import {
   bindingFor,
   configured,
@@ -68,6 +69,8 @@ export type HostOptions = {
   readonly dotypos?: false;
   readonly role?: "ordinary" | "api" | "tasks-worker";
   readonly runtimePr?: number;
+  /** An installation whose external providers are missing. */
+  readonly taskPublicationOnly?: true;
 };
 
 export const installedHost = async (
@@ -173,9 +176,14 @@ export const installedHost = async (
             dotypos: Layer.succeed(DotyposService, service),
           }),
         }),
-    configured({
-      ...runtimeSettingsFor(runtimeFor(options.runtimePr ?? prNumber, role)),
-    })
+    options.taskPublicationOnly
+      ? validTaskPublicationFor(runtime, "api")
+      : Layer.empty,
+    configured(
+      options.role === "ordinary"
+        ? { WORKSPACE_DEPLOYMENT_STAGE: "production" }
+        : runtimeSettingsFor(runtimeFor(options.runtimePr ?? prNumber, role))
+    )
   );
 
   return {

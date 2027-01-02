@@ -199,8 +199,8 @@ document); refresh them when a client changes its document.
   happens before streaming starts and stays an HTTP 307. Keep it that way:
   a Suspense boundary above the redirect turns it into a client redirect.
 - In an installed preview the page asks its paired API for
-  `Account.agentSession`. The API verifies its installation before reading
-  the session. A missing credential can be answered locally as signed out.
+  `Account.agentSession`. A preview API verifies its installation before
+  reading the session; an ordinary API answers with its own settings. A missing credential can be answered locally as signed out.
   An unverified or expired session also counts as signed out. A failed
   lookup stays unavailable. The read returns no identity or permission
   data and performs no account linking or referral writes. Ordinary sites

@@ -5,7 +5,11 @@ import {
   customerAccountIdSchema,
 } from "@deskohub/workspace-domain/features/account/customer-account";
 import { orderIdSchema } from "@deskohub/workspace-domain/features/order/order";
-import { layerCallerContextClient, PassesRpcs } from "@deskohub/workspace-rpc";
+import {
+  type EntryPackGiftSignIn,
+  layerCallerContextClient,
+  PassesRpcs,
+} from "@deskohub/workspace-rpc";
 import { Effect, Layer, Option } from "effect";
 import { RpcTest } from "effect/rpc";
 import { SqlClient } from "effect/sql";
@@ -15,9 +19,19 @@ import {
   databasePostgresLayer,
 } from "../../db/database-client";
 import { WorkspaceDatabaseAdvisoryLock } from "../../db/postgres-advisory-lock";
+import { makeRecordingAdvisoryLock } from "../../db/postgres-advisory-lock.test-utils";
+import { makeRecordingWorkspaceDatabase } from "../../db/recording-database.test-utils";
+import { validTaskPublicationFor } from "../../shared/preview-host-markers.test-utils";
+import {
+  configured,
+  runtimeFor,
+} from "../../shared/preview-runtime.test-utils";
 import { SealedStateTokenError } from "../../shared/sealed-state-error";
 import { CallerContextLive } from "../../workspace-rpc-handlers";
-import { RequireCustomerLive } from "../account/auth/rpc-session";
+import {
+  RequireCustomerLive,
+  WorkspaceSessionAuthority,
+} from "../account/auth/rpc-session";
 import { ReviewAccounts } from "../review-accounts/backend/review-accounts.repository";
 import { makePassesRpcHandlers } from "./passes-rpc-handlers";
 
@@ -47,6 +61,10 @@ const untouchedDatabase = Layer.merge(
   )
 );
 
+const reviewAccounts = ReviewAccounts.Default.pipe(
+  Layer.provide(untouchedDatabase)
+);
+
 type HandlerOverrides = NonNullable<
   Parameters<typeof makePassesRpcHandlers>[0]
 >;
@@ -55,7 +73,16 @@ const passesClient = RpcTest.makeClient(PassesRpcs, { flatten: true });
 
 const callPasses = <A, E>(
   overrides: HandlerOverrides,
-  call: (client: Effect.Success<typeof passesClient>) => Effect.Effect<A, E>
+  call: (client: Effect.Success<typeof passesClient>) => Effect.Effect<A, E>,
+  {
+    cookie,
+    host = reviewAccounts,
+    database = untouchedDatabase,
+  }: {
+    readonly cookie?: string;
+    readonly host?: Layer.Layer<ReviewAccounts>;
+    readonly database?: typeof untouchedDatabase;
+  } = {}
 ) =>
   Effect.runPromise(
     passesClient.pipe(
@@ -64,9 +91,7 @@ const callPasses = <A, E>(
       Effect.scoped,
       Effect.provide(
         Layer.mergeAll(
-          makePassesRpcHandlers(overrides).pipe(
-            Layer.provide(ReviewAccounts.Default)
-          ),
+          makePassesRpcHandlers(overrides),
           CallerContextLive,
           RequireCustomerLive,
           layerCallerContextClient({
@@ -74,8 +99,9 @@ const callPasses = <A, E>(
             locale: "cs-CZ",
             clientAddress: Option.none(),
             userAgent: Option.none(),
+            ...(cookie !== undefined && { cookie }),
           })
-        ).pipe(Layer.provide(untouchedDatabase))
+        ).pipe(Layer.provide(Layer.merge(database, host)))
       )
     )
   );
@@ -137,6 +163,202 @@ describe("Passes.resolveEntryPackGiftInvitation", () => {
 
     expect(JSON.stringify(exit)).not.toContain("internal detail");
     expect(exit).toEqual(failedWith({ _tag: "PassesUnavailable" }));
+  });
+});
+
+const createdAt = new Date("2026-01-01T00:00:00Z");
+const sessionCookie = (login: string) =>
+  `__Secure-better-auth.session_token=${login}`;
+
+/** A host whose sessions are named by their login, over its own settings. */
+const sessionHost = ({
+  user = {},
+  failing = false,
+  markers = Layer.empty,
+}: {
+  readonly user?: {
+    readonly emailVerified?: boolean;
+    readonly deletionRequestedAt?: Date;
+  };
+  readonly failing?: boolean;
+  readonly markers?: Layer.Layer<never>;
+} = {}) =>
+  Layer.mergeAll(
+    Layer.mock(ReviewAccounts)({
+      isReviewAccount: () => Effect.succeed(false),
+    }),
+    Layer.succeed(WorkspaceSessionAuthority, {
+      getSession: async ({ headers }) => {
+        if (failing) throw new Error("synthetic session outage");
+        const login = headers.get("cookie")?.split("session_token=")[1] ?? "";
+        return {
+          user: {
+            id: login,
+            email: testEmailAddress(login),
+            emailVerified: true,
+            name: "",
+            createdAt,
+            updatedAt: createdAt,
+            ...user,
+          },
+        };
+      },
+    }),
+    configured({ WORKSPACE_DEPLOYMENT_STAGE: "production" }),
+    markers
+  );
+
+const taskPublicationOnly = validTaskPublicationFor(
+  runtimeFor(1878, "api"),
+  "api"
+);
+
+describe("Passes.entryPackGiftSignIn", () => {
+  const ask = (
+    options: Parameters<typeof callPasses>[2],
+    invitation:
+      | {
+          orderId: typeof orderId;
+          email: string;
+          holderAccountId: typeof holderAccountId;
+        }
+      | undefined = { orderId, email, holderAccountId }
+  ) =>
+    callPasses(
+      { resolveGiftInvitation: () => Effect.succeed(invitation) },
+      (client) => client("Passes.entryPackGiftSignIn", { secret: "gift" }),
+      options
+    );
+  const succeededWith = (value: typeof EntryPackGiftSignIn.Type) =>
+    expect.objectContaining({ _tag: "Success", value });
+
+  test("offers the gift's login to a signed-out visitor and to its holder, never naming the account", async () => {
+    const guest = await ask({ host: sessionHost() });
+    expect(guest).toEqual(
+      succeededWith({ orderId, email, alreadySignedIn: false })
+    );
+    const holder = await ask({
+      host: sessionHost(),
+      cookie: sessionCookie(holderAccountId),
+    });
+    expect(holder).toEqual(
+      succeededWith({ orderId, email, alreadySignedIn: true })
+    );
+    expect(JSON.stringify([guest, holder])).not.toContain(holderAccountId);
+  });
+
+  test("answers another customer, a leaving holder and a dead link alike", async () => {
+    for (const answer of [
+      await ask({
+        host: sessionHost(),
+        cookie: sessionCookie("another-customer"),
+      }),
+      await ask({
+        host: sessionHost({ user: { deletionRequestedAt: createdAt } }),
+        cookie: sessionCookie(holderAccountId),
+      }),
+      await callPasses(
+        { resolveGiftInvitation: () => Effect.succeed(undefined) },
+        (client) => client("Passes.entryPackGiftSignIn", { secret: "stale" }),
+        { host: sessionHost(), cookie: sessionCookie(holderAccountId) }
+      ),
+    ]) {
+      expect(answer).toEqual(succeededWith(null));
+    }
+  });
+
+  test.each([
+    ["an unreadable session", { failing: true }],
+    ["an unverified email", { user: { emailVerified: false } }],
+  ])("fails for %s instead of reading as signed out", async (_, session) => {
+    expect(
+      await ask({
+        host: sessionHost(session),
+        cookie: sessionCookie(holderAccountId),
+      })
+    ).toEqual(failedWith({ _tag: "PassesUnavailable" }));
+  });
+
+  test("is refused on a partial installation before the link is read", async () => {
+    let reads = 0;
+    const exit = await callPasses(
+      {
+        resolveGiftInvitation: () =>
+          Effect.sync(() => {
+            reads += 1;
+            return { orderId, email, holderAccountId };
+          }),
+      },
+      (client) => client("Passes.entryPackGiftSignIn", { secret: "gift" }),
+      { host: sessionHost({ markers: taskPublicationOnly }) }
+    );
+    expect(exit).toEqual(failedWith({ _tag: "PassesUnavailable" }));
+    expect(reads).toBe(0);
+  });
+});
+
+describe("Passes.coworkBookingPasses on an ordinary host", () => {
+  const noPasses = {
+    bookingPasses: { packs: [], claimedDates: [] },
+    passPurchaseOffered: true,
+  };
+  const ask = async (options: {
+    readonly cookie?: string;
+    readonly host: Layer.Layer<ReviewAccounts>;
+  }) => {
+    const database = await makeRecordingWorkspaceDatabase();
+    const exit = await callPasses(
+      {},
+      (client) => client("Passes.coworkBookingPasses", {}),
+      {
+        ...options,
+        database: Layer.merge(
+          database.layer,
+          makeRecordingAdvisoryLock().layer
+        ),
+      }
+    );
+    return { exit, statements: database.statements };
+  };
+
+  // No Dotypos settings exist here: the session alone identifies the holder.
+  test("reads only the signed-in customer's passes, without Dotypos", async () => {
+    const { exit, statements } = await ask({
+      host: sessionHost(),
+      cookie: sessionCookie("synthetic-holder"),
+    });
+    expect(exit).toEqual(
+      expect.objectContaining({ _tag: "Success", value: noPasses })
+    );
+    expect(statements.length).toBeGreaterThan(0);
+    for (const { params } of statements) {
+      expect(params).toContain("synthetic-holder");
+    }
+  });
+
+  test("reads no passes for a visitor or an account awaiting deletion", async () => {
+    for (const options of [
+      { host: sessionHost() },
+      {
+        host: sessionHost({ user: { deletionRequestedAt: createdAt } }),
+        cookie: sessionCookie("synthetic-holder"),
+      },
+    ]) {
+      const { exit, statements } = await ask(options);
+      expect(exit).toEqual(
+        expect.objectContaining({ _tag: "Success", value: noPasses })
+      );
+      expect(statements).toEqual([]);
+    }
+  });
+
+  test("is refused on a partial installation before any pass is read", async () => {
+    const { exit, statements } = await ask({
+      host: sessionHost({ markers: taskPublicationOnly }),
+      cookie: sessionCookie("synthetic-holder"),
+    });
+    expect(exit).toEqual(failedWith({ _tag: "PassesUnavailable" }));
+    expect(statements).toEqual([]);
   });
 });
 

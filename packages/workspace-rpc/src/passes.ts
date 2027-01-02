@@ -184,6 +184,20 @@ export const EntryPackGiftInvitation = Schema.NullOr(
   })
 );
 
+/**
+ * Where a gift link takes this visitor: the login email to offer and the pass
+ * to open once signed in. Null when the link isn't usable, or when the
+ * visitor is signed in to an account that can't open the gift, which are
+ * deliberately the same answer. It never names the holder's account.
+ */
+export const EntryPackGiftSignIn = Schema.NullOr(
+  Schema.Struct({
+    orderId,
+    email: Schema.String,
+    alreadySignedIn: Schema.Boolean,
+  })
+);
+
 export const PassOrderRequest = Schema.Struct({ orderId });
 
 export const EntryPackInvitationResend = Schema.Literals([
@@ -227,6 +241,13 @@ export class PassesRpcs extends RpcGroup.make(
   Rpc.make("Passes.resolveEntryPackGiftInvitation", {
     payload: EntryPackGiftInvitationRequest,
     success: EntryPackGiftInvitation,
+    error: PassesUnavailable,
+  }),
+  // Decides with the caller's own session. A session that can't be read fails
+  // the call rather than reading as signed out.
+  Rpc.make("Passes.entryPackGiftSignIn", {
+    payload: EntryPackGiftInvitationRequest,
+    success: EntryPackGiftSignIn,
     error: PassesUnavailable,
   }),
   // The account standing decides: a review account or a session without
