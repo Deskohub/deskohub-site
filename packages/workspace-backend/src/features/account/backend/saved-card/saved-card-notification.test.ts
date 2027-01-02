@@ -91,6 +91,16 @@ describe("settleSavedCardNotification", () => {
     expect(harness.nexi.calls.sequence).toEqual(calls);
   });
 
+  test("ignores a field it doesn't read, even a number too large to be finite", async () => {
+    const harness = makeHarness();
+    const { orderId } = verifiedEnrollment(harness);
+    const body = notification(orderId, token).replace("{", '{"extra":1e400,');
+
+    expect(await settle(harness, body)).toBe("settled");
+
+    expect(enrollmentOf(harness.repository, orderId)?.state).toBe("confirmed");
+  });
+
   test("acknowledges an enrollment Nexi hasn't decided, which stays pending", async () => {
     const harness = makeHarness();
     const { orderId } = seedEnrollment(harness.repository, { token });
@@ -125,6 +135,10 @@ describe("settleSavedCardNotification", () => {
     ["an empty body", ""],
     ["a JSON array", "[]"],
     ["no order", JSON.stringify({ securityToken: token })],
+    [
+      "a number too large to be finite as the token",
+      '{"securityToken":1e400,"operation":{"orderId":"dhcardsynthetic1"}}',
+    ],
     [
       "an empty order",
       JSON.stringify({ securityToken: token, operation: { orderId: "" } }),

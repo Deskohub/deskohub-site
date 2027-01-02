@@ -76,6 +76,15 @@ test("acknowledges a settled notification and logs only its outcome", async () =
   expectNothingSent(log);
 });
 
+test("settles a notification with an extra number too large to be finite", async () => {
+  const { response } = deliver(savedCards(confirmed), {
+    body: notification.replace("{", '{"extra":1e400,'),
+  });
+
+  expect((await response).status).toBe(200);
+  expect(settled).toEqual([{ orderId, presented: securityToken }]);
+});
+
 test.each([
   [
     "an unknown enrollment",
@@ -148,6 +157,7 @@ test.each([
   expectNothingSent(log);
 });
 
+// The website's card route answers 400 here; asking for a retry is intended.
 test("answers 500 when the body fails to arrive", async () => {
   const { response } = deliver(savedCards(confirmed), {
     body: new ReadableStream({

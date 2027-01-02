@@ -9,8 +9,8 @@ import type {
 } from "@deskohub/workspace-backend/features/checkout/backend/payment/payment-webhook-processor";
 import { processMockPaymentWebhookRpc } from "@deskohub/workspace-backend/features/checkout/mock-payment-rpc";
 import { processNexiWebhookRpc } from "@deskohub/workspace-backend/features/checkout/nexi-webhook-rpc";
-import { readJsonBody } from "@deskohub/workspace-backend/shared/backend/queue/cloud-tasks-delivery";
 import { ConfiguredCloudTasksPublisher } from "@deskohub/workspace-backend/shared/backend/queue/configured-cloud-tasks-publisher";
+import { readJsonBody } from "@deskohub/workspace-backend/shared/backend/read-json-body";
 import type { WebhookReceipt } from "@deskohub/workspace-backend/shared/backend/webhook-disposition";
 import { CacheInvalidation } from "@deskohub/workspace-backend/shared/cache-invalidation";
 import { WorkerCacheInvalidation } from "@deskohub/workspace-backend/workers/cache-invalidation";

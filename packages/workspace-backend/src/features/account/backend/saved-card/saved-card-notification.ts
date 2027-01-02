@@ -1,6 +1,6 @@
 import { decodeNexiWebhookNotification } from "@deskohub/nexi";
 import { Effect, Option } from "effect";
-import { readJsonBody } from "../../../../shared/backend/queue/cloud-tasks-delivery";
+import { readJsonBody } from "../../../../shared/backend/read-json-body";
 import { SavedCardService } from "./saved-card.service";
 import {
   savedCardServiceRefusal,
@@ -14,8 +14,9 @@ import {
  *
  * A notification that can't succeed is refused for good, and one a retry may
  * settle is refused retryably. A body that fails to arrive is not a refusal:
- * the route answers it 500, so Nexi may deliver it again. Neither the body
- * nor the security token enters a refusal or a log line.
+ * the route answers it 500, so Nexi may deliver it again. That is intended
+ * and matches the payment route, though the website's card route answers 400.
+ * Neither the body nor the security token enters a refusal or a log line.
  */
 export const settleSavedCardNotification = Effect.fn(
   "savedCardNotification.settle"
