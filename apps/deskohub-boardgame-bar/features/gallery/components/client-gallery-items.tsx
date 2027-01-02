@@ -1,6 +1,6 @@
 import type { CloudinaryAsset } from "@deskohub/cloudinary";
 import { CloudinaryImage } from "@deskohub/cloudinary-image";
-import type { ComponentProps } from "react";
+import type { MouseEventHandler } from "react";
 import { Card } from "@/shared/components/ui/card";
 import {
   fitImageToContainer,
@@ -49,14 +49,11 @@ export function GalleryImageCard({
   onClick,
 }: {
   image: GalleryImage;
-  onClick: ComponentProps<typeof Card>["onClick"];
+  onClick?: MouseEventHandler<HTMLButtonElement>;
 }) {
   const caption = galleryImageCaption(image.source);
-  return (
-    <Card
-      className="overflow-hidden transition-shadow hover:shadow-lg cursor-pointer group"
-      onClick={onClick}
-    >
+  const content = (
+    <>
       <div className="relative aspect-square overflow-hidden">
         <CloudinaryImage
           source={image.source}
@@ -70,6 +67,21 @@ export function GalleryImageCard({
           <p className="text-sm text-gray-600">{caption}</p>
         </div>
       )}
+    </>
+  );
+
+  if (!onClick) {
+    return <Card className="overflow-hidden">{content}</Card>;
+  }
+
+  return (
+    <Card
+      asChild
+      className="block w-full text-left overflow-hidden transition-shadow hover:shadow-lg cursor-pointer group focus-visible:outline focus-visible:outline-[3px] focus-visible:outline-offset-2 focus-visible:outline-green-400"
+    >
+      <button type="button" onClick={onClick} aria-label={image.alt}>
+        {content}
+      </button>
     </Card>
   );
 }
