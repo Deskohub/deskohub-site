@@ -584,6 +584,8 @@ export const releaseSettledPassDays = Effect.fn("releaseSettledPassDays")(
           reservationId: day.dotyposReservationId,
           status: "CANCELLED",
           check: Effect.fnUntraced(function* (live) {
+            // A day already cancelled there holds nothing any more.
+            if (live.status === "CANCELLED") return;
             const judged = judgePassDayBooking(
               purchase,
               day,

@@ -77,6 +77,13 @@ export const createWorkspaceReservationEmailPreviewReservation = (
   reservationDetails: previewReservationDetails,
   locale,
   customer: workspaceReservationEmailPreviewCustomer,
+  booking: {
+    id: DotyposReservationIdSchema.make("123456789"),
+    status: "CONFIRMED",
+    startDate: mockDate.toString(),
+    endDate: mockEndDate.toString(),
+    seats: "1",
+  },
   providerStatus: "CONFIRMED",
   reservedFrom: mockDate,
   reservedUntil: mockEndDate,

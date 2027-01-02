@@ -119,6 +119,11 @@ describe.skipIf(!database)("Settling a booking's withdrawal", () => {
       Layer.provide(
         Layer.mergeAll(
           Layer.mock(DotyposService, {
+            getReservationWithoutCustomer: () =>
+              Effect.succeed({
+                status:
+                  cancelledInDotypos.length > 0 ? "CANCELLED" : "CONFIRMED",
+              }),
             cancelReservation: (cancelled) =>
               Effect.gen(function* () {
                 yield* duringCancellation.shift() ?? Effect.void;

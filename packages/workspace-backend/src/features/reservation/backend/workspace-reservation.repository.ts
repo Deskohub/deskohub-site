@@ -792,6 +792,8 @@ export interface IWorkspaceReservationRepository {
     readonly id: WorkspaceReservationId;
     readonly claimedAt: Temporal.Instant;
     readonly failureCode: string;
+    /** Somebody cancelled the booking in Dotypos; records the first sighting. */
+    readonly cancelledInDotypos?: boolean;
   }) => Effect.Effect<
     void,
     EffectDrizzleQueryError | WorkspaceReservationStateError
@@ -1678,6 +1680,9 @@ export class WorkspaceReservationRepository extends Context.Service<
           .set({
             reservationState: "cancellation_failed",
             ...explainedFailureColumns(input.failureCode),
+            ...(input.cancelledInDotypos && {
+              dotyposCancellationSeenAt: sql`coalesce(${workspaceReservations.dotyposCancellationSeenAt}, now())`,
+            }),
             updatedAt: Temporal.Now.instant(),
           })
           .where(

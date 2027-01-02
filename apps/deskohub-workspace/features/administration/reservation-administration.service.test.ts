@@ -59,6 +59,40 @@ const dotyposError = (
   operation: DotyposUnavailable["operation"] = "cancelReservation"
 ) => new DotyposUnavailable({ operation, reason: "server" });
 
+/** The booking as a changed status in Dotypos answers it. */
+const dotyposBooking = (
+  details: WorkspaceReservationDetails,
+  status: "CONFIRMED" | "CANCELLED"
+) =>
+  Schema.decodeSync(DotyposReservationSchema)({
+    id: details.dotyposReservationId,
+    _branchId: "branch",
+    _cloudId: "cloud",
+    _customerId: details.customer.id,
+    _tableId: "table",
+    startDate: details.booking.startDate,
+    endDate: details.booking.endDate,
+    seats: details.booking.seats,
+    status,
+  });
+
+/** Dotypos cancelling the booking; its check has its own suite. */
+const dotyposCancelling = (
+  cancel: (reservationId: string) => Effect.Effect<unknown, DotyposUnavailable>,
+  reread: "CONFIRMED" | "CANCELLED" = "CONFIRMED"
+) => {
+  const details = workspaceReservationDetailsFixture();
+  return Layer.mock(DotyposService, {
+    setReservationStatusIf: ({ reservationId }) =>
+      cancel(reservationId).pipe(
+        Effect.as(dotyposBooking(details, "CANCELLED"))
+      ),
+    getReservationWithoutCustomer: () =>
+      Effect.succeed(dotyposBooking(details, reread)),
+    getCustomer: () => Effect.succeedSome(details.customer),
+  });
+};
+
 const emailError = (message: string) =>
   new EmailServiceError(message, undefined, undefined, {
     failureKind: "provider",
@@ -128,7 +162,7 @@ test("operator cancellation cancels Dotypos, records the result, and optionally 
     dotyposReservationId: DotyposReservationIdSchema.make("dotypos-test"),
     providerStatus: "CONFIRMED",
   });
-  const cancelReservation = mock(() => Effect.void);
+  const cancelReservation = mock((_id: string) => Effect.void);
   const claimRequestedCancellation = mock(() =>
     Effect.succeed(claimedFrom(current))
   );
@@ -173,7 +207,7 @@ test("operator cancellation cancels Dotypos, records the result, and optionally 
           Layer.mergeAll(
             await invoiceCancellationFakes(answerWithReturnedEntry),
             Layer.mock(ReservationRestorationService, {}),
-            Layer.mock(DotyposService, { cancelReservation }),
+            dotyposCancelling(cancelReservation),
             Layer.mock(WorkspaceReservationEmailService, {
               sendCancellationEmail,
             }),
@@ -288,9 +322,7 @@ const cancelAndEmail = async ({
           Layer.mergeAll(
             await invoiceCancellationFakes(),
             Layer.mock(ReservationRestorationService, {}),
-            Layer.mock(DotyposService, {
-              cancelReservation: () => Effect.void,
-            }),
+            dotyposCancelling(() => Effect.void),
             Layer.mock(WorkspaceReservationEmailService, {
               sendCancellationEmail: sendAndRecord,
             }),
@@ -381,7 +413,7 @@ test("forced operator cancellation terminalizes a pending payment before cancell
     providerStatus: "NEW",
   });
   const cancelReservation = mock(() => Effect.void);
-  const completeRequestedCancellation = mock(() => Effect.void);
+  const completeRequestedCancellation = mock((_id: string) => Effect.void);
   const claimRequestedCancellation = mock(() =>
     Effect.succeed(claimedFrom(current))
   );
@@ -401,7 +433,7 @@ test("forced operator cancellation terminalizes a pending payment before cancell
           Layer.mergeAll(
             await invoiceCancellationFakes(),
             Layer.mock(ReservationRestorationService, {}),
-            Layer.mock(DotyposService, { cancelReservation }),
+            dotyposCancelling(cancelReservation),
             Layer.mock(WorkspaceReservationEmailService, {}),
             Layer.mock(WorkspaceReservationRepository, {
               claimRequestedCancellation,
@@ -548,7 +580,7 @@ test("refuses cancellation while the confirmation email is still delivering", as
           Layer.mergeAll(
             await invoiceCancellationFakes(),
             Layer.mock(ReservationRestorationService, {}),
-            Layer.mock(DotyposService, { cancelReservation }),
+            dotyposCancelling(cancelReservation),
             Layer.mock(WorkspaceReservationEmailService, {}),
             Layer.mock(WorkspaceReservationRepository, {
               claimRequestedCancellation,
@@ -643,23 +675,7 @@ test("resumes a stale cancellation after an interrupted request", async () => {
           Layer.mergeAll(
             await invoiceCancellationFakes(),
             Layer.mock(ReservationRestorationService, {}),
-            Layer.mock(DotyposService, {
-              cancelReservation: () => Effect.die("already cancelled"),
-              getReservationWithoutCustomer: () =>
-                Effect.succeed(
-                  Schema.decodeSync(DotyposReservationSchema)({
-                    id: "dotypos-interrupted",
-                    _branchId: "branch",
-                    _cloudId: "cloud",
-                    _customerId: details.dotyposCustomerId,
-                    _tableId: "table",
-                    startDate: details.reservedFrom.toString(),
-                    endDate: details.reservedUntil.toString(),
-                    seats: "1",
-                    status: "CANCELLED",
-                  })
-                ),
-            }),
+            dotyposCancelling(() => Effect.void),
             Layer.mock(WorkspaceReservationEmailService, {}),
             Layer.mock(WorkspaceReservationRepository, {
               claimRequestedCancellation,
@@ -733,15 +749,6 @@ test("reconciles a duplicate provider failure after another worker cancelled", a
     ),
     providerStatus: "CONFIRMED",
   });
-  const cancelled = workspaceReservationDetailsFixture({
-    ...confirmed,
-    providerStatus: "CANCELLED",
-  });
-  const getReservation = mock(() =>
-    Effect.succeed(
-      getReservation.mock.calls.length === 1 ? confirmed : cancelled
-    )
-  );
   const markRequestedCancellationFailed = mock(() => Effect.void);
   const completeRequestedCancellation = mock(() => Effect.void);
 
@@ -759,9 +766,7 @@ test("reconciles a duplicate provider failure after another worker cancelled", a
           Layer.mergeAll(
             await invoiceCancellationFakes(),
             Layer.mock(ReservationRestorationService, {}),
-            Layer.mock(DotyposService, {
-              cancelReservation: () => Effect.fail(dotyposError()),
-            }),
+            dotyposCancelling(() => Effect.fail(dotyposError()), "CANCELLED"),
             Layer.mock(WorkspaceReservationEmailService, {}),
             Layer.mock(WorkspaceReservationRepository, {
               claimRequestedCancellation: () =>
@@ -770,7 +775,9 @@ test("reconciles a duplicate provider failure after another worker cancelled", a
               markRequestedCancellationFailed,
               completeRequestedCancellation,
             }),
-            Layer.mock(WorkspaceReservationService, { getReservation })
+            Layer.mock(WorkspaceReservationService, {
+              getReservation: () => Effect.succeed(confirmed),
+            })
           )
         )
       )
@@ -783,7 +790,6 @@ test("reconciles a duplicate provider failure after another worker cancelled", a
     email: "not_requested",
     invoice: null,
   });
-  expect(getReservation).toHaveBeenCalledTimes(2);
   expect(markRequestedCancellationFailed).not.toHaveBeenCalled();
   expect(completeRequestedCancellation).toHaveBeenCalledTimes(1);
 });
@@ -862,7 +868,7 @@ const cancelWith = async ({
           Layer.mergeAll(
             await invoiceCancellationFakes(),
             Layer.mock(ReservationRestorationService, {}),
-            Layer.mock(DotyposService, { cancelReservation }),
+            dotyposCancelling(cancelReservation),
             Layer.mock(WorkspaceReservationEmailService, {}),
             Layer.mock(WorkspaceReservationRepository, {
               claimRequestedCancellation,
@@ -976,18 +982,6 @@ test("marks the claim failed when Dotypos or the local record fails", async () =
   const dotyposFailed = await cancelWith({
     current: cancellableReservation,
     cancelReservation: () => Effect.fail(dotyposRefused),
-    getReservation: mock()
-      .mockReturnValueOnce(
-        Effect.succeed(
-          workspaceReservationDetailsFixture({
-            id: workspaceReservationIdSchema.make("reservation-refusal"),
-            dotyposReservationId:
-              DotyposReservationIdSchema.make("dotypos-refusal"),
-            providerStatus: "CONFIRMED",
-          })
-        )
-      )
-      .mockReturnValueOnce(Effect.fail(detailsError("Dotypos down"))),
     completeRequestedCancellation,
     markRequestedCancellationFailed,
   });

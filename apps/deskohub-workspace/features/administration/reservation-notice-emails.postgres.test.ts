@@ -167,14 +167,15 @@ const setUp = async (
       Layer.provide(
         Layer.mergeAll(
           Layer.mock(DotyposService, {
-            cancelReservation: () =>
-              dotyposAnswers("cancelReservation").pipe(
-                Effect.tap(() =>
-                  Effect.sync(() => {
-                    status = "CANCELLED";
-                  })
-                )
+            setReservationStatusIf: () =>
+              dotyposAnswers("setReservationStatusIf").pipe(
+                Effect.map(() => {
+                  status = "CANCELLED";
+                  return dotyposReservation();
+                })
               ),
+            getCustomer: () =>
+              Effect.sync(() => details().customer).pipe(Effect.asSome),
             updateCustomerBillingDetails: () =>
               dotyposAnswers("updateCustomerBillingDetails"),
             getReservationWithoutCustomer: () =>
@@ -693,7 +694,7 @@ describe.skipIf(!testDatabase)(
 
     test("a change Dotypos refused failed, and its retry made it", () =>
       withBooking({}, async (booking) => {
-        booking.refuseInDotypos("cancelReservation");
+        booking.refuseInDotypos("setReservationStatusIf");
         expect(await booking.recordCancel()).toBe(
           "failed: ReservationAdministrationError"
         );

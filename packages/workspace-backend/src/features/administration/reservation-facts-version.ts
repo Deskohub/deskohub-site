@@ -1,16 +1,12 @@
 import { createHash } from "node:crypto";
-import type {
-  DotyposCustomer,
-  DotyposReservationId,
-  DotyposService,
-} from "@deskohub/dotypos";
+import type { DotyposCustomer } from "@deskohub/dotypos";
 import type { AdministrationReservationPaymentFactsType } from "@deskohub/workspace-admin-api";
 import { getAdministrationReservationProduct } from "@deskohub/workspace-domain/features/administration/reservation-product";
 import type { StoredWorkspaceReservationDetails } from "@deskohub/workspace-domain/features/reservation/persistence-contracts";
-import { Data, DateTime, Duration, Effect, Option } from "effect";
+import { Data, DateTime, Effect } from "effect";
 import type { WorkspaceDatabaseClient } from "../../db/database.service";
-import { decodeBookedReservation } from "../reservation/backend/booked-reservation";
 import { readReservationPaymentFacts } from "../reservation/backend/reservation-payment-facts";
+import type { WorkspaceReservationDetails } from "../reservation/backend/workspace-reservation.service";
 import { nameAdministrationCustomer } from "./customer-identity";
 
 /**
@@ -71,34 +67,26 @@ export class ConfirmedFactsChanged extends Data.TaggedError(
   "ConfirmedFactsChanged"
 )<Record<never, never>> {}
 
-/** A claim's transaction waits for the live read, so it never waits long. */
-const liveReadTimeout = Duration.seconds(10);
-
 /**
- * Reads the live booking and its money, and refuses them unless they are what
- * staff confirmed. Answers both, so the change can hold on to them.
+ * Refuses a change unless the booking read before it, with the money Workspace
+ * records now, is what staff confirmed. Answers the money, so a restore's own
+ * record can check it once more.
  *
- * Every staff cancellation and restore runs it last, once it holds its locks
- * and before it commits or asks Dotypos for anything, so whatever changed
- * while it waited is refused and leaves nothing behind. Dotypos is then asked
- * to act only on the booking read here, so a booking moved during that last
- * request isn't acted on either; its claim ends as a failed cancellation.
- *
- * What the booking's version in Dotypos doesn't cover, the customer's name,
- * can still change during that last request itself. Dotypos has no way to make
- * a booking's write depend on its customer, so that can't be excluded.
+ * It asks Dotypos nothing, so a cancellation runs it in its claim's
+ * transaction, where a refusal undoes the claim, and a restore under its
+ * locks. Whether Dotypos still holds the booking that was read is decided by
+ * the write there (`requireCheckedBooking`).
  */
 export const requireConfirmedFacts = Effect.fn("requireConfirmedFacts")(
   function* (
     db: WorkspaceDatabaseClient,
-    dotypos: Pick<DotyposService["Service"], "getReservation">,
     {
+      checked,
       confirmedFactsVersion,
-      dotyposReservationId,
       payment,
     }: {
+      readonly checked: WorkspaceReservationDetails;
       readonly confirmedFactsVersion: string;
-      readonly dotyposReservationId: DotyposReservationId;
       readonly payment: Parameters<typeof readReservationPaymentFacts>[1] & {
         readonly reservation: {
           readonly reservationDetails: StoredWorkspaceReservationDetails;
@@ -106,23 +94,20 @@ export const requireConfirmedFacts = Effect.fn("requireConfirmedFacts")(
       };
     }
   ) {
-    const { customer, reservation: booking } = yield* dotypos
-      .getReservation(dotyposReservationId)
-      .pipe(Effect.flatMap(Effect.fromOption), Effect.timeout(liveReadTimeout));
-    const { reservationDetails } = payment.reservation;
     const paymentFacts = yield* readReservationPaymentFacts(db, payment);
     const current = getReservationFactsVersion({
-      customer,
-      interval: Option.getOrNull(
-        decodeBookedReservation(booking, reservationDetails).interval
-      ),
+      customer: checked.customer,
+      interval: {
+        startsAt: checked.reservedFrom,
+        endsAt: checked.reservedUntil,
+      },
       now: yield* DateTime.nowAsDate,
       paymentFacts,
-      reservationDetails,
+      reservationDetails: payment.reservation.reservationDetails,
     });
     if (current !== confirmedFactsVersion) {
       return yield* new ConfirmedFactsChanged();
     }
-    return { amounts: paymentFacts.amounts, booking };
+    return paymentFacts.amounts;
   }
 );

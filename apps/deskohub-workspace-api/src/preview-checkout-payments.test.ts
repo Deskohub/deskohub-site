@@ -729,6 +729,13 @@ const paidReservation: WorkspaceReservationDetails = {
     display: true,
     deleted: false,
   },
+  booking: {
+    id: DotyposReservationIdSchema.make("synthetic-hold"),
+    status: "CONFIRMED",
+    startDate: "2099-06-01T08:00:00Z",
+    endDate: "2099-06-01T16:00:00Z",
+    seats: "2",
+  },
   reservedFrom: Temporal.Instant.from("2099-06-01T08:00:00Z"),
   reservedUntil: Temporal.Instant.from("2099-06-01T16:00:00Z"),
   providerStatus: "CONFIRMED",

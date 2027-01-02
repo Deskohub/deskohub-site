@@ -16,6 +16,10 @@ import {
   getCustomerReservationPlacement,
 } from "./customer-reservation-placement";
 import { loadOpenSpaceTableExclusions } from "./open-space-table-exclusions";
+import {
+  type ReservationRecord,
+  toReservationRecord,
+} from "./reservation-record";
 import { SeatingMapReleaseGate } from "./seating-map-release-gate";
 import {
   type WorkspaceReservation,
@@ -47,6 +51,8 @@ export type WorkspaceReservationDetails = Pick<
 > & {
   readonly dotyposReservationId: DotyposReservationId;
   readonly customer: DotyposCustomer;
+  /** The booking as the same read of Dotypos found it. */
+  readonly booking: ReservationRecord;
   readonly reservedFrom: Temporal.Instant;
   readonly reservedUntil: Temporal.Instant;
   /**
@@ -225,6 +231,7 @@ export class WorkspaceReservationService extends Context.Service<
             reservationDetails: reservation.reservationDetails,
             locale: reservation.locale,
             customer: dotyposReservationDetails.customer,
+            booking: toReservationRecord(dotyposReservationDetails.reservation),
             providerStatus: dotyposReservationDetails.reservation.status,
             providerUpdatedAt:
               dotyposReservationDetails.reservation.versionDate ?? null,

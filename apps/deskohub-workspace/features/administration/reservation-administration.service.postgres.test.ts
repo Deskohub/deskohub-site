@@ -8,6 +8,7 @@ import {
   DotyposReservationSchema,
   DotyposService,
   DotyposUnavailable,
+  DotyposUncertain,
 } from "@deskohub/dotypos";
 import { type EmailDeliveryId, EmailDeliveryIdSchema } from "@deskohub/email";
 import { NexiOrderIdSchema } from "@deskohub/nexi";
@@ -16,7 +17,7 @@ import { unpaidOutcomeColumns } from "@deskohub/workspace-backend/features/check
 import { readReservationPaymentFacts } from "@deskohub/workspace-backend/features/reservation/backend/reservation-payment-facts";
 import { WorkspaceReservationRepository } from "@deskohub/workspace-backend/features/reservation/backend/workspace-reservation.repository";
 import { eq } from "drizzle-orm";
-import { Effect, Layer, Schema } from "effect";
+import { Effect, Layer, Result, Schema } from "effect";
 import { WorkspaceDatabase } from "@/db/database.service";
 import {
   latePaymentRecoveries,
@@ -135,14 +136,16 @@ const makeCancellation = (
     readonly decryptionKeyFails?: boolean;
     /** What Dotypos holds of the booking by now. */
     readonly booked?: Partial<WorkspaceReservationDetails>;
-    /** What it holds once the claim has its lock, when that changed since. */
-    readonly bookedUnderClaim?: Partial<WorkspaceReservationDetails>;
+    /** What it holds once it is asked to cancel, when that changed since. */
+    readonly bookedAtCancel?: Partial<WorkspaceReservationDetails>;
     /** Runs in the claim's transaction, just before the reservation is claimed. */
     readonly beforeClaim?: Effect.Effect<void>;
     /** Runs in the claim's transaction, after the claim, before it commits. */
     readonly afterClaim?: Effect.Effect<void>;
     /** Runs while Dotypos cancels, after the claim committed. */
     readonly duringProviderCancel?: Effect.Effect<void, DotyposUnavailable>;
+    /** Dotypos cancels the booking, but its answer never arrives. */
+    readonly losesAnswer?: boolean;
   } = {}
 ) => {
   const repositories = requireKit().layer({
@@ -168,12 +171,12 @@ const makeCancellation = (
   const cancelReservation = mock(
     () => options.duringProviderCancel ?? Effect.void
   );
-  /** The booking as Dotypos answers its live read. */
+  /** The booking as Dotypos holds it when it is asked to cancel. */
   const readLiveBooking = () => {
-    const { customer, dotyposCustomerId, reservedFrom, reservedUntil } =
+    const { customer, reservedFrom, reservedUntil } =
       workspaceReservationDetailsFixture({
         ...options.booked,
-        ...options.bookedUnderClaim,
+        ...options.bookedAtCancel,
       });
     return {
       customer: requireValue(customer, "Expected the booking's customer"),
@@ -181,12 +184,15 @@ const makeCancellation = (
         id: "synthetic-booking",
         _branchId: "branch",
         _cloudId: "cloud",
-        _customerId: dotyposCustomerId,
+        _customerId: customer.id,
         _tableId: "table",
         startDate: reservedFrom.toString(),
         endDate: reservedUntil.toString(),
         seats: "1",
-        status: "CONFIRMED",
+        status:
+          options.losesAnswer && cancelReservation.mock.calls.length > 0
+            ? "CANCELLED"
+            : "CONFIRMED",
       }),
     };
   };
@@ -221,13 +227,24 @@ const makeCancellation = (
         reservations,
         invoiceCancellation,
         Layer.mock(DotyposService, {
-          cancelReservation,
-          getReservation: () =>
-            Effect.sync(readLiveBooking).pipe(Effect.asSome),
+          getCustomer: () =>
+            Effect.sync(() => readLiveBooking().customer).pipe(Effect.asSome),
+          getReservationWithoutCustomer: () =>
+            Effect.sync(() => readLiveBooking().reservation),
           setReservationStatusIf: ({ check }) =>
             Effect.sync(() => readLiveBooking().reservation).pipe(
               Effect.tap(check),
-              Effect.tap(cancelReservation)
+              Effect.tap(cancelReservation),
+              Effect.tap(() =>
+                options.losesAnswer
+                  ? Effect.fail(
+                      new DotyposUncertain({
+                        operation: "setReservationStatusIf",
+                        reason: "timeout",
+                      })
+                    )
+                  : Effect.void
+              )
             ),
         }),
         Layer.mock(ReservationRestorationService, {}),
@@ -891,6 +908,31 @@ describe.skipIf(!testDatabase)(
         }
       );
 
+      test("corrects the invoice once when Dotypos cancelled the booking and its answer was lost", async () => {
+        const { invoice, reservation } =
+          await requireKit().issueReservationInvoice();
+        const input = {
+          invoiceId: String(invoice.id),
+          actor: await requireKit().makeActor("invoice-lost-answer"),
+          confirmedCustomerNotice: false,
+          reservation: {
+            confirmedFactsVersion: await readFactsVersion(reservation.id),
+            sendCancellationEmail: false,
+          },
+        };
+        const { cancelInvoice, cancelReservation, deliver } = makeCancellation({
+          losesAnswer: true,
+        });
+
+        expect(Result.isSuccess(await cancelInvoice(input))).toBe(true);
+
+        expect(cancelReservation).toHaveBeenCalledTimes(1);
+        expect(deliver).toHaveBeenCalledTimes(1);
+        const state = await readState(reservation.id, invoice.id);
+        expect(state.reservation).toBe("cancelled");
+        expect(state.cancellations).toHaveLength(1);
+      });
+
       test("cancels nothing through the invoice once a refund or the time changed", async () => {
         const { invoice, paymentAttemptId, reservation } =
           await requireKit().issueReservationInvoice();
@@ -918,7 +960,7 @@ describe.skipIf(!testDatabase)(
         expect(await readState(reservation.id, invoice.id)).toEqual(untouched);
 
         const movedMeanwhile = makeCancellation({
-          bookedUnderClaim: {
+          bookedAtCancel: {
             reservedFrom: Temporal.Instant.from("2099-06-02T08:00:00Z"),
           },
         });
@@ -927,7 +969,14 @@ describe.skipIf(!testDatabase)(
         );
         expect(movedMeanwhile.cancelReservation).not.toHaveBeenCalled();
         expect(movedMeanwhile.deliver).not.toHaveBeenCalled();
-        expect(await readState(reservation.id, invoice.id)).toEqual(untouched);
+        // The claim was made, so it ends as a failed one staff confirm again.
+        const onlyClaimed = {
+          ...untouched,
+          reservation: "cancellation_failed",
+        };
+        expect(await readState(reservation.id, invoice.id)).toEqual(
+          onlyClaimed
+        );
 
         const { cancelInvoice, cancelReservation } = makeCancellation();
         await requireKit().query(
@@ -936,7 +985,9 @@ describe.skipIf(!testDatabase)(
         );
         expect(await cancelInvoice(input)).toMatchObject(refused);
         expect(cancelReservation).not.toHaveBeenCalled();
-        expect(await readState(reservation.id, invoice.id)).toEqual(untouched);
+        expect(await readState(reservation.id, invoice.id)).toEqual(
+          onlyClaimed
+        );
 
         expect(
           await cancelInvoice({
