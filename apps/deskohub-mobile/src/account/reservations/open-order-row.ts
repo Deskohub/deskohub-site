@@ -1,6 +1,7 @@
 import {
   CustomerReservationOrderId,
   type CustomerReservationProduct,
+  type CustomerReservationStatus,
 } from "@deskohub/workspace-customer-api";
 import { Option } from "effect";
 import type { CheckoutRequest } from "../../booking/checkout/checkout-flow";
@@ -13,11 +14,9 @@ import {
   pragueInstant,
   pragueMidnight,
 } from "../../booking/selection/prague-date";
-import {
-  groupsWithRows,
-  type ReservationGroups,
-  type ReservationListRow,
-  rowsOf,
+import type {
+  ListedReservation,
+  ReservationListRow,
 } from "./reservation-list-model";
 
 const at = (date: PragueDate, time: string): Date => {
@@ -71,8 +70,11 @@ const productOf = (selection: BookingSelection): CustomerReservationProduct => {
   }
 };
 
-const rowOf = (orderId: string, order: OpenOrder): ReservationListRow => {
-  const { request } = order;
+/** The booking as the checkout asked for it, until the list has its row. */
+const requestedRow = (
+  orderId: string,
+  { request }: OpenOrder
+): ReservationListRow => {
   const { selection, earlySetup } = request;
   const [startsAt, endsAt] = timesOf(request);
   return {
@@ -82,7 +84,7 @@ const rowOf = (orderId: string, order: OpenOrder): ReservationListRow => {
     startsAt: startsAt.toISOString(),
     endsAt: endsAt.toISOString(),
     seats: selection.seats ?? null,
-    status: order._tag === "Sent" ? order.status : "pending",
+    status: "pending",
     ...(selection.family !== "table" && {
       bookedSelection: {
         selection,
@@ -93,30 +95,75 @@ const rowOf = (orderId: string, order: OpenOrder): ReservationListRow => {
 };
 
 /**
- * The server's groups with the open orders its list doesn't have yet, or has
- * as ended from before they were paid again. `confirming` is whether one of
- * those was sent for payment and the server hasn't said how that went.
+ * The newest outcome of an order the app knows, over what the list says of it.
+ * The list settles the orders it has an outcome for as it arrives
+ * (`settledByHistory`), so an order's own outcome is newer than the list's,
+ * and a payment sent since it ended outdates that end. Until the server knows
+ * more, any other outcome in the list stands.
  */
-export const withOpenOrders = (
-  groups: ReservationGroups,
-  orders: OpenOrders
-): { readonly groups: ReservationGroups; readonly confirming: boolean } => {
-  const listed = new Set<string | undefined>(
-    rowsOf(groups)
-      .filter(({ status }) => status !== "cancelled")
-      .map(({ orderId }) => orderId)
-  );
-  const missing = [...orders].filter(([orderId]) => !listed.has(orderId));
+const newestStatus = (
+  order: OpenOrder,
+  listed: CustomerReservationStatus
+): CustomerReservationStatus => {
+  switch (order._tag) {
+    case "Ended":
+      return "cancelled";
+    case "Held":
+      return listed;
+    case "Sent":
+      return order.status === "pending" && listed !== "cancelled"
+        ? listed
+        : order.status;
+  }
+};
+
+/** `row` with its order's newest outcome; the list's other details stay. */
+const withNewestStatus = (
+  row: ReservationListRow,
+  order: OpenOrder
+): ReservationListRow => {
+  const status = newestStatus(order, row.status);
+  const confirming = order._tag === "Sent" && status === "pending";
+  if (status === row.status && !confirming) return row;
+  const { todayAccess, withdrawal, ...kept } = row;
   return {
-    groups:
-      missing.length === 0
-        ? groups
-        : groupsWithRows(
-            groups,
-            missing.map(([orderId, order]) => rowOf(orderId, order))
-          ),
-    confirming: missing.some(
-      ([, order]) => order._tag === "Sent" && order.status === "pending"
-    ),
+    ...(status === "cancelled" ? kept : row),
+    status,
+    ...(confirming && { confirming }),
   };
+};
+
+/**
+ * The one set of reservations the app shows: the list's rows, each with its
+ * newest outcome, and a row for each known order the list doesn't have. Made
+ * before anything is grouped, sorted or featured.
+ */
+export const knownReservations = (
+  listed: ReadonlyArray<ListedReservation>,
+  orders: OpenOrders
+): ReadonlyArray<ListedReservation> => {
+  if (orders.size === 0) return listed;
+  const has = new Set<string | undefined>(listed.map(({ row }) => row.orderId));
+  return [
+    ...listed.map((reservation) => {
+      const { row, listedIn } = reservation;
+      const order = row.orderId && orders.get(row.orderId);
+      if (!order) return reservation;
+      const newest = withNewestStatus(row, order);
+      // Listed as past only because it was cancelled: its time decides now.
+      const revived =
+        listedIn === "past" &&
+        row.status === "cancelled" &&
+        newest.status !== "cancelled";
+      return { row: newest, listedIn: revived ? "current" : listedIn };
+    }),
+    ...[...orders]
+      .filter(([orderId]) => !has.has(orderId))
+      .map(
+        ([orderId, order]): ListedReservation => ({
+          row: withNewestStatus(requestedRow(orderId, order), order),
+          listedIn: "current",
+        })
+      ),
+  ];
 };

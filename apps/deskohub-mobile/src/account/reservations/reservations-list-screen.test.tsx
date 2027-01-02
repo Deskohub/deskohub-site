@@ -48,6 +48,7 @@ import {
   textOf,
 } from "../../ui/testing/element-tree";
 import { radius } from "../../ui/tokens";
+import { ticketBadge } from "./booking-ticket-text";
 import { invitedReservationsAtom } from "./invited-reservations";
 import {
   reservationHistoryAtom,
@@ -126,6 +127,7 @@ const groupHosts = (
     registry,
     <ReservationGroupsView
       groups={shown.value.groups}
+      onCheckAgain={() => undefined}
       savedNotice={null}
       unreachable={false}
       passes={{
@@ -744,6 +746,47 @@ describe("an order the list doesn't have yet", () => {
       }
     }
   );
+
+  test("with an unknown payment after its visit, shows so among the past ones", async () => {
+    const checkout = await openEmpty(({ request }) =>
+      OpenOrder.Sent({
+        request: {
+          ...request,
+          selection: { ...request.selection, date: "2026-01-05" },
+        },
+        sentBy: undefined,
+        status: "pending",
+      })
+    );
+    const { registry } = checkout;
+    try {
+      const confirming = m.reservations_payment_confirming(
+        {},
+        { locale: "en-US" }
+      );
+      const textIn = (filter: "upcoming" | "history") =>
+        findAll(groupHosts(registry, filter), "Text").map(textOf);
+      expect(textIn("upcoming")).not.toContain(confirming);
+      expect(textIn("history")).toContain(confirming);
+      expect(textIn("history")).toContain(
+        ticketBadge("pending", "en-US").label
+      );
+
+      pushed.length = 0;
+      for (const { props } of findAll(
+        groupHosts(registry, "history"),
+        "Pressable"
+      )) {
+        if (props.role === "link" && typeof props.onPress === "function")
+          props.onPress();
+      }
+      expect(pushed).toContainEqual(
+        orderStatusHref(CustomerReservationOrderId.make("order-1"))
+      );
+    } finally {
+      checkout.dispose();
+    }
+  });
 
   test("still shows when the list can't be read at all", async () => {
     const checkout = await makeFakeCheckout();

@@ -1,8 +1,7 @@
-import { DateTime, Effect, Option, Predicate } from "effect";
+import { DateTime, Effect, Option, Predicate, Stream } from "effect";
 import { AsyncResult, Atom } from "effect/reactivity";
 import { checkoutRequestAtom } from "../../booking/checkout/checkout-request";
 import {
-  type OpenOrders,
   openOrdersAtom,
   ordersAfterAnswer,
   settledByHistory,
@@ -14,37 +13,41 @@ import {
 } from "../../customer-api/customer-data-runtime";
 import { customerRead } from "../../customer-api/customer-request";
 import { workspaceNow } from "../../customer-api/workspace-clock";
-import { withOpenOrders } from "./open-order-row";
 import {
-  noReservations,
   type ReservationGroups,
+  type ReservationHistoryRows,
   reservationGroups,
 } from "./reservation-list-model";
 import { readSavedReservations, saveReservations } from "./reservations-cache";
 
-/** What the Reservations list shows. */
-export interface ReservationsList {
-  readonly groups: ReservationGroups;
+/** A history of the account, read from the server or from this device. */
+export interface ReservationsAnswer {
+  readonly history: ReservationHistoryRows;
+  /** When it was read. */
+  readonly readAt: DateTime.Utc;
   /**
-   * When the shown reservations were saved on this device, while the list
-   * shows them instead of a fresh read (still loading, or the read failed);
-   * none for a fresh read.
+   * When it was saved on this device, while the list shows it instead of a
+   * fresh read (still loading, or the read failed); none for a fresh read.
    */
   readonly savedAt: Option.Option<DateTime.Utc>;
-  /** Whether a shown booking was sent for payment without a result yet. */
-  readonly confirming?: boolean;
 }
 
-/** The reservations saved on this device, grouped as of now. Read once. */
+/** What the Reservations list shows. */
+export interface ReservationsList extends Pick<ReservationsAnswer, "savedAt"> {
+  readonly groups: ReservationGroups;
+}
+
+/** The reservations saved on this device. Read once. */
 export const savedReservationsAtom = customerDataRuntime.atom(
   Effect.Do.pipe(
     Effect.bind("saved", () => readSavedReservations),
-    Effect.bind("now", () => DateTime.now),
-    Effect.map(({ saved, now }) =>
+    Effect.bind("readAt", () => DateTime.now),
+    Effect.map(({ saved, readAt }) =>
       Option.map(
         saved,
-        ({ savedAt, history }): ReservationsList => ({
-          groups: reservationGroups(history, now),
+        ({ savedAt, history }): ReservationsAnswer => ({
+          history,
+          readAt,
           savedAt: Option.some(savedAt),
         })
       )
@@ -66,8 +69,27 @@ export const reservationHistoryAtom = customerDataRuntime.atom((get) =>
         .pipe(Effect.map((history) => ({ asked, history })));
     }),
     customerRead({ accountRead: true }),
-    Effect.tap(({ asked, history }) =>
-      Effect.map(workspaceNow, (now) =>
+    Effect.tapError((error) =>
+      Effect.sync(() => get.refresh(accountAtom)).pipe(
+        Effect.when(
+          Effect.succeed(
+            Predicate.isTagged(error, "CustomerAccountLinkRequired")
+          )
+        )
+      )
+    ),
+    Effect.bind("readAt", () => DateTime.now),
+    Effect.bind("now", () => workspaceNow),
+    Effect.map(({ asked, history, readAt, now }) => {
+      const answer: ReservationsAnswer = {
+        history,
+        readAt,
+        savedAt: Option.none(),
+      };
+      // The list shows in the same update that settles its orders, so none
+      // of them is ever in neither, and before the device has saved it.
+      Atom.batch(() => {
+        get.setSelf(AsyncResult.success(answer));
         get.registry.update(
           openOrdersAtom,
           ordersAfterAnswer({
@@ -78,34 +100,18 @@ export const reservationHistoryAtom = customerDataRuntime.atom((get) =>
               get.registry.get(checkoutRequestAtom)
             ),
           })
-        )
-      )
-    ),
-    Effect.map(({ history }) => history),
+        );
+      });
+      return { answer, history };
+    }),
     // Saved only after the saved read, which may remove an unreadable or
     // expired entry: that removal must never delete this save.
-    Effect.tap((history) =>
+    Effect.tap(({ history }) =>
       get
         .resultOnce(savedReservationsAtom)
         .pipe(Effect.andThen(saveReservations(history)))
     ),
-    Effect.tapError((error) =>
-      Effect.sync(() => get.refresh(accountAtom)).pipe(
-        Effect.when(
-          Effect.succeed(
-            Predicate.isTagged(error, "CustomerAccountLinkRequired")
-          )
-        )
-      )
-    ),
-    Effect.bindTo("history"),
-    Effect.bind("now", () => DateTime.now),
-    Effect.map(
-      ({ history, now }): ReservationsList => ({
-        groups: reservationGroups(history, now),
-        savedAt: Option.none(),
-      })
-    )
+    Effect.map(({ answer }) => answer)
   )
 );
 
@@ -115,9 +121,9 @@ export const reservationHistoryAtom = customerDataRuntime.atom((get) =>
  * loading or after it failed, with the failure; else the read itself.
  */
 export const reservationsListResult = <E>(
-  saved: AsyncResult.AsyncResult<Option.Option<ReservationsList>, never>,
-  fresh: AsyncResult.AsyncResult<ReservationsList, E>
-): AsyncResult.AsyncResult<ReservationsList, E> => {
+  saved: AsyncResult.AsyncResult<Option.Option<ReservationsAnswer>, never>,
+  fresh: AsyncResult.AsyncResult<ReservationsAnswer, E>
+): AsyncResult.AsyncResult<ReservationsAnswer, E> => {
   if (Option.isSome(AsyncResult.value(fresh))) return fresh;
   const shown = Option.flatten(AsyncResult.value(saved));
   if (AsyncResult.isInitial(fresh)) {
@@ -139,48 +145,64 @@ export const reservationsListResult = <E>(
   return fresh;
 };
 
+/** The time the visits are placed by, read again while a list shows. */
+const visitClockAtom = customerDataRuntime.atom(
+  Stream.tick("30 seconds").pipe(Stream.mapEffect(() => DateTime.now))
+);
+
 /**
- * `result` with the app's own open orders, so one the last answer lacks is
- * still reached from the list. They also show when no list could be read.
+ * `answer` as the lists show it, with the orders the app knows: as of now, or
+ * of its read when that is later. The known orders also show when no list
+ * could be read.
  */
-const withKnownOrders = <E>(
-  result: AsyncResult.AsyncResult<ReservationsList, E>,
-  orders: OpenOrders
+const shownList = <E>(
+  get: Atom.AtomContext,
+  answer: AsyncResult.AsyncResult<ReservationsAnswer, E>
 ): AsyncResult.AsyncResult<ReservationsList, E> => {
-  if (orders.size === 0) return result;
+  const orders = get(openOrdersAtom);
+  const tick = AsyncResult.value(get(visitClockAtom));
+  const unread: ReservationsAnswer = {
+    history: { current: [], past: [], unavailable: [] },
+    readAt: Option.getOrElse(tick, DateTime.nowUnsafe),
+    savedAt: Option.none(),
+  };
   const known =
-    AsyncResult.isFailure(result) && Option.isNone(result.previousSuccess)
-      ? AsyncResult.failure<ReservationsList, E>(result.cause, {
-          previousSuccess: Option.some(
-            AsyncResult.success<ReservationsList, E>({
-              groups: noReservations,
-              savedAt: Option.none(),
-            })
-          ),
-          waiting: result.waiting,
+    orders.size > 0 &&
+    AsyncResult.isFailure(answer) &&
+    Option.isNone(answer.previousSuccess)
+      ? AsyncResult.failure<ReservationsAnswer, E>(answer.cause, {
+          previousSuccess: Option.some(AsyncResult.success(unread)),
+          waiting: answer.waiting,
         })
-      : result;
-  return AsyncResult.map(known, (list) => ({
-    ...list,
-    ...withOpenOrders(list.groups, orders),
+      : answer;
+  return AsyncResult.map(known, ({ history, readAt, savedAt }) => ({
+    groups: reservationGroups(
+      history,
+      Option.match(tick, {
+        onNone: () => readAt,
+        onSome: (now) => DateTime.max(now, readAt),
+      }),
+      orders
+    ),
+    savedAt,
   }));
 };
 
 /** The Reservations list's data; refresh `reservationHistoryAtom` to reload. */
 export const reservationsListAtom = Atom.make((get) =>
-  withKnownOrders(
+  shownList(
+    get,
     reservationsListResult(
       get(savedReservationsAtom),
       get(reservationHistoryAtom)
-    ),
-    get(openOrdersAtom)
+    )
   )
 );
 
 // The account's result where it has no value yet: still loading, or failed.
 const withoutValue = <E>(
   result: AsyncResult.AsyncResult<unknown, E>
-): AsyncResult.AsyncResult<ReservationsList, E> =>
+): AsyncResult.AsyncResult<ReservationsAnswer, E> =>
   AsyncResult.isFailure(result)
     ? AsyncResult.failure(result.cause, { waiting: result.waiting })
     : AsyncResult.initial(result.waiting);
@@ -193,8 +215,11 @@ const withoutValue = <E>(
  * account is read, its gate decides.
  */
 export const savedReservationsBeforeAccountAtom = Atom.make((get) =>
-  reservationsListResult(
-    get(savedReservationsAtom),
-    withoutValue(get(accountAtom))
+  shownList(
+    get,
+    reservationsListResult(
+      get(savedReservationsAtom),
+      withoutValue(get(accountAtom))
+    )
   )
 );

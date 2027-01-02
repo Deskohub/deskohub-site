@@ -521,31 +521,14 @@ function ReservationsListView<E extends CustomerRequestFailure>({
             errorTitle={m.reservations_load_failed_title({}, { locale })}
             loading={<ReservationsListSkeleton />}
           >
-            {({ groups, confirming = false }) => (
+            {({ groups }) => (
               <ReservationGroupsView
                 groups={groups}
                 passes={passReads}
                 filter={filter}
                 fresh={Option.isNone(savedAt)}
                 unreachable={unreachable}
-                confirming={
-                  <Notice
-                    tone="info"
-                    message={
-                      confirming
-                        ? m.reservations_payment_confirming({}, { locale })
-                        : undefined
-                    }
-                    action={
-                      confirming
-                        ? {
-                            label: m.reservations_check_again({}, { locale }),
-                            onPress: refreshAll,
-                          }
-                        : undefined
-                    }
-                  />
-                }
+                onCheckAgain={refreshAll}
                 // The list from the device, with when it was saved.
                 savedNotice={
                   <Notice
@@ -729,7 +712,7 @@ export function useReservationPasses(enabled: boolean) {
 
 export function ReservationGroupsView({
   groups,
-  confirming,
+  onCheckAgain,
   savedNotice,
   passes,
   filter,
@@ -737,8 +720,8 @@ export function ReservationGroupsView({
   unreachable,
 }: {
   readonly groups: ReservationGroups;
-  /** Says that a booking sent for payment is still being confirmed. */
-  readonly confirming?: ReactNode;
+  /** Reads the list again, for a booking still being confirmed. */
+  readonly onCheckAgain: () => void;
   readonly savedNotice: ReactNode;
   readonly passes: ReturnType<typeof useReservationPasses>;
   readonly filter: ReservationFilter;
@@ -770,10 +753,35 @@ export function ReservationGroupsView({
       />
     </View>
   );
+  const later = [...groups.moreCurrent, ...groups.undated];
+  const shownRows =
+    filter === "history"
+      ? groups.past
+      : [...Option.toArray(groups.featured), ...later];
+  const confirming = shownRows.some((row) => row.confirming);
+  const confirmingNotice = (
+    <Notice
+      tone="info"
+      message={
+        confirming
+          ? m.reservations_payment_confirming({}, { locale })
+          : undefined
+      }
+      action={
+        confirming
+          ? {
+              label: m.reservations_check_again({}, { locale }),
+              onPress: onCheckAgain,
+            }
+          : undefined
+      }
+    />
+  );
   if (filter === "history") {
     return (
       <View style={styles.stack}>
         {passNotice}
+        {confirmingNotice}
         {groups.past.length === 0 && ended.length === 0 ? (
           <Card>
             <EmptyState
@@ -817,11 +825,10 @@ export function ReservationGroupsView({
       </View>
     );
   }
-  const later = [...groups.moreCurrent, ...groups.undated];
   return (
     <View style={styles.stack}>
       {passNotice}
-      {confirming}
+      {confirmingNotice}
       {unlimited.map((pass) => (
         <UnlimitedPeriodItem key={pass.passId} pass={pass} />
       ))}
@@ -1204,7 +1211,11 @@ function ReservationRow({
         >
           <Text
             variant="bodyStrong"
-            style={[styles.rowTitle, past ? styles.pastTitle : undefined]}
+            style={[
+              styles.rowTitle,
+              Option.isSome(badge) && !stackedBadge && styles.rowTitleBeside,
+              past ? styles.pastTitle : undefined,
+            ]}
           >
             {view.title}
           </Text>
@@ -1515,15 +1526,22 @@ const styles = StyleSheet.create({
   selectedRow: { backgroundColor: color.actionTint },
   // A row's chevron, centred in the row or in the space below its badge.
   rowChevron: { alignSelf: "stretch", justifyContent: "center" },
-  // Line 1: the title, then the status badge reaching over the chevron.
+  // Line 1: the title, then the status badge reaching over the chevron, or
+  // under the title when large text leaves it less than half the line.
   rowTitleLine: {
     alignItems: "flex-start",
     flexDirection: "row",
+    flexWrap: "wrap",
     gap: space.sm,
     justifyContent: "space-between",
   },
-  stackedBadge: { flexDirection: "column", gap: space.xxs },
+  stackedBadge: {
+    flexDirection: "column",
+    flexWrap: "nowrap",
+    gap: space.xxs,
+  },
   rowTitle: { flexShrink: 1 },
+  rowTitleBeside: { flexBasis: "50%", flexGrow: 1 },
   rowBadge: { marginRight: -rowChevronColumn },
   rowWithdrawal: { alignSelf: "flex-start", marginTop: 2 },
   stubActions: { gap: space.sm, width: "100%" },

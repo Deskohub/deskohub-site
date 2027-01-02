@@ -1,8 +1,7 @@
 import type { CustomerReservationOrderId } from "@deskohub/workspace-customer-api";
-import { Option } from "effect";
 import { AsyncResult } from "effect/reactivity";
 import type {
-  ReservationGroups,
+  ReservationHistoryRows,
   ReservationListRow,
 } from "./reservation-list-model";
 
@@ -28,20 +27,17 @@ export type TicketWithdrawalSource =
 
 export const ticketWithdrawalSource = (
   history: AsyncResult.AsyncResult<
-    { readonly groups: ReservationGroups },
+    { readonly history: ReservationHistoryRows },
     unknown
   >,
   orderId: CustomerReservationOrderId
 ): TicketWithdrawalSource => {
   if (AsyncResult.isInitial(history)) return { kind: "waiting" };
   if (!AsyncResult.isSuccess(history)) return { kind: "quote" };
-  const { featured, moreCurrent, past, undated } = history.value.groups;
-  const row = [
-    ...Option.toArray(featured),
-    ...moreCurrent,
-    ...past,
-    ...undated,
-  ].find((row) => row.orderId === orderId);
+  const { current, past, unavailable } = history.value.history;
+  const row = [...current, ...past, ...unavailable].find(
+    (row) => row.orderId === orderId
+  );
   return row === undefined
     ? { kind: "quote" }
     : { kind: "list", offered: rowOffersWithdrawal(row) };

@@ -6,6 +6,7 @@ import {
   orderReservationLists,
 } from "@deskohub/workspace-customer-api";
 import { Array as Arr, DateTime, Option } from "effect";
+import type { OpenOrders } from "../../booking/checkout/open-orders";
 import type { AppLocale } from "../../i18n/app-locale";
 import { formatInstant, parseInstant } from "../../i18n/date-time-format";
 import { m } from "../../i18n/messages";
@@ -24,6 +25,7 @@ import {
   type DateTileParts,
   dateTileParts,
 } from "./booking-time";
+import { knownReservations } from "./open-order-row";
 import {
   isTeamTableProduct,
   reservationProductTitle,
@@ -45,6 +47,8 @@ export type ReservationListRow = SavedReservation & {
   readonly withdrawal?: CustomerReservationSummary["withdrawal"];
   /** The other party, on a fresh row only. */
   readonly party?: CustomerReservationParty;
+  /** Sent for payment from this app, and the server doesn't know more yet. */
+  readonly confirming?: boolean;
 };
 
 /** The list's groups, as the site's account page shows them. */
@@ -63,80 +67,61 @@ export interface ReservationGroups {
 const instantOf = (iso: string | null | undefined) =>
   Option.flatMap(Option.fromNullishOr(iso), parseInstant);
 
-const hasEndedBy =
-  (now: DateTime.DateTime) =>
-  ({ endsAt }: ReservationListRow) =>
-    Option.exists(instantOf(endsAt), (end) =>
-      DateTime.isLessThanOrEqualTo(end, now)
-    );
+const hasEnded = ({ endsAt }: ReservationListRow, now: DateTime.DateTime) =>
+  Option.exists(instantOf(endsAt), (end) =>
+    DateTime.isLessThanOrEqualTo(end, now)
+  );
 
-/**
- * Groups a history at `now`. A current reservation stays current until it
- * ends; one that has ended since the history was read (a saved history read
- * later) moves to the past ones. Both are put in the server's order again:
- * an ended one belongs among the past ones, and a history an earlier version
- * saved has its current ones in another order.
- */
-export const reservationGroups = (
-  history: {
-    readonly [Group in keyof SavedReservationHistory]: ReadonlyArray<ReservationListRow>;
-  },
-  now: DateTime.DateTime
-): ReservationGroups => {
-  const ended = history.current.filter(hasEndedBy(now));
-  return ordered({
-    current: history.current.filter((row) => !ended.includes(row)),
-    past: [...ended, ...history.past],
-    undated: history.unavailable,
-  });
+/** The list's rows, in the server's groups. */
+export type ReservationHistoryRows = {
+  readonly [Group in keyof SavedReservationHistory]: ReadonlyArray<ReservationListRow>;
 };
 
-const ordered = ({
-  undated,
-  ...lists
-}: Record<
-  "current" | "past" | "undated",
-  ReadonlyArray<ReservationListRow>
->): ReservationGroups => {
-  const { current, past } = orderReservationLists(lists, (row) => row);
+/** A reservation and the group the server listed it in. */
+export interface ListedReservation {
+  readonly row: ReservationListRow;
+  readonly listedIn: keyof ReservationHistoryRows;
+}
+
+const sectionOf = (
+  { row, listedIn }: ListedReservation,
+  now: DateTime.DateTime
+): ListedReservation["listedIn"] =>
+  listedIn === "current" && (row.status === "cancelled" || hasEnded(row, now))
+    ? "past"
+    : listedIn;
+
+/**
+ * Groups a history and the `orders` the app knows at `now`. A current
+ * reservation stays current until it ends or is cancelled; one that has ended
+ * since the history was read moves to the past ones. All are put in the
+ * server's order again: an ended one belongs among the past ones, and a
+ * history an earlier version saved has its current ones in another order.
+ */
+export const reservationGroups = (
+  history: ReservationHistoryRows,
+  now: DateTime.DateTime,
+  orders: OpenOrders = new Map()
+): ReservationGroups => {
+  const listed = (["current", "past", "unavailable"] as const).flatMap(
+    (listedIn) => history[listedIn].map((row) => ({ row, listedIn }))
+  );
+  const reservations = knownReservations(listed, orders);
+  const rowsIn = (section: ListedReservation["listedIn"]) =>
+    reservations
+      .filter((reservation) => sectionOf(reservation, now) === section)
+      .map(({ row }) => row);
+  const { current, past } = orderReservationLists(
+    { current: rowsIn("current"), past: rowsIn("past") },
+    (row) => row
+  );
   return {
     featured: Arr.head(current),
     moreCurrent: current.slice(1),
     past,
-    undated,
-    empty: current.length === 0 && past.length === 0 && undated.length === 0,
+    undated: rowsIn("unavailable"),
+    empty: reservations.length === 0,
   };
-};
-
-export const noReservations = ordered({ current: [], past: [], undated: [] });
-
-const currentOf = ({ featured, moreCurrent }: ReservationGroups) => [
-  ...Option.toArray(featured),
-  ...moreCurrent,
-];
-
-/** Every row of the groups. */
-export const rowsOf = (groups: ReservationGroups) => [
-  ...currentOf(groups),
-  ...groups.past,
-  ...groups.undated,
-];
-
-/** `groups` with current `rows`, each in place of its order's row. */
-export const groupsWithRows = (
-  groups: ReservationGroups,
-  rows: ReadonlyArray<ReservationListRow>
-): ReservationGroups => {
-  const replaced = new Set(rows.map(({ orderId }) => orderId));
-  const others = (list: ReadonlyArray<ReservationListRow>) =>
-    list.filter(
-      ({ orderId }) => orderId === undefined || !replaced.has(orderId)
-    );
-  return ordered({
-    current: [...others(currentOf(groups)), ...rows],
-    past: others(groups.past),
-    undated: others(groups.undated),
-  });
 };
 
 const timeLineOf = (
@@ -166,7 +151,10 @@ export interface ReservationRowView {
    * that it was cancelled. Always shown, the badge beside it.
    */
   readonly detail: string;
-  /** The status badge of an upcoming one not confirmed yet. */
+  /**
+   * The status badge of an upcoming one not confirmed yet, or of a past one
+   * whose payment result isn't known.
+   */
   readonly badge: Option.Option<TicketBadgeKind>;
 }
 
@@ -212,7 +200,8 @@ export const reservationRowView = (
             ),
           ].join(" · "),
     badge:
-      place === "later" && (badge === "pending" || badge === "attention")
+      row.confirming ||
+      (place === "later" && (badge === "pending" || badge === "attention"))
         ? Option.some(badge)
         : Option.none(),
   };

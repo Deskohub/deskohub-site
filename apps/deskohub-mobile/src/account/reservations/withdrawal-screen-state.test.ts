@@ -22,7 +22,7 @@ import { sampleOrderIds } from "../../customer-api/testing/sample-fixtures";
 import type { AppLocale } from "../../i18n/app-locale";
 import { orderStatusAtoms } from "./order-status-state";
 import {
-  type ReservationsList,
+  type ReservationsAnswer,
   reservationHistoryAtom,
 } from "./reservations-list-state";
 import { rowOffersWithdrawal } from "./withdrawal-eligibility";
@@ -285,13 +285,10 @@ describe("withdrawAtom over the Workspace", () => {
     return registry.get(atom);
   };
 
-  const listed = (history: ReservationsList) =>
-    [
-      ...Option.toArray(history.groups.featured),
-      ...history.groups.moreCurrent,
-      ...history.groups.past,
-      ...history.groups.undated,
-    ].find((row) => row.orderId === orderId);
+  const listed = ({ history }: ReservationsAnswer) =>
+    [...history.current, ...history.past, ...history.unavailable].find(
+      (row) => row.orderId === orderId
+    );
 
   test("reads the list again once recorded, which no longer offers the withdrawal", async () => {
     const { registry, workspace } = makeFakeCustomerData("linked");

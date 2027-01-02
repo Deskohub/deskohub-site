@@ -12,6 +12,9 @@ import {
   type ReviewState,
 } from "./checkout-state";
 
+/** What the server said of a sent order; `pending` until it knows. */
+type SentStatus = Exclude<CustomerReservationStatus, "cancelled">;
+
 /**
  * An order this app's checkout made or paid, until the server has settled it:
  * - `Held`: not paid. `review` is the signed checkout that alone allows
@@ -19,6 +22,8 @@ import {
  * - `Sent`: its submission may have reached the server, which may be taking
  *   its payment: no screen offers to pay it. `status` is only ever the
  *   server's word.
+ * - `Ended`: the server said it ended unbooked, which the account's list
+ *   doesn't show yet.
  */
 export type OpenOrder = Data.TaggedEnum<{
   Held: {
@@ -30,8 +35,9 @@ export type OpenOrder = Data.TaggedEnum<{
     readonly request: CheckoutRequest;
     /** The flow that sent it, which alone may resend the same submission. */
     readonly sentBy: symbol | undefined;
-    readonly status: "pending" | "confirmed";
+    readonly status: SentStatus;
   };
+  Ended: { readonly request: CheckoutRequest };
 }>;
 export const OpenOrder = Data.taggedEnum<OpenOrder>();
 
@@ -158,9 +164,13 @@ export const endedUnbooked: ReadonlySet<CustomerOrderStatus> = new Set([
   "cancelled",
 ]);
 
-/** `order` once the server has a payment of it, or its booking. */
-const paid = (order: OpenOrder, status: "pending" | "confirmed"): OpenOrder =>
-  order._tag === "Sent" && order.status === status
+/**
+ * `order` once the server has a payment of it, or its booking. A server that
+ * doesn't know yet takes back nothing it said before.
+ */
+const paid = (order: OpenOrder, status: SentStatus): OpenOrder =>
+  (order._tag === "Sent" && order.status === status) ||
+  (status === "pending" && order._tag !== "Held")
     ? order
     : OpenOrder.Sent({
         request: order.request,
@@ -198,21 +208,29 @@ export const ordersAfterAnswer =
       )
     );
 
+const statusOfSent = (status: CustomerOrderStatus): SentStatus => {
+  if (status === "fulfilled") return "confirmed";
+  return status === "fulfillment_failed" ? "requires-attention" : "pending";
+};
+
 /**
- * An order's own status. A confirmed order stays, as confirmed, until the
- * list has it, so a booking never goes missing in between.
+ * An order's own status. What it says stays until the list says it too, as
+ * the list on screen may be older.
  */
 export const settledByStatus =
   (answered: string, status: CustomerOrderStatus): OrdersAnswer["settle"] =>
   (order, orderId) => {
     if (orderId !== answered || status === "created") return order;
-    if (endedUnbooked.has(status)) return undefined;
-    return paid(order, status === "fulfilled" ? "confirmed" : "pending");
+    if (!endedUnbooked.has(status)) return paid(order, statusOfSent(status));
+    return order._tag === "Ended"
+      ? order
+      : OpenOrder.Ended({ request: order.request });
   };
 
 /**
- * The account's list. A confirmed order that `current`, the checkout the
- * screen would open now, is for stays: going back to it finds the booking.
+ * The account's list, which settles an order it has an outcome for. A booked
+ * order that `current`, the checkout the screen would open now, is for stays:
+ * going back to it finds the booking.
  */
 export const settledByHistory = (
   rows: ReadonlyArray<Pick<CustomerReservationSummary, "orderId" | "status">>,
@@ -222,15 +240,19 @@ export const settledByHistory = (
     rows.map((row) => [row.orderId, row.status])
   );
   return (order, orderId) => {
-    switch (statuses.get(orderId)) {
+    const status = statuses.get(orderId);
+    switch (status) {
       case "cancelled":
         return undefined;
       case "confirmed":
+      case "requires-attention":
         return Option.contains(current, order.request)
-          ? paid(order, "confirmed")
+          ? paid(order, status)
           : undefined;
-      default:
+      case "pending":
         return order;
+      default:
+        return order._tag === "Ended" ? undefined : order;
     }
   };
 };

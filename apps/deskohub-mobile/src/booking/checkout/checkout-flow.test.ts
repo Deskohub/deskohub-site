@@ -1,9 +1,10 @@
-import { afterEach, describe, expect, spyOn, test } from "bun:test";
+import { afterEach, describe, expect, mock, spyOn, test } from "bun:test";
 import { testEmailAddress } from "@deskohub/test-email";
 import {
   CustomerCheckoutDetailsInvalid,
   type CustomerOffering,
   type CustomerOrderStatus,
+  type CustomerReservationHistory,
   CustomerReservationOrderId,
 } from "@deskohub/workspace-customer-api";
 import { Clock, Deferred, Effect, Exit, Option } from "effect";
@@ -21,9 +22,13 @@ import {
   AccountReadBudget,
   automaticRefreshReserve,
 } from "../../customer-api/account-read-budget";
-import { accountStorageKey } from "../../customer-api/account-scoped-storage";
+import {
+  AccountScopedStorage,
+  accountStorageKey,
+} from "../../customer-api/account-scoped-storage";
 import { CustomerApi } from "../../customer-api/customer-api.service";
 import { fakeWorkspaceOrigin } from "../../customer-api/testing/fake-workspace";
+import { expoRouterStandIn } from "../../testing/expo-router-stand-in";
 import { bookingOverviewOf } from "../checkout-screen/booking-overview";
 import {
   type PaymentBrowserResult,
@@ -34,6 +39,7 @@ import {
   RememberedReferralCode,
   rememberedReferralStorageName,
 } from "../remembered-referral.service";
+import { pragueMidnight } from "../selection/prague-date";
 import {
   fakeBookingCodes,
   fakeHoldDuration,
@@ -63,6 +69,12 @@ import {
 import { checkoutRequestAtom } from "./checkout-request";
 import { CheckoutEvent, type CheckoutState } from "./checkout-state";
 import { OpenOrder, openOrdersAtom } from "./open-orders";
+
+mock.module("expo-router", () => expoRouterStandIn());
+
+const { refreshOnReturnAtom } = await import(
+  "../../account/reservations/refresh-on-return"
+);
 
 const harnesses: FakeCheckout[] = [];
 const cleanups: Array<() => void> = [];
@@ -1171,6 +1183,10 @@ describe("My bookings and the orders the app knows", () => {
     const { groups } = listOf(checkout);
     return [...Option.toArray(groups.featured), ...groups.moreCurrent];
   };
+  const confirming = (checkout: FakeCheckout) =>
+    [...currentRows(checkout), ...listOf(checkout).groups.past].some(
+      (row) => row.confirming === true
+    );
   const refreshList = async (checkout: FakeCheckout) => {
     checkout.registry.refresh(reservationHistoryAtom);
     await settleAll();
@@ -1232,7 +1248,7 @@ describe("My bookings and the orders the app knows", () => {
     expect(currentRows(checkout)).toMatchObject([
       { orderId, status: "pending" },
     ]);
-    expect(listOf(checkout).confirming).toBe(false);
+    expect(confirming(checkout)).toBe(false);
     expect(reads()).toBe(1);
   });
 
@@ -1254,7 +1270,7 @@ describe("My bookings and the orders the app knows", () => {
     });
   });
 
-  test("a sent order the list lacks is being confirmed, until the server lists it", async () => {
+  test("a sent order is being confirmed until the server knows its outcome", async () => {
     const { flow, checkout } = await startEmpty();
     const { state } = await toReview(flow);
     if (state._tag !== "Review") throw new Error("expected a review");
@@ -1269,11 +1285,18 @@ describe("My bookings and the orders the app knows", () => {
     expect(currentRows(checkout)).toMatchObject([
       { orderId, status: "pending" },
     ]);
-    expect(listOf(checkout).confirming).toBe(true);
+    expect(confirming(checkout)).toBe(true);
 
     await refreshList(checkout);
     expect(currentRows(checkout)).toMatchObject([{ orderId }]);
-    expect(listOf(checkout).confirming).toBe(false);
+    expect(confirming(checkout)).toBe(true);
+
+    confirmOnServer(checkout, CustomerReservationOrderId.make(orderId));
+    await refreshList(checkout);
+    expect(currentRows(checkout)).toMatchObject([
+      { orderId, status: "confirmed" },
+    ]);
+    expect(confirming(checkout)).toBe(false);
   });
 
   test("an order its own status confirms stays until the list has it", async () => {
@@ -1287,20 +1310,167 @@ describe("My bookings and the orders the app knows", () => {
     flow.unmount();
     checkout.workspace.setOrderStatus(orderId, "fulfilled");
     checkout.workspace.fail("listReservations", "service-unavailable");
-    const read = orderStatusAtoms.status(orderId);
-    cleanups.push(checkout.registry.mount(read));
-    checkout.registry.update(
-      orderStatusAtoms.focus(orderId),
-      focusGained("normal", Symbol())
-    );
-    await waitForValue(checkout.registry, read, () => true);
-    await settleAll();
+    await openBooking(checkout, orderId);
 
     expect(currentRows(checkout)).toMatchObject([
       { orderId, status: "confirmed" },
     ]);
-    expect(listOf(checkout).confirming).toBe(false);
+    expect(confirming(checkout)).toBe(false);
   });
+
+  /** Sends an order for tomorrow whose answer is lost, then leaves it. */
+  const loseAnswer = async () => {
+    const started = await startEmpty();
+    const { checkout } = started;
+    started.flow.unmount();
+    const request = checkout.request({
+      family: "cowork",
+      tier: "open-space",
+      date: checkout.booking.dateIn(1),
+      coffee: true,
+    });
+    const screen = openAgain(checkout, request);
+    const { state } = await toReview(screen);
+    if (state._tag !== "Review") throw new Error("expected a review");
+    checkout.booking.fail("submitCheckout", "transport-failure");
+    await pay(screen);
+    await screen.until(({ state }) => state._tag === "Uncertain");
+    screen.unmount();
+    await settleAll();
+    const orderId = CustomerReservationOrderId.make(state.checkout.orderId);
+    return { ...started, request, orderId };
+  };
+
+  const setHistory = (
+    { workspace }: FakeCheckout,
+    change: Partial<CustomerReservationHistory>
+  ) => {
+    workspace.data = {
+      ...workspace.data,
+      history: { ...workspace.data.history, ...change },
+    };
+  };
+
+  /** The server confirms the order, for its status and its list alike. */
+  const confirmOnServer = (
+    checkout: FakeCheckout,
+    orderId: CustomerReservationOrderId
+  ) => {
+    checkout.workspace.setOrderStatus(orderId, "fulfilled");
+    setHistory(checkout, {
+      current: checkout.workspace.data.history.current.map((row) =>
+        row.orderId === orderId ? { ...row, status: "confirmed" as const } : row
+      ),
+    });
+  };
+
+  /** Opens the order's own screen, which reads its status. */
+  const openBooking = async (
+    { registry }: FakeCheckout,
+    orderId: CustomerReservationOrderId
+  ) => {
+    const read = orderStatusAtoms.status(orderId);
+    cleanups.push(registry.mount(read));
+    registry.update(
+      orderStatusAtoms.focus(orderId),
+      focusGained("normal", Symbol())
+    );
+    await waitForValue(registry, read, () => true);
+    await settleAll();
+  };
+
+  test("a confirmed booking stays in the list while the device saves it", async () => {
+    const { checkout, orderId } = await loseAnswer();
+    const { registry } = checkout;
+    confirmOnServer(checkout, orderId);
+    await openBooking(checkout, orderId);
+    // Another checkout is open now, so this order is no longer kept for it.
+    registry.set(checkoutRequestAtom, Option.some(checkout.request()));
+    const storage = await checkout.inRuntime(
+      Effect.service(AccountScopedStorage)
+    );
+    const saving = await Effect.runPromise(Deferred.make<void>());
+    const save = spyOn(storage, "setItem").mockImplementation(() =>
+      Deferred.await(saving)
+    );
+    const seen: string[][] = [];
+    cleanups.push(
+      registry.subscribe(reservationsListAtom, () =>
+        seen.push(
+          currentRows(checkout).map(
+            ({ orderId, status }) => `${orderId} ${status}`
+          )
+        )
+      )
+    );
+    await refreshList(checkout);
+
+    // The device hasn't saved yet, and the new list is there already.
+    expect(save).toHaveBeenCalledTimes(1);
+    expect(registry.get(reservationHistoryAtom).waiting).toBe(false);
+    expect(registry.get(openOrdersAtom).size).toBe(0);
+    expect(seen.length).toBeGreaterThan(0);
+    for (const rows of seen) expect(rows).toEqual([`${orderId} confirmed`]);
+    await Effect.runPromise(Deferred.succeed(saving, undefined));
+    await settleAll();
+    expect(currentRows(checkout)).toMatchObject([
+      { orderId, status: "confirmed" },
+    ]);
+  });
+
+  test("a booking just confirmed shows so over a list read shortly before", async () => {
+    const { checkout, orderId, reads } = await loseAnswer();
+    await refreshList(checkout);
+    const [listed] = currentRows(checkout);
+    expect(listed).toMatchObject({ orderId, status: "pending" });
+    const before = reads();
+    await checkout.adjust("2 seconds");
+    confirmOnServer(checkout, orderId);
+    await openBooking(checkout, orderId);
+    checkout.registry.set(refreshOnReturnAtom, [reservationHistoryAtom]);
+    await settleAll();
+
+    expect(reads()).toBe(before);
+    expect(currentRows(checkout)).toMatchObject([
+      { id: listed?.id, orderId, status: "confirmed" },
+    ]);
+    expect(confirming(checkout)).toBe(false);
+  });
+
+  test.each([
+    ["an empty list", undefined],
+    ["a list that can't be read", "service-unavailable"],
+  ] as const)(
+    "a payment without a result is past once its visit is over, with %s",
+    async (_, failure) => {
+      const { checkout, request, orderId } = await loseAnswer();
+      const later = {
+        id: "later",
+        product: { kind: "office" as const },
+        startsAt: pragueMidnight(checkout.booking.dateIn(20)).toISOString(),
+        endsAt: pragueMidnight(checkout.booking.dateIn(21)).toISOString(),
+        seats: 2,
+        status: "confirmed" as const,
+      };
+      setHistory(checkout, { current: [later] });
+      await refreshList(checkout);
+      expect(currentRows(checkout)).toMatchObject([
+        { orderId },
+        { id: "later" },
+      ]);
+      if (failure) checkout.workspace.fail("listReservations", failure);
+      await checkout.adjust("3 days");
+      await refreshList(checkout);
+
+      expect(currentRows(checkout)).toMatchObject([{ id: "later" }]);
+      expect(listOf(checkout).groups.past).toMatchObject([
+        { orderId, status: "pending", confirming: true },
+      ]);
+      // It still can't be paid a second time.
+      const { state } = await openAgain(checkout, request).until(() => true);
+      expect(state._tag).toBe("Done");
+    }
+  );
 
   test("an answer without the order ends nothing", async () => {
     const { flow, checkout } = await startEmpty();

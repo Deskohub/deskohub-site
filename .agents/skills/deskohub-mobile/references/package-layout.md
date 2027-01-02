@@ -52,12 +52,15 @@ Paths are relative to `apps/deskohub-mobile`.
   `fallback` when the app knows something without the answer.
 - `openOrdersAtom` (`src/booking/checkout/open-orders.ts`) keeps every order
   this app holds or has sent until the server settles it, in the account's
-  memory. My bookings shows these orders over the list's own answer
-  (`withOpenOrders`), so never read the account again only to show an order
-  the app already knows. A checkout refreshes the reservations after a payment
+  memory. `reservationGroups` first makes one set of rows from the list's
+  rows and these orders, each with its newest outcome (`knownReservations`),
+  then groups, sorts and features them by the time now. My bookings and Today
+  share it: never add an order to groups already made, or read the account
+  again only to show an order the app knows. A checkout refreshes the reservations after a payment
   may have been taken, not after an unpaid review is left.
 - Only `ordersAfterAnswer` removes an open order on a read. Run every new read
-  that names orders through it. A row missing from the list proves no end.
+  that names orders through it. A row missing from the list proves no end. Show a
+  new list in the same update that settles its orders, before saving it.
 - A held, unpaid booking can be paid only with its signed checkout, which its
   `Held` entry carries. Never offer payment for a held order without it: a new
   checkout would make a second order.

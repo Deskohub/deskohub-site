@@ -1,9 +1,9 @@
 import { describe, expect, test } from "bun:test";
 import type { CustomerReservationOrderId } from "@deskohub/workspace-customer-api";
-import { Cause, Option } from "effect";
+import { Cause } from "effect";
 import { AsyncResult } from "effect/reactivity";
 import type {
-  ReservationGroups,
+  ReservationHistoryRows,
   ReservationListRow,
 } from "./reservation-list-model";
 import {
@@ -26,15 +26,13 @@ const row = (
   status: "confirmed",
   ...change,
 });
-const groups = (change: Partial<ReservationGroups> = {}) => ({
-  groups: {
-    featured: Option.none(),
-    moreCurrent: [],
+const answer = (change: Partial<ReservationHistoryRows> = {}) => ({
+  history: {
+    current: [],
     past: [],
-    undated: [],
-    empty: false,
+    unavailable: [],
     ...change,
-  } satisfies ReservationGroups,
+  } satisfies ReservationHistoryRows,
 });
 
 describe("rowOffersWithdrawal", () => {
@@ -55,12 +53,10 @@ describe("rowOffersWithdrawal", () => {
 describe("ticketWithdrawalSource", () => {
   test("follows the list's own row when the list has the order", () => {
     const history = AsyncResult.success(
-      groups({
-        featured: Option.some(
-          row("a", { withdrawal: { eligible: true, periodEndsAt } })
-        ),
+      answer({
+        current: [row("a", { withdrawal: { eligible: true, periodEndsAt } })],
         past: [row("b", { withdrawal: { eligible: false, periodEndsAt } })],
-        undated: [row("c")],
+        unavailable: [row("c")],
       })
     );
 
@@ -80,10 +76,8 @@ describe("ticketWithdrawalSource", () => {
 
   test("keeps a refreshing list's rows", () => {
     const history = AsyncResult.success(
-      groups({
-        moreCurrent: [
-          row("a", { withdrawal: { eligible: true, periodEndsAt } }),
-        ],
+      answer({
+        current: [row("a", { withdrawal: { eligible: true, periodEndsAt } })],
       }),
       { waiting: true }
     );
@@ -95,7 +89,7 @@ describe("ticketWithdrawalSource", () => {
   });
 
   test("asks the quote only when the list has no entry for the order", () => {
-    const history = AsyncResult.success(groups({ past: [row("other")] }));
+    const history = AsyncResult.success(answer({ past: [row("other")] }));
 
     expect(ticketWithdrawalSource(history, orderId("a"))).toEqual({
       kind: "quote",
@@ -103,7 +97,7 @@ describe("ticketWithdrawalSource", () => {
   });
 
   test("asks the quote when the list failed to load", () => {
-    const history = AsyncResult.failure<ReturnType<typeof groups>, unknown>(
+    const history = AsyncResult.failure<ReturnType<typeof answer>, unknown>(
       Cause.fail("unavailable")
     );
 
