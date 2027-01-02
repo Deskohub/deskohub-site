@@ -5,13 +5,12 @@ import {
   beforeEach,
   describe,
   expect,
-  mock,
   spyOn,
   test,
 } from "bun:test";
 import { customerApiClientHeader } from "@deskohub/workspace-customer-api/client-header";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { makeBrowserAccountSession } from "@/features/account/account-session.test-utils";
+import { mockBrowserAccountSession } from "@/features/account/account-session.test-utils";
 import { customerAccountIdSchema } from "@/features/account/customer-account";
 import {
   registerWorkspaceComponentTestEnv,
@@ -19,10 +18,7 @@ import {
 } from "@/shared/testing/workspace-component-test-env";
 import type { RequestedReservationTime } from "./reservation-own-booking";
 
-const session = makeBrowserAccountSession();
-mock.module("@/features/account/auth.client", () => ({
-  authClient: session.authClient,
-}));
+const session = mockBrowserAccountSession();
 const accounts = {
   a: customerAccountIdSchema.make("account-a"),
   b: customerAccountIdSchema.make("account-b"),

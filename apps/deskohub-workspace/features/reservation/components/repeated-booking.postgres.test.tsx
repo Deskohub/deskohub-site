@@ -17,6 +17,7 @@ import { useForm } from "react-hook-form";
 import { WorkspaceDatabaseAdvisoryLock } from "@/db/postgres-advisory-lock";
 import { workspaceReservations } from "@/db/schema";
 import { WorkspaceLockSections } from "@/db/workspace-locks";
+import { mockBrowserAccountSession } from "@/features/account/account-session.test-utils";
 import type { CustomerAccountId } from "@/features/account/customer-account";
 import { recordCheckoutAnalytics } from "@/features/checkout/backend/analytics/checkout-analytics.service.mock";
 import { ReservationHoldCleanupScheduleService } from "@/features/checkout/backend/holds";
@@ -52,6 +53,7 @@ import { dotyposCreatedReservationFixture } from "../backend/workspace-reservati
 const preparePayState = mock(
   (_input: PreparePayStateInput): Promise<object> => Promise.resolve({})
 );
+mockBrowserAccountSession();
 mock.module("@/features/reservation/actions/prepare-pay-state", () => ({
   preparePayState,
 }));

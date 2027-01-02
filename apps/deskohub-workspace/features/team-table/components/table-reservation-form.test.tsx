@@ -3,6 +3,7 @@ import { testEmailAddress } from "@deskohub/test-email";
 import type { AdvertisedPriceRequest } from "@deskohub/workspace-domain/features/checkout/advertised-price";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { Effect, Schema } from "effect";
+import { mockBrowserAccountSession } from "@/features/account/account-session.test-utils";
 import {
   getReservationForm,
   publishQuoteTool,
@@ -34,6 +35,7 @@ import {
 } from "@/shared/testing/workspace-component-test-env";
 
 registerWorkspaceComponentTestEnv();
+mockBrowserAccountSession();
 mockCheckoutEmailVerification();
 workspaceUseAction.mockReturnValue({
   executeAsync: async () => ({}),

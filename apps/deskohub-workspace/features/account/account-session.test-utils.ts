@@ -1,3 +1,4 @@
+import { mock } from "bun:test";
 import { testEmailAddress } from "@deskohub/test-email";
 import type { CustomerAccountId } from "./customer-account";
 
@@ -10,10 +11,10 @@ type SessionSnapshot = {
 };
 
 /**
- * The browser's session as Better Auth's client keeps it, for tests that mock
- * `auth.client` with `authClient` and sign accounts in and out.
+ * Replaces Better Auth's browser client with a session the test signs accounts
+ * in to and out of. Call it before importing what reads the session.
  */
-export const makeBrowserAccountSession = () => {
+export const mockBrowserAccountSession = () => {
   const listeners = new Set<(snapshot: SessionSnapshot) => void>();
   const signedIn = (account: CustomerAccountId | undefined) =>
     account
@@ -36,7 +37,7 @@ export const makeBrowserAccountSession = () => {
       for (const listener of listeners) listener(snapshot());
     },
   });
-  return {
+  mock.module("@/features/account/auth.client", () => ({
     authClient: {
       useSession: {
         get: snapshot,
@@ -47,6 +48,8 @@ export const makeBrowserAccountSession = () => {
         },
       },
     },
+  }));
+  return {
     /** Who the session belongs to from the next check on. */
     signIn: (next: CustomerAccountId | undefined) => {
       account = next;

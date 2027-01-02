@@ -34,7 +34,7 @@ import {
 import { Schema } from "effect";
 import type { ComponentProps } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
-import { makeBrowserAccountSession } from "@/features/account/account-session.test-utils";
+import { mockBrowserAccountSession } from "@/features/account/account-session.test-utils";
 import { customerAccountIdSchema } from "@/features/account/customer-account";
 import { publishQuoteTool } from "@/features/agent-tools/webmcp/site-tool-catalog";
 import {
@@ -144,10 +144,7 @@ const getAdvertisedPrices = mock(
 );
 
 // Who is signed in when the form looks up the customer's own bookings.
-const accountSession = makeBrowserAccountSession();
-mock.module("@/features/account/auth.client", () => ({
-  authClient: accountSession.authClient,
-}));
+const accountSession = mockBrowserAccountSession();
 
 mock.module("@/features/cookie-consent", () => ({
   useVisitorConsent: () => false,

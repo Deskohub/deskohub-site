@@ -5,6 +5,7 @@ import type { ReservationExistingCustomerForm } from "@deskohub/workspace-domain
 import { Schema } from "effect";
 import { type ComponentProps, type ReactNode, useState } from "react";
 import { useForm } from "react-hook-form";
+import { mockBrowserAccountSession } from "@/features/account/account-session.test-utils";
 import type { SiteToolReservationForm } from "@/features/agent-tools/webmcp/use-prepare-reservation-site-tool";
 import { discountIdSchema } from "@/features/discounts/contracts";
 import { m } from "@/features/i18n";
@@ -59,6 +60,7 @@ let prepareHold:
   | Parameters<typeof useReservationCheckout>[0]["onHoldPrepared"]
   | undefined;
 
+mockBrowserAccountSession();
 mock.module("./use-reservation-checkout", () => ({
   useReservationCheckout: ({
     onHoldPrepared,

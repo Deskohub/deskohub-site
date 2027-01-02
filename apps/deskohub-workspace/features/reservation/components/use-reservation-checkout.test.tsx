@@ -18,7 +18,7 @@ import {
 import { act, cleanup, renderHook } from "@testing-library/react";
 import { useAction } from "next-safe-action/hooks";
 import { Activity, type ReactNode } from "react";
-import { makeBrowserAccountSession } from "@/features/account/account-session.test-utils";
+import { mockBrowserAccountSession } from "@/features/account/account-session.test-utils";
 import { customerAccountIdSchema } from "@/features/account/customer-account";
 import type { PreparedOfficeCheckout } from "@/features/checkout/prepared-office-checkout";
 import { m } from "@/features/i18n";
@@ -48,10 +48,7 @@ type PreparePayStateData =
     })
   | { readonly status: "error"; readonly message: string };
 
-const accountSession = makeBrowserAccountSession();
-mock.module("@/features/account/auth.client", () => ({
-  authClient: accountSession.authClient,
-}));
+const accountSession = mockBrowserAccountSession();
 const accounts = {
   a: customerAccountIdSchema.make("account-a"),
   b: customerAccountIdSchema.make("account-b"),
