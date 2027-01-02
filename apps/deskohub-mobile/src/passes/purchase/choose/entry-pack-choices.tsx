@@ -13,6 +13,7 @@ import { Disclosure } from "../../../ui/disclosure";
 import { Text } from "../../../ui/text";
 import { space } from "../../../ui/tokens";
 import { useViewport, wideGutter } from "../../../ui/viewport";
+import { EntryPackBookingRule } from "../../entry-pack-booking-rule";
 import {
   entryPackOffer,
   entryPackSizes,
@@ -57,6 +58,19 @@ const seatSummary = (
       return m.pass_choose_entry_workstation_summary({}, { locale });
   }
 };
+
+/** What coffee costs on a day booked with the pack. */
+const seatCoffee = (
+  tier: CustomerPassTier,
+  { entryPackCoffeePrice }: CustomerPassCatalog,
+  locale: AppLocale
+) =>
+  tier === "open-space"
+    ? m.pass_choose_entry_coffee(
+        { price: formatMoney(entryPackCoffeePrice, locale) },
+        { locale }
+      )
+    : m.pass_choose_entry_coffee_included({}, { locale });
 
 /**
  * The patch for choosing a pack size: the seat stays when it comes in that
@@ -144,6 +158,9 @@ export function EntryPackChoices({
                 )}
               </Text>
             )}
+            <Text variant="bodySmall" tone="muted">
+              {seatCoffee(seat, catalog, locale)}
+            </Text>
           </>
         ),
       },
@@ -162,6 +179,7 @@ export function EntryPackChoices({
         }
         onSelect={(next) => onChange(entryPackSizeChange(catalog, tier, next))}
       />
+      <EntryPackBookingRule locale={locale} />
       <BookingSectionHeading title={seatLabel} />
       <ChooseCards
         label={seatLabel}

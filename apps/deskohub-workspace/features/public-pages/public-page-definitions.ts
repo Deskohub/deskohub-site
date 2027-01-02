@@ -107,7 +107,7 @@ export const publicPageDefinitions: Readonly<
   "/pricing": {
     title: m.pricingMetadataTitle,
     description: m.pricingMetadataDescription,
-    contentDate: "2026-12-23",
+    contentDate: "2027-01-02",
   },
   "/meeting-room": {
     title: m.meetingRoomMetadataTitle,
