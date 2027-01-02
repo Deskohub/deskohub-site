@@ -781,10 +781,7 @@ describe("dhw mutation commands", () => {
       funding: AdministrationReservationPaymentFactsType["funding"]
     ) => {
       const reservation = reservationSummary as never;
-      const without = describeReservationChange({
-        reservation,
-        paymentFacts: undefined,
-      });
+      const without = describeReservationChange({ reservation } as never);
       return describeReservationChange({
         reservation,
         paymentFacts: { funding, amounts: [], passEntry: null },
