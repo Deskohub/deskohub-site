@@ -308,6 +308,7 @@ function Harness({
         )
       }
       locale="en-US"
+      onHoldPrepared={() => undefined}
       selectionSummary={{
         reservationTitle: "Open Space",
         rows: [{ label: "Date", value: date }],
@@ -449,6 +450,7 @@ describe("prepare_reservation site tool", () => {
     );
     // Like next-safe-action, a settled call runs the hook's callbacks first.
     workspaceUseAction.mockImplementation((action, options) => ({
+      reset: () => undefined,
       executeAsync: async (input) => {
         // The hook mock types its input as unknown; the form sends this.
         Schema.asserts(preparePayStateInputSchema, input);
@@ -624,6 +626,7 @@ describe("prepare_reservation site tool", () => {
 
   test("never reuses a cached checkout for a site tool's new selection", async () => {
     workspaceUseAction.mockImplementation(() => ({
+      reset: () => undefined,
       executeAsync: (input) => {
         Schema.asserts(preparePayStateInputSchema, input);
         return executeAsync(input);

@@ -1746,6 +1746,67 @@ describe("CoworkReservationForm advertised pricing", () => {
     });
   });
 
+  describe("coffee after looking at another tier", () => {
+    const selectTier = (
+      view: ReturnType<typeof renderForm>,
+      tier: "open-space" | "reserved-desk"
+    ) =>
+      act(async () => {
+        fireEvent.click(
+          elementOf(
+            view.container.querySelector(`#reservation-entry-tier-${tier}`),
+            HTMLElement
+          )
+        );
+      });
+    const coffeeSwitch = (view: ReturnType<typeof renderForm>) =>
+      view.container.querySelector(
+        '[data-cowork-optional-addon-toggle="coffee"] [role="switch"]'
+      );
+
+    beforeEach(() => {
+      getAdvertisedPrices.mockImplementation((requests) =>
+        Promise.resolve(
+          advertisedPricesResult(requests, getCoworkAdvertisedPriceResponse)
+        )
+      );
+      stubFetch(() => Promise.resolve(jsonResponse(availabilityResponse)));
+    });
+
+    test.each([false, true])(
+      "keeps the customer's choice: %p",
+      async (coffee) => {
+        const view = renderForm({
+          initialValues: {
+            ...coworkReservationDefaultValues,
+            date: "2099-07-30",
+            coffee,
+          },
+        });
+
+        await selectTier(view, "reserved-desk");
+        expect(coffeeSwitch(view)).toBeNull();
+        await selectTier(view, "open-space");
+
+        expect(coffeeSwitch(view)?.getAttribute("aria-checked")).toBe(
+          String(coffee)
+        );
+        view.unmount();
+      }
+    );
+
+    test("doesn't take the coffee a Reserved Desk includes for a choice", async () => {
+      const view = renderForm({
+        initialValues: { ...reservedDeskFormValues(), coffee: true },
+      });
+
+      await selectTier(view, "open-space");
+
+      expect(coffeeSwitch(view)?.getAttribute("aria-checked")).toBe("false");
+      view.unmount();
+    });
+  });
+
   test("forces the first available paid workstation and submits its advertised variant", async () => {
     const availabilityRequests: string[] = [];
     getAdvertisedPrices.mockImplementation((requests) =>

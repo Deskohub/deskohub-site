@@ -166,7 +166,11 @@ export const coworkSelectionLink = defineSelectionLink({
     ...(selection.coffee === undefined
       ? { coffee: undefined, monitorOption: undefined }
       : {
-          coffee: String(selection.coffee),
+          coffee: String(
+            selection.coffee ||
+              getWorkspaceProductByTier(selection.entryTier).coffeeAddon ===
+                "included"
+          ),
           monitorOption:
             selection.monitorOption ??
             (getWorkspaceProductByTier(selection.entryTier).workstationAddon ===

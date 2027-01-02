@@ -3,13 +3,21 @@
 import type { ReservationOrderIssuanceData } from "@deskohub/workspace-domain/features/reservation/reservation-order";
 import { track } from "@vercel/analytics/react";
 import { useRouter, useSearchParams } from "next/navigation";
-import { useCallback, useMemo, useRef, useState } from "react";
+import {
+  useCallback,
+  useEffect,
+  useEffectEvent,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import {
   type CheckoutSessionId,
   createCheckoutAttemptId,
   createCheckoutSessionId,
 } from "@/features/checkout/checkout-identifiers";
 import type { CheckoutSummary } from "@/features/checkout/checkout-summary";
+import { payStateTokenQueryParam } from "@/features/checkout/pay-state-token-query";
 import type { PreparedOfficeCheckout } from "@/features/checkout/prepared-office-checkout";
 import { visitorConsent } from "@/features/cookie-consent";
 import { captureAnalyticsEvent } from "@/features/cookie-consent/analytics-events";
@@ -61,6 +69,11 @@ export type CheckoutSubmission =
 export type UseReservationCheckoutOptions = {
   readonly initialCheckoutSessionId?: CheckoutSessionId;
   readonly locale: Locale;
+  /**
+   * Receives the Pay state of the hold checkout just made, so a customer who
+   * comes back from payment doesn't find the place taken by their own hold.
+   */
+  readonly onHoldPrepared: (payStateToken: string) => void;
   /** Replaces the error message when the server refuses the offer itself. */
   readonly onOfferRefused?: (outcome: {
     readonly earlierBookingReleased: boolean;
@@ -70,6 +83,7 @@ export type UseReservationCheckoutOptions = {
 export function useReservationCheckout({
   initialCheckoutSessionId,
   locale,
+  onHoldPrepared,
   onOfferRefused,
 }: UseReservationCheckoutOptions) {
   const router = useRouter();
@@ -99,6 +113,7 @@ export function useReservationCheckout({
     hasSucceeded,
     input,
     isExecuting,
+    reset,
     result,
   } = useWorkspaceAction(preparePayState, {
     onSuccess: ({ data, input }) => {
@@ -135,6 +150,11 @@ export function useReservationCheckout({
         track("workspace_checkout_started", analyticsProperties);
       }
 
+      const payStateToken = new URLSearchParams(
+        prepared.redirectUrl.split("?")[1]
+      ).get(payStateTokenQueryParam);
+      if (payStateToken) onHoldPrepared(payStateToken);
+
       router.push(prepared.redirectUrl);
     },
     onError: ({ error }) => {
@@ -152,6 +172,22 @@ export function useReservationCheckout({
     ? getPreparedCheckout(result.data, input.reservation)
     : undefined;
   const hasPreparedPayRedirect = preparedCheckout !== undefined;
+  // Leaving for the Pay page finishes the preparation. Next keeps this page
+  // mounted but hidden, which cleans up its effects, and the browser may keep
+  // the whole document; either way Back must find the form, not the prepared
+  // redirect.
+  const finishPreparation = useEffectEvent(reset);
+  useEffect(() => {
+    if (!hasPreparedPayRedirect) return;
+    const finishWhenRestored = (event: PageTransitionEvent) => {
+      if (event.persisted) finishPreparation();
+    };
+    window.addEventListener("pageshow", finishWhenRestored);
+    return () => {
+      window.removeEventListener("pageshow", finishWhenRestored);
+      finishPreparation();
+    };
+  }, [hasPreparedPayRedirect]);
   const failedCheckout = (message?: string): CheckoutSubmission => ({
     status: "error",
     message: message || m.reservationErrorMessage({}, { locale }),

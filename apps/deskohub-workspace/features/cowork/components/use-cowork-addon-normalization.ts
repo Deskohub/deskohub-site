@@ -42,10 +42,20 @@ const isSelectionCurrent = (
   values.monitorOption === selection.monitorOption;
 
 /**
- * Keeps the cowork form's addons valid for the selected tier and day: drops
- * the workstation and includes coffee where the tier doesn't offer them as
- * options, and adds, replaces, or removes a Reserved Desk workstation as the
- * day's requirement changes.
+ * The coffee the customer chose. A tier that includes coffee names it in links
+ * and bookings too, where it isn't a choice to carry to another tier.
+ */
+export const getChosenCoffee = ({
+  coffee,
+  entryTier,
+}: Pick<CoworkReservationInput, "coffee" | "entryTier">) =>
+  coffee && getCoworkTierCoffeeAddon(entryTier) === "optional";
+
+/**
+ * Keeps the cowork form's workstation valid for the selected tier and day:
+ * drops it where the tier doesn't offer one, and adds, replaces, or removes a Reserved Desk workstation as the
+ * day's requirement changes. Coffee stays as the customer chose it; a tier
+ * that includes it adds it to the order, never to the form.
  */
 export const useCoworkAddonNormalization = ({
   form,
@@ -110,14 +120,10 @@ export const useCoworkAddonNormalization = ({
 
     form.setValue("workstationAutoAdded", false);
     form.setValue("monitorOption", undefined, { shouldValidate: true });
-    if (!isCoffeeOptional) {
-      form.setValue("coffee", true, { shouldValidate: true });
-    }
   }, [
     date,
     entryTier,
     form,
-    isCoffeeOptional,
     isSelectedMonitorUnavailable,
     isWorkstationOptional,
     monitorOption,
@@ -135,14 +141,11 @@ export const useCoworkAddonNormalization = ({
     onManualWorkstationSelection: () => {
       form.setValue("workstationAutoAdded", false);
     },
-    /** Drops the addons the newly chosen tier doesn't offer as options. */
+    /** Drops the workstation where the newly chosen tier doesn't offer one. */
     onTierChange: (tier: CoworkReservationInput["entryTier"]) => {
       if (getCoworkTierWorkstationAddon(tier) !== "optional") {
         form.setValue("workstationAutoAdded", false);
         form.setValue("monitorOption", undefined);
-      }
-      if (getCoworkTierCoffeeAddon(tier) !== "optional") {
-        form.setValue("coffee", true);
       }
     },
   };

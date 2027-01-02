@@ -241,6 +241,53 @@ describe("getCoworkReservationDefaultValues", () => {
   });
 });
 
+describe("a booking reopened from payment", () => {
+  const contact = {
+    name: "Ada Lovelace",
+    email: testEmailAddress("ada"),
+    phone: "+420777000111",
+    billing: {
+      purpose: "personal",
+      invoice: "requested",
+      address: {
+        line1: "Test Street 1",
+        city: "Praha",
+        postalCode: "180 00",
+        country: "CZ",
+      },
+    },
+  };
+  const date = "2099-06-10";
+
+  test.each([
+    { entryTier: "open-space", coffee: true, date },
+    { entryTier: "open-space", coffee: false, date, stay: "overnight" },
+    { entryTier: "reserved-desk", coffee: true, date, stay: "overnight" },
+    {
+      entryTier: "reserved-desk",
+      coffee: true,
+      date,
+      monitorOption: "2x32-qhd",
+      stay: "overnight",
+    },
+  ])("books the same again: %j", (product) => {
+    const booked = Schema.decodeUnknownSync(
+      normalizedCoworkReservationOrderSchema
+    )({ kind: "cowork", ...product, ...contact });
+
+    const { kind: _, ...fields } = booked;
+    expect(getCoworkReservationDefaultValues(booked)).toEqual({
+      ...fields,
+      marketingConsent: false,
+    });
+    expect(
+      Result.getOrThrow(
+        safeParseCoworkReservation(getCoworkReservationDefaultValues(booked))
+      )
+    ).toEqual({ ...booked, marketingConsent: false });
+  });
+});
+
 describe("cowork reservation localized issues", () => {
   const openSpaceToday = {
     entryTier: "open-space",

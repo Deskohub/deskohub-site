@@ -121,6 +121,7 @@ import {
 } from "./cowork-team-table-cta";
 import {
   type CoworkWorkstationOriginValues,
+  getChosenCoffee,
   useCoworkAddonNormalization,
 } from "./use-cowork-addon-normalization";
 import { useCoworkAdvertisedPrices } from "./use-cowork-advertised-prices";
@@ -210,11 +211,14 @@ export function CoworkReservationForm({
   checkoutSessionId,
   checkoutCustomer,
   initialAvailability,
-  replacementToken,
+  replacementToken: initialReplacementToken,
   submittedCode,
   teamTableOffer,
   today,
 }: CoworkReservationFormProps) {
+  const [replacementToken, setReplacementToken] = useState(
+    initialReplacementToken
+  );
   const searchParams = useSearchParams();
   const router = useRouter();
   const { step: checkoutStep } = useReservationCheckoutStep();
@@ -235,6 +239,7 @@ export function CoworkReservationForm({
     ),
     defaultValues: {
       ...defaultValues,
+      coffee: getChosenCoffee(defaultValues),
       workstationAutoAdded: initialWorkstationAutoAdded,
     },
     mode: "onBlur",
@@ -406,6 +411,7 @@ export function CoworkReservationForm({
       form={form}
       getReservation={getCoworkCurrentReservationOrder}
       locale={locale}
+      onHoldPrepared={setReplacementToken}
       selectionSummary={getCoworkReservationSelectionSummary(selection, locale)}
       fields={{
         selection: coworkSelectionLink.params,
@@ -424,11 +430,14 @@ export function CoworkReservationForm({
           if (monitorOption !== undefined) onManualWorkstationSelection();
         },
         fromSearchParams: (searchParams, visit) => {
-          for (const { name, value } of coworkSelectionLink.readFieldValues(
-            searchParams,
-            { locale }
-          )) {
-            visit(name, value);
+          const linked = coworkSelectionLink.readSelection(searchParams, {
+            locale,
+          });
+          for (const name of coworkSelectionLink.params) {
+            visit(
+              name,
+              name === "coffee" ? getChosenCoffee(linked) : linked[name]
+            );
           }
         },
       }}

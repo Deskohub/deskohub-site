@@ -205,6 +205,7 @@ function Harness({
         makeTestReservation({ email, name, phone })
       }
       locale="en-US"
+      onHoldPrepared={() => undefined}
       selectionSummary={selectionSummary}
       selection={{ kind: "cowork", fromSearchParams }}
       space={space}
@@ -372,6 +373,30 @@ describe("ReservationCheckoutForm", () => {
         elementOf(view.getByLabelText("Reservation date"), HTMLInputElement)
           .value
       ).toBe("2026-10-20");
+    });
+
+    test("moves focus to the heading of the step it changes to", async () => {
+      initialStep = "selection";
+      const view = render(<Harness advertisedPrice={signedPrice} />);
+      const focusedHeading = () =>
+        document.activeElement?.tagName === "H2"
+          ? document.activeElement.textContent
+          : undefined;
+      // Opening the page leaves the focus alone.
+      expect(focusedHeading()).toBeUndefined();
+
+      getContinueButton(view).focus();
+      fireEvent.click(getContinueButton(view));
+      await waitFor(() =>
+        expect(focusedHeading()).toBe(m.checkoutOrderStepContact({}, en))
+      );
+
+      fireEvent.click(
+        view.getByRole("button", { name: m.reservationSelectionChange({}, en) })
+      );
+      await waitFor(() =>
+        expect(focusedHeading()).toBe(m.checkoutOrderStepChooseSpace({}, en))
+      );
     });
 
     test("stays on the space while the selection is incomplete", async () => {

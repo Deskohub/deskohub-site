@@ -16,6 +16,7 @@ import {
 } from "@deskohub/workspace-domain/features/reservation/normalized-reservation-order";
 import { act, cleanup, renderHook } from "@testing-library/react";
 import { useAction } from "next-safe-action/hooks";
+import { Activity, type ReactNode } from "react";
 import type { PreparedOfficeCheckout } from "@/features/checkout/prepared-office-checkout";
 import { m } from "@/features/i18n";
 import type { PreparePayStateInput } from "@/features/reservation/actions/prepare-pay-state.schema";
@@ -90,8 +91,15 @@ const completePreparation = (data: PreparePayStateData) =>
 const expiresAt = "2099-07-30T07:10:00.000Z";
 const genericError = m.reservationErrorMessage({}, { locale: "en-US" });
 
-const renderCheckout = () =>
-  renderHook(() => useReservationCheckout({ locale: "en-US" }));
+const onHoldPrepared = mock((_payStateToken: string) => undefined);
+
+const renderCheckout = (
+  options: Parameters<typeof renderHook>[1] = undefined
+) =>
+  renderHook(
+    () => useReservationCheckout({ locale: "en-US", onHoldPrepared }),
+    options
+  );
 
 const submittedAttemptIds = () =>
   executeAsync.mock.calls.map(([input]) => input.checkoutAttemptId);
@@ -112,6 +120,7 @@ describe("useReservationCheckout", () => {
     cleanup();
     executeAsync.mockClear();
     push.mockClear();
+    onHoldPrepared.mockClear();
     workspaceUseAction.mockReset();
     workspaceUseSearchParams.mockReturnValue(new URLSearchParams());
     preparePayStateOptions = undefined;
@@ -208,6 +217,77 @@ describe("useReservationCheckout", () => {
     }
     expect(result.current.preparedCheckout?.redirectUrl).toBe(retryUrl);
     expect(push.mock.calls).toEqual([[retryUrl]]);
+  });
+
+  describe("coming back from the pay page", () => {
+    const payUrl = "/en-US/checkout/pay?payState=held";
+    let shown = true;
+    // Next keeps a page the customer left mounted in a hidden Activity.
+    const wrapper = ({ children }: { readonly children: ReactNode }) => (
+      <Activity mode={shown ? "visible" : "hidden"}>{children}</Activity>
+    );
+
+    const renderPrepared = async () => {
+      shown = true;
+      workspaceUseAction.mockImplementation((action, options) =>
+        useAction(action, options)
+      );
+      executeAsync.mockResolvedValue({
+        data: { status: "ready", redirectUrl: payUrl, expiresAt },
+      });
+      const view = renderCheckout({ wrapper });
+      const start = () =>
+        act(async () => {
+          await view.result.current.startCheckout({
+            advertisedPriceToken: "signed-price",
+            reservation: reservationFor(7),
+          });
+        });
+      await start();
+      expect(view.result.current.isPreparingCheckout).toBe(true);
+      return { ...view, start };
+    };
+
+    test("shows the form again, which can continue to payment again", async () => {
+      const { rerender, result, start } = await renderPrepared();
+
+      await act(async () => {
+        shown = false;
+        rerender();
+      });
+      await act(async () => {
+        shown = true;
+        rerender();
+      });
+
+      expect(result.current.isPreparingCheckout).toBe(false);
+      expect(result.current.preparedCheckout).toBeUndefined();
+
+      await start();
+      expect(push.mock.calls).toEqual([[payUrl], [payUrl]]);
+    });
+
+    test("shows the form again when the browser restores the whole page", async () => {
+      const { result } = await renderPrepared();
+      const showPage = (persisted: boolean) =>
+        act(async () => {
+          window.dispatchEvent(
+            Object.assign(new Event("pageshow"), { persisted })
+          );
+        });
+
+      await showPage(false);
+      expect(result.current.isPreparingCheckout).toBe(true);
+
+      await showPage(true);
+      expect(result.current.isPreparingCheckout).toBe(false);
+    });
+
+    test("hands over the hold, so it doesn't count as taken", async () => {
+      await renderPrepared();
+
+      expect(onHoldPrepared.mock.calls).toEqual([["held"]]);
+    });
   });
 
   test("follows a pricing-changed redirect to the pay page", () => {

@@ -342,6 +342,8 @@ export const getCoworkReservationDefaultValues = (
     ...(reservation.monitorOption !== undefined && {
       monitorOption: reservation.monitorOption,
     }),
+    ...("stay" in reservation &&
+      reservation.stay && { stay: reservation.stay }),
     marketingConsent: false,
   };
 };
