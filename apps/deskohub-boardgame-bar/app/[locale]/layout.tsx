@@ -1,7 +1,18 @@
 import { Effect } from "effect";
+import type { Metadata } from "next";
+import { env } from "@/env";
 import { getLocale, locales } from "@/features/i18n";
 import { LocalizedNextComponent } from "@/features/localization/localized-next-component";
+import { resolveMetadataBase } from "@/public-domain";
 import RootLayout from "../rootLayout";
+
+export const metadata: Metadata = {
+  metadataBase: resolveMetadataBase({
+    vercelEnv: env.NEXT_PUBLIC_VERCEL_ENV,
+    vercelUrl: env.NEXT_PUBLIC_VERCEL_URL,
+    nodeEnv: env.NEXT_PUBLIC_NODE_ENV,
+  }),
+};
 
 export async function generateStaticParams() {
   return locales.map((locale) => ({ locale }));

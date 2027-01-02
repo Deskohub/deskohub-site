@@ -1,6 +1,6 @@
 type LocaleList<Locale extends string> = readonly Locale[];
 
-const LANGUAGE_TAG_PATTERN = /^[a-zA-Z]{2,3}(?:-[a-zA-Z0-9]{1,8})*$/;
+const LANGUAGE_RANGE_PATTERN = /^[a-zA-Z]{1,8}(?:-[a-zA-Z0-9]{1,8})*$/;
 const QUALITY_PARAM_PATTERN = /^q\s*=\s*(.*)$/i;
 
 function normalizeLocaleSubtag(subtag: string): string {
@@ -88,7 +88,7 @@ export function parseAcceptLanguage(
       if (
         !localeToken ||
         localeToken === "*" ||
-        !LANGUAGE_TAG_PATTERN.test(localeToken)
+        !LANGUAGE_RANGE_PATTERN.test(localeToken)
       ) {
         return undefined;
       }

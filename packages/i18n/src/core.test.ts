@@ -66,6 +66,17 @@ describe("parseAcceptLanguage", () => {
       { tag: "en-GB", quality: 0.9 },
       { tag: "cs", quality: 0.7 },
     ]);
+
+    expect(
+      parseAcceptLanguage("i-klingon, x-private;q=0.8").map((entry) => ({
+        tag: entry.normalizedLocaleToken,
+        base: entry.baseLanguage,
+        quality: entry.quality,
+      }))
+    ).toEqual([
+      { tag: "i-klingon", base: "i", quality: 1 },
+      { tag: "x-private", base: "x", quality: 0.8 },
+    ]);
   });
 });
 

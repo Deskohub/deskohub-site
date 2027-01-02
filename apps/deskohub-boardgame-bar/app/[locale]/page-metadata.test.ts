@@ -5,7 +5,7 @@ import type { Metadata, ResolvingMetadata } from "next";
 import type { RouteProps_locale } from "@/app/[locale]/route";
 import { getLocale, type Locale, locales, m, setLocale } from "@/features/i18n";
 import { setBoardgameTestEnv } from "@/shared/testing/boardgame-test-env";
-import { PATHNAME_HEADER } from "@/shared/utils/constants";
+import { PATHNAME_HEADER, siteConstants } from "@/shared/utils/constants";
 
 setBoardgameTestEnv();
 mock.module("server-only", () => ({}));
@@ -165,9 +165,19 @@ afterEach(() => {
 });
 
 describe("Bar route metadata", () => {
+  test("route layout exports metadataBase on the production brand origin", async () => {
+    const layout = (await import("./layout")) as { metadata?: Metadata };
+
+    expect(layout.metadata?.metadataBase?.toString()).toBe(
+      `https://${siteConstants.brand.publicDomain}/`
+    );
+  });
+
   for (const entry of routes) {
     test(`${entry.route} serves localized metadata, canonical, and alternates from real middleware headers`, async () => {
       const mod = await entry.load();
+      const layout = (await import("./layout")) as { metadata?: Metadata };
+      const metadataBase = layout.metadata?.metadataBase;
       const generate = (locale: Locale) => {
         const headers = createPathnameHeaders(new Headers(), {
           pathname: localizedPath(locale, entry.route),
@@ -213,6 +223,17 @@ describe("Bar route metadata", () => {
         canonical: localizedPath("cs-CZ", entry.route),
         languages: expectedLanguages,
       });
+      expect(en.alternates?.languages).not.toHaveProperty("x-default");
+      expect(cs.alternates?.languages).not.toHaveProperty("x-default");
+
+      const expectedOrigin = `https://${siteConstants.brand.publicDomain}`;
+      expect(metadataBase).toBeInstanceOf(URL);
+      expect(
+        new URL(String(en.alternates?.canonical), metadataBase!).href
+      ).toBe(`${expectedOrigin}${localizedPath("en-US", entry.route)}`);
+      expect(
+        new URL(String(cs.alternates?.canonical), metadataBase!).href
+      ).toBe(`${expectedOrigin}${localizedPath("cs-CZ", entry.route)}`);
 
       if (entry.checkNoTrainingRoom) {
         expect(enTitle).not.toMatch(RETIRED_TRAINING_ROOM);
