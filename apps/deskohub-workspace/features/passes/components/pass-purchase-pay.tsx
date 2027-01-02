@@ -2,7 +2,7 @@ import type { ListedPaymentSubmitDocument } from "@deskohub/workspace-backend/fe
 import type { ReservationBillingSelection } from "@deskohub/workspace-domain/features/accounting/reservation-billing-selection.i18n";
 import Interpolate from "@doist/react-interpolate";
 import Link from "next/link";
-import { type Ref, useId, useState } from "react";
+import { type ReactNode, type Ref, useId, useState } from "react";
 import { getAccountSectionPath } from "@/features/account/routes";
 import type { PaymentAttemptId } from "@/features/checkout/checkout-identifiers";
 import {
@@ -96,7 +96,7 @@ export function PassPurchasePay({
     readonly signInPath: string;
     readonly orderLabel: string;
     readonly product: "entry-pack" | "unlimited";
-    readonly orderDetail?: string;
+    readonly orderDetail?: ReactNode;
     readonly returnExpiredQuoteToStatus?: boolean;
     readonly onSwitchToOneTime?: () => Promise<string | undefined>;
   }) {

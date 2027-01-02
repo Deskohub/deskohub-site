@@ -1,4 +1,5 @@
 import { AgentToolError } from "@deskohub/workspace-domain/features/agent-tools/agent-tool-error";
+import { entryPackTerms } from "@deskohub/workspace-domain/features/passes/entry-pack-terms";
 import {
   accountHandoffs,
   type BrowserAction,
@@ -22,6 +23,8 @@ const output = Schema.Struct({
   instruction: Schema.String,
 });
 
+const { passes } = passHandoffs;
+
 // Only static destinations and guidance cross the boundary. The website authenticates
 // the customer independently and checks availability before any action.
 export const customerActions = bindActions(
@@ -29,7 +32,13 @@ export const customerActions = bindActions(
     ...publicHandoffs,
     ...accountHandoffs,
     ...bookingHandoffs,
-    ...passHandoffs,
+    passes: {
+      ...passes,
+      buyPack: {
+        ...passes.buyPack,
+        instruction: `${passes.buyPack.instruction} ${entryPackTerms}`,
+      },
+    },
   },
   (capability, operation, { scope, path, instruction }) => ({
     scope,
