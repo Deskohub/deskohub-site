@@ -906,5 +906,12 @@
   "administrationReservationUnavailable": "Nicht verfügbar",
   "administrationTableActions": "Aktionen",
   "administrationActionTimedOut": "Der Server hat nicht rechtzeitig geantwortet. Versuchen Sie es erneut.",
-  "administrationActionFailedUnexpectedly": "Auf dem Server ist ein Fehler aufgetreten. Versuchen Sie es erneut."
+  "administrationActionFailedUnexpectedly": "Auf dem Server ist ein Fehler aufgetreten. Versuchen Sie es erneut.",
+  "administrationMoneyUnderstood": "Betrag: {amount}",
+  "administrationMoneyRequired": "Geben Sie einen Betrag ein.",
+  "administrationMoneyUnreadable": "Geben Sie den Betrag als Zahl ein, zum Beispiel {example}.",
+  "administrationMoneyAmbiguous": "Das kann {thousands} oder {decimal} bedeuten. Schreiben Sie Tausender ohne Komma und Punkt, zum Beispiel {example}.",
+  "administrationMoneyTooPrecise": "Der Betrag hat zu viele Nachkommastellen. Der kleinste mögliche Schritt ist {smallest}.",
+  "administrationMoneyBelowMinimum": "Der niedrigste mögliche Betrag ist {minimum}.",
+  "administrationMoneyAboveMaximum": "Der höchste mögliche Betrag ist {maximum}."
 }

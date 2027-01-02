@@ -88,7 +88,6 @@
   ],
   "accountingInvoiceFormCalendarDateInvalid": "Vui lòng nhập ngày hợp lệ.",
   "accountingInvoiceFormEmailInvalid": "Vui lòng nhập email nhận hóa đơn hợp lệ.",
-  "accountingInvoiceFormPriceInvalid": "Vui lòng nhập giá hạng mục hợp lệ.",
   "accountingInvoiceFormVariableSymbolInvalid": "Vui lòng nhập tối đa 10 chữ số.",
   "accountingInvoiceFormLinesRequired": "Vui lòng thêm ít nhất một hạng mục.",
   "accountingInvoiceFormCustomerHeading": "Bên mua",

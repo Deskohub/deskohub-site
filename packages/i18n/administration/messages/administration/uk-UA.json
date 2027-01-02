@@ -934,5 +934,12 @@
   "administrationReservationUnavailable": "Недоступно",
   "administrationTableActions": "Дії",
   "administrationActionTimedOut": "Сервер не відповів вчасно. Спробуйте ще раз.",
-  "administrationActionFailedUnexpectedly": "На сервері сталася помилка. Спробуйте ще раз."
+  "administrationActionFailedUnexpectedly": "На сервері сталася помилка. Спробуйте ще раз.",
+  "administrationMoneyUnderstood": "Сума: {amount}",
+  "administrationMoneyRequired": "Введіть суму.",
+  "administrationMoneyUnreadable": "Введіть суму числом, наприклад {example}.",
+  "administrationMoneyAmbiguous": "Це може означати {thousands} або {decimal}. Пишіть тисячі без коми й крапки, наприклад {example}.",
+  "administrationMoneyTooPrecise": "У сумі забагато знаків після коми. Найменший можливий крок — {smallest}.",
+  "administrationMoneyBelowMinimum": "Найменша можлива сума — {minimum}.",
+  "administrationMoneyAboveMaximum": "Найбільша можлива сума — {maximum}."
 }

@@ -211,3 +211,48 @@ test.skipIf(!chromiumAvailable).each(scenarios)(
     }
   }
 );
+
+test.skipIf(!chromiumAvailable).each([
+  { locale: "en-US", understood: "CZK 1,500.50" },
+  { locale: "cs-CZ", understood: "1 500,50 Kč" },
+] as const)(
+  "shows the voucher value it reads and refuses an ambiguous one in place ($locale)",
+  async ({ locale, understood }) => {
+    if (!browser || !harness) throw new Error("The browser is not ready.");
+    const page = await browser.newPage({
+      locale,
+      viewport: { height: 900, width: 390 },
+    });
+    try {
+      const dialog = await openDiscountDialog(page, harness, {
+        dialog: "voucher",
+        locale,
+      });
+      const value = dialog.getByLabel(
+        m.discountsVoucherValueLabel({}, { locale }),
+        { exact: true }
+      );
+      for (const typed of ["1500,50", "1 500.50", "1.500,50", "1,500.50"]) {
+        await value.fill("");
+        await value.pressSequentially(typed);
+        expect(await value.inputValue()).toBe(typed);
+        await dialog.getByText(understood).waitFor();
+      }
+      // Pasted from a formatted amount, with its no-break space.
+      await value.fill("");
+      await page.keyboard.insertText("1\u00a0500,50");
+      await dialog.getByText(understood).waitFor();
+
+      await value.fill("1,500");
+      await value.press("Enter");
+      await page.waitForFunction(
+        () => document.activeElement?.getAttribute("aria-invalid") === "true"
+      );
+      expect(await value.inputValue()).toBe("1,500");
+      expect(await dialog.getByText(understood).count()).toBe(0);
+      await expectContentFits(dialog);
+    } finally {
+      await page.close();
+    }
+  }
+);

@@ -94,7 +94,6 @@
   ],
   "accountingInvoiceFormCalendarDateInvalid": "Введіть правильну дату.",
   "accountingInvoiceFormEmailInvalid": "Введіть правильну електронну адресу для рахунку-фактури.",
-  "accountingInvoiceFormPriceInvalid": "Введіть правильну ціну позиції.",
   "accountingInvoiceFormVariableSymbolInvalid": "Використайте щонайбільше 10 цифр.",
   "accountingInvoiceFormLinesRequired": "Додайте хоча б одну позицію.",
   "accountingInvoiceFormCustomerHeading": "Покупець",

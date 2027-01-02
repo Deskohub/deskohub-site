@@ -906,5 +906,12 @@
   "administrationReservationUnavailable": "उपलब्ध नहीं",
   "administrationTableActions": "कार्रवाइयाँ",
   "administrationActionTimedOut": "सर्वर ने समय पर जवाब नहीं दिया। फिर से कोशिश करें।",
-  "administrationActionFailedUnexpectedly": "सर्वर पर कुछ गड़बड़ हो गई। फिर से कोशिश करें।"
+  "administrationActionFailedUnexpectedly": "सर्वर पर कुछ गड़बड़ हो गई। फिर से कोशिश करें।",
+  "administrationMoneyUnderstood": "राशि: {amount}",
+  "administrationMoneyRequired": "राशि दर्ज करें।",
+  "administrationMoneyUnreadable": "राशि को संख्या में दर्ज करें, जैसे {example}।",
+  "administrationMoneyAmbiguous": "इसका मतलब {thousands} या {decimal} हो सकता है। हज़ार को कॉमा या बिंदु के बिना लिखें, जैसे {example}।",
+  "administrationMoneyTooPrecise": "राशि में दशमलव के बाद बहुत ज़्यादा अंक हैं। सबसे छोटा संभव अंतर {smallest} है।",
+  "administrationMoneyBelowMinimum": "सबसे कम संभव राशि {minimum} है।",
+  "administrationMoneyAboveMaximum": "सबसे ज़्यादा संभव राशि {maximum} है।"
 }

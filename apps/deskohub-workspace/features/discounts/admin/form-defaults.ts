@@ -1,5 +1,6 @@
 import { getWorkspaceProductTargetKey } from "@/features/discounts/product-target";
 import { defaultWorkspaceCurrencyCode } from "@/shared/money/currencies";
+import { moneyToDecimalString } from "@/shared/money/money";
 import {
   temporalInstantToLocalDateTimeString,
   workspaceSiteConstants,
@@ -31,8 +32,8 @@ export const discountDefinitionFormDefaults = (
       : "10",
   fixedAmountValue:
     discount?.adjustment.kind === "fixed"
-      ? String(discount.adjustment.amount.value)
-      : "10000",
+      ? moneyToDecimalString(discount.adjustment.amount)
+      : "100",
   fixedAmountCurrency:
     discount?.adjustment.kind === "fixed"
       ? discount.adjustment.amount.currency
@@ -59,7 +60,7 @@ const discountCodeConfigurationFormDefaults = (
 export const voucherFormDefaults = (
   voucher?: VoucherTableItem
 ): VoucherFormValues => ({
-  voucherValue: voucher ? String(voucher.issuedCredit.value) : "10000",
+  voucherValue: voucher ? moneyToDecimalString(voucher.issuedCredit) : "100",
   voucherCurrency:
     voucher?.issuedCredit.currency ?? defaultWorkspaceCurrencyCode,
   ...codeAvailabilityFormDefaults(voucher),

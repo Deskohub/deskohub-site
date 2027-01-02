@@ -934,5 +934,12 @@
   "administrationReservationUnavailable": "Nedostupné",
   "administrationTableActions": "Akcie",
   "administrationActionTimedOut": "Server neodpovedal včas. Skúste to znova.",
-  "administrationActionFailedUnexpectedly": "Na serveri sa niečo pokazilo. Skúste to znova."
+  "administrationActionFailedUnexpectedly": "Na serveri sa niečo pokazilo. Skúste to znova.",
+  "administrationMoneyUnderstood": "Suma: {amount}",
+  "administrationMoneyRequired": "Zadajte sumu.",
+  "administrationMoneyUnreadable": "Zadajte sumu ako číslo, napríklad {example}.",
+  "administrationMoneyAmbiguous": "Môže to znamenať {thousands} alebo {decimal}. Tisíce píšte bez čiarky a bodky, napríklad {example}.",
+  "administrationMoneyTooPrecise": "Suma má príliš veľa desatinných miest. Najmenší možný krok je {smallest}.",
+  "administrationMoneyBelowMinimum": "Najnižšia možná suma je {minimum}.",
+  "administrationMoneyAboveMaximum": "Najvyššia možná suma je {maximum}."
 }

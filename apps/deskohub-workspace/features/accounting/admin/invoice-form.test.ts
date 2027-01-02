@@ -71,7 +71,6 @@ const {
   getInvoiceReviewTotal,
   InvoiceCreationForm,
   createInvoiceFormSchema,
-  isInvoicePriceInput,
   readInvoiceForm,
 } = await import("./invoice-form");
 
@@ -122,7 +121,7 @@ const validateFormSchema = (
   values: Omit<InvoiceFormOutput, "locale"> & { readonly locale: string },
   locale: Locale = "en-US"
 ) =>
-  Schema.toStandardSchemaV1(createInvoiceFormSchema(locale))[
+  Schema.toStandardSchemaV1(createInvoiceFormSchema(locale, 2))[
     "~standard"
   ].validate(values);
 
@@ -148,8 +147,6 @@ test("calculates the immutable review total without losing precision", () => {
 test("rejects prices beyond the selected currency precision", () => {
   expect(getInvoiceReviewTotal([{ price: "1.234" }], 2)).toBeNull();
   expect(getInvoiceReviewTotal([{ price: "-1.23" }], 2)).toBe("-1.23");
-  expect(isInvoicePriceInput("1.234", 2)).toBeFalse();
-  expect(isInvoicePriceInput("-1.23", 2)).toBeTrue();
 });
 
 test("omits blank optional business contact names", () => {
@@ -295,9 +292,7 @@ const fillPersonRequiredFields = (view: InvoiceFormView) => {
   fillInput(view, "City", "Prague");
   fillInput(view, "Postal code", "110 00");
   fillInput(view, "Description 1", "Space rental");
-  fireEvent.change(view.getByLabelText("Price"), {
-    target: { value: "1000" },
-  });
+  fillInput(view, "Price", "1000");
 };
 
 const fillValidPersonInvoice = (view: InvoiceFormView) => {
@@ -414,31 +409,14 @@ test("shows validation feedback and skips the preview for an invalid invoice", a
   const preview = mockPreviewAction();
   const view = renderInvoiceCreationForm();
   fireEvent.click(view.getByRole("radio", { name: "New" }));
-  // "1." passes the controlled input gate for exponent 2 but fails the
-  // submitted price pattern.
-  fireEvent.change(view.getByLabelText("Price"), {
-    target: { value: "1." },
-  });
+  fillInput(view, "Price", "1.");
 
   submitInvoiceForm(view);
   expect(
     (await view.findAllByText("This field is required.")).length
   ).toBeGreaterThan(0);
-  expect(view.getByText("Enter a valid line price.")).toBeTruthy();
+  expect(priceInputOf(view).getAttribute("aria-invalid")).toBe("true");
   expect(preview).not.toHaveBeenCalled();
-});
-
-test("keeps a typed decimal comma as the decimal point", () => {
-  mockPreviewAction();
-  const view = renderInvoiceCreationForm({ locale: "cs-CZ" });
-  const price = elementOf(view.getByLabelText("Cena"), HTMLInputElement);
-  for (const typed of ["1", "12", "125", "1250", "1250,"]) {
-    fireEvent.input(price, { target: { value: typed } });
-  }
-  expect(price.value).toBe("1250.");
-
-  fireEvent.input(price, { target: { value: "99,9" } });
-  expect(price.value).toBe("99.9");
 });
 
 test("offers every Workspace language for the invoice, named in itself", () => {
@@ -469,13 +447,13 @@ test("shows Czech copy and validation feedback on a Czech route", async () => {
   const preview = mockPreviewAction();
   const view = renderInvoiceCreationForm({ locale: "cs-CZ" });
   fireEvent.click(view.getByRole("radio", { name: "Nový" }));
-  fireEvent.change(view.getByLabelText("Cena"), { target: { value: "1." } });
+  fillInput(view, "Cena", "1.");
 
   submitInvoiceForm(view);
   expect(
     (await view.findAllByText("Toto pole je povinné.")).length
   ).toBeGreaterThan(0);
-  expect(view.getByText("Zadejte platnou cenu položky.")).toBeTruthy();
+  expect(view.getByLabelText("Cena").getAttribute("aria-invalid")).toBe("true");
   expect(view.getByLabelText("E-mail pro fakturu")).toBeTruthy();
   expect(
     view.getByRole("button", { name: "Zkontrolovat fakturu" })
@@ -877,31 +855,49 @@ const previewPayloadOf = (
   return Schema.decodeUnknownSync(previewPayloadSchema)(call[0]);
 };
 
-test("accepts a browser-typed price and keeps a rejected one out of the payload", async () => {
+test.each([
+  ["1250.5", "1250.5"],
+  ["1 500,50", "1500.50"],
+  ["1\u00a0500,50", "1500.50"],
+  ["1500,50", "1500.50"],
+  ["1.500,00", "1500.00"],
+  ["1,500.00", "1500.00"],
+  ["1,500,000", "1500000"],
+  ["-99,9", "-99.9"],
+])("sends the price typed as %p as %p", async (typed, price) => {
   const preview = mockPreviewAction();
   const view = renderInvoiceCreationForm();
   fillValidPersonInvoice(view);
   const priceInput = priceInputOf(view);
-
-  // Browser-style typing: input events through the same handler the other
-  // fields use.
-  fireEvent.input(priceInput, { target: { value: "1250.5" } });
-  expect(priceInput.value).toBe("1250.5");
-
-  // More precision than the currency allows: rejected, never enters state,
-  // and the controlled field shows the accepted price again.
-  fireEvent.input(priceInput, { target: { value: "1250.555" } });
-  expect(priceInput.value).toBe("1250.5");
+  fireEvent.input(priceInput, { target: { value: typed } });
+  expect(priceInput.value).toBe(typed);
 
   submitInvoiceForm(view);
   await view.findByText("This action creates and sends the invoice");
   expect(previewPayloadOf(preview, 0).lines[0]).toEqual({
     description: "Space rental",
-    price: "1250.5",
+    price,
   });
 });
 
-test("follows the switched currency exponent when gating price input", async () => {
+test.each(["1,500", "1.500", "1250.555", "1,500,00", "12abc", ""])(
+  "refuses the price %p and keeps the text",
+  async (typed) => {
+    const preview = mockPreviewAction();
+    const view = renderInvoiceCreationForm();
+    fillValidPersonInvoice(view);
+    const priceInput = priceInputOf(view);
+    fireEvent.input(priceInput, { target: { value: typed } });
+
+    submitInvoiceForm(view);
+    await flush();
+    expect(preview).not.toHaveBeenCalled();
+    expect(priceInput.value).toBe(typed);
+    expect(priceInput.getAttribute("aria-invalid")).toBe("true");
+  }
+);
+
+test("holds a price to the decimal places of the chosen currency", async () => {
   const preview = mockPreviewAction();
   const view = renderInvoiceCreationForm({
     currencies: [
@@ -911,36 +907,22 @@ test("follows the switched currency exponent when gating price input", async () 
   });
   fillValidPersonInvoice(view);
   const priceInput = priceInputOf(view);
-  expect(priceInput.value).toBe("1000");
-
-  // Exponent 0 rejects any decimal places.
+  fireEvent.input(priceInput, { target: { value: "1.5" } });
   fireEvent.change(view.getByLabelText("Currency"), {
     target: { value: "JPY" },
   });
-  fireEvent.change(priceInput, { target: { value: "1.5" } });
-  expect(priceInput.value).toBe("1000");
-  fireEvent.input(priceInput, { target: { value: "1.5" } });
-  expect(priceInput.value).toBe("1000");
-
-  submitInvoiceForm(view);
-  await view.findByText("This action creates and sends the invoice");
-  const jpyPayload = previewPayloadOf(preview, 0);
-  expect(jpyPayload.lines[0]).toEqual({
-    description: "Space rental",
-    price: "1000",
-  });
-
-  // Exponent 2 accepts the decimal again.
-  fireEvent.change(view.getByLabelText("Currency"), {
-    target: { value: "CZK" },
-  });
-  fireEvent.input(priceInput, { target: { value: "1.5" } });
-  expect(priceInput.value).toBe("1.5");
 
   submitInvoiceForm(view);
   await flush();
-  const czkPayload = previewPayloadOf(preview, 1);
-  expect(czkPayload.lines[0]).toEqual({
+  expect(preview).not.toHaveBeenCalled();
+  expect(priceInput.getAttribute("aria-invalid")).toBe("true");
+
+  fireEvent.change(view.getByLabelText("Currency"), {
+    target: { value: "CZK" },
+  });
+  submitInvoiceForm(view);
+  await view.findByText("This action creates and sends the invoice");
+  expect(previewPayloadOf(preview, 0).lines[0]).toEqual({
     description: "Space rental",
     price: "1.5",
   });

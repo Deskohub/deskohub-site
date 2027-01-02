@@ -94,7 +94,6 @@
   ],
   "accountingInvoiceFormCalendarDateInvalid": "Zadajte platný dátum.",
   "accountingInvoiceFormEmailInvalid": "Zadajte platný e-mail pre faktúru.",
-  "accountingInvoiceFormPriceInvalid": "Zadajte platnú cenu položky.",
   "accountingInvoiceFormVariableSymbolInvalid": "Použite najviac 10 číslic.",
   "accountingInvoiceFormLinesRequired": "Pridajte aspoň jednu položku.",
   "accountingInvoiceFormCustomerHeading": "Odberateľ",

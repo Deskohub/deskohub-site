@@ -90,7 +90,6 @@
   ],
   "accountingInvoiceFormCalendarDateInvalid": "मान्य तारीख़ दर्ज करें।",
   "accountingInvoiceFormEmailInvalid": "इनवॉइस के लिए मान्य email पता दर्ज करें।",
-  "accountingInvoiceFormPriceInvalid": "मद की मान्य कीमत दर्ज करें।",
   "accountingInvoiceFormVariableSymbolInvalid": "अधिकतम 10 अंक इस्तेमाल करें।",
   "accountingInvoiceFormLinesRequired": "कम से कम एक मद जोड़ें।",
   "accountingInvoiceFormCustomerHeading": "खरीदार",

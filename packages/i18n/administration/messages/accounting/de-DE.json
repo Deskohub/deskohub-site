@@ -90,7 +90,6 @@
   ],
   "accountingInvoiceFormCalendarDateInvalid": "Geben Sie ein gültiges Datum ein.",
   "accountingInvoiceFormEmailInvalid": "Geben Sie eine gültige E-Mail-Adresse für die Rechnung ein.",
-  "accountingInvoiceFormPriceInvalid": "Geben Sie einen gültigen Preis für die Position ein.",
   "accountingInvoiceFormVariableSymbolInvalid": "Verwenden Sie höchstens 10 Ziffern.",
   "accountingInvoiceFormLinesRequired": "Fügen Sie mindestens eine Position hinzu.",
   "accountingInvoiceFormCustomerHeading": "Rechnungsempfänger",

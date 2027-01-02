@@ -892,5 +892,12 @@
   "administrationReservationUnavailable": "Không khả dụng",
   "administrationTableActions": "Thao tác",
   "administrationActionTimedOut": "Máy chủ không phản hồi kịp thời. Vui lòng thử lại.",
-  "administrationActionFailedUnexpectedly": "Đã xảy ra lỗi trên máy chủ. Vui lòng thử lại."
+  "administrationActionFailedUnexpectedly": "Đã xảy ra lỗi trên máy chủ. Vui lòng thử lại.",
+  "administrationMoneyUnderstood": "Số tiền: {amount}",
+  "administrationMoneyRequired": "Vui lòng nhập số tiền.",
+  "administrationMoneyUnreadable": "Vui lòng nhập số tiền bằng chữ số, ví dụ {example}.",
+  "administrationMoneyAmbiguous": "Số này có thể là {thousands} hoặc {decimal}. Vui lòng viết hàng nghìn không có dấu phẩy hay dấu chấm, ví dụ {example}.",
+  "administrationMoneyTooPrecise": "Số tiền có quá nhiều chữ số thập phân. Bước nhỏ nhất có thể là {smallest}.",
+  "administrationMoneyBelowMinimum": "Số tiền thấp nhất có thể là {minimum}.",
+  "administrationMoneyAboveMaximum": "Số tiền cao nhất có thể là {maximum}."
 }

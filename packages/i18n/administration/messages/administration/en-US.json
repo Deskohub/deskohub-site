@@ -906,5 +906,12 @@
   "administrationReservationUnavailable": "Unavailable",
   "administrationTableActions": "Actions",
   "administrationActionTimedOut": "The server took too long to respond. Try again.",
-  "administrationActionFailedUnexpectedly": "Something went wrong on the server. Try again."
+  "administrationActionFailedUnexpectedly": "Something went wrong on the server. Try again.",
+  "administrationMoneyUnderstood": "Amount: {amount}",
+  "administrationMoneyRequired": "Enter an amount.",
+  "administrationMoneyUnreadable": "Enter the amount as a number, such as {example}.",
+  "administrationMoneyAmbiguous": "This could mean {thousands} or {decimal}. Write thousands without a comma or dot, such as {example}.",
+  "administrationMoneyTooPrecise": "The amount has too many decimal places. The smallest possible step is {smallest}.",
+  "administrationMoneyBelowMinimum": "The lowest possible amount is {minimum}.",
+  "administrationMoneyAboveMaximum": "The highest possible amount is {maximum}."
 }

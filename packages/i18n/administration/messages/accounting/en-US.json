@@ -90,7 +90,6 @@
   ],
   "accountingInvoiceFormCalendarDateInvalid": "Enter a valid calendar date.",
   "accountingInvoiceFormEmailInvalid": "Enter a valid invoice email.",
-  "accountingInvoiceFormPriceInvalid": "Enter a valid line price.",
   "accountingInvoiceFormVariableSymbolInvalid": "Use at most 10 digits.",
   "accountingInvoiceFormLinesRequired": "Add at least one line.",
   "accountingInvoiceFormCustomerHeading": "Customer",
