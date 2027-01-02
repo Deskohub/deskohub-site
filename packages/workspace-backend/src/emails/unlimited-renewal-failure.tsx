@@ -8,6 +8,7 @@ import {
 import { formatPlainDate } from "@deskohub/workspace-domain/shared/utils/date-time-format";
 import type { PlainDate } from "@deskohub/workspace-domain/shared/utils/temporal";
 import { Link, Section } from "react-email";
+import { WorkspaceEmailContactNote } from "./_components/workspace-email-contact-note";
 import {
   WorkspaceEmailBody,
   WorkspaceEmailHeading,
@@ -107,6 +108,7 @@ export function UnlimitedRenewalFailureEmail(
           {m.unlimitedRenewalPaymentFailedCheckoutLink({}, { locale })}
         </Link>
       </Section>
+      <WorkspaceEmailContactNote locale={locale} />
     </WorkspaceEmailLayout>
   );
 }
