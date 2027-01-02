@@ -519,7 +519,7 @@ const buildTimeline = (row: SafeReservationRow) => {
     "warning"
   );
   return items.toSorted((left, right) =>
-    left.occurredAt.localeCompare(right.occurredAt)
+    Temporal.Instant.compare(left.occurredAt, right.occurredAt)
   );
 };
 

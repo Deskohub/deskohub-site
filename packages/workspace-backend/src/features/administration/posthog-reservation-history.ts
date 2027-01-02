@@ -216,6 +216,6 @@ export const mergeReservationHistory = ({
       ? history.items.filter(({ title }) => !durableTitles.has(title))
       : [];
   return [...durable, ...additional].toSorted((left, right) =>
-    left.occurredAt.localeCompare(right.occurredAt)
+    Temporal.Instant.compare(left.occurredAt, right.occurredAt)
   );
 };
