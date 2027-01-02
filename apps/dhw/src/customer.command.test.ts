@@ -220,6 +220,8 @@ test(
 test.each([
   ["a blank answer", "  "],
   ["terminal controls", "sample\u001b[2K\rsecond line"],
+  ["an invisible letter", "\u3164"],
+  ["reversed digits", "Coffee \u202e05\u202c CZK"],
 ])(
   "buying a pack replaces %s with the notice and keeps the link",
   async (_, terms) => {

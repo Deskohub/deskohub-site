@@ -2,19 +2,28 @@ import { discoveryTools } from "@deskohub/workspace-ports";
 import { Config, Duration, Effect, Schema } from "effect";
 import { callPublicTool, usePublicApi } from "./public-api";
 
-// dhw prints this text to a terminal, and the selected Workspace may be any
-// server: it must say something and hold no control character (C0, DEL, C1).
+// dhw prints this English text to a terminal, and the selected Workspace may be
+// any server. Only Latin text, its punctuation and currency signs pass, so
+// nothing can be invisible, move the cursor or reverse the order of digits.
 const PrintableText = Schema.String.check(
   Schema.isPattern(/[\p{L}\p{N}]/u),
-  Schema.isPattern(/^\P{Cc}*$/u)
+  Schema.isPattern(
+    /^[\u0020-\u007e\u00a0-\u00ac\u00ae-\u024f\u2000-\u200a\u2010-\u2027\u202f-\u205e\u20a0-\u20cf]*$/u
+  )
 );
 
 const decodeOfferings = Schema.decodeUnknownEffect(
   Schema.Struct({ entry_pack_terms: PrintableText })
 );
 
+const defaultTimeout = Duration.seconds(15);
+
+/** A setting that is no usable time limit never keeps the buyer from the link. */
 const publicApiTimeout = Config.Duration("DHW_PUBLIC_API_TIMEOUT").pipe(
-  Config.withDefault(Duration.seconds(15))
+  Effect.filterOrFail(
+    (timeout) => Duration.isFinite(timeout) && Duration.isPositive(timeout)
+  ),
+  Effect.orElseSucceed(() => defaultTimeout)
 );
 
 /**
