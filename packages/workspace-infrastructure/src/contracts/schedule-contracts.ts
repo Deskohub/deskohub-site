@@ -93,4 +93,10 @@ export const workspaceScheduleContracts: ReadonlyArray<ScheduleContract> = [
     schedule: "*/15 * * * *",
     attemptDeadline: Duration.seconds(300),
   },
+  {
+    jobId: "workspace-person-anonymisations",
+    handlerPath: "/api/cron/workspace/person-anonymisations",
+    schedule: "*/15 * * * *",
+    attemptDeadline: Duration.seconds(300),
+  },
 ];

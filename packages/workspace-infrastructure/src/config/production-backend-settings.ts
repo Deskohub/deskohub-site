@@ -261,8 +261,10 @@ export const productionBackendSettings: Readonly<
   POSTHOG_SERVICE_NAME: absent("The code's default names the service."),
   POSTHOG_SERVICE_NAMESPACE: absent("The code's default names the namespace."),
   POSTHOG_FEATURE_FLAG_OVERRIDES: absent("Production refuses overrides."),
-  POSTHOG_PERSON_PRIVACY_API_KEY: absent(
-    "The website deletes PostHog persons, so the backend holds no key for it."
+  // Make this required once the website no longer deletes persons itself.
+  POSTHOG_PERSON_PRIVACY_API_KEY: optional(
+    "GCP_PRODUCTION_POSTHOG_PERSON_PRIVACY_API_KEY_VERSION",
+    "recorded PostHog person deletions wait for a key"
   ),
   WORKSPACE_LOG_LEVEL: stack,
   WORKSPACE_LOG_FORMAT: absent("The code's default suits Cloud Logging."),

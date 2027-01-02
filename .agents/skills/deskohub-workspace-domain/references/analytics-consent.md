@@ -35,7 +35,9 @@ stays the place where the choice is made; the account copies it.
 - **Anonymisation**: deleting the account's PostHog person profile (and its
   person properties) while keeping its events, which stay keyed by the
   account's distinct ID and the reservation ID. It follows an opt-out, unless
-  the account grants again before it runs, and an account deletion. A later
+  the account grants again before it runs, and an account deletion. The
+  request is stored with the decision or deletion that causes it, and is
+  repeated until it succeeds. A later
   grant makes no PostHog call; a profile forms again at the next identified
   event.
 - **Cross-device withdrawal**: applying the account's withdrawal to another

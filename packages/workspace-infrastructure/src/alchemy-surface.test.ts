@@ -302,7 +302,7 @@ describe("Alchemy beta.87 surface", () => {
       // tasks invoker actAs grant per queue publisher.
       "GCP.IAM.Member": 25,
       "GCP.CloudTasks.Queue": 7,
-      "GCP.CloudScheduler.Job": 11,
+      "GCP.CloudScheduler.Job": 12,
       "GCP.Logging.Metric": 1,
       "GCP.Monitoring.AlertPolicy": 6,
     });
