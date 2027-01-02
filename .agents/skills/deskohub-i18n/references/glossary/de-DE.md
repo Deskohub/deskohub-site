@@ -159,7 +159,7 @@ Columns: **ID(s)** = master ids; **German** gives article and plural (Pl.) for n
 |---|---|---|---|---|
 | I01 | AI asistent | AI assistant | der KI-Assistent (Pl. -en) | German says KI. not: AI-Assistent, KI-Agent, Chatbot, Bot. |
 | I02 | konektor | connector | der Konnektor (Pl. -en) | Claude's German help uses „Konnektoren“; re-check the live label when translating `aiAssistantsCustomConnector*`. not: Connector, Verbindung. |
-| I03 | aplikace (ChatGPT) | app (ChatGPT Apps) | ChatGPT's current German menu label (source says „Apps“) | Check the live German ChatGPT UI when translating `aiAssistantsChatGptStepFind` and quote its label exactly. OpenAI's German help may already show a newer label (for example „Einstellungen > Plugins“). If the label has changed, the Czech and English are stale too: flag the key, don't silently diverge. not: Anwendungen. |
+| I03 | Connectors, Plugins | same | same | Menu and button names of Claude, Grok and ChatGPT stay in English, as their official help pages write them (*Connectors*, *Plugins*, *Add custom MCP server*). |
 | I04, I05 | ChatGPT, Claude; MCP | product names; protocol | ChatGPT, Claude; MCP | Verbatim, uninflected. „in ChatGPT“, „mit Claude“. |
 
 ## M: mobile app
@@ -291,7 +291,6 @@ Customer catalog (`packages/i18n/messages/workspace/cs-CZ.json`) unless an area 
 | `reservationBillingCompanyIdLabel`, `reservationBillingVatIdLabel`, `accountAresLookupInvalidIco`; `accounting:accountingInvoiceFormCompanyId`, `accounting:accountingInvoiceFormVatId` | IČO/DIČ labels (K20, K21) | „Firmennummer (IČO)“, „USt-IdNr. (optional)“; ARES errors keep „IČO“. |
 | `reservationTierPerkProSetup`, `reservationTierPerkFreeCoffee`, `reservationTierBasicPerkWifi`, `reservationTierPerkAllBasic` | Lowercase Czech perks; tier name in perk copy | Capitalise nouns („Profi-Setup“, „Kaffee gratis“, „WLAN“); „Basic“ stays verbatim and uncompounded. |
 | `landingOfferingEvents`, `landingSaleBanner*` | akce = event vs sale | Events: Veranstaltungen. Banners: „{title}: <discount>{adjustment}</discount> Rabatt auf …“ (D01). |
-| `aiAssistantsChatGptStepFind` | Third-party UI label that may have changed | Pattern `Öffne in ChatGPT „<label>“ und suche nach „Deskohub Workspace“.` with ChatGPT's live German label (I03). |
 | `accountMagicLinkEmailSubject` | Email subject length, brand without genitive | „Dein Anmeldelink für Deskohub Workspace“ (≤ 60). |
 | `accountSectionMetadataTitle` | Title pattern | „{section} \| Mein Konto \| Deskohub Workspace“ (keep the separators). |
 | Plural keys: `accountReferralsHowBenchmark`, `reservationMeetingRoomDurationHours`, `reservationOfficeBasePriceLabel`, `reservationOfficeSeatCountOption`, `checkoutSummaryItemOfficeAccess`, `checkoutSummaryItemOfficeSeatCount`, `checkoutSummaryItemOfficeDayCount`, `reservationValidationOfficeMaximumDuration`, `accountReservationSeats`, `bookingWidgetDayCountRange`, `bookingWidgetSeatCountRange`; admin `administration:administrationCustomerTableReservationCount` and the other `countPlural` keys | German needs `one` + `other` only; drop Czech `few` | `accountReferralsHowBenchmark` needs different German forms although all three Czech variants are identical (Empfehlung/Empfehlungen). Seat counts: Platz/Plätze; days Tag/Tage; reservations Reservierung/Reservierungen. |

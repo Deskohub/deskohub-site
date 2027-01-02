@@ -182,7 +182,7 @@ Gender: m./f.; pl. = plural form. “Forbidden” lists wrong or competing forms
 |---|---|---|---|---|
 | I01 | AI asistent | AI assistant | **AI असिस्टेंट** (m.) | Czech never says “agent” in UI. Forbidden: “AI एजेंट”, “बॉट”, “कृत्रिम बुद्धि सहायक”. |
 | I02 | konektor | connector | **कनेक्टर** (m.) | Claude custom connector; follow Claude's hi UI label if it differs. |
-| I03 | Aplikace (ChatGPT menu); aplikace | Apps; app | ChatGPT menu: **use ChatGPT's own hi label** (default “ऐप्स”); generic **ऐप** (m.) | Forbidden: “एप्लिकेशन”, “अनुप्रयोग”. |
+| I03 | Connectors, Plugins; aplikace | same; app | assistants' menus: **English label**; generic **ऐप** (m.) | Menu and button names of Claude, Grok and ChatGPT stay in English, as their official help pages write them (*Connectors*, *Plugins*, *Add custom MCP server*). Forbidden: “एप्लिकेशन”, “अनुप्रयोग”. |
 | I04, I05 | ChatGPT / Claude; MCP | ChatGPT / Claude; MCP | **ChatGPT**, **Claude**, **MCP** | Latin: “ChatGPT में”, “MCP प्रोटोकॉल के ज़रिए”. Forbidden: “चैटजीपीटी”, “क्लॉड”. |
 
 ### M · Mobile app

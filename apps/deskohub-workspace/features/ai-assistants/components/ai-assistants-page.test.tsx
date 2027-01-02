@@ -4,11 +4,18 @@ import {
   beforeAll,
   describe,
   expect,
+  mock,
   test,
 } from "bun:test";
-import { cleanup, render, within } from "@testing-library/react";
-import { customerMcpServerPath } from "@/features/account/customer-agent-routes";
-import { locales } from "@/features/i18n";
+import {
+  cleanup,
+  fireEvent,
+  render,
+  waitFor,
+  within,
+} from "@testing-library/react";
+import { customerMcpServerUrl } from "@/features/account/customer-agent-routes";
+import { locales, m } from "@/features/i18n";
 import {
   registerWorkspaceComponentTestEnv,
   unregisterWorkspaceComponentTestEnv,
@@ -58,18 +65,33 @@ describe.each(locales)("AiAssistantsPage in %s", (locale) => {
     expect(hrefs.toSorted()).toEqual(Object.values(guide.links).toSorted());
     for (const href of hrefs) {
       expect(
-        href?.startsWith(`/${locale}/`) || href?.startsWith("mailto:")
+        href?.startsWith(`/${locale}/`) ||
+          href?.startsWith("mailto:") ||
+          href?.startsWith("https://")
       ).toBe(true);
     }
   });
 
-  test("shows the MCP server URL for custom connectors", () => {
+  test("shows the MCP server URL once and copies it with one press", async () => {
+    const writeText = mock(async (_text: string) => {});
+    Object.defineProperty(navigator, "clipboard", {
+      configurable: true,
+      value: { writeText },
+    });
     const view = render(<AiAssistantsPage locale={locale} />);
-    const [url] = [...view.container.querySelectorAll("code")].map(
-      (code) => new URL(code.textContent ?? "")
-    );
 
-    expect(url?.protocol).toBe("https:");
-    expect(url?.pathname).toBe(customerMcpServerPath);
+    expect(
+      [...view.container.querySelectorAll("code")].map(
+        (code) => code.textContent
+      )
+    ).toEqual([customerMcpServerUrl]);
+    fireEvent.click(
+      view.getByRole("button", {
+        name: m.agentBookingCopyMcpServerUrl({}, { locale }),
+      })
+    );
+    await waitFor(() =>
+      expect(writeText).toHaveBeenCalledWith(customerMcpServerUrl)
+    );
   });
 });

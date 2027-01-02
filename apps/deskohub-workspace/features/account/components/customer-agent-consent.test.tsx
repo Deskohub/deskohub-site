@@ -389,13 +389,20 @@ describe("CustomerAgentNotice", () => {
       title({}, { locale })
     );
     expect(view.getByText(body({}, { locale }))).toBeTruthy();
-    const accountLink = view.queryByRole("link", {
-      name: m.customerAgentDeletionPendingAction({}, { locale }),
-    });
-    if (notice === "deletion-pending") {
-      expect(accountLink?.getAttribute("href")).toBe(`/${locale}/account`);
-    } else {
-      expect(accountLink).toBeNull();
-    }
+    const guidePath = `/${locale}/ai-assistants`;
+    expect(
+      view.queryAllByRole("link").map((link) => link.getAttribute("href"))
+    ).toEqual(
+      {
+        "unknown-request": [guidePath],
+        expired: [guidePath],
+        unavailable: [],
+        "deletion-pending": [`/${locale}/account`],
+        "administration-only": [],
+      }[notice]
+    );
+    expect(view.queryAllByRole("button")).toHaveLength(
+      notice === "unavailable" ? 1 : 0
+    );
   });
 });

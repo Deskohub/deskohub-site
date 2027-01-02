@@ -1,8 +1,8 @@
 import Link from "next/link";
+import { McpEndpoint } from "@/features/ai-assistants/components/mcp-endpoint";
 import { getLocalizedPagePath, type Locale, m } from "@/features/i18n";
 import { DocumentPage } from "@/shared/components/document-page";
 import { getDevelopersGuide } from "../developers-guide";
-import { McpEndpoint } from "./mcp-endpoint";
 
 export function DevelopersPage({ locale }: { locale: Locale }) {
   const { title, lead, sections } = getDevelopersGuide(locale);

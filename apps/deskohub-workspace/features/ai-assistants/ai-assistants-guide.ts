@@ -2,6 +2,10 @@ import { customerMcpServerUrl } from "@/features/account/customer-agent-routes";
 import { getAccountSectionPath } from "@/features/account/routes";
 import { getLocalizedPagePath, type Locale, m } from "@/features/i18n";
 import { workspaceSiteConstants } from "@/shared/utils/site-constants";
+import {
+  assistantSettingsLinks,
+  getConnectorGuide,
+} from "./agent-booking-assistants";
 
 /**
  * A guide block. Text may wrap words in `<name>…</name>` tags, each a link
@@ -24,18 +28,28 @@ export interface AiAssistantsGuide {
   readonly title: string;
   readonly lead: string;
   readonly sections: ReadonlyArray<AiAssistantsGuideSection>;
-  /** Link targets of the text tags: site paths or `mailto:` URLs. */
+  /** Link targets of the text tags: site paths, `mailto:` URLs or
+   * the assistants' own settings pages. */
   readonly links: Readonly<
-    Record<"privacy" | "assistants" | "contact" | "email", string>
+    Record<
+      | "privacy"
+      | "assistants"
+      | "contact"
+      | "email"
+      | keyof typeof assistantSettingsLinks,
+      string
+    >
   >;
 }
 
 /**
- * How to use Deskohub Workspace from ChatGPT, Claude, and other MCP
- * clients, shared by the HTML page and its Markdown.
+ * How to use Deskohub Workspace from Claude, Grok, ChatGPT and
+ * other MCP clients, shared by the HTML page and its Markdown.
  */
 export const getAiAssistantsGuide = (locale: Locale): AiAssistantsGuide => {
   const { infoEmail } = workspaceSiteConstants.contact;
+  const claude = getConnectorGuide("claude", locale);
+  const grok = getConnectorGuide("grok", locale);
 
   return {
     title: m.aiAssistantsPageTitle({}, { locale }),
@@ -45,6 +59,7 @@ export const getAiAssistantsGuide = (locale: Locale): AiAssistantsGuide => {
       assistants: getAccountSectionPath(locale, "assistants"),
       contact: getLocalizedPagePath(locale, "/[locale]/contact"),
       email: `mailto:${infoEmail}`,
+      ...assistantSettingsLinks,
     },
     sections: [
       {
@@ -68,13 +83,48 @@ export const getAiAssistantsGuide = (locale: Locale): AiAssistantsGuide => {
         ],
       },
       {
+        id: "address",
+        heading: m.aiAssistantsAddressHeading({}, { locale }),
+        blocks: [
+          {
+            kind: "paragraph",
+            text: m.aiAssistantsAddressIntro({}, { locale }),
+          },
+          { kind: "url", url: customerMcpServerUrl },
+        ],
+      },
+      {
+        id: "claude",
+        heading: m.aiAssistantsClaudeHeading({}, { locale }),
+        blocks: [
+          { kind: "steps", items: claude.steps },
+          { kind: "paragraph", text: claude.plans },
+          {
+            kind: "paragraph",
+            text: m.aiAssistantsClaudeSignIn({}, { locale }),
+          },
+        ],
+      },
+      {
+        id: "grok",
+        heading: m.aiAssistantsGrokHeading({}, { locale }),
+        blocks: [
+          { kind: "steps", items: grok.steps },
+          { kind: "paragraph", text: grok.plans },
+        ],
+      },
+      {
         id: "chatgpt",
         heading: m.aiAssistantsChatGptHeading({}, { locale }),
         blocks: [
           {
+            kind: "paragraph",
+            text: m.aiAssistantsChatGptPlans({}, { locale }),
+          },
+          {
             kind: "steps",
             items: [
-              m.aiAssistantsChatGptStepFind({}, { locale }),
+              m.aiAssistantsChatGptStepOpen({}, { locale }),
               m.aiAssistantsChatGptStepAdd({}, { locale }),
               m.aiAssistantsChatGptStepAsk({}, { locale }),
             ],
@@ -86,24 +136,6 @@ export const getAiAssistantsGuide = (locale: Locale): AiAssistantsGuide => {
         ],
       },
       {
-        id: "claude",
-        heading: m.aiAssistantsClaudeHeading({}, { locale }),
-        blocks: [
-          {
-            kind: "steps",
-            items: [
-              m.aiAssistantsClaudeStepFind({}, { locale }),
-              m.aiAssistantsClaudeStepAdd({}, { locale }),
-              m.aiAssistantsClaudeStepAsk({}, { locale }),
-            ],
-          },
-          {
-            kind: "paragraph",
-            text: m.aiAssistantsClaudeSignIn({}, { locale }),
-          },
-        ],
-      },
-      {
         id: "custom-connector",
         heading: m.aiAssistantsCustomConnectorHeading({}, { locale }),
         blocks: [
@@ -111,7 +143,6 @@ export const getAiAssistantsGuide = (locale: Locale): AiAssistantsGuide => {
             kind: "paragraph",
             text: m.aiAssistantsCustomConnectorIntro({}, { locale }),
           },
-          { kind: "url", url: customerMcpServerUrl },
           {
             kind: "paragraph",
             text: m.aiAssistantsCustomConnectorSignIn({}, { locale }),

@@ -1,7 +1,8 @@
 import Link from "next/link";
 import { AuthCard } from "@/features/account/components/auth-card";
 import { getAccountPath } from "@/features/account/routes";
-import { type Locale, m } from "@/features/i18n";
+import { getLocalizedPagePath, type Locale, m } from "@/features/i18n";
+import { ReloadPageButton } from "@/shared/components/reload-page-button";
 import { Button } from "@/shared/components/ui/button";
 
 /** Why the connect or consent step can't continue. */
@@ -48,11 +49,28 @@ export function CustomerAgentNotice({
   }[notice];
 
   return (
-    <AuthCard>
+    <AuthCard className="wrap-anywhere">
       <h1 className="text-3xl text-navy-blue">{copy.title({}, { locale })}</h1>
       <p className="mt-4 leading-7 text-navy-blue/68">
         {copy.body({}, { locale })}
       </p>
+      {(notice === "unknown-request" || notice === "expired") && (
+        <Button asChild className="mt-8" wrap>
+          <Link
+            href={getLocalizedPagePath(locale, "/[locale]/ai-assistants")}
+            prefetch={false}
+          >
+            {m.customerAgentConnectGuideAction({}, { locale })}
+          </Link>
+        </Button>
+      )}
+      {notice === "unavailable" && (
+        <div className="mt-8">
+          <ReloadPageButton>
+            {m.customerAgentUnavailableAction({}, { locale })}
+          </ReloadPageButton>
+        </div>
+      )}
       {notice === "deletion-pending" && (
         <Button asChild className="mt-8">
           <Link href={getAccountPath(locale)} prefetch={false}>

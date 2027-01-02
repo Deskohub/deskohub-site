@@ -1,6 +1,3 @@
-import Interpolate from "@doist/react-interpolate";
-import Link from "next/link";
-import type { ReactNode } from "react";
 import type { Locale } from "@/features/i18n";
 import { m } from "@/features/i18n";
 import { DocumentPage } from "@/shared/components/document-page";
@@ -9,44 +6,16 @@ import {
   type AiAssistantsGuideBlock,
   getAiAssistantsGuide,
 } from "../ai-assistants-guide";
-
-type GuideTextProps = {
-  text: string;
-  links: AiAssistantsGuide["links"];
-};
-
-function GuideText({ text, links }: GuideTextProps) {
-  const className =
-    "font-medium text-navy-blue underline decoration-burned-orange/60 underline-offset-4 transition-colors hover:text-burned-orange";
-
-  return (
-    <Interpolate
-      string={text}
-      mapping={Object.fromEntries(
-        Object.entries(links).map(([name, href]) => [
-          name,
-          (content: ReactNode) =>
-            href.startsWith("mailto:") ? (
-              <a href={href} className={className}>
-                {content}
-              </a>
-            ) : (
-              <Link href={href} prefetch={false} className={className}>
-                {content}
-              </Link>
-            ),
-        ])
-      )}
-    />
-  );
-}
+import { GuideText } from "./guide-text";
+import { McpEndpoint } from "./mcp-endpoint";
 
 type GuideBlockProps = {
   block: AiAssistantsGuideBlock;
   links: AiAssistantsGuide["links"];
+  locale: Locale;
 };
 
-function GuideBlock({ block, links }: GuideBlockProps) {
+function GuideBlock({ block, links, locale }: GuideBlockProps) {
   switch (block.kind) {
     case "paragraph":
       return (
@@ -76,11 +45,9 @@ function GuideBlock({ block, links }: GuideBlockProps) {
       );
     case "url":
       return (
-        <p>
-          <code className="inline-block max-w-full select-all break-all rounded-xl border border-navy-blue/10 bg-navy-blue/4 px-4 py-3 font-mono text-sm text-navy-blue sm:text-base">
-            {block.url}
-          </code>
-        </p>
+        <div className="wrap-anywhere">
+          <McpEndpoint locale={locale} url={block.url} />
+        </div>
       );
   }
 }
@@ -89,7 +56,7 @@ type AiAssistantsPageProps = {
   locale: Locale;
 };
 
-/** How to use Deskohub Workspace from ChatGPT, Claude, and MCP clients. */
+/** How to use Deskohub Workspace from Claude, Grok, ChatGPT and other MCP clients. */
 export function AiAssistantsPage({ locale }: AiAssistantsPageProps) {
   const guide = getAiAssistantsGuide(locale);
 
@@ -116,6 +83,7 @@ export function AiAssistantsPage({ locale }: AiAssistantsPageProps) {
                 key={`${section.id}-${index}`}
                 block={block}
                 links={guide.links}
+                locale={locale}
               />
             ))}
           </div>

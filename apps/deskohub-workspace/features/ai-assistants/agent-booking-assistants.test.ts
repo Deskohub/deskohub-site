@@ -2,9 +2,8 @@ import { describe, expect, test } from "bun:test";
 import { supportedLocales } from "@deskohub/i18n/locale-registry";
 import { customerMcpServerUrl } from "@/features/account/customer-agent-routes";
 import {
-  agentBookingAssistants,
   getAgentBookingInstruction,
-  getAssistantChatUrl,
+  getChatGptQuestionUrl,
 } from "./agent-booking-assistants";
 
 describe("agent booking assistants", () => {
@@ -16,13 +15,13 @@ describe("agent booking assistants", () => {
     }
   });
 
-  test("each chat link is an https URL whose q parameter is the whole instruction", () => {
-    const instruction = getAgentBookingInstruction("cs-CZ");
-
-    for (const assistant of agentBookingAssistants) {
-      const url = new URL(getAssistantChatUrl(assistant, instruction));
-      expect(url.protocol).toBe("https:");
-      expect(url.searchParams.get("q")).toBe(instruction);
+  test("every locale's ChatGPT link opens a chat that names our site, not the MCP server", () => {
+    for (const locale of supportedLocales) {
+      const url = new URL(getChatGptQuestionUrl(locale));
+      expect(url.origin).toBe("https://chatgpt.com");
+      const question = url.searchParams.get("q");
+      expect(question).toContain(new URL(customerMcpServerUrl).origin);
+      expect(question).not.toContain(customerMcpServerUrl);
     }
   });
 });
