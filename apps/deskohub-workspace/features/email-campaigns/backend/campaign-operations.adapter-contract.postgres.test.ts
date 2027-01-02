@@ -275,6 +275,16 @@ const cases: AdapterContractCases<Registry> = {
       expect: failure("OperationConflict", "audience-in-use"),
     },
   ],
+  countCampaignAudienceRecipients: [
+    {
+      title:
+        "counts reachable total and marketing recipients for an unsaved filter",
+      input: () => ({
+        filter: { _tag: "Group", operator: "and", filters: [] },
+      }),
+      expect: success,
+    },
+  ],
   listCampaignTemplates: [
     { title: "lists the templates", input: () => ({}), expect: success },
   ],

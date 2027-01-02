@@ -174,8 +174,14 @@ export function DateTimeInput({
       ? candidate.time === ""
       : candidate.time !== "" && defaultTime === undefined;
   const partial = isPartialDraft(draft);
-  // Reports each change of the partial state, whatever changed the draft.
+  // Reports each change of the partial state synchronously on user edits and
+  // form resets, with the effect catching external controlled value changes.
   const reportedPartialRef = useRef(false);
+  const reportPartial = (nextPartial: boolean) => {
+    if (reportedPartialRef.current === nextPartial) return;
+    reportedPartialRef.current = nextPartial;
+    onPartialDraftChange?.(nextPartial);
+  };
   useEffect(() => {
     if (reportedPartialRef.current === partial) return;
     reportedPartialRef.current = partial;
@@ -193,6 +199,7 @@ export function DateTimeInput({
 
     if (nextPartial) {
       setDraft(next);
+      reportPartial(true);
       return;
     }
 
@@ -211,12 +218,14 @@ export function DateTimeInput({
     ) {
       // A bound moved past the draft since the fields offered it.
       setDraft(toDraft(committed.value, defaultTime));
+      reportPartial(false);
       return;
     }
     const nextValue = candidate ? formatCanonicalDateTime(candidate) : "";
     if (nextValue === committed.value) {
       // Such as a time chosen before any date: the value stays empty.
       setDraft(next);
+      reportPartial(false);
       return;
     }
     // A controlled parent that takes the value passes it back, which sets the
@@ -225,6 +234,7 @@ export function DateTimeInput({
       committed.isControlled ? toDraft(committed.value, defaultTime) : next
     );
     setSyncedValue(committed.isControlled ? committed.value : nextValue);
+    reportPartial(false);
     committed.setValue(nextValue);
   };
 
@@ -262,6 +272,7 @@ export function DateTimeInput({
     setSyncedValue(resetValue);
     setDraft(toDraft(resetValue, defaultTime));
     setShowsIncomplete(false);
+    reportPartial(false);
   };
   useFormReset(hiddenFieldRef, resetDraft);
   useSubmitGuard(hiddenFieldRef, () => {

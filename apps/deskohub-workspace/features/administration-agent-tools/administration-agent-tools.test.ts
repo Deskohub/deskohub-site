@@ -450,4 +450,70 @@ describe("administration agent tool derivation", () => {
       },
     ]);
   });
+
+  test("exposes recipient preview summary and optional preview token on admin_send_campaign", () => {
+    const sendTool = administrationOperationTools.find(
+      (tool) => tool.reference === "campaigns.sendCampaign"
+    );
+    const previewTool = administrationOperationTools.find(
+      (tool) => tool.reference === "campaigns.previewCampaignRecipients"
+    );
+    expect(sendTool).toBeDefined();
+    expect(previewTool).toBeDefined();
+    expect(sendTool?.argumentNames.has("confirmedPreviewToken")).toBe(true);
+    expect(sendTool?.requiredArgumentNames.has("confirmedPreviewToken")).toBe(
+      false
+    );
+    expect(sendTool?.behavior).toMatchObject({
+      kind: "destructive",
+      preview: {
+        _tag: "Read",
+        operations: ["campaigns.previewCampaignRecipients"],
+        confirmationToken: {
+          operation: "campaigns.previewCampaignRecipients",
+          resultField: "previewToken",
+          inputField: "confirmedPreviewToken",
+        },
+      },
+    });
+    const previewOutput = JSON.stringify(
+      previewTool?.output["~standard"].jsonSchema.input({
+        target: "draft-2020-12",
+      })
+    );
+    for (const field of [
+      "campaignTitle",
+      "campaignPurpose",
+      "audienceTitle",
+      "totalRecipients",
+      "locales",
+      "previewToken",
+    ]) {
+      expect(previewOutput).toContain(`"${field}"`);
+    }
+  });
+
+  test("exposes readinessBlockers on admin_get_automation and admin_activate_automation previews", () => {
+    const getAutomation = administrationOperationTools.find(
+      (tool) => tool.reference === "automations.getAutomation"
+    );
+    const activateAutomation = administrationOperationTools.find(
+      (tool) => tool.reference === "automations.activateAutomation"
+    );
+    expect(getAutomation).toBeDefined();
+    expect(activateAutomation).toBeDefined();
+    const detailOutput = JSON.stringify(
+      getAutomation?.output["~standard"].jsonSchema.input({
+        target: "draft-2020-12",
+      })
+    );
+    expect(detailOutput).toContain('"readinessBlockers"');
+    expect(activateAutomation?.behavior).toMatchObject({
+      kind: "destructive",
+      preview: {
+        _tag: "Read",
+        operations: ["automations.getAutomation"],
+      },
+    });
+  });
 });

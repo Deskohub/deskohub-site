@@ -97,5 +97,36 @@
   "emailAutomationActivationRun": "Spustiť skúšobný beh",
   "emailAutomationActivationRunAgain": "Spustiť znova",
   "emailAutomationActivationRunning": "Skúšobný beh prebieha. Stránka sa aktualizuje sama.",
-  "emailAutomationActivationTruncated": "Za posledných 30 dní nastalo {total} udalostí. Skúšobný beh prehral najnovších 1 000 z nich."
+  "emailAutomationActivationTruncated": "Za posledných 30 dní nastalo {total} udalostí. Skúšobný beh prehral najnovších 1 000 z nich.",
+  "emailAutomationActivationChecklistHeading": "Pred skúšobným behom",
+  "emailAutomationActivationChecklistCount": [
+    {
+      "declarations": [
+        "input count",
+        "local countPlural = count: plural",
+        "local formattedCount = count: number"
+      ],
+      "selectors": ["countPlural"],
+      "match": {
+        "countPlural=one": "Pred skúšobným behom chýba {formattedCount} položka.",
+        "countPlural=few": "Pred skúšobným behom chýbajú {formattedCount} položky.",
+        "countPlural=many": "Pred skúšobným behom chýba {formattedCount} položky.",
+        "countPlural=other": "Pred skúšobným behom chýba {formattedCount} položiek."
+      }
+    }
+  ],
+  "emailAutomationActivationChecklistItem": "{place}: {message}",
+  "emailAutomationActivationMissingFlow": "Vyberte spúšťaciu udalosť a uložte postup.",
+  "emailAutomationActivationMissingAudience": "Vyberte publikum.",
+  "emailAutomationActivationAudienceArchived": "Vybrané publikum je archivované. Vyberte aktívne publikum.",
+  "emailAutomationActivationMissingEmail": "Napíšte e-mail alebo vyberte zverejnený opakovane použiteľný e-mail.",
+  "emailAutomationActivationLinkedEmailUnavailable": "Prepojený e-mail nie je zverejnený alebo nezodpovedá účelu kampane. Vyberte iný.",
+  "emailAutomationActivationMissingFallbackContent": "Doplňte českú verziu e-mailu ako záložný jazyk pre príjemcov.",
+  "emailAutomationActivationPassReminderPurpose": "Pripomienky balíkov vyžadujú marketingový účel kampane.",
+  "emailAutomationActivationPassRemindersUnavailable": "Spúšťače pripomienok balíkov nie sú momentálne dostupné.",
+  "emailAutomationActivationPassReminderTriggerInUse": "Tento spúšťač pripomienok balíkov už používa iná aktívna kampaň.",
+  "emailAutomationActivationFlowInvalid": "Postup ešte nie je platný. Skontrolujte spúšťač, plán a podmienky.",
+  "emailAutomationActivationAudienceFilterInvalid": "Vybrané publikum používa podmienky, ktoré pre uložené publikum nie sú povolené.",
+  "emailAutomationActivationLinkedEmailTriggerMismatch": "Prepojený e-mail nie je zlučiteľný so spúšťačom tejto automatizácie.",
+  "emailAutomationActivationLinkedEmailDiscountUnavailable": "Prepojený e-mail používa zľavu, ktorá už neexistuje. Upravte ho a znova zverejnite."
 }

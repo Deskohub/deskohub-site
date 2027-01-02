@@ -81,22 +81,22 @@ function DeliveryChoice({
   readonly value: CampaignDelivery;
 }) {
   return (
-    <fieldset className="space-y-2">
+    <fieldset className="min-w-0 space-y-2">
       <legend className="font-medium text-sm leading-none">
         {m.emailAutomationsComposerDeliveryLabel({}, { locale })}
       </legend>
-      <div className="grid items-stretch gap-2 sm:grid-cols-2">
+      <div className="grid min-w-0 grid-cols-1 items-stretch gap-2 sm:grid-cols-2">
         {deliveryOptions.map((option) => (
           <ChoiceCard key={option.value} tone="plain">
             <input
               checked={value === option.value}
-              className="mt-1 size-4 accent-[var(--brand-burned-orange)]"
+              className="mt-1 size-4 shrink-0 accent-[var(--brand-burned-orange)]"
               name="delivery"
               onChange={() => onChange(option.value)}
               type="radio"
               value={option.value}
             />
-            <span className="flex flex-col gap-1 text-sm">
+            <span className="flex min-w-0 flex-1 flex-col gap-1 text-sm [overflow-wrap:anywhere]">
               <span className="font-semibold">
                 {option.label({}, { locale })}
               </span>
@@ -167,25 +167,25 @@ function PurposeField({
       render={({ field }) => (
         <fieldset
           aria-describedby={kept && keptHintId}
-          className="space-y-2"
+          className="min-w-0 space-y-2"
           disabled={kept !== undefined}
         >
           <legend className="font-medium text-sm leading-none">
             {m.emailCampaignsComposerPurposeLabel({}, { locale })}
           </legend>
-          <div className="grid items-stretch gap-2 sm:grid-cols-2">
+          <div className="grid min-w-0 grid-cols-1 items-stretch gap-2 sm:grid-cols-2">
             {purposeOptions.map((option) => (
               <ChoiceCard key={option.value} tone="plain">
                 <input
                   checked={(kept ?? field.value) === option.value}
-                  className="mt-1 size-4 accent-[var(--brand-burned-orange)]"
+                  className="mt-1 size-4 shrink-0 accent-[var(--brand-burned-orange)]"
                   name={field.name}
                   onBlur={field.onBlur}
                   onChange={() => field.onChange(option.value)}
                   type="radio"
                   value={option.value}
                 />
-                <span className="flex flex-col gap-1 text-sm">
+                <span className="flex min-w-0 flex-1 flex-col gap-1 text-sm [overflow-wrap:anywhere]">
                   <span className="font-semibold">
                     {option.label({}, { locale })}
                   </span>
@@ -231,7 +231,7 @@ function TemplateField({
           <div className="flex flex-wrap items-center gap-2">
             <Select onValueChange={field.onChange} value={field.value}>
               <FormControl>
-                <SelectTrigger className="min-w-56 flex-1">
+                <SelectTrigger className="w-full min-w-0 sm:min-w-56 sm:flex-1">
                   <SelectValue />
                 </SelectTrigger>
               </FormControl>
