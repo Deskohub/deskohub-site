@@ -52,13 +52,13 @@ import {
  */
 const pinnedPayloadHashes = {
   "one-off marketing":
-    "2a9e14b8743f61f215a7987722fc0877c2ce683e94b86a60e9118c1ae8ee9286",
+    "b4b04305f46e2ff95ef87fa4202068c9684210ccd6e395ba03fecf8d5c0ae5dd",
   "one-off operational":
-    "64ec4baec4b96a91b7bdadaf20b21f30c3247312fdae0d0d14a5898c87c14cc4",
+    "4a10e7592a2e4a9d636b766b110038673e8d0cd702756155cfdb768dbb474a9d",
   "automated marketing":
-    "5a60902cd571cc7eb35a8bbc1c47fdaa6e0c8e785ef0510ff5f02db011902aad",
+    "26570aee151a9279567b0c107fb169b80b33b759c8ee103f37fec81e405d6241",
   "automated operational":
-    "4c31471b5187917dd8818116d25348c71e2bb884feacf5359fe1cc46d83f156e",
+    "bb6beda578db4b21c628a1a9d00c4d161fa987046dacacb647c72af6b4437375",
 } as const;
 
 const sendIds = {

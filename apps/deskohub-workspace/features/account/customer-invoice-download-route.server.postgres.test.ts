@@ -341,7 +341,7 @@ describe.skipIf(!postgres)(
       expect(new TextDecoder().decode(bytes.subarray(0, 5))).toBe("%PDF-");
       const { text } = await extractPdfText(bytes);
       expect(text).toContain(paid.document.invoiceNumber);
-      expect(text).toContain("CZK 1,234.50");
+      expect(text.replace(/\s/gu, " ")).toContain("1 234,50 Kč");
     });
 
     test("exports a CSV with one row per issued invoice of the customer", async () => {

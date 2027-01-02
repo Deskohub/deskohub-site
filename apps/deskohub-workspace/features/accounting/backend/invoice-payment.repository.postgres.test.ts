@@ -301,12 +301,12 @@ describe.skipIf(!testDatabase)(
             )
           )
         )
-      ).text;
+      ).text.replace(/\s/gu, " ");
       expect(invoicePdfText).toContain("UHRAZENO");
-      expect(invoicePdfText).toContain("1000.00 CZK");
+      expect(invoicePdfText).toContain("1 000 Kč");
       expect(invoicePdfText).toContain(firstCredit.record.documentNumber);
       expect(invoicePdfText).toContain(secondCredit.record.documentNumber);
-      expect(invoicePdfText).toContain("Celkem uhrazeno 500.00 CZK");
+      expect(invoicePdfText).toContain("Celkem uhrazeno 500 Kč");
       expect(invoicePdfText).not.toContain("Platební údaje");
 
       const exported = await kit().run(
@@ -338,9 +338,9 @@ describe.skipIf(!testDatabase)(
       }
       const exportedInvoiceText = (
         await extractPdfText(Buffer.from(exportedInvoice.bytes))
-      ).text;
+      ).text.replace(/\s/gu, " ");
       expect(exportedInvoiceText).toContain("UHRAZENO");
-      expect(exportedInvoiceText).toContain("Celkem uhrazeno 500.00 CZK");
+      expect(exportedInvoiceText).toContain("Celkem uhrazeno 500 Kč");
       expect(exportedInvoiceText).not.toContain("Platební údaje");
     });
 
@@ -384,11 +384,11 @@ describe.skipIf(!testDatabase)(
             )
           )
         )
-      ).text;
-      expect(unpaidPdfText).toContain("1000.00 CZK");
+      ).text.replace(/\s/gu, " ");
+      expect(unpaidPdfText).toContain("1 000 Kč");
       expect(unpaidPdfText).toContain(beforePayment.record.documentNumber);
-      expect(unpaidPdfText).toContain("Celkem k úhradě 700.00 CZK");
-      expect(unpaidPdfText).toContain("Částka: 700.00 CZK");
+      expect(unpaidPdfText).toContain("Celkem k úhradě 700 Kč");
+      expect(unpaidPdfText).toContain("Částka: 700 Kč");
 
       const marked = await kit().run(record(invoice.id, actor));
       expect(marked).toMatchObject({ changed: true, payment: { paidOn } });
@@ -416,10 +416,10 @@ describe.skipIf(!testDatabase)(
             )
           )
         )
-      ).text;
+      ).text.replace(/\s/gu, " ");
       expect(paidPdfText).toContain("UHRAZENO");
-      expect(paidPdfText).toContain("Celkem uhrazeno 700.00 CZK");
-      expect(paidPdfText).not.toContain("Celkem uhrazeno 1000.00 CZK");
+      expect(paidPdfText).toContain("Celkem uhrazeno 700 Kč");
+      expect(paidPdfText).not.toContain("Celkem uhrazeno 1 000 Kč");
       expect(paidPdfText).not.toContain("Platební údaje");
 
       const afterPayment = await kit().run(
