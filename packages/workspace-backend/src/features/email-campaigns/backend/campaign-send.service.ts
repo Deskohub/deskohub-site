@@ -549,76 +549,77 @@ export class CampaignSendService extends Context.Service<
         ),
 
         send: Effect.fn("CampaignSendService.send")((input) =>
-          confirmation
-            .confirmPrepared({
-              campaignId: input.campaignId,
-              code: input.confirmationCode,
-              prepare: Effect.fnUntraced(function* ({
-                campaign,
-                publication,
-                contentHash,
-              }) {
-                const audience = yield* lockAssignedAudience(campaign);
-                yield* ensureContentCoversAudience({
+          getDraft(input.campaignId).pipe(
+            Effect.flatMap(() =>
+              confirmation.confirmPrepared({
+                campaignId: input.campaignId,
+                code: input.confirmationCode,
+                prepare: Effect.fnUntraced(function* ({
                   campaign,
                   publication,
-                  audienceFilter: Option.some(audience.filter),
-                });
-                const recipients = yield* resolveLiveSendRecipients({
-                  campaign,
-                  audience,
-                });
-                if (input.confirmedPreviewToken !== undefined) {
-                  const matches = yield* verifyCampaignRecipientPreviewToken(
-                    {
+                  contentHash,
+                }) {
+                  const audience = yield* lockAssignedAudience(campaign);
+                  yield* ensureContentCoversAudience({
+                    campaign,
+                    publication,
+                    audienceFilter: Option.some(audience.filter),
+                  });
+                  const recipients = yield* resolveLiveSendRecipients({
+                    campaign,
+                    audience,
+                  });
+                  if (input.confirmedPreviewToken !== undefined) {
+                    const matches = yield* verifyCampaignRecipientPreviewToken(
+                      {
+                        campaignId: campaign.id,
+                        contentHash,
+                        audienceId: audience.id,
+                        audienceFilter: audience.filter,
+                        recipients,
+                      },
+                      input.confirmedPreviewToken
+                    );
+                    if (!matches) {
+                      return yield* new CampaignRecipientsChanged({
+                        campaignId: campaign.id,
+                        recipientCount: recipients.length,
+                      });
+                    }
+                  }
+                  if (recipients.length === 0) {
+                    return yield* new CampaignNoRecipients({
                       campaignId: campaign.id,
-                      contentHash,
-                      audienceId: audience.id,
-                      audienceFilter: audience.filter,
-                      recipients,
-                    },
-                    input.confirmedPreviewToken
-                  );
-                  if (!matches) {
-                    return yield* new CampaignRecipientsChanged({
-                      campaignId: campaign.id,
-                      recipientCount: recipients.length,
                     });
                   }
-                }
-                if (recipients.length === 0) {
-                  return yield* new CampaignNoRecipients({
-                    campaignId: campaign.id,
-                  });
-                }
-                return {
-                  audienceId: audience.id,
-                  audienceFilter: audience.filter,
-                  recipients: recipients.map(
-                    ({ dotyposCustomerId, locale }) => ({
-                      dotyposCustomerId,
-                      locale,
-                    })
-                  ),
-                } satisfies CampaignSendFreeze;
-              }),
-            })
-            .pipe(
-              Effect.tap(({ sendId }) =>
-                enqueueOrFail({
-                  campaignId: input.campaignId,
-                  sendId,
-                  deliveryAttempt: 1,
-                })
-              ),
-              Effect.tap(reportDelivering),
-              Effect.map(
-                ({ sendId, recipientCount }): CampaignSendStarted => ({
-                  sendId,
-                  recipientCount,
-                })
-              )
+                  return {
+                    audienceId: audience.id,
+                    audienceFilter: audience.filter,
+                    recipients: recipients.map(
+                      ({ dotyposCustomerId, locale }) => ({
+                        dotyposCustomerId,
+                        locale,
+                      })
+                    ),
+                  } satisfies CampaignSendFreeze;
+                }),
+              })
+            ),
+            Effect.tap(({ sendId }) =>
+              enqueueOrFail({
+                campaignId: input.campaignId,
+                sendId,
+                deliveryAttempt: 1,
+              })
+            ),
+            Effect.tap(reportDelivering),
+            Effect.map(
+              ({ sendId, recipientCount }): CampaignSendStarted => ({
+                sendId,
+                recipientCount,
+              })
             )
+          )
         ),
 
         retryUndelivered: Effect.fn("CampaignSendService.retryUndelivered")(
