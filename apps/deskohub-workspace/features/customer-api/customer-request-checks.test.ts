@@ -250,6 +250,7 @@ describe("customer request budgets", () => {
           _tag: "CustomerRateLimited",
           // The budget's own answer, so a client can say when to try again.
           retryAt: expect.stringMatching(/^\d{4}-.+Z$/),
+          retryAfterSeconds: expect.any(Number),
         });
       }
     }
@@ -269,6 +270,26 @@ describe("customer request budgets", () => {
     expect(await statusesOf(api, updateProfile, 1)).toEqual([200]);
   });
 
+  test("still serves the door code once every other read is spent, and bounds it on its own", async () => {
+    const api = makeCustomerApiTestServer({ services: linkedAccountServices });
+    await statusesOf(api, getAccount, 41);
+
+    const statuses = await statusesOf(api, getReservationAccess, 21);
+
+    expect(statuses.slice(0, 20)).not.toContain(429);
+    expect(statuses[20]).toBe(429);
+  });
+
+  test("says how long to wait by the server's own clock", async () => {
+    const api = makeCustomerApiTestServer({ services: linkedAccountServices });
+    await statusesOf(api, getAccount, 40);
+
+    const response = await api.handle(customerApiRequest(getAccount));
+    const { retryAt, retryAfterSeconds } = await response.json();
+    const wait = (Date.parse(retryAt) - Date.now()) / 1000;
+    expect(Math.abs(retryAfterSeconds - wait)).toBeLessThan(5);
+  });
+
   test("refuses as rate limited once the account spent its Dotypos read budget, and still serves its account reads and mutations", async () => {
     const api = makeCustomerApiTestServer({ services: linkedAccountServices });
 
@@ -283,10 +304,10 @@ describe("customer request budgets", () => {
   // The per-flow cost the budget comment documents: opening the app reads
   // the account and the history; a booking reads the account at the booking
   // screen, the order's status once and then up to nine times while the
-  // payment return settles, the history and the door code. Two bookings
-  // and a session's navigation stay under the budget. Navigation comes
+  // payment return settles, and the history; its door code spends a budget of
+  // its own. Two bookings and a session's navigation stay under the budget. Navigation comes
   // last, so both polling sequences run with the app's reserve still free.
-  test("spends 38 account reads on two bookings with full payment-return polling and a session's navigation, and refuses none of them", async () => {
+  test("spends 36 account reads on two bookings with full payment-return polling and a session's navigation, and refuses none of them", async () => {
     const api = makeCustomerApiTestServer({ services: linkedAccountServices });
     const booking = [
       getAccount,
@@ -317,8 +338,11 @@ describe("customer request budgets", () => {
       api.records.budgetSpends.filter(({ key }) =>
         key.startsWith("customer-api:account-read:")
       )
-    ).toHaveLength(38);
-    expect(await statusesOf(api, getAccount, 3)).toEqual([200, 200, 429]);
+    ).toHaveLength(36);
+    expect(await statusesOf(api, getAccount, 5)).toEqual([
+      ...Array(4).fill(200),
+      429,
+    ]);
   });
 
   test("refuses as rate limited once the account spent its Dotypos mutation budget, and still serves its reads", async () => {

@@ -41,9 +41,12 @@ Paths are relative to `apps/deskohub-mobile`.
   that changes an order marks an open booking `orderChanged`, as coming back to
   it otherwise continues the same visit.
 - Run every account read through `customerRead({ accountRead: true })`. Once
-  the server refuses one with a `retryAt`, none is sent before then, the
-  customer's retries included: the account shares one deadline in
-  `AccountReadBudget`.
+  the server refuses one, none is sent for its `retryAfterSeconds`, the
+  customer's retries included: the account shares one wait in
+  `AccountReadBudget`. Measure waits with `src/platform/elapsed-time.ts`, never
+  by comparing a server time with the device's clock. The door PIN has a budget
+  of its own and never waits for the others; reads of it that the customer
+  didn't ask for go through `refreshPinAutomaticallyAtom`.
 - `AsyncView` keeps the last content under a failure; give it a
   `fallback` when the app knows something without the answer.
 - A change the server answers unclearly (503, or no readable answer) may have

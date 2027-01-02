@@ -8,7 +8,10 @@ const upcomingRetryDelay = 30_000;
 // The longest delay a timer takes.
 const maximumTimerDelay = 2_147_483_647;
 
-/** Reads the PIN again once it shows, and when the screen or app returns. */
+/**
+ * Calls `refresh` once the PIN should show, and when the screen or app returns
+ * after that. By the device's clock, so `refresh` decides whether to read.
+ */
 export const useRefreshOncePinShows = (shownAt: number, refresh: () => void) =>
   useFocusEffect(
     useCallback(() => {

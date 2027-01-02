@@ -80,6 +80,16 @@ test("coming back reads the reservations again only once they are a minute old",
   registry.dispose();
 });
 
+test("a clock turned back doesn't keep the reservations out of date", async () => {
+  const { registry, comeBack, count } = await openScreen();
+
+  seconds(-3600);
+  await comeBack();
+  await comeBack();
+  expect(count("listReservations")).toBe(2);
+  registry.dispose();
+});
+
 test("returns never spend the reads kept for the customer", async () => {
   const { registry, comeBack } = await openScreen();
 
@@ -126,9 +136,7 @@ test("a failed return isn't repeated within the minute", async () => {
 
 test("a refused read waits for the time the server named", async () => {
   const { registry, workspace, comeBack, count } = await openScreen();
-  workspace.rateLimitedUntil = new Date(
-    start.getTime() + 600_000
-  ).toISOString();
+  workspace.rateLimitedForSeconds = 540;
   workspace.fail("listReservations", "rate-limited");
 
   seconds(60);
@@ -161,7 +169,7 @@ test("an open booking is read again once a minute old, unless out of reads or an
   await comeBack();
   expect(reads).toBe(0);
   seconds(60);
-  workspace.rateLimitedUntil = new Date(start.getTime() + 61_000).toISOString();
+  workspace.rateLimitedForSeconds = 1;
   workspace.fail("listInvitedReservations", "rate-limited");
   registry.refresh(invitedReservationsAtom);
   await settle(registry, invitedReservationsAtom);

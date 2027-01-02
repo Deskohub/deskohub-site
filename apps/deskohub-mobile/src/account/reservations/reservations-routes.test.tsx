@@ -639,8 +639,6 @@ const openBooking = async () => {
   return {
     ...screen,
     status,
-    /** An ISO instant, in seconds since the booking was opened. */
-    at: (seconds: number) => new Date(opened + seconds * 1000).toISOString(),
     reads: () =>
       workspace.calls.filter((call) => call === "getReservationStatus").length,
     /** Another tab until `seconds` after opening, then the booking again. */
@@ -667,29 +665,37 @@ const openBooking = async () => {
   };
 };
 
-test("coming back to an open booking from another tab waits for the time the server named", async () => {
-  const booking = await openBooking();
-  try {
-    expect(booking.reads()).toBe(1);
-    booking.workspace.rateLimitedUntil = booking.at(900);
-    booking.workspace.fail("getReservationStatus", "rate-limited");
-    await booking.comeBackAt(61);
-    expect(booking.reads()).toBe(2);
+test.each([
+  ["a right clock", 0],
+  ["a clock ten minutes slow", 600_000],
+  ["a clock ten minutes fast", -600_000],
+])(
+  "coming back to an open booking from another tab waits as long as the server said, with %s",
+  async (_, clockAheadMillis) => {
+    const booking = await openBooking();
+    try {
+      expect(booking.reads()).toBe(1);
+      booking.workspace.clockAheadMillis = clockAheadMillis;
+      booking.workspace.rateLimitedForSeconds = 839;
+      booking.workspace.fail("getReservationStatus", "rate-limited");
+      await booking.comeBackAt(61);
+      expect(booking.reads()).toBe(2);
 
-    await booking.comeBackAt(200);
-    await booking.comeBackAt(899);
-    await booking.retry();
-    expect(booking.reads()).toBe(2);
-    expect(
-      Option.isSome(AsyncResult.value(booking.registry.get(booking.status)))
-    ).toBe(true);
+      await booking.comeBackAt(200);
+      await booking.comeBackAt(899);
+      await booking.retry();
+      expect(booking.reads()).toBe(2);
+      expect(
+        Option.isSome(AsyncResult.value(booking.registry.get(booking.status)))
+      ).toBe(true);
 
-    await booking.comeBackAt(900);
-    expect(booking.reads()).toBe(3);
-  } finally {
-    await booking.dispose();
+      await booking.comeBackAt(900);
+      expect(booking.reads()).toBe(3);
+    } finally {
+      await booking.dispose();
+    }
   }
-});
+);
 
 test("coming back to an open booking within a minute shows it as it was", async () => {
   const booking = await openBooking();

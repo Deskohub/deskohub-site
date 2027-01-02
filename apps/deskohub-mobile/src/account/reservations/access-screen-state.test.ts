@@ -19,6 +19,7 @@ import {
 import {
   makeCustomerDataRegistry,
   makeFakeCustomerData,
+  remainingAccountReads,
   settle,
 } from "../../customer-api/testing/customer-data-test-registry";
 import {
@@ -38,10 +39,12 @@ import {
   copyAccessCodeAtom,
   copyAddressAtom,
   copyPinWithFeedbackAtom,
+  refreshPinAutomaticallyAtom,
   reservationAccessAtom,
   shownAccess,
   showsCopied,
 } from "./access-screen-state";
+import { reservationHistoryAtom } from "./reservations-list-state";
 
 const orderId = CustomerReservationOrderId.make("test-order-access");
 const pin = "482915";
@@ -229,6 +232,57 @@ describe("shownAccess", () => {
     expect(AsyncResult.value(shownAccess(result))).toMatchObject(
       Option.some({ code: pin })
     );
+  });
+});
+
+describe("a door code beside the account's other reads", () => {
+  const open = async () => {
+    const data = makeFakeCustomerData("linked");
+    const { registry, workspace } = data;
+    const read = reservationAccessAtom(orderId);
+    registry.mount(read);
+    registry.mount(refreshPinAutomaticallyAtom(orderId));
+    await Effect.runPromise(
+      Effect.result(AtomRegistry.getResult(read)(registry))
+    );
+    const asked = () =>
+      workspace.calls.filter((call) => call === "getReservationAccess").length;
+    const settled = () =>
+      Effect.runPromise(
+        Effect.result(
+          AtomRegistry.getResult(read, { suspendOnWaiting: true })(registry)
+        )
+      );
+    const askOnItsOwn = async () => {
+      registry.set(refreshPinAutomaticallyAtom(orderId), undefined);
+      await settle(registry, refreshPinAutomaticallyAtom(orderId));
+      await settled();
+    };
+    const askByHand = async () => {
+      registry.refresh(read);
+      await settled();
+    };
+    return { ...data, asked, askOnItsOwn, askByHand };
+  };
+
+  test("is asked for while the server refuses them", async () => {
+    const { registry, workspace, asked, askByHand } = await open();
+    workspace.rateLimitedForSeconds = 600;
+    workspace.fail("listReservations", "rate-limited");
+    await settle(registry, reservationHistoryAtom).catch(() => undefined);
+    expect(await remainingAccountReads(registry)).toBe(0);
+
+    await askByHand();
+    expect(asked()).toBe(2);
+  });
+
+  test("is left to the customer once the app asked on its own a few times", async () => {
+    const { asked, askOnItsOwn, askByHand } = await open();
+    for (let ask = 0; ask < 10; ask += 1) await askOnItsOwn();
+    expect(asked()).toBe(4);
+
+    await askByHand();
+    expect(asked()).toBe(5);
   });
 });
 

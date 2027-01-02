@@ -8,10 +8,12 @@ import {
   type DateTime,
   Duration,
   Effect,
+  Exit,
   Option,
   Stream,
 } from "effect";
 import { AsyncResult, Atom } from "effect/reactivity";
+import { AccountReadBudget } from "../../customer-api/account-read-budget";
 import { CustomerApi } from "../../customer-api/customer-api.service";
 import { customerDataRuntime } from "../../customer-api/customer-data-runtime";
 import { customerRead } from "../../customer-api/customer-request";
@@ -29,17 +31,63 @@ import { m } from "../../i18n/messages";
 import { accessWindowStates } from "./access-clock";
 import { type AccessWindowState, accessWindowOf } from "./access-window";
 
+// Opening a screen in a browser can unmount and mount it again at once. The
+// read goes on through that, so one look at the PIN spends one read.
+const remountGrace = Duration.seconds(1);
+
 /**
  * An order's door PIN and the lock's window (GET access, Dotypos-backed).
  * The PIN lives only in this atom's memory: nothing writes it to storage,
- * and it goes with the atom when the screen unmounts.
+ * and it goes with the atom a second after the screen unmounts. The server
+ * answers door codes from a budget of their own, so no other read can use them
+ * up.
  */
 export const reservationAccessAtom = Atom.family(
   (orderId: CustomerReservationOrderId) =>
-    customerDataRuntime.atom(
-      Effect.flatMap(Effect.service(CustomerApi), (api) =>
-        api.reservations.getReservationAccess({ params: { orderId } })
-      ).pipe(customerRead({ accountRead: true }))
+    customerDataRuntime
+      .atom(
+        Effect.flatMap(Effect.service(CustomerApi), (api) =>
+          api.reservations.getReservationAccess({ params: { orderId } })
+        ).pipe(
+          customerRead({ accountRead: false }),
+          Effect.onExit((exit) =>
+            Effect.flatMap(Effect.service(AccountReadBudget), (budget) =>
+              budget.spendDoorCode.pipe(
+                Effect.when(Effect.succeed(mayHaveSpent(exit)))
+              )
+            )
+          )
+        )
+      )
+      .pipe(Atom.setIdleTTL(remountGrace))
+);
+
+// Whether the read may have spent the server's budget: one without a
+// connection, or that the server refused, didn't.
+const mayHaveSpent = (exit: Exit.Exit<unknown, CustomerRequestFailure>) =>
+  Exit.match(exit, {
+    onSuccess: () => true,
+    onFailure: (cause) =>
+      Option.exists(
+        Cause.findErrorOption(cause),
+        (error) =>
+          error._tag !== "HttpClientError" &&
+          error._tag !== "CustomerRateLimited"
+      ),
+  });
+
+/**
+ * Asks for the PIN again on the app's own account, when it should show by now.
+ * Held back so that these reads always leave some for the customer's own.
+ */
+export const refreshPinAutomaticallyAtom = Atom.family(
+  (orderId: CustomerReservationOrderId) =>
+    customerDataRuntime.fn<void>()((_, get) =>
+      Effect.flatMap(Effect.service(AccountReadBudget), (budget) =>
+        Effect.sync(() =>
+          get.registry.refresh(reservationAccessAtom(orderId))
+        ).pipe(Effect.when(budget.allowsAutomaticDoorCode))
+      )
     )
 );
 

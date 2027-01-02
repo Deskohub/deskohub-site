@@ -17,13 +17,15 @@ import { budgetKeyDigest } from "../../shared/backend/request-budget/request-bud
  * `workspace-only` reads only the Workspace database and Better Auth, or
  * also calls a public provider whose allowance no site budget tracks;
  * `catalog-read` reads the booking catalog's shared snapshots;
- * `account-read`, `dotypos-read` and `dotypos-mutation` may call Dotypos,
- * whose allowance the whole site shares, and spend that kind's budget.
+ * `account-read`, `door-code`, `dotypos-read` and `dotypos-mutation` may call
+ * Dotypos, whose allowance the whole site shares, and spend that kind's
+ * budget.
  */
 export type CustomerRequestBudgetClass =
   | "workspace-only"
   | "catalog-read"
   | "account-read"
+  | "door-code"
   | "dotypos-read"
   | "dotypos-mutation";
 
@@ -97,7 +99,9 @@ export const customerRequestBudgetClasses = {
     // history does for today's door codes, from the records it read.
     listReservations: "account-read",
     getReservationStatus: "account-read",
-    getReservationAccess: "account-read",
+    // The door code has its own budget, so that no repeated read can leave a
+    // customer at the door without it.
+    getReservationAccess: "door-code",
     // The invited orders, read live like the history the app loads beside it.
     listInvitedReservations: "account-read",
     // Authorizes the booker against the live order, then sends an email.
@@ -202,18 +206,23 @@ const generalBudget = { limit: 120, window: Duration.minutes(10) };
 const catalogReadBudget = { limit: 120, window: Duration.minutes(10) };
 
 /**
- * Dotypos-backed requests one account may make, in three budgets so that
+ * Dotypos-backed requests one account may make, in four budgets so that
  * neither the app's repeated reads nor its other sections can spend the
  * allowance its edits, its bookings and its deletion need.
  *
- * Account reads: the account, the reservation history, an order's status and
- * its door code. Opening the app costs two (the account and the history). A
- * booking costs up to thirteen: the account at the booking screen, the
+ * Account reads: the account, the reservation history and an order's status.
+ * Opening the app costs two (the account and the history). A
+ * booking costs up to twelve: the account at the booking screen, the
  * order's status once and up to nine times more while the payment return
- * settles, then the history and the door code. Two bookings and a session's
- * navigation (about ten more account and history loads) come to about 38,
+ * settles, then the history. Two bookings and a session's
+ * navigation (about ten more account and history loads) come to about 36,
  * so 40 leaves no room for a third booking's polling; the app stops polling
  * on its own while fewer than eight reads are left by its own count.
+ *
+ * Door codes: an order's door code alone. The app refreshes the others on its
+ * own, from every device of the account; this one it must always be able to
+ * ask for. It asks on its own only while a code is about to show, for about
+ * half of these at most.
  *
  * Dotypos reads: consent, referrals and the invoice, which the app reads
  * only when their screen or action opens.
@@ -230,10 +239,10 @@ const catalogReadBudget = { limit: 120, window: Duration.minutes(10) };
  * the customer. It costs more when a read pages, when the account's
  * referral overview reads each invitee's reservations, when a call is
  * retried (up to three times), and when resolving an unlinked account or
- * retrying a version conflict. An account that spends all three budgets at
- * two Dotypos requests each makes about 150 (40 account reads, 20 Dotypos
- * reads and 15 mutations): with every budget spent, one account can take
- * the whole allowance, and more on the costlier paths. Catalog reads call
+ * retrying a version conflict. An account that spends all four budgets at
+ * two Dotypos requests each makes about 190 (40 account reads, 20 door codes,
+ * 20 Dotypos reads and 15 mutations): with every budget spent, one account can
+ * take more than the whole allowance. Catalog reads call
  * Dotypos only when a shared snapshot misses. These per-account budgets
  * bound what one account, such as a looping client, can take; they can't
  * keep the site within the shared allowance, since enough accounts each
@@ -242,13 +251,14 @@ const catalogReadBudget = { limit: 120, window: Duration.minutes(10) };
  * rest.
  */
 const accountReadBudget = { limit: 40, window: Duration.minutes(30) };
+const doorCodeBudget = { limit: 20, window: Duration.minutes(30) };
 const dotyposReadBudget = { limit: 20, window: Duration.minutes(30) };
 const dotyposMutationBudget = { limit: 15, window: Duration.minutes(30) };
 
 /**
  * Spends the account's general budget, then the budget of the endpoint's
- * class: its catalog, account read, Dotypos read or Dotypos mutation budget,
- * or none for a workspace-only endpoint. An exhausted budget refuses
+ * class: its catalog, account read, door code, Dotypos read or Dotypos mutation
+ * budget, or none for a workspace-only endpoint. An exhausted budget refuses
  * the request as rate limited; a budget that can't be checked fails closed.
  * An endpoint the classification doesn't know spends the mutation budget,
  * though the type keeps that from happening.
@@ -282,6 +292,12 @@ export const spendCustomerRequestBudgets = Effect.fn(
           ...accountReadBudget,
         },
       ]),
+      Match.when("door-code", () => [
+        {
+          key: `customer-api:door-code:account:${account}`,
+          ...doorCodeBudget,
+        },
+      ]),
       Match.when("dotypos-read", () => [
         {
           key: `customer-api:dotypos-read:account:${account}`,
@@ -310,10 +326,13 @@ export const spendCustomerRequestBudgets = Effect.fn(
           Match.tagsExhaustive({
             Granted: () => Effect.void,
             Exhausted: ({ retryAt }) =>
-              Effect.fail(
-                new CustomerRateLimited({
-                  retryAt: DateTime.formatIso(retryAt),
-                })
+              Effect.flatMap(DateTime.now, (now) =>
+                Effect.fail(
+                  new CustomerRateLimited({
+                    retryAt: DateTime.formatIso(retryAt),
+                    retryAfterSeconds: secondsUntil(retryAt, now),
+                  })
+                )
               ),
           })
         )
@@ -321,6 +340,14 @@ export const spendCustomerRequestBudgets = Effect.fn(
     )
   );
 });
+
+const secondsUntil = (instant: DateTime.Utc, now: DateTime.Utc) =>
+  Math.max(
+    1,
+    Math.ceil(
+      (DateTime.toEpochMillis(instant) - DateTime.toEpochMillis(now)) / 1000
+    )
+  );
 
 /** The classification by name, for an endpoint the request names at runtime. */
 const budgetClassesByName = new Map(

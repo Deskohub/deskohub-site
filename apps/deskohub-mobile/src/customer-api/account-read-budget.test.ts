@@ -19,8 +19,12 @@ import {
 
 describe("the read budget window", () => {
   test("drops expired reads when spending, so the window stays bounded", () => {
-    const now = 31 * 60_000;
-    expect(spendRead([0, 1, 2], now)).toEqual([now]);
+    const at = (millis: number) => ({
+      monotonicMillis: millis,
+      wallMillis: millis,
+    });
+    const now = at(31 * 60_000);
+    expect(spendRead([at(0), at(1), at(2)], now)).toEqual([now]);
   });
 });
 
@@ -66,6 +70,31 @@ describe("AccountReadBudget", () => {
       accountReadAllowance.reads - 2,
       accountReadAllowance.reads - 1,
     ]);
+  });
+});
+
+describe("automatic door code reads", () => {
+  test("come freely at first, then minutes apart, and leave half of the 20 to the customer", async () => {
+    const asked = await Effect.gen(function* () {
+      const budget = yield* AccountReadBudget;
+      const minutes: number[] = [];
+      // The screen wants to ask every 30 seconds, as with a clock that is fast.
+      for (let step = 0; step < 60; step += 1) {
+        if (yield* budget.allowsAutomaticDoorCode) {
+          yield* budget.spendDoorCode;
+          minutes.push(step / 2);
+        }
+        yield* TestClock.adjust("30 seconds");
+      }
+      return minutes;
+    }).pipe(
+      Effect.provide(
+        Layer.mergeAll(AccountReadBudget.Default, TestClock.layer())
+      ),
+      Effect.runPromise
+    );
+
+    expect(asked).toEqual([0, 0.5, 1, 1.5, 6.5, 11.5, 16.5, 21.5, 26.5]);
   });
 });
 

@@ -65,12 +65,19 @@ export class CustomerRequestRejected extends Schema.TaggedError<CustomerRequestR
 /**
  * The account spent its request budget. The same request can be granted again
  * from `retryAt`; a Workspace that doesn't know when leaves it out.
+ * `retryAfterSeconds` is the same wait by the Workspace's clock, for a client
+ * to measure on its own: the device's clock may differ.
  */
 export class CustomerRateLimited extends Schema.TaggedError<CustomerRateLimited>()(
   "CustomerRateLimited",
   {
     retryAt: Schema.optionalKey(
       Schema.String.annotate({ description: "ISO 8601 instant." })
+    ),
+    retryAfterSeconds: Schema.optionalKey(
+      Schema.Int.check(Schema.isGreaterThanOrEqualTo(1)).annotate({
+        description: "Seconds from this answer until `retryAt`.",
+      })
     ),
   }
 ) {

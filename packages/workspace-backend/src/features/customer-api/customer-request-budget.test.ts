@@ -74,6 +74,7 @@ describe("customer request budget classes", () => {
             ([endpoint, budgetClass]) =>
               (methods.get(`${group}.${endpoint}`) === "GET") !==
               (budgetClass === "account-read" ||
+                budgetClass === "door-code" ||
                 budgetClass === "dotypos-read" ||
                 budgetClass === "catalog-read")
           )
@@ -135,7 +136,6 @@ describe("customer request budget classes", () => {
       "account.getAccount",
       "passes.getPassPurchaseStatus",
       "passes.getUnlimitedAccess",
-      "reservations.getReservationAccess",
       "reservations.getReservationStatus",
       "reservations.listInvitedReservations",
       "reservations.listReservations",
@@ -147,6 +147,7 @@ describe("customer request budget classes", () => {
         getReferrals: "dotypos-read",
       },
       reservations: {
+        getReservationAccess: "door-code",
         getReservationInvoice: "dotypos-read",
         getPostOrderInvoiceLink: "dotypos-read",
       },

@@ -58,17 +58,19 @@ The app's client and data layer are in the `deskohub-mobile` skill
    with, can call Dotypos (resolving an unlinked account looks its customer up
    and may reactivate an expired one). A GET the app repeats on every load,
    history visit or status poll (the account, the reservation history and
-   the invited orders beside it, an order's status and its door code) is
+   the invited orders beside it, and an order's status) is
    `account-read` (40 per 30 minutes);
+   an order's door code is `door-code` (20 per 30 minutes), so no repeated
+   read can leave a customer at the door without it;
    any other Dotypos-backed GET (consent, referrals, an order's invoice, the
    invoice list, an invoice's PDF and its credit note's, the data archive) is
    `dotypos-read` (20 per 30 minutes); any other method is `dotypos-mutation`
    (15 per 30 minutes, which account edits and checkout steps share; two
    bookings fit). Each has its own per-account budget so reads can't use up
    what edits, bookings and deletion need; the test checks the method.
-   Opening the app costs two account reads and a booking up to thirteen (the
-   account, the status once plus up to nine payment-return polls, the history
-   and the door code), so two bookings and a session's navigation (about 38)
+   Opening the app costs two account reads and a booking up to twelve (the
+   account, the status once plus up to nine payment-return polls, and
+   the history), so two bookings and a session's navigation (about 36)
    fit; `customer-request-checks.test.ts` replays that session. The app's
    advisory counter (`apps/deskohub-mobile/src/customer-api/account-read-budget.ts`)
    mirrors the `account-read` budget and stops automatic status polling while
@@ -98,7 +100,7 @@ The app's client and data layer are in the `deskohub-mobile` skill
   never grants), one marked `Sec-Fetch-Site: cross-site`, or one whose
   `Origin` Better Auth doesn't trust. Native clients send no `Origin`. The
   session check answers 401 without a verified session, then spends the
-  request budget (429 exhausted, with `retryAt` when the budget knows it; 503
+  request budget (429 exhausted, with `retryAt` and the same wait as `retryAfterSeconds`; 503
   when it can't be checked). Endpoints add no checks of their own.
 - Read the signed-in customer from `CurrentCustomerSession`. Request headers
   and the visitor come from the Workspace request context, which

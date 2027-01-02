@@ -423,7 +423,11 @@ describe("makeWorkspaceCustomerApiClientWithTeamTable", () => {
       () => json({ _tag: "CustomerRateLimited" }, 429),
       () =>
         json(
-          { _tag: "CustomerRateLimited", retryAt: "2027-01-02T10:30:00.000Z" },
+          {
+            _tag: "CustomerRateLimited",
+            retryAt: "2027-01-02T10:30:00.000Z",
+            retryAfterSeconds: 60,
+          },
           429
         ),
     ];
@@ -452,7 +456,10 @@ describe("makeWorkspaceCustomerApiClientWithTeamTable", () => {
     );
     expect(await run(lookup, client)).toEqual(
       Result.fail(
-        new CustomerRateLimited({ retryAt: "2027-01-02T10:30:00.000Z" })
+        new CustomerRateLimited({
+          retryAt: "2027-01-02T10:30:00.000Z",
+          retryAfterSeconds: 60,
+        })
       )
     );
     expect(requests.map((request) => request.url)).toEqual(

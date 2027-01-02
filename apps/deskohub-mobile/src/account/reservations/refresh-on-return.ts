@@ -19,6 +19,10 @@ import { reservationHistoryAtom } from "./reservations-list-state";
 /** How old a read must be before returning to a screen reads it again. */
 export const returnRefreshAge = Duration.seconds(60);
 
+/** Whether `since` is old enough, or later than now: the clock went back. */
+const isOld = (since: number, now: number) =>
+  now < since || now - since >= Duration.toMillis(returnRefreshAge);
+
 type AccountReadAtom = Atom.Atom<
   AsyncResult.AsyncResult<unknown, CustomerRequestFailure>
 >;
@@ -41,7 +45,7 @@ const isOutOfDate = (
   // The first read, or one under way, already brings the answer.
   !AsyncResult.isInitial(result) &&
   !result.waiting &&
-  now - readAt(result) >= Duration.toMillis(returnRefreshAge);
+  isOld(readAt(result), now);
 
 /** When a return last read anything, so failed reads aren't repeated sooner. */
 const lastReturnReadAtom = Atom.make(0).pipe(Atom.keepAlive);
@@ -63,8 +67,7 @@ export const refreshOnReturnAtom = customerDataRuntime.fn(
       ),
       Effect.flatMap(({ now, remaining }) =>
         Effect.sync(() => {
-          const sinceLast = now - get.registry.get(lastReturnReadAtom);
-          if (sinceLast < Duration.toMillis(returnRefreshAge)) return;
+          if (!isOld(get.registry.get(lastReturnReadAtom), now)) return;
           const due = atoms
             .filter((atom) => isOutOfDate(get.registry.get(atom), now))
             .filter((_, index) => allowsAutomaticRefresh(remaining - index));
@@ -115,11 +118,7 @@ export const refreshBookingOnReturnAtom = customerDataRuntime.fn(
       ),
       Effect.flatMap(({ now, remaining }) =>
         Effect.sync(() => {
-          if (
-            now - since >= Duration.toMillis(returnRefreshAge) &&
-            allowsAutomaticRefresh(remaining)
-          )
-            read();
+          if (isOld(since, now) && allowsAutomaticRefresh(remaining)) read();
         })
       )
     )

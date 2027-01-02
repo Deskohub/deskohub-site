@@ -12,7 +12,6 @@ import {
   Ref,
 } from "effect";
 import type { Atom } from "effect/reactivity";
-import { parseInstant } from "../i18n/date-time-format";
 import { AccountReadBudget } from "./account-read-budget";
 import { CustomerSessionCheck } from "./customer-api.service";
 import { CustomerRequestDispatch } from "./customer-request-dispatch";
@@ -62,7 +61,7 @@ const recheckSession = Effect.flatMap(
 export interface CustomerReadOptions {
   /**
    * Whether the server counts the endpoint as an account read (the account,
-   * history, status, access): it then spends the account's advisory read
+   * history, status): it then spends the account's advisory read
    * budget.
    */
   readonly accountRead: boolean;
@@ -87,33 +86,57 @@ export const customerRead =
         CustomerRequestDispatch,
         readDispatch({ accountRead })
       ),
+      refusedOnDeviceClock,
       accountRead ? heldWhileRefused : identity,
       recheckSessionWhenRequired
     );
 
 // Every account read passes here, whatever asked for it (a screen opening,
-// coming back to it, or the customer), so they all wait for the time the
-// server named when it refused any one of them.
+// coming back to it, or the customer), so they all wait out the time the
+// server gave when it refused any one of them.
 const heldWhileRefused = <A, E, R>(request: Effect.Effect<A, E, R>) =>
   Effect.gen(function* () {
     const budget = yield* AccountReadBudget;
-    const refusedUntil = yield* budget.refusedUntil;
-    if (Option.isSome(refusedUntil))
-      return yield* new CustomerRateLimited({
-        retryAt: DateTime.formatIso(refusedUntil.value),
-      });
+    const left = yield* budget.refusalRemaining;
+    if (Option.isSome(left)) return yield* yield* refusalFor(left.value);
     return yield* Effect.tapError(request, (error) =>
-      Option.match(refusalEndOf(error), {
+      Option.match(refusalDelayOf(error), {
         onNone: () => Effect.void,
-        onSome: budget.refuseUntil,
+        onSome: budget.refuseFor,
       })
     );
   });
 
-const refusalEndOf = (error: unknown) =>
-  error instanceof CustomerRateLimited && error.retryAt !== undefined
-    ? parseInstant(error.retryAt)
+// How long the server refuses for, by its own clock. A `retryAt` alone can't
+// tell: the device's clock may be minutes away from the server's.
+const refusalDelayOf = (error: unknown) =>
+  error instanceof CustomerRateLimited && error.retryAfterSeconds !== undefined
+    ? Option.some(Duration.seconds(error.retryAfterSeconds))
     : Option.none();
+
+// A refusal for `delay` from now, its end in the device's own time.
+const refusalFor = (delay: Duration.Duration) =>
+  Effect.map(
+    DateTime.now,
+    (now) =>
+      new CustomerRateLimited({
+        retryAt: DateTime.formatIso(DateTime.addDuration(now, delay)),
+        retryAfterSeconds: Math.ceil(Duration.toSeconds(delay)),
+      })
+  );
+
+// Screens say when to try again as the customer's own clock will show it.
+const refusedOnDeviceClock = <A, E, R>(request: Effect.Effect<A, E, R>) =>
+  Effect.catch(request, (error) =>
+    Option.match(refusalDelayOf(error), {
+      onNone: () => Effect.fail(error),
+      // The error is a `CustomerRateLimited`, and stays one.
+      onSome: (delay) =>
+        Effect.flatMap(refusalFor(delay), (refusal) =>
+          Effect.fail(refusal as E)
+        ),
+    })
+  );
 
 // Every attempt of an account read spends the budget; others spend none.
 const readDispatch = ({ accountRead }: CustomerReadOptions) =>
@@ -175,6 +198,7 @@ const sendWrite = <A, E, R>({
       orElse: () =>
         unconfirmedOnceSent({ sent, failure: new CustomerRequestTimedOut() }),
     }),
+    refusedOnDeviceClock,
     Effect.catchIf(isUnanswered, (failure) =>
       unconfirmedOnceSent({ sent, failure, cause: failure })
     )

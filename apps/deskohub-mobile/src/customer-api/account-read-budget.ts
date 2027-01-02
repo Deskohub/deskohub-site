@@ -1,20 +1,16 @@
+import { Context, Duration, Effect, Layer, Option, Ref } from "effect";
 import {
-  Clock,
-  Context,
-  DateTime,
-  Duration,
-  Effect,
-  Layer,
-  Option,
-  Ref,
-} from "effect";
+  currentMoment,
+  type Moment,
+  millisBetween,
+} from "../platform/elapsed-time";
 
 /**
  * The server lets one account make 40 account reads per 30 minutes (the
- * account, the reservation history, an order's status and its door code
- * share them) and answers 429 after that. Consent, referrals and the invoice
- * spend a budget of their own. The app keeps its own advisory count so
- * automatic refreshes stop well before the customer's own taps hit the limit.
+ * account, the reservation history and an order's status share them) and
+ * answers 429 after that. Door codes, consent, referrals and the invoice spend
+ * budgets of their own. The app keeps its own advisory count so automatic
+ * refreshes stop well before the customer's own taps hit the limit.
  */
 export const accountReadAllowance = {
   reads: 40,
@@ -27,24 +23,58 @@ export const accountReadAllowance = {
  */
 export const automaticRefreshReserve = 8;
 
+/**
+ * The server answers 20 door code reads per account and 30 minutes. The app
+ * asks on its own only while a PIN is about to show: freely for the first few
+ * reads, then, as with a device clock that runs ahead, only every few
+ * minutes. That takes at most about half and leaves the rest to the customer.
+ */
+const automaticDoorCodeReads = {
+  free: 4,
+  spacing: Duration.minutes(5),
+} as const;
+
 /** When each read in the current window was spent, oldest first. */
-type ReadBudgetWindow = ReadonlyArray<number>;
+type ReadBudgetWindow = ReadonlyArray<Moment>;
 
 const windowMillis = Duration.toMillis(accountReadAllowance.window);
 
-const liveReads = (window: ReadBudgetWindow, now: number) =>
-  window.filter((spentAt) => now - spentAt < windowMillis);
+const liveReads = (window: ReadBudgetWindow, now: Moment) =>
+  window.filter((spentAt) => millisBetween(spentAt, now) < windowMillis);
 
 export const spendRead = (
   window: ReadBudgetWindow,
-  now: number
+  now: Moment
 ): ReadBudgetWindow => [...liveReads(window, now), now];
 
-const remainingReads = (window: ReadBudgetWindow, now: number) =>
+const remainingReads = (window: ReadBudgetWindow, now: Moment) =>
   Math.max(0, accountReadAllowance.reads - liveReads(window, now).length);
 
 export const allowsAutomaticRefresh = (remaining: number) =>
   remaining >= automaticRefreshReserve;
+
+const allowsAutomaticDoorCodeRead = (spent: ReadBudgetWindow, now: Moment) => {
+  const live = liveReads(spent, now);
+  const last = live.at(-1);
+  return (
+    last === undefined ||
+    live.length < automaticDoorCodeReads.free ||
+    millisBetween(last, now) >=
+      Duration.toMillis(automaticDoorCodeReads.spacing)
+  );
+};
+
+/** A refusal as it was received, and how long the server said it lasts. */
+interface Refusal {
+  readonly receivedAt: Moment;
+  readonly delay: Duration.Duration;
+}
+
+const refusalLeft = ({ receivedAt, delay }: Refusal, now: Moment) =>
+  Option.liftPredicate(
+    Duration.toMillis(delay) - millisBetween(receivedAt, now),
+    (left) => left > 0
+  ).pipe(Option.map(Duration.millis));
 
 interface IAccountReadBudget {
   /** Counts one account read against the signed-in account. */
@@ -54,58 +84,69 @@ interface IAccountReadBudget {
    * while the server refuses them.
    */
   readonly remaining: Effect.Effect<number>;
-  /** The server refuses the account's reads until `instant`. */
-  readonly refuseUntil: (instant: DateTime.DateTime) => Effect.Effect<void>;
-  /** Until when the server refuses the account's reads, while it does. */
-  readonly refusedUntil: Effect.Effect<Option.Option<DateTime.Utc>>;
+  /** The server refuses the account's reads for `delay` from now. */
+  readonly refuseFor: (delay: Duration.Duration) => Effect.Effect<void>;
+  /** How much longer the server refuses the account's reads, while it does. */
+  readonly refusalRemaining: Effect.Effect<Option.Option<Duration.Duration>>;
+  /** Counts one door code read that may have spent the server's budget. */
+  readonly spendDoorCode: Effect.Effect<void>;
+  /** Whether the app may ask for a door code the customer didn't ask for. */
+  readonly allowsAutomaticDoorCode: Effect.Effect<boolean>;
 }
 
 const makeAccountReadBudget = Effect.gen(function* () {
   const window = yield* Ref.make<ReadBudgetWindow>([]);
-  const refusal = yield* Ref.make(Option.none<DateTime.Utc>());
+  const doorCodeSpends = yield* Ref.make<ReadBudgetWindow>([]);
+  const refusal = yield* Ref.make(Option.none<Refusal>());
 
-  const refusedUntil = Effect.Do.pipe(
-    Effect.bind("now", () => DateTime.now),
-    Effect.bind("until", () => Ref.get(refusal)),
-    Effect.map(({ now, until }) =>
-      Option.filter(until, DateTime.isGreaterThan(now))
+  const refusalRemaining = Effect.Do.pipe(
+    Effect.bind("now", () => currentMoment),
+    Effect.bind("held", () => Ref.get(refusal)),
+    Effect.map(({ now, held }) =>
+      Option.flatMap(held, (current) => refusalLeft(current, now))
     )
   );
+  const countIn = (counted: Ref.Ref<ReadBudgetWindow>) =>
+    Effect.flatMap(currentMoment, (now) =>
+      Ref.update(counted, (spent) => spendRead(spent, now))
+    );
 
   return {
-    spend: Effect.flatMap(Clock.currentTimeMillis, (now) =>
-      Ref.update(window, (spent) => spendRead(spent, now))
-    ),
+    spend: countIn(window),
     remaining: Effect.Do.pipe(
-      Effect.bind("now", () => Clock.currentTimeMillis),
-      Effect.bind("refused", () => refusedUntil),
+      Effect.bind("now", () => currentMoment),
+      Effect.bind("refused", () => refusalRemaining),
       Effect.bind("spent", () => Ref.get(window)),
       Effect.map(({ now, refused, spent }) =>
         Option.isSome(refused) ? 0 : remainingReads(spent, now)
       )
     ),
-    // The server never refuses for longer than the window; a device clock
-    // behind the server's must not make it so.
-    refuseUntil: (instant: DateTime.DateTime) =>
-      Effect.flatMap(DateTime.now, (now) =>
+    // The server never refuses for longer than its own window.
+    refuseFor: (delay: Duration.Duration) =>
+      Effect.flatMap(currentMoment, (receivedAt) =>
         Ref.set(
           refusal,
-          Option.some(
-            DateTime.min(
-              DateTime.toUtc(instant),
-              DateTime.addDuration(now, accountReadAllowance.window)
-            )
-          )
+          Option.some({
+            receivedAt,
+            delay: Duration.min(delay, accountReadAllowance.window),
+          })
         )
       ),
-    refusedUntil,
+    refusalRemaining,
+    spendDoorCode: countIn(doorCodeSpends),
+    allowsAutomaticDoorCode: Effect.Do.pipe(
+      Effect.bind("now", () => currentMoment),
+      Effect.bind("spent", () => Ref.get(doorCodeSpends)),
+      Effect.map(({ now, spent }) => allowsAutomaticDoorCodeRead(spent, now))
+    ),
   };
 });
 
 /**
- * The signed-in account's advisory read count, and the time the server named
- * when it last refused a read. The data runtime is built per account, so each
- * account starts with its own.
+ * The signed-in account's advisory read count, and how long the server said
+ * it refuses reads when it last did. Kept in memory only, so an app restart
+ * asks the server again instead of waiting. The data runtime is built per
+ * account, so each account starts with its own.
  */
 export class AccountReadBudget extends Context.Service<
   AccountReadBudget,
