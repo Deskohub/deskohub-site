@@ -50,6 +50,14 @@ export const preparePayStateResultSchema = Schema.Union([
 
 export const preparePayStateResponseSchema = Schema.Union([
   preparePayStateResultSchema,
+  /**
+   * The same submission already made this booking, and its payment is under way
+   * or done. A website from before this status shows its usual failure message.
+   */
+  Schema.Struct({
+    status: Schema.Literal("existing_booking"),
+    orderId: workspaceReservationIdSchema,
+  }),
   Schema.Struct({
     status: Schema.Literal("rejected"),
     reason: Schema.Literals([

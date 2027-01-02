@@ -24,10 +24,12 @@ import {
   DotyposUnavailable,
   DotyposUncertain,
 } from "@deskohub/dotypos";
+import { NexiOrderIdSchema } from "@deskohub/nexi";
 import { testEmailAddress } from "@deskohub/test-email";
 import { deliverScheduledHoldCleanup } from "@deskohub/workspace-backend/features/checkout/backend/holds/reservation-hold-cleanup-delivery.test-utils";
 import { latePaymentMoneyAnswering } from "@deskohub/workspace-backend/features/checkout/backend/payment/late-payment-money.test-utils";
 import { reconcileTeamTableHolds } from "@deskohub/workspace-backend/features/team-table/backend/reconcile-team-table-holds";
+import { normalizedCoworkReservationOrderSchema } from "@deskohub/workspace-domain/features/reservation/normalized-reservation-order";
 import { reservationOrderIssuanceSchema } from "@deskohub/workspace-domain/features/reservation/reservation-order";
 import { and, asc, eq, inArray, ne } from "drizzle-orm";
 import { Effect, Fiber, Latch, Layer, Ref, Result, Schema } from "effect";
@@ -41,7 +43,10 @@ import {
 import { holdsCustomerAccountSection } from "@/db/workspace-locks";
 import { customerAgentClientIdSchema } from "@/features/account/backend/auth/customer-agent-authorization.service";
 import type { CustomerAccountId } from "@/features/account/customer-account";
+import { makeAccountingDocumentSnapshot } from "@/features/accounting/accounting-document-snapshot";
 import { AccountingDocumentSnapshots } from "@/features/accounting/backend/accounting-document-snapshots";
+import { AccountingSnapshotKeyService } from "@/features/accounting/backend/accounting-snapshot-key.service";
+import { testAccountingStorage } from "@/features/accounting/backend/accounting-storage.test-utils";
 import { makeCoworkInvoiceDocument } from "@/features/accounting/invoice.test-utils";
 import { recordCheckoutAnalytics } from "@/features/checkout/backend/analytics/checkout-analytics.service.mock";
 import { payStateDefaultTtlMilliseconds } from "@/features/checkout/backend/checkout";
@@ -71,10 +76,12 @@ import {
   paymentAttemptIdSchema,
   promoteCheckoutAttemptToSessionId,
 } from "@/features/checkout/checkout-identifiers";
+import { buildCoworkReservationQuote } from "@/features/checkout/checkout-quote.test-utils";
 import { workspaceProductMonitorOptionTableTags } from "@/features/checkout/product-catalog";
 import { getTableReservationQuote } from "@/features/checkout/reservation-quote-table";
 import { checkoutDetailsSchema } from "@/features/checkout/schemas/checkout-details";
 import { getTableCheckoutDetails } from "@/features/checkout/schemas/checkout-details-table";
+import { makeDiscountCommitment } from "@/features/discounts/commitment";
 import { orderIdSchema } from "@/features/order";
 import { EntryPackUnavailableError } from "@/features/passes/backend/entry-pack-redemption";
 import { OpenSpaceTableMoves } from "@/features/team-table/backend/open-space-table-moves";
@@ -762,6 +769,23 @@ describe.skipIf(!postgresDatabase)(
           (await rowOf(previous.reservationId))?.dotyposReservationId,
           "prior provider hold"
         );
+        const original = {
+          reservationState: "held",
+          paymentState: "pending",
+        };
+        if (originalOrderId && session === "rotated back to original") {
+          // Only an original whose payment ended makes room for the same
+          // selection again.
+          original.reservationState = "cancelled";
+          original.paymentState = "failed";
+          await postgres.pool.query(
+            `update workspace_reservations
+                set payment_state = 'failed', reservation_state = 'cancelled',
+                    reservation_cancelled_at = now()
+              where id = $1`,
+            [originalOrderId]
+          );
+        }
         const replacement = {
           ...(await tableRequest("2099-06-11")),
           recheckTeamTableAuthority: Effect.all({
@@ -828,10 +852,7 @@ describe.skipIf(!postgresDatabase)(
             .map((row) => row.reservationState)
         ).toEqual(["cancelled", "held"]);
         if (originalOrderId) {
-          expect(await rowOf(originalOrderId)).toMatchObject({
-            reservationState: "held",
-            paymentState: "pending",
-          });
+          expect(await rowOf(originalOrderId)).toMatchObject(original);
         }
       }
     );
@@ -2497,6 +2518,358 @@ describe.skipIf(!postgresDatabase)(
         expect(await rowsOf(author)).toHaveLength(1);
         expect(holds.dotypos.createReservation).toHaveBeenCalledTimes(1);
       });
+    });
+
+    describe("when the same submission comes again after payment started", () => {
+      const paymentAuthors: CustomerAccountId[] = [];
+      afterEach(async () => {
+        const ids =
+          "(select id from workspace_reservations where author_account_id = any($1))";
+        for (const statement of [
+          `update workspace_reservations set active_payment_attempt_id = null where author_account_id = any($1)`,
+          // Snapshots may only be deleted once their attempt is terminal.
+          `update payment_attempts set state = 'expired', failure_code = 'synthetic_cleanup' where workspace_reservation_id in ${ids}`,
+          `delete from accounting_document_snapshots where workspace_reservation_id in ${ids}`,
+          `delete from payment_attempts where workspace_reservation_id in ${ids}`,
+        ]) {
+          await postgres.pool.query(statement, [paymentAuthors]);
+        }
+        paymentAuthors.length = 0;
+      });
+
+      const repositories = Layer.mergeAll(
+        WorkspaceReservationRepository.Default,
+        testAccountingStorage(
+          postgres.layer,
+          AccountingSnapshotKeyService.Default
+        )
+      ).pipe(Layer.provideMerge(postgres.layer));
+      const payments = PaymentLifecycleRepository.Default.pipe(
+        Layer.provide(repositories)
+      );
+
+      const quote = buildCoworkReservationQuote({
+        coffee: false,
+        entryTier: "open-space",
+      });
+
+      /** Starts the hold's only card payment, as the Pay page does. */
+      const startPayment = Effect.fnUntraced(function* (
+        author: CustomerAccountId
+      ) {
+        const row = requireValue(
+          (yield* Effect.promise(() => rowsOf(author)))[0],
+          "held booking"
+        );
+        return yield* PaymentLifecycleRepository.pipe(
+          Effect.flatMap((lifecycle) =>
+            lifecycle.createPendingProviderAttempt({
+              provider: "nexi",
+              orderId: standaloneReservationOrderId(row.id),
+              providerOrderId: NexiOrderIdSchema.make(
+                `order-${crypto.randomUUID()}`
+              ),
+              amount: quote.payment.expectedPrice,
+              commitment: makeDiscountCommitment({
+                product: { kind: "cowork", tier: "open-space" },
+                firstServiceDate: "2099-06-10",
+                applications: [],
+              }),
+              locale: "en-US",
+              accountingSnapshot: makeAccountingDocumentSnapshot({
+                workspaceReservationId: row.id,
+                dotyposReservationId: requireValue(row.dotyposReservationId),
+                dotyposCustomerId: requireValue(row.dotyposCustomerId),
+                locale: "en-US",
+                prepared: {
+                  kind: "cowork",
+                  reservation: Schema.decodeUnknownSync(
+                    normalizedCoworkReservationOrderSchema
+                  )(reservation),
+                  quote,
+                },
+              }),
+            })
+          ),
+          Effect.provide(payments)
+        );
+      });
+
+      /** Records the customer's payment, as the bank's notification does. */
+      const completePayment = Effect.fnUntraced(function* (
+        author: CustomerAccountId
+      ) {
+        const row = requireValue(
+          (yield* Effect.promise(() => rowsOf(author)))[0],
+          "held booking"
+        );
+        yield* PaymentLifecycleRepository.pipe(
+          Effect.flatMap((lifecycle) =>
+            lifecycle.markPaid({
+              id: requireValue(row.activePaymentAttemptId, "payment"),
+              orderId: standaloneReservationOrderId(row.id),
+              paidAt: Temporal.Now.instant(),
+            })
+          ),
+          Effect.provide(payments)
+        );
+      });
+
+      const bookOnce = async () => {
+        const author = await newAuthor();
+        paymentAuthors.push(author);
+        const dotypos = makeDotypos();
+        const request = holdRequest({ author });
+        await makeHolds({ dotypos }).holdForAttempt(request);
+        const [booked] = await rowsOf(author);
+        return {
+          author,
+          dotypos,
+          request,
+          booked: requireValue(booked, "booking"),
+        };
+      };
+
+      /** One Dotypos booking, one order and one payment, whatever ran. */
+      const expectOneBooking = async (
+        booking: Awaited<ReturnType<typeof bookOnce>>,
+        paymentState: "pending" | "paid"
+      ) => {
+        const { author, booked, dotypos } = booking;
+        expect(dotypos.createReservation).toHaveBeenCalledTimes(1);
+        expect(dotypos.cancelReservation).not.toHaveBeenCalled();
+        expect(
+          (await rowsOf(author)).map((row) => [
+            row.id,
+            row.reservationState,
+            row.paymentState,
+          ])
+        ).toEqual([[booked.id, "held", paymentState]]);
+        const { rows } = await postgres.pool.query(
+          `select
+             (select count(*)::int from orders where id = $1) as orders,
+             (select count(*)::int from payment_attempts
+               where workspace_reservation_id = $1) as payments`,
+          [booked.id]
+        );
+        expect(rows).toEqual([{ orders: 1, payments: 1 }]);
+      };
+
+      test.each(["pending", "paid"] as const)(
+        "leads to the booking whose payment is %s",
+        async (paymentState) => {
+          const booking = await bookOnce();
+          const { author, booked, dotypos, request } = booking;
+          await startPayment(author).pipe(Effect.runPromise);
+          if (paymentState === "paid")
+            await completePayment(author).pipe(Effect.runPromise);
+
+          const holds = makeHolds({ dotypos });
+          for (const _again of [1, 2]) {
+            expect(await holds.holdFailure(request)).toMatchObject({
+              _tag: "CheckoutAttemptBookedError",
+              reservationId: booked.id,
+            });
+          }
+
+          await expectOneBooking(booking, paymentState);
+        }
+      );
+
+      // Each step of the payment lands at the moment the repeat reads or
+      // reuses the booking.
+      test.each([
+        ["starts before the repeat reads it", "start", "before"],
+        ["starts after the repeat read it", "start", "after"],
+        ["completes before the repeat reads it", "complete", "before"],
+        ["completes after the repeat read it", "complete", "after"],
+      ] as const)(
+        "books nothing more when the payment %s",
+        async (_label, step, moment) => {
+          const booking = await bookOnce();
+          const { author, booked, dotypos, request } = booking;
+          if (step === "complete")
+            await startPayment(author).pipe(Effect.runPromise);
+          const move = await Effect.runPromise(
+            Effect.cached(
+              (step === "start"
+                ? startPayment(author).pipe(Effect.asVoid)
+                : completePayment(author)
+              ).pipe(Effect.orDie)
+            )
+          );
+          const holds = makeHolds({
+            dotypos,
+            observeReservations: (reservations) => ({
+              ...reservations,
+              findByAttemptKeys: (keys) =>
+                moment === "before"
+                  ? move.pipe(
+                      Effect.andThen(reservations.findByAttemptKeys(keys))
+                    )
+                  : reservations
+                      .findByAttemptKeys(keys)
+                      .pipe(Effect.tap(() => move)),
+            }),
+          });
+
+          const outcome = await holds
+            .hold(request)
+            .pipe(Effect.result, Effect.runPromise);
+
+          expect(outcome).toMatchObject(
+            step === "start" && moment === "after"
+              ? {
+                  _tag: "Success",
+                  success: { kind: "reused", reservation: { id: booked.id } },
+                }
+              : {
+                  _tag: "Failure",
+                  failure: {
+                    _tag: "CheckoutAttemptBookedError",
+                    reservationId: booked.id,
+                  },
+                }
+          );
+          await expectOneBooking(
+            booking,
+            step === "start" ? "pending" : "paid"
+          );
+        }
+      );
+
+      test.each([1, 2, 3, 4, 5])(
+        "books nothing more when repeats race the payment (run %i)",
+        async () => {
+          const booking = await bookOnce();
+          const { author, booked, dotypos, request } = booking;
+          await startPayment(author).pipe(Effect.runPromise);
+          const holds = makeHolds({ dotypos });
+          const again = holds.hold(request).pipe(Effect.flip);
+
+          const [, ...repeats] = await Effect.all(
+            [completePayment(author), again, again, again],
+            { concurrency: "unbounded" }
+          ).pipe(Effect.runPromise);
+
+          for (const repeat of repeats) {
+            expect(repeat).toMatchObject({
+              _tag: "CheckoutAttemptBookedError",
+              reservationId: booked.id,
+            });
+          }
+          await expectOneBooking(booking, "paid");
+        }
+      );
+
+      test("finds a booking made in the attempt's own session", async () => {
+        const author = await newAuthor();
+        const holds = makeHolds();
+        const sessionId = newSessionId();
+        await holds.holdForAttempt(holdRequest({ author, sessionId }));
+        const [first] = await rowsOf(author);
+        await setPaymentState(requireValue(first).id, "paid");
+        const second = holdRequest({ author, sessionId });
+        const made = await holds.holdForAttempt(second);
+        if (made.kind !== "created") throw new Error("Expected a new booking");
+        await setPaymentState(made.reservationId, "pending");
+
+        expect(await holds.holdFailure(second)).toMatchObject({
+          _tag: "CheckoutAttemptBookedError",
+          reservationId: made.reservationId,
+        });
+        expect(await rowsOf(author)).toHaveLength(2);
+      });
+
+      test("leads back to the booking when a change is undone", async () => {
+        const author = await newAuthor();
+        const holds = makeHolds();
+        const request = holdRequest({ author });
+        await holds.holdForAttempt(request);
+        const [booked] = await rowsOf(author);
+        await setPaymentState(requireValue(booked).id, "pending");
+        await holds.holdForAttempt({
+          ...request,
+          reservation: reservationWithCoffee,
+        });
+
+        expect(await holds.holdFailure(request)).toMatchObject({
+          _tag: "CheckoutAttemptBookedError",
+          reservationId: requireValue(booked).id,
+        });
+        expect(await rowsOf(author)).toHaveLength(2);
+      });
+
+      test.each(["pending", "paid"] as const)(
+        "still books the same place again from a new form beside a %s booking",
+        async (paymentState) => {
+          const author = await newAuthor();
+          const holds = makeHolds();
+          const first = holdRequest({ author });
+          await holds.holdForAttempt(first);
+          const [booked] = await rowsOf(author);
+          await setPaymentState(requireValue(booked).id, paymentState);
+
+          for (const sessionId of [first.checkout.sessionId, newSessionId()]) {
+            expect(
+              await holds.holdForAttempt(holdRequest({ author, sessionId }))
+            ).toMatchObject({ kind: "created" });
+          }
+
+          expect(await rowOf(requireValue(booked).id)).toMatchObject({
+            reservationState: "held",
+            paymentState,
+          });
+        }
+      );
+
+      test.each(["pending", "paid"] as const)(
+        "never reveals another account's %s booking",
+        async (paymentState) => {
+          const author = await newAuthor();
+          const holds = makeHolds();
+          const request = holdRequest({ author });
+          await holds.holdForAttempt(request);
+          const [booked] = await rowsOf(author);
+          await setPaymentState(requireValue(booked).id, paymentState);
+          const other = await newAuthor();
+
+          const hold = await holds.holdForAttempt({
+            ...request,
+            booking: { ...request.booking, author: other },
+          });
+
+          const [own] = await rowsOf(other);
+          expect(hold).toMatchObject({
+            kind: "created",
+            reservationId: requireValue(own).id,
+          });
+          expect(await rowsOf(author)).toHaveLength(1);
+        }
+      );
+
+      test.each(["failed", "cancelled", "expired"] as const)(
+        "books again once the %s payment let the place go",
+        async (paymentState) => {
+          const author = await newAuthor();
+          const holds = makeHolds();
+          const request = holdRequest({ author });
+          await holds.holdForAttempt(request);
+          const [ended] = await rowsOf(author);
+          await postgres.pool.query(
+            `update workspace_reservations
+                set payment_state = $2, reservation_state = 'cancelled',
+                    reservation_cancelled_at = now()
+              where id = $1`,
+            [requireValue(ended).id, paymentState]
+          );
+
+          expect(await holds.holdForAttempt(request)).toMatchObject({
+            kind: "created",
+          });
+          expect(await rowsOf(author)).toHaveLength(2);
+        }
+      );
     });
 
     describe("when money arrived late for the booking being replaced", () => {

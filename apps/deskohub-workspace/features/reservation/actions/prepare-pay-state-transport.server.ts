@@ -27,7 +27,10 @@ import {
   PublicSafeActionError,
   type SafeActionFailure,
 } from "@/shared/utils/safe-action-client";
-import { reservationFailureMessage } from "./prepare-pay-state-form";
+import {
+  reservationFailureMessage,
+  toExistingBooking,
+} from "./prepare-pay-state-form";
 
 export const preparePayStateRemotely = Effect.fnUntraced(function* (
   submission: typeof payStateSubmissionSchema.Type,
@@ -124,6 +127,9 @@ export const preparePayStateRemotely = Effect.fnUntraced(function* (
   const result = yield* Schema.decodeUnknownEffect(
     preparePayStateResponseSchema
   )(wireResult).pipe(Effect.mapError(fallback));
+  if (result.status === "existing_booking") {
+    return toExistingBooking(result.orderId, locale);
+  }
   if (result.status !== "rejected") {
     return forgetReferral === true && referralCode !== undefined
       ? { ...result, settledReferralCode: referralCode }

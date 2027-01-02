@@ -31,6 +31,7 @@ import {
   type ReservationPrePaymentOutcome,
 } from "@/features/reservation/reservation-analytics";
 import type { ReservationPeople } from "@/features/reservation-invitees/reservation-people";
+import { leaveDocument } from "@/shared/browser/document-navigation";
 import { useWorkspaceAction } from "@/shared/utils/use-workspace-action";
 
 /** What a space can send to checkout beside its reservation. */
@@ -61,9 +62,19 @@ type PreparedCheckout = {
   readonly preparedOffice?: PreparedOfficeCheckout;
 };
 
-/** Where a checkout submission led: the prepared Pay page or an error message. */
+/** The booking this same submission already made, paid or being paid. */
+type ExistingBooking = {
+  readonly status: "existing_booking";
+  readonly redirectUrl: string;
+};
+
+/**
+ * Where a checkout submission led: the prepared Pay page, the booking it
+ * already made or an error message.
+ */
 export type CheckoutSubmission =
   | PreparedCheckout
+  | ExistingBooking
   | { readonly status: "error"; readonly message: string };
 
 export type UseReservationCheckoutOptions = {
@@ -136,6 +147,14 @@ export function useReservationCheckout({
         return;
       }
 
+      const existingBooking = getExistingBooking(data);
+      if (existingBooking) {
+        // A new document drops this form, so a booking started from the status
+        // page is a new one.
+        leaveDocument(existingBooking.redirectUrl);
+        return;
+      }
+
       const prepared = getPreparedCheckout(data, input.reservation);
       if (!prepared) {
         setSubmissionError(m.reservationErrorMessage({}, { locale }));
@@ -171,8 +190,10 @@ export function useReservationCheckout({
   const preparedCheckout = hasSucceeded
     ? getPreparedCheckout(result.data, input.reservation)
     : undefined;
-  const hasPreparedPayRedirect = preparedCheckout !== undefined;
-  // Leaving for the Pay page finishes the preparation. Next keeps this page
+  const hasPreparedPayRedirect =
+    preparedCheckout !== undefined ||
+    (hasSucceeded && getExistingBooking(result.data) !== undefined);
+  // Leaving for the next page finishes the preparation. Next keeps this page
   // mounted but hidden, which cleans up its effects, and the browser may keep
   // the whole document; either way Back must find the form, not the prepared
   // redirect.
@@ -228,7 +249,8 @@ export function useReservationCheckout({
       ({ data, serverError }) =>
         data?.status === "error"
           ? failedCheckout(data.message)
-          : (getPreparedCheckout(data, details.reservation) ??
+          : (getExistingBooking(data) ??
+            getPreparedCheckout(data, details.reservation) ??
             failedCheckout(serverError)),
       () => failedCheckout()
     );
@@ -246,6 +268,13 @@ export function useReservationCheckout({
     submissionError,
   };
 }
+
+const getExistingBooking = (
+  data: { readonly status: string; readonly redirectUrl?: string } | undefined
+): ExistingBooking | undefined =>
+  data?.status === "existing_booking" && data.redirectUrl
+    ? { status: "existing_booking", redirectUrl: data.redirectUrl }
+    : undefined;
 
 const getPreparedCheckout = (
   data:

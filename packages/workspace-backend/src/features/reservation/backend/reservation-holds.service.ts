@@ -940,6 +940,21 @@ const isAnotherAccountsReservation = (
   reservation.authorAccountId !== null &&
   reservation.authorAccountId !== authorAccountId;
 
+/** A held reservation whose payment has started and decides the booking. */
+const isAwaitingPayment = (reservation: WorkspaceReservation) =>
+  reservation.reservationState === "held" &&
+  reservation.paymentState === "pending";
+
+/** A paid reservation nobody is cancelling. */
+const isPaidBooking = ({
+  paymentState,
+  reservationState,
+}: WorkspaceReservation) =>
+  paymentState === "paid" &&
+  (reservationState === "held" ||
+    reservationState === "confirming" ||
+    reservationState === "confirmed");
+
 /**
  * A reservation the customer never had a hold from: a replaced draft, or an
  * unconfirmed creation whose booking never appeared or that hold cleanup found
@@ -1098,6 +1113,14 @@ export class CheckoutAttemptUnavailableError extends Data.TaggedError(
   /** Another request still works on it, so the same submission can work soon. */
   readonly stillInProgress?: true;
 }> {}
+
+/**
+ * The attempt already made a booking whose payment is under way or done, so
+ * sending it again books nothing: its customer continues at that booking.
+ */
+export class CheckoutAttemptBookedError extends Data.TaggedError(
+  "CheckoutAttemptBookedError"
+)<{ readonly reservationId: WorkspaceReservationId }> {}
 
 /**
  * Cancels the Dotypos hold of a reservation claimed for supersession. A hold
@@ -1648,7 +1671,12 @@ const findSettledAttemptReservation = Effect.fnUntraced(function* (
   return existingAttempt;
 });
 
-/** Resumes the attempt's own reservation, rotates past it, or refuses it. */
+/**
+ * Resumes the attempt's own reservation, rotates past it, or refuses it. One
+ * read of the row decides: an unpaid hold and a payment that started or
+ * finished since it was made both stay with the attempt, so a payment that
+ * moves on meanwhile never leads to a second booking.
+ */
 const continueExistingAttempt = Effect.fnUntraced(function* (
   input: Parameters<typeof leaveReservationSession>[0]
 ) {
@@ -1674,6 +1702,17 @@ const continueExistingAttempt = Effect.fnUntraced(function* (
   if (input.author.agentSelectionKey) {
     return yield* new AgentRequestMovedOnError({
       reservation: existingAttempt,
+    });
+  }
+
+  const { authorAccountId } = input.author;
+  if (
+    authorAccountId !== null &&
+    existingAttempt.authorAccountId === authorAccountId &&
+    (isAwaitingPayment(existingAttempt) || isPaidBooking(existingAttempt))
+  ) {
+    return yield* new CheckoutAttemptBookedError({
+      reservationId: existingAttempt.id,
     });
   }
 
@@ -2132,11 +2171,6 @@ const settleLatestAgentReservation = (
         reservationId: latestFound.id,
       }).pipe(Effect.map((settled) => settled ?? latestFound))
     : Effect.succeed(latestFound);
-
-/** A held reservation whose payment has started and decides the booking. */
-const isAwaitingPayment = (reservation: WorkspaceReservation) =>
-  reservation.reservationState === "held" &&
-  reservation.paymentState === "pending";
 
 /**
  * Keeps an agent booking whose payment is pending: a repeat neither holds

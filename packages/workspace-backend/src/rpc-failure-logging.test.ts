@@ -55,6 +55,7 @@ import {
   sealReservationAccessCookie,
 } from "./features/reservation/backend/reservation-access-cookie";
 import { ReservationBooking } from "./features/reservation/backend/reservation-booking.service";
+import { CheckoutAttemptBookedError } from "./features/reservation/backend/reservation-holds.service";
 import { WorkspaceTableUnavailableError } from "./features/reservation/backend/workspace-availability.service";
 import { ReservationPricingRpcHandlers } from "./features/reservation/pricing-rpc-handlers";
 import { ReservationInviteeRpcHandlers } from "./features/reservation-invitees/invitee-rpc-handlers";
@@ -734,7 +735,7 @@ describe("a booking that failed after the earlier one was released", () => {
   const released = { earlierBookingReleased: true } as const;
 
   const prepare = async (
-    failure: typeof taken | typeof repriced,
+    failure: typeof taken | typeof repriced | CheckoutAttemptBookedError,
     release: Partial<typeof released>
   ) => {
     const booking = ReservationBooking.FromCapabilities;
@@ -779,6 +780,24 @@ describe("a booking that failed after the earlier one was released", () => {
     expect(result).toMatchObject({
       _tag: "Success",
       success: { result: { status: "rejected", reason, ...release } },
+    });
+  });
+
+  test("names the booking the same submission already made", async () => {
+    const reservationId = workspaceReservationIdSchema.make(
+      "72823c14-d2de-4a19-94ec-8b70ad590242"
+    );
+
+    const { result } = await prepare(
+      new CheckoutAttemptBookedError({ reservationId }),
+      {}
+    );
+
+    expect(result).toMatchObject({
+      _tag: "Success",
+      success: {
+        result: { status: "existing_booking", orderId: reservationId },
+      },
     });
   });
 

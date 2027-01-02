@@ -3,6 +3,7 @@ import {
   isSelectionTaken,
 } from "@deskohub/workspace-domain/features/reservation/earlier-booking-release";
 import { Effect, type Layer, Match } from "effect";
+import { getReservationStatusPath } from "@/features/checkout/backend/checkout/reservation-status-url";
 import { type Locale, m } from "@/features/i18n";
 import type {
   prepareWorkspacePayState,
@@ -65,6 +66,15 @@ export const reservationFailureMessage = <Failure>({
     ? m.reservationEditUnavailableReleased({}, { locale })
     : m.reservationFailedReleased({ reason }, { locale });
 };
+
+/** Sends the customer to the booking the same submission already made. */
+export const toExistingBooking = (
+  orderId: Parameters<typeof getReservationStatusPath>[0]["orderId"],
+  locale: Locale
+) => ({
+  status: "existing_booking" as const,
+  redirectUrl: getReservationStatusPath({ locale, orderId }),
+});
 
 type ReservationFormFailure =
   | Layer.Error<typeof ReservationBooking.Live>

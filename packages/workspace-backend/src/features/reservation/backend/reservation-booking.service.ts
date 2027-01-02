@@ -550,9 +550,12 @@ const bookSubmission = Effect.fn("prepareWorkspacePayState")(function* (
         Match.tag("EntryPackUnavailableError", () =>
           captureOutcome("validation")
         ),
-        Match.tag("CheckoutAttemptUnavailableError", () =>
-          captureOutcome("reservation_conflict")
-        ),
+        Match.tags({
+          CheckoutAttemptBookedError: () =>
+            captureOutcome("reservation_conflict"),
+          CheckoutAttemptUnavailableError: () =>
+            captureOutcome("reservation_conflict"),
+        }),
         Match.tag("AgentBookingProfileRequiredError", () =>
           captureOutcome("validation")
         ),

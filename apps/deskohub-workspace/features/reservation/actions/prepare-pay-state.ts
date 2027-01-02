@@ -33,6 +33,7 @@ import {
 import { getPreparePayStateDeadline } from "./prepare-pay-state-deadline";
 import {
   reservationFailureMessage,
+  toExistingBooking,
   toReservationFormError,
   verifyReservationFormHuman,
 } from "./prepare-pay-state-form";
@@ -102,6 +103,9 @@ const preparePayStateAction = defineWorkspaceAction(
         return yield* prepareWorkspacePayState(booking);
       }).pipe(
         Effect.provide(localBooking),
+        Effect.catchTag("CheckoutAttemptBookedError", ({ reservationId }) =>
+          Effect.succeed(toExistingBooking(reservationId, input.locale))
+        ),
         Effect.mapError((error) =>
           error instanceof EntryPackUnavailableError
             ? error

@@ -38,7 +38,15 @@ type PreparePayStateData =
       readonly expiresAt?: string;
       readonly preparedOffice?: PreparedOfficeCheckout;
     }
+  | { readonly status: "existing_booking"; readonly redirectUrl: string }
   | { readonly status: "error"; readonly message: string };
+
+const leaveDocument = mock((_url: string) => true);
+const documentNavigation = await import("@/shared/browser/document-navigation");
+mock.module("@/shared/browser/document-navigation", () => ({
+  ...documentNavigation,
+  leaveDocument,
+}));
 
 const executeAsync = mock((_input: PreparePayStateInput) =>
   Promise.resolve({})
@@ -120,6 +128,7 @@ describe("useReservationCheckout", () => {
     cleanup();
     executeAsync.mockClear();
     push.mockClear();
+    leaveDocument.mockClear();
     onHoldPrepared.mockClear();
     workspaceUseAction.mockReset();
     workspaceUseSearchParams.mockReturnValue(new URLSearchParams());
@@ -280,6 +289,34 @@ describe("useReservationCheckout", () => {
       expect(result.current.isPreparingCheckout).toBe(true);
 
       await showPage(true);
+      expect(result.current.isPreparingCheckout).toBe(false);
+    });
+
+    test("opens the booking when the same submission already made one, and can be left again", async () => {
+      const { result, start } = await renderPrepared();
+      const statusUrl = "/en-US/reservation/status/booked";
+      const existing = {
+        status: "existing_booking",
+        redirectUrl: statusUrl,
+      } as const;
+      const restorePage = () =>
+        act(async () => {
+          window.dispatchEvent(
+            Object.assign(new Event("pageshow"), { persisted: true })
+          );
+        });
+      await restorePage();
+      executeAsync.mockResolvedValue({ data: existing });
+
+      await start();
+
+      expect(leaveDocument.mock.calls).toEqual([[statusUrl]]);
+      expect(push).toHaveBeenCalledTimes(1);
+      expect(new Set(submittedAttemptIds()).size).toBe(1);
+      expect(result.current.submissionError).toBeUndefined();
+      expect(result.current.isPreparingCheckout).toBe(true);
+
+      await restorePage();
       expect(result.current.isPreparingCheckout).toBe(false);
     });
 

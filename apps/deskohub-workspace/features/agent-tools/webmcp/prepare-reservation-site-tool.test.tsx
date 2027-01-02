@@ -392,6 +392,7 @@ type PrepareActionResult = {
           { status: "ready" | "pricing_changed" }
         >["preparedOffice"];
       }
+    | { readonly status: "existing_booking"; readonly redirectUrl: string }
     | { readonly status: "error"; readonly message: string };
 };
 
@@ -541,6 +542,19 @@ describe("prepare_reservation site tool", () => {
       marketingConsent: "not_submitted",
     });
     expect(workspaceRouterPush).toHaveBeenCalledWith(payPath);
+  });
+
+  test("returns the booking when the same submission already made one", async () => {
+    await renderForm({ existingCustomer: accountCustomer() });
+    const statusPath = "/en-US/reservation/status/booked";
+    executeAsync.mockResolvedValue({
+      data: { status: "existing_booking", redirectUrl: statusPath },
+    });
+
+    expect(await runTool({ family: "cowork", date: "2099-07-31" })).toEqual({
+      status: "existing_booking",
+      booking_url: `https://deskohub.test${statusPath}`,
+    });
   });
 
   test("submits a matching applied pack with the sealed browser quote and returns only the safe summary", async () => {

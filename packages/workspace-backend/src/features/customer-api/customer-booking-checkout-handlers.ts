@@ -439,6 +439,10 @@ const answerPreparationFailure =
                   reason: "checkout_conflict",
                 })
               ),
+        CheckoutAttemptBookedError: () =>
+          Effect.fail(
+            new CustomerSelectionUnavailable({ reason: "checkout_conflict" })
+          ),
         AgentBookingPaymentInProgressError: () =>
           Effect.fail(
             new CustomerSelectionUnavailable({ reason: "checkout_conflict" })

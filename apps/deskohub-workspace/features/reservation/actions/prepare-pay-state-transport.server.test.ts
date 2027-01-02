@@ -24,6 +24,7 @@ let cleanup = false;
 let forgetReferral = false;
 let analytics = false;
 let replyDelay = 0;
+let bookedAlready = false;
 let rejection:
   | {
       readonly reason?: "not_booked" | "entry_pack_unavailable";
@@ -62,6 +63,12 @@ mock.module("@/shared/rpc/workspace-rpc-client.server", () => ({
 const preparePayState = (payload: typeof PreparePayStateRequest.Type) =>
   Effect.sync(() => {
     requests.push(Schema.decodeUnknownSync(PreparePayStateRequest)(payload));
+    if (bookedAlready) {
+      return {
+        invalidated: [],
+        result: { status: "existing_booking", orderId },
+      };
+    }
     return {
       invalidated: [
         workspaceCacheTags.reservations,
@@ -152,6 +159,7 @@ beforeEach(() => {
   analytics = false;
   replyDelay = 0;
   rejection = undefined;
+  bookedAlready = false;
   publish.mockClear();
 });
 
@@ -247,6 +255,15 @@ test("keeps a late successful RPC reply when the analytics lookup stalls", async
   } finally {
     CheckoutAnalytics.Live = live;
   }
+});
+
+test("leads to the booking the same submission already made", async () => {
+  bookedAlready = true;
+  const result = await Effect.runPromise(book());
+  if (result.status !== "existing_booking") throw new Error(result.status);
+  expect(new URL(result.redirectUrl, "https://deskohub.test").pathname).toBe(
+    `/en-US/reservation/status/${orderId}`
+  );
 });
 
 test("tells an edit that lost the earlier booking apart from any other refusal", async () => {

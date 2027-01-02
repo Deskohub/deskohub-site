@@ -16,7 +16,11 @@ import {
   advertisedPriceKeys,
 } from "@deskohub/workspace-domain/features/checkout/advertised-price";
 import { getCoworkDateAdvertisedPriceRequests } from "@deskohub/workspace-domain/features/reservation/cowork-advertised-price";
-import { coworkReservationDefaultValues } from "@deskohub/workspace-domain/features/reservation/cowork-reservation.i18n";
+import {
+  coworkReservationDefaultValues,
+  coworkReservationSchema,
+  getCoworkCurrentReservationOrder,
+} from "@deskohub/workspace-domain/features/reservation/cowork-reservation.i18n";
 import { getCoworkPageOfferings } from "@deskohub/workspace-domain/features/reservation/reservation-page-offerings";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import {
@@ -1791,6 +1795,30 @@ describe("CoworkReservationForm advertised pricing", () => {
         expect(coffeeSwitch(view)?.getAttribute("aria-checked")).toBe(
           String(coffee)
         );
+        view.unmount();
+      }
+    );
+
+    test.each([false, true])(
+      "keeps the choice of an order reopened from payment: %p",
+      async (coffee) => {
+        const view = renderForm({
+          initialReservation: getCoworkCurrentReservationOrder(
+            Schema.decodeUnknownSync(coworkReservationSchema("CZ"))({
+              ...reservedDeskFormValues(),
+              entryTier: "open-space",
+              coffee,
+            })
+          ),
+        });
+        const choice = () =>
+          coffeeSwitch(view)?.getAttribute("aria-checked") ?? null;
+        expect(choice()).toBe(String(coffee));
+
+        await selectTier(view, "reserved-desk");
+        await selectTier(view, "open-space");
+
+        expect(choice()).toBe(String(coffee));
         view.unmount();
       }
     );
