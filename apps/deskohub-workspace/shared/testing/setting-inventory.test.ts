@@ -220,6 +220,33 @@ describe("the setting inventory", () => {
       ])
     ).toEqual(["site/avatar.ts: site/deleted.ts"]);
   });
+
+  test("keeps a setting when two listed modules cover for each other", async () => {
+    const covering = [
+      account,
+      avatar,
+      {
+        code: ["site/proxy.ts", "site/lookup.ts"],
+        settings: ["DATABASE_URL"],
+      },
+    ];
+    const graph = await graphOf({
+      "site/proxy.ts": `
+        import { lookup } from "./lookup";
+        export const proxy = () => lookup();
+      `,
+      "site/lookup.ts": `
+        import { customers } from "package/customers";
+        export const lookup = () => customers();
+      `,
+    });
+
+    // Either module will do, but the entry can't drop the setting.
+    expect(staleSettings(graph, covering)).toEqual([
+      "site/proxy.ts: site/lookup.ts",
+      "site/proxy.ts: site/proxy.ts",
+    ]);
+  });
 });
 
 describe("code only a preview runs", () => {

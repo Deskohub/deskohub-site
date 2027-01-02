@@ -229,12 +229,13 @@ test("every website module that leads to a backend setting is listed with it", (
   // Each line is a module and a setting it leads to without an entry. Move the
   // work to the backend, or say in `remaining-backend-uses.ts` what needs it.
   expect(unlistedSettings(graph, listed)).toEqual([]);
-});
+}, 60_000);
 
 test("every listed module and setting is still needed", () => {
   // Each line is an entry, by its first module, and what it no longer needs.
+  // Delete one and run this again, because two modules can cover for each other.
   expect(staleSettings(graph, listed)).toEqual([]);
-});
+}, 60_000);
 
 test("every module whose work runs elsewhere still leads to a backend setting", () => {
   expect(

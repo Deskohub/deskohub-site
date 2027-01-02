@@ -215,35 +215,34 @@ export const hasUnlistedSetting = (
 };
 
 /**
- * What `listed` says that the code no longer shows: a module none of its
- * entry's settings need, or a setting none of its entry's modules need.
- * Something is needed when leaving it out would report an unlisted setting.
+ * What `listed` says that the code no longer shows, by the first module of its
+ * entry: a module, or a setting, that the entry could drop without leaving an
+ * unlisted setting. Two modules can each cover for the other, so drop one and
+ * ask again.
  */
 export const staleSettings = (
   graph: SettingGraph,
   listed: readonly ListedSettings[]
 ) => {
   const readersOf = settingReaders(graph);
-  const entries = listed.map((entry) => listings([entry]));
-  return entries
-    .flatMap((own, index) => {
-      const needed = own.filter((listing) => {
-        const others = entries.flatMap((other, at) =>
-          at === index ? other.filter((one) => one !== listing) : other
-        );
-        return (
-          readersOf(listing.setting, allowedFor(listing.setting, others)).size >
-          0
-        );
-      });
-      return [
-        ...(listed[index]?.code ?? []).filter(
-          (path) => !needed.some((listing) => listing.path === path)
-        ),
-        ...(listed[index]?.settings ?? []).filter(
-          (setting) => !needed.some((listing) => listing.setting === setting)
-        ),
-      ].map((name) => `${listed[index]?.code[0]}: ${name}`);
+  return listed
+    .flatMap(({ code, settings }, index) => {
+      const others = listings(listed.filter((_, at) => at !== index));
+      /** Whether the entry needs `setting` when only `kept` of it lists it. */
+      const misses = (setting: string, kept: readonly string[]) =>
+        readersOf(setting, new Set([...allowedFor(setting, others), ...kept]))
+          .size > 0;
+      const staleCode = code.filter(
+        (path) =>
+          !settings.some((setting) =>
+            misses(
+              setting,
+              code.filter((other) => other !== path)
+            )
+          )
+      );
+      const staleNames = settings.filter((setting) => !misses(setting, []));
+      return [...staleCode, ...staleNames].map((name) => `${code[0]}: ${name}`);
     })
     .sort();
 };
