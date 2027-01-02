@@ -371,8 +371,8 @@ describe("useReservationCheckout", () => {
       const [, asked, another] = executeAsync.mock.calls.map(
         ([input]) => input
       );
-      expect(asked).not.toHaveProperty("besidesOrderId");
-      expect(another?.besidesOrderId).toBe(orderId);
+      expect(asked?.ownBookingChoice).toEqual({});
+      expect(another?.ownBookingChoice).toEqual({ besides: orderId });
       expect(another?.checkoutSessionId).not.toBe(asked?.checkoutSessionId);
       expect(another?.checkoutAttemptId).not.toBe(asked?.checkoutAttemptId);
       expect(result.current.repeatedBooking).toBeUndefined();

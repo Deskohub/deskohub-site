@@ -1,10 +1,10 @@
 import { supportedLocales } from "@deskohub/i18n/locale-registry";
 import { Schema } from "effect";
-import { workspaceReservationIdSchema } from "../reservation/persistence-contracts";
 import {
   checkoutAttemptIdSchema,
   checkoutSessionIdSchema,
 } from "./checkout-identifiers";
+import { ownBookingChoiceSchema } from "./existing-booking";
 
 export const preparePayStateCommonSchema = Schema.Struct({
   locale: Schema.Literals(supportedLocales),
@@ -16,12 +16,8 @@ export const preparePayStateCommonSchema = Schema.Struct({
   marketingConsentSource: Schema.optional(Schema.Literal("site_tool")),
   /** Books as the signed-in account's own contact and Dotypos customer. */
   customer: Schema.optional(Schema.Literal("account")),
-  /**
-   * The customer's own booking they were shown and want another one beside.
-   * Without it, a checkout that repeats a booking being paid or paid books
-   * nothing and answers with that booking.
-   */
-  besidesOrderId: Schema.optional(workspaceReservationIdSchema),
+  /** Whether the caller can ask about a booking the customer already has. */
+  ownBookingChoice: Schema.optional(ownBookingChoiceSchema),
 });
 
 /** A consent source only labels a grant, so it needs `marketingConsent: true`. */

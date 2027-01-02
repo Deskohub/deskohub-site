@@ -263,7 +263,7 @@ describe.skipIf(!postgresDatabase)(
               checkout: {
                 sessionId: input.checkoutSessionId,
                 attemptId: input.checkoutAttemptId,
-                besides: input.besidesOrderId,
+                ownBookingChoice: input.ownBookingChoice,
               },
               reservation: input.reservation,
               booking: {

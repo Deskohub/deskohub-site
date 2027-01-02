@@ -1,7 +1,9 @@
 import { DotyposService } from "@deskohub/dotypos";
 import type { CustomerAccountId } from "@deskohub/workspace-domain/features/account/customer-account";
-import type { ExistingBooking } from "@deskohub/workspace-domain/features/checkout/existing-booking";
-import type { WorkspaceReservationId } from "@deskohub/workspace-domain/features/reservation/persistence-contracts";
+import type {
+  ExistingBooking,
+  OwnBookingChoice,
+} from "@deskohub/workspace-domain/features/checkout/existing-booking";
 import { getWorkspaceDate } from "@deskohub/workspace-domain/features/reservation/reservation-date";
 import { Data, Effect, Option } from "effect";
 import {
@@ -48,17 +50,17 @@ export const toCheckoutAttemptBookedError = (
  */
 const isAcknowledged = (
   reservation: WorkspaceReservation,
-  besides: WorkspaceReservationId | undefined
+  { besides }: OwnBookingChoice
 ) => besides !== undefined && reservation.id <= besides;
 
 /** Refuses a repeat of the newest booking its customer didn't agree to. */
 export const refuseRepeatedBooking = (
   own: readonly WorkspaceReservation[],
-  besides: WorkspaceReservationId | undefined
+  choice: OwnBookingChoice
 ) => {
   const repeated = own.find(
     (reservation) =>
-      isBeingPaidOrPaid(reservation) && !isAcknowledged(reservation, besides)
+      isBeingPaidOrPaid(reservation) && !isAcknowledged(reservation, choice)
   );
   return repeated ? toCheckoutAttemptBookedError(repeated) : Effect.void;
 };

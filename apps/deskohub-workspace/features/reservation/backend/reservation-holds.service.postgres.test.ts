@@ -30,6 +30,7 @@ import { testEmailAddress } from "@deskohub/test-email";
 import { deliverScheduledHoldCleanup } from "@deskohub/workspace-backend/features/checkout/backend/holds/reservation-hold-cleanup-delivery.test-utils";
 import { latePaymentMoneyAnswering } from "@deskohub/workspace-backend/features/checkout/backend/payment/late-payment-money.test-utils";
 import { reconcileTeamTableHolds } from "@deskohub/workspace-backend/features/team-table/backend/reconcile-team-table-holds";
+import type { OwnBookingChoice } from "@deskohub/workspace-domain/features/checkout/existing-booking";
 import { normalizedOfficeReservationOrderSchema } from "@deskohub/workspace-domain/features/reservation/normalized-reservation-order";
 import { reservationOrderIssuanceSchema } from "@deskohub/workspace-domain/features/reservation/reservation-order";
 import { and, asc, eq, inArray, ne } from "drizzle-orm";
@@ -547,12 +548,15 @@ describe.skipIf(!postgresDatabase)(
       readonly bookedAt?: Temporal.Instant;
       readonly agent?: BookingAgent["Service"];
       readonly reservation?: HoldRequest["reservation"];
-      readonly besides?: WorkspaceReservationId;
+      /** The website's form can ask its customer; no other caller can. */
+      readonly ownBookingChoice?: OwnBookingChoice;
     }): HoldRequest => ({
       checkout: {
         sessionId: input.sessionId ?? newSessionId(),
         attemptId: input.attemptId ?? newAttemptId(),
-        ...(input.besides && { besides: input.besides }),
+        ...(input.ownBookingChoice && {
+          ownBookingChoice: input.ownBookingChoice,
+        }),
       },
       reservation: input.reservation ?? reservation,
       booking: {
@@ -803,8 +807,6 @@ describe.skipIf(!postgresDatabase)(
             }),
         });
         const base = holdRequest({ author });
-        // Booked beside on purpose, which is what leads to another session.
-        let originalOrderId: WorkspaceReservationId | undefined;
         const tableRequest = async (date: string) => {
           const ordered = Schema.decodeUnknownSync(
             reservationOrderIssuanceSchema("CZ")
@@ -823,7 +825,7 @@ describe.skipIf(!postgresDatabase)(
           return {
             ...base,
             checkout: rotates
-              ? { ...base.checkout, besides: originalOrderId }
+              ? base.checkout
               : { ...base.checkout, attemptId: newAttemptId() },
             reservation: ordered,
             checkoutDetails: getTableCheckoutDetails({
@@ -834,6 +836,7 @@ describe.skipIf(!postgresDatabase)(
             }),
           } satisfies HoldRequest;
         };
+        let originalOrderId: string | undefined;
         if (rotates) {
           await holds.holdForAttempt({
             ...(await tableRequest(originalDate)),
@@ -2306,14 +2309,11 @@ describe.skipIf(!postgresDatabase)(
         expect(failure).not.toHaveProperty("earlierBookingReleased");
       });
 
-      test("books another one in the attempt's own session beside a hold whose payment started", async () => {
+      test("moves into the attempt's own session instead of cancelling a hold whose payment started", async () => {
         const { author, holds, previous, next } = await holdInSession();
         await setPaymentState(previous.id, "pending");
 
-        const hold = await holds.holdForAttempt({
-          ...next,
-          checkout: { ...next.checkout, besides: previous.id },
-        });
+        const hold = await holds.holdForAttempt(next);
 
         const replacement = (await rowsOf(author)).find(
           (row) => row.id !== previous.id
@@ -2493,17 +2493,14 @@ describe.skipIf(!postgresDatabase)(
         const customer = syntheticDotyposCustomerId();
         const paying = holdRequest({ author, sessionId, customer });
         await holds.holdForAttempt(paying);
-        const payingId = requireValue((await rowsOf(author))[0]).id;
-        await setPaymentState(payingId, "pending");
+        await setPaymentState(
+          requireValue((await rowsOf(author))[0]).id,
+          "pending"
+        );
         holds.dotypos.createReservation.mockImplementationOnce(() =>
           Effect.fail(dotyposUnavailable("createReservation"))
         );
-        const refused = holdRequest({
-          author,
-          sessionId,
-          customer,
-          besides: payingId,
-        });
+        const refused = holdRequest({ author, sessionId, customer });
         await holds.holdFailure(refused);
         holds.dotypos.createReservation.mockImplementationOnce((input) =>
           Effect.succeed(dotyposCreatedReservationFixture("team-hold", input))
@@ -2550,13 +2547,7 @@ describe.skipIf(!postgresDatabase)(
         const attemptId = newAttemptId();
         const ownSessionId = promoteCheckoutAttemptToSessionId(attemptId);
         await holds.holdForAttempt(
-          holdRequest({
-            author,
-            sessionId,
-            attemptId,
-            customer,
-            besides: previous.id,
-          })
+          holdRequest({ author, sessionId, attemptId, customer })
         );
         const [rotated] = (await rowsOf(author)).filter(
           (row) => row.id !== previous.id
@@ -2571,7 +2562,6 @@ describe.skipIf(!postgresDatabase)(
             attemptId,
             customer,
             reservation: reservationWithCoffee,
-            besides: previous.id,
           })
         );
 
@@ -2803,7 +2793,6 @@ describe.skipIf(!postgresDatabase)(
         const second = holdRequest({
           author,
           sessionId,
-          besides: requireValue(first).id,
         });
         const made = await holds.holdForAttempt(second);
         if (made.kind !== "created") throw new Error("Expected a new booking");
@@ -2888,7 +2877,13 @@ describe.skipIf(!postgresDatabase)(
           const request = (
             input: Partial<Parameters<typeof holdRequest>[0]> = {}
           ): HoldRequest => ({
-            ...holdRequest({ author, customer, reservation: visit, ...input }),
+            ...holdRequest({
+              author,
+              customer,
+              reservation: visit,
+              ownBookingChoice: {},
+              ...input,
+            }),
             ...(kind === "table" && { recheckTeamTableAuthority: Effect.void }),
           });
           const first = request();
@@ -2955,7 +2950,7 @@ describe.skipIf(!postgresDatabase)(
           const { firstId, openPage, orders, request } = await openBooking();
           await setPaymentState(firstId, "pending");
           const another = await openPage().holdForAttempt(
-            request({ besides: firstId })
+            request({ ownBookingChoice: { besides: firstId } })
           );
           if (another.kind !== "created")
             throw new Error("Expected another booking");
@@ -2967,13 +2962,83 @@ describe.skipIf(!postgresDatabase)(
           // That answer was about the first booking, not about this one.
           await setPaymentState(another.reservationId, "pending");
           expect(
-            await openPage().holdFailure(request({ besides: firstId }))
+            await openPage().holdFailure(
+              request({ ownBookingChoice: { besides: firstId } })
+            )
           ).toMatchObject({
             _tag: "CheckoutAttemptBookedError",
             orderId: another.reservationId,
           });
           expect(await orders()).toHaveLength(2);
         });
+
+        // The app and the assistants, until they can ask their customer.
+        describe.each([
+          ["a caller that can't ask its customer", undefined],
+          [
+            "an assistant",
+            agentOf("https://agent.example/client", "second place"),
+          ],
+        ] as const)("from %s", (_caller, agent) => {
+          const plain = { ownBookingChoice: undefined, agent };
+
+          test.each(["not_started", "pending", "paid"] as const)(
+            "books another one beside an order whose payment is %s",
+            async (paymentState) => {
+              const { dotypos, firstId, openPage, orders, request } =
+                await openBooking();
+              await setPaymentState(firstId, paymentState);
+
+              const second = request(plain);
+              const made = await openPage().holdForAttempt(second);
+
+              expect(made).toMatchObject({ kind: "created" });
+              expect(made).not.toHaveProperty("earlierBookingReleased");
+              expect(await orders()).toEqual([
+                ["held", paymentState],
+                ["held", "not_started"],
+              ]);
+              expect(dotypos.cancelReservation).not.toHaveBeenCalled();
+            }
+          );
+
+          test("calls a full place taken", async () => {
+            const { firstId, openPage, orders, request } = await openBooking();
+            await setPaymentState(firstId, "pending");
+            const full = openPage({
+              ensureAvailable: mock(() =>
+                Effect.fail(
+                  new WorkspaceTableUnavailableError({ reservation: visit })
+                )
+              ),
+              teamPlan: () => Effect.succeed(undefined),
+            });
+
+            expect((await full.holdFailure(request(plain)))._tag).toBe(
+              "WorkspaceTableUnavailableError"
+            );
+            expect(await orders()).toEqual([["held", "pending"]]);
+          });
+        });
+
+        test.each(["pending", "paid"] as const)(
+          "books nothing more when the same attempt comes again from a caller that can't ask, its payment %s",
+          async (paymentState) => {
+            const { first, firstId, openPage, orders } = await openBooking();
+            await setPaymentState(firstId, paymentState);
+
+            expect(
+              await openPage().holdFailure({
+                ...first,
+                checkout: { ...first.checkout, ownBookingChoice: undefined },
+              })
+            ).toMatchObject({
+              _tag: "CheckoutAttemptBookedError",
+              orderId: firstId,
+            });
+            expect(await orders()).toEqual([["held", paymentState]]);
+          }
+        );
 
         test("replaces an unpaid hold another tab left", async () => {
           const { dotypos, openPage, orders, request } = await openBooking();
@@ -3075,7 +3140,10 @@ describe.skipIf(!postgresDatabase)(
 
             expect(
               await openPage().holdForAttempt(
-                request({ author: other, besides: firstId })
+                request({
+                  author: other,
+                  ownBookingChoice: { besides: firstId },
+                })
               )
             ).toMatchObject({ kind: "created" });
           }
@@ -3096,7 +3164,9 @@ describe.skipIf(!postgresDatabase)(
             });
 
           expect(
-            await full().holdFailure(request({ besides: firstId }))
+            await full().holdFailure(
+              request({ ownBookingChoice: { besides: firstId } })
+            )
           ).toMatchObject({
             _tag: "CheckoutAttemptBookedError",
             orderId: firstId,
@@ -3106,7 +3176,10 @@ describe.skipIf(!postgresDatabase)(
           expect(
             (
               await full().holdFailure(
-                request({ author: other, besides: firstId })
+                request({
+                  author: other,
+                  ownBookingChoice: { besides: firstId },
+                })
               )
             )._tag
           ).toBe("WorkspaceTableUnavailableError");
@@ -3121,19 +3194,26 @@ describe.skipIf(!postgresDatabase)(
       const holds = makeHolds({ dotypos });
       const overnight = decodeOrder({ date: "2099-06-09", stay: "overnight" });
       const stay = await holds.holdForAttempt(
-        holdRequest({ author, reservation: overnight })
+        holdRequest({
+          author,
+          reservation: overnight,
+          ownBookingChoice: {},
+        })
       );
       if (stay.kind !== "created") throw new Error("Expected a booking");
       await setPaymentState(stay.reservationId, "pending");
 
-      expect(await holds.holdForAttempt(holdRequest({ author }))).toMatchObject(
-        { kind: "created" }
-      );
+      expect(
+        await holds.holdForAttempt(
+          holdRequest({ author, ownBookingChoice: {} })
+        )
+      ).toMatchObject({ kind: "created" });
       expect(
         await holds.holdForAttempt(
           holdRequest({
             author,
             reservation: decodeOrder({ entryTier: "reserved-desk" }),
+            ownBookingChoice: {},
           })
         )
       ).toMatchObject({ kind: "created" });
@@ -3813,7 +3893,6 @@ describe.skipIf(!postgresDatabase)(
               sessionId,
               customer,
               agent: agentOf(clientId, "paid"),
-              reservation: anotherDay,
             })
           )
         );
@@ -3889,7 +3968,6 @@ describe.skipIf(!postgresDatabase)(
             sessionId,
             customer,
             agent: agentOf(clientId, selection),
-            ...(selection === "paid" && { reservation: anotherDay }),
           });
         const paid = await holds.holdForAttempt(request("paid"));
         if (paid.kind !== "created") throw new Error("Expected a hold");
@@ -3913,50 +3991,6 @@ describe.skipIf(!postgresDatabase)(
             ({ reservationState }) => reservationState === "held"
           )
         ).toHaveLength(1);
-      });
-
-      test.each(["pending", "paid"] as const)(
-        "books nothing beside the customer's own %s booking",
-        async (paymentState) => {
-          const author = await newAuthor();
-          const holds = makeHolds();
-          await holds.holdForAttempt(holdRequest({ author }));
-          const own = requireValue((await rowsOf(author))[0]).id;
-          await setPaymentState(own, paymentState);
-
-          expect(
-            await holds.holdFailure(
-              holdRequest({
-                author,
-                agent: agentOf("https://agent.example/client", "same"),
-              })
-            )
-          ).toMatchObject({
-            _tag: "CheckoutAttemptBookedError",
-            orderId: own,
-            payment: paymentState,
-          });
-          expect(await rowsOf(author)).toHaveLength(1);
-        }
-      );
-
-      test("leaves the customer's own unpaid hold alone", async () => {
-        const author = await newAuthor();
-        const customer = syntheticDotyposCustomerId();
-        const holds = makeHolds();
-        await holds.holdForAttempt(holdRequest({ author, customer }));
-
-        await holds.holdForAttempt(
-          holdRequest({
-            author,
-            customer,
-            agent: agentOf("https://agent.example/client", "same"),
-          })
-        );
-
-        expect(
-          (await rowsOf(author)).map((row) => row.reservationState)
-        ).toEqual(["held", "held"]);
       });
 
       test("supersedes the client's previous selection in its session", async () => {
@@ -4059,7 +4093,6 @@ describe.skipIf(!postgresDatabase)(
             author,
             sessionId,
             agent: agentOf("https://agent.example/client", "paid"),
-            reservation: anotherDay,
           })
         );
         await setPaymentState(
@@ -4099,7 +4132,6 @@ describe.skipIf(!postgresDatabase)(
               sessionId,
               customer,
               agent: agentOf(clientId, selection),
-              ...(selection === "paid" && { reservation: anotherDay }),
             })
           );
         const paid = await book("paid");

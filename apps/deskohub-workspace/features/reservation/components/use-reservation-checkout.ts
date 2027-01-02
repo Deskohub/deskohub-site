@@ -236,9 +236,10 @@ export function useReservationCheckout({
     message: message || m.reservationErrorMessage({}, { locale }),
   });
 
-  const startCheckout = async (
-    details: ReservationCheckoutDetails
-  ): Promise<CheckoutSubmission> => {
+  const startCheckout = async ({
+    besidesOrderId,
+    ...details
+  }: ReservationCheckoutDetails): Promise<CheckoutSubmission> => {
     if (preparedCheckout) return preparedCheckout;
 
     setSubmissionError(undefined);
@@ -252,7 +253,7 @@ export function useReservationCheckout({
       details.entryPackId,
     ]);
     // Another booking beside the customer's own is a checkout of its own.
-    const isAnotherBooking = details.besidesOrderId !== undefined;
+    const isAnotherBooking = besidesOrderId !== undefined;
     const effectiveCheckoutSessionId = isAnotherBooking
       ? createCheckoutSessionId()
       : checkoutSessionId;
@@ -272,6 +273,8 @@ export function useReservationCheckout({
       checkoutAttemptId: effectiveCheckoutAttemptId,
       checkoutSessionId: effectiveCheckoutSessionId,
       locale,
+      // This page shows a booking the customer already has and asks.
+      ownBookingChoice: besidesOrderId ? { besides: besidesOrderId } : {},
     };
     // The action callbacks above update the page; the returned submission
     // reports the same outcome to callers such as a site tool.

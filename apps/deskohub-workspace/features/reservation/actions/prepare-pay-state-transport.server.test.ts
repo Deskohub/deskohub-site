@@ -121,7 +121,7 @@ const book = (
     readonly referrals?: boolean;
     readonly cookie?: string;
     readonly absentOptionals?: boolean;
-    readonly besidesOrderId?: string;
+    readonly ownBookingChoice?: { readonly besides?: string };
   } = {}
 ) =>
   preparePayStateRemotely(
@@ -130,7 +130,9 @@ const book = (
       checkoutSessionId: "synthetic-session",
       checkoutAttemptId: "synthetic-attempt",
       advertisedPriceToken: "synthetic-token",
-      ...(input.besidesOrderId && { besidesOrderId: input.besidesOrderId }),
+      ...(input.ownBookingChoice && {
+        ownBookingChoice: input.ownBookingChoice,
+      }),
       ...(input.absentOptionals && { marketingConsent: undefined }),
       reservation: {
         ...(input.absentOptionals && { stay: undefined }),
@@ -275,7 +277,7 @@ test("leads to the booking the same submission already made", async () => {
 test("passes on the customer's booking and their choice to book beside it", async () => {
   bookedAlready = { payment: "pending", noOtherPlace: true };
   expect(
-    await Effect.runPromise(book({ besidesOrderId: orderId }))
+    await Effect.runPromise(book({ ownBookingChoice: { besides: orderId } }))
   ).toMatchObject({
     status: "existing_booking",
     orderId,
@@ -283,7 +285,7 @@ test("passes on the customer's booking and their choice to book beside it", asyn
     noOtherPlace: true,
   });
   expect(requests.at(-1)?.submission).toMatchObject({
-    besidesOrderId: orderId,
+    ownBookingChoice: { besides: orderId },
   });
 });
 

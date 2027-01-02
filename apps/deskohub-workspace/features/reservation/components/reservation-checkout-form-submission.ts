@@ -348,7 +348,6 @@ const proceedToCheckout = <
       marketingConsentSource,
       entryPackQuote: siteTool?.entryPackQuote,
     }),
-    // A server from before this choice refuses a field it doesn't know.
     ...(besidesOrderId && { besidesOrderId }),
   });
 };

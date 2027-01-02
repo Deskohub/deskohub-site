@@ -1,12 +1,10 @@
 import { unusedTeamTableHolds } from "@/features/team-table/backend/team-table-services.test-utils";
-import { dotyposCreatedReservationFixture } from "./workspace-reservation.test-utils";
+import { dotyposHoldFixture } from "./workspace-reservation.test-utils";
 import "@/shared/polyfills/temporal";
 import "@/shared/testing/workspace-test-env";
 
 import { afterAll, beforeAll, describe, expect, mock, test } from "bun:test";
 import {
-  type CreateDotyposReservationInput,
-  type DotyposReservation,
   type DotyposReservationId,
   type DotyposReservationStatus,
   DotyposService,
@@ -165,32 +163,15 @@ describe.skipIf(!database)("prepareAgentPayState on Postgres", () => {
 
   /**
    * Dotypos behind its service mock: each created hold gets a fresh id, and
-   * every hold reads as `NEW`, so an unpaid one can be superseded. A cancelled
-   * one isn't listed.
+   * every hold reads as `NEW`, so an unpaid one can be superseded.
    */
-  const created: DotyposReservation[] = [];
-  const cancelReservation = mock((_id: DotyposReservationId) => Effect.void);
   const dotypos = {
-    createReservation: mock((input: CreateDotyposReservationInput) =>
-      Effect.sync(() => {
-        const hold = dotyposCreatedReservationFixture(
-          `dotypos-hold-${crypto.randomUUID()}`,
-          input
-        );
-        created.push(hold);
-        return hold;
-      })
-    ),
-    listActiveReservationsOverlapping: () =>
+    createReservation: mock(() =>
       Effect.sync(() =>
-        created.filter(
-          ({ id }) =>
-            !cancelReservation.mock.calls.some(
-              ([cancelled]) => cancelled === id
-            )
-        )
-      ),
-    cancelReservation,
+        dotyposHoldFixture(`dotypos-hold-${crypto.randomUUID()}`)
+      )
+    ),
+    cancelReservation: mock((_id: DotyposReservationId) => Effect.void),
     getReservationStatus: mock((_id: DotyposReservationId) =>
       Effect.succeed<DotyposReservationStatus>("NEW")
     ),

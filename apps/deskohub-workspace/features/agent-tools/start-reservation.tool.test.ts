@@ -452,21 +452,6 @@ describe("start_reservation", () => {
     });
   });
 
-  test.each([
-    ["pending", "payment_in_progress"],
-    ["paid", "reservation_conflict"],
-  ] as const)(
-    "tells the assistant that the customer already has the %s booking",
-    async (payment, code) => {
-      prepared = { fail: { _tag: "CheckoutAttemptBookedError", payment } };
-
-      expect(await start(cowork())).toMatchObject({
-        _tag: "Failure",
-        failure: { details: { code } },
-      });
-    }
-  );
-
   test("maps a submission the booking can't accept to an unavailable reservation", async () => {
     prepared = { fail: new SchemaError({}) };
 
