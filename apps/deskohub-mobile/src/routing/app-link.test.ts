@@ -82,6 +82,16 @@ describe("appLinkRoute", () => {
       }
     });
 
+    test("opens an Unlimited pass email's access page on the pass's PIN screen without its token", () => {
+      for (const prefix of localePrefixes) {
+        expect(
+          appLinkRoute(
+            `${origin}${prefix}/reservation/access/synthetic-pass?passAccessToken=synthetic-pass-token`
+          )
+        ).toBe("/passes/access/synthetic-pass");
+      }
+    });
+
     test("opens account pages on the matching app screens", () => {
       const routes = {
         "/account/reservations": "/reservations",

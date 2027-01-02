@@ -1,6 +1,8 @@
 "use client";
 
+import Link from "next/link";
 import { m } from "@/features/i18n";
+import { getLocalizedPagePath } from "@/features/i18n/page-path";
 import { Button } from "@/shared/components/ui/button";
 import { useRouteLocale } from "@/shared/i18n/route-locale";
 
@@ -16,9 +18,21 @@ export default function ErrorPage({ retry }: { readonly retry: () => void }) {
         <p className="mt-5 text-lg leading-8 text-navy-blue/70">
           {m.errorPageDescription({}, { locale })}
         </p>
-        <Button className="mt-8" type="button" onClick={retry}>
-          {m.errorPageRetry({}, { locale })}
-        </Button>
+        <div className="mt-8 flex flex-wrap justify-center gap-3">
+          <Button type="button" onClick={retry} wrap>
+            {m.errorPageRetry({}, { locale })}
+          </Button>
+          <Button asChild variant="secondary" wrap>
+            <Link href={`/${locale}`}>
+              {m.notFoundHomeLink({}, { locale })}
+            </Link>
+          </Button>
+          <Button asChild variant="secondary" wrap>
+            <Link href={getLocalizedPagePath(locale, "/[locale]/contact")}>
+              {m.landingFooterContactCta({}, { locale })}
+            </Link>
+          </Button>
+        </div>
       </div>
     </main>
   );

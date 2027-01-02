@@ -298,6 +298,83 @@ describe("Better Auth route wrapper", () => {
     }
   });
 
+  describe("a person opening a sign-in link", () => {
+    const callback = encodeURIComponent("/de-DE/auth/callback?returnTo=x");
+    const openLink = (query: string, accept = "text/html,*/*;q=0.8") =>
+      callRoute(`/magic-link/verify?${query}`, "GET", {
+        headers: { accept, "accept-language": "de-DE" },
+      });
+    const problemPage = `https://${HOST}/de-DE/link-problem/sign-in`;
+
+    test.each([
+      `callbackURL=${callback}`,
+      `token=&callbackURL=${callback}`,
+      "token=synthetic",
+      "token=synthetic&callbackURL=",
+      "token=synthetic&callbackURL=%2Fde-",
+      "token=synthetic&callbackURL=%2Fde-DE%2Fauth%2Fcall",
+      `token=synthetic&callbackURL=${callback}&callbackURL=${callback}`,
+    ])("keeps a link that was cut off unused (%#)", async (query) => {
+      const verify = mock(() => cannedResponse({ status: 200 }));
+      handlerOverride = verify;
+
+      const response = await openLink(query);
+
+      expect(verify).not.toHaveBeenCalled();
+      expect(response.status).toBe(303);
+      expect(response.headers.get("location")).toBe(problemPage);
+    });
+
+    test.each([
+      [400, 303],
+      [429, 429],
+      [500, 503],
+      [503, 503],
+    ])("shows a page instead of a bare %i", async (answer, status) => {
+      handlerOverride = () =>
+        cannedResponse({ status: answer, body: "synthetic reason" });
+      const response = await openLink(
+        `token=synthetic&callbackURL=${callback}`
+      );
+
+      expect(response.status).toBe(status);
+      expect(response.headers.get("location")).toBe(
+        status === 303 ? problemPage : null
+      );
+      expect(await response.text()).not.toContain("synthetic");
+    });
+
+    test("shows a page when verifying crashes", async () => {
+      handlerOverride = () => {
+        throw new Error("Synthetic verification crash");
+      };
+      const response = await openLink(
+        `token=synthetic&callbackURL=${callback}`
+      );
+      expect(response.status).toBe(503);
+    });
+
+    test.each([callback, encodeURIComponent("/app/auth/web-callback")])(
+      "continues a whole link (%#)",
+      async (callbackURL) => {
+        handlerOverride = () =>
+          cannedResponse({ status: 302, headers: { location: "/synthetic" } });
+        const response = await openLink(
+          `token=synthetic&callbackURL=${callbackURL}`
+        );
+        expect(response.status).toBe(302);
+        expect(response.headers.get("location")).toBe("/synthetic");
+      }
+    );
+
+    test("leaves a program's request to Better Auth", async () => {
+      handlerOverride = () => cannedResponse({ status: 400, body: "reason" });
+      const response = await openLink("token=synthetic", "application/json");
+      expect(response.status).toBe(400);
+      expect(await response.text()).toBe("reason");
+    });
+  });
+
   test("returns 413 before RPC serialization", async () => {
     rpcMode = "rpc";
     forwarded = undefined;

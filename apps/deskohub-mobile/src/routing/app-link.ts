@@ -12,7 +12,9 @@ import { supportedLocales } from "@deskohub/i18n/locale-registry";
  *   without a locale tag as the first segment. Each maps to the app screen
  *   showing the same thing, without the query and hash: the access page's
  *   `accessToken` must stay out of the app's route, logs and analytics. A
- *   claimed page whose path the app can't read opens the app's start.
+ *   claimed page whose path the app can't read opens the app's start. An
+ *   Unlimited pass shares the access page's address; its token's name alone
+ *   tells the two apart.
  *
  * Anything else passes through unchanged.
  */
@@ -28,6 +30,8 @@ const siteAccountRoutes: Readonly<Record<string, `/${string}`>> = {
   "/account/danger": "/account/danger",
 };
 const siteAccessPath = "/reservation/access/";
+/** The website's `unlimitedAccessTokenQueryParam`. */
+const passAccessTokenParam = "passAccessToken";
 const localeTags: ReadonlySet<string> = new Set(supportedLocales);
 
 /** The site path without its locale tag, if it has one. */
@@ -36,13 +40,16 @@ const withoutLocale = (pathname: string): string => {
   return localeTags.has(first) ? `/${rest.join("/")}` : pathname;
 };
 
-const siteRoute = (pathname: string): string | undefined => {
+const siteRoute = ({ pathname, searchParams }: URL): string | undefined => {
   const path = withoutLocale(pathname);
   const accountRoute = siteAccountRoutes[path];
   if (accountRoute !== undefined) return accountRoute;
   if (!path.startsWith(siteAccessPath)) return undefined;
   const id = path.slice(siteAccessPath.length).replace(/\/$/, "");
-  return id === "" || id.includes("/") ? "/" : `/reservations/${id}/access`;
+  if (id === "" || id.includes("/")) return "/";
+  return searchParams.has(passAccessTokenParam)
+    ? `/passes/access/${id}`
+    : `/reservations/${id}/access`;
 };
 
 export const appLinkRoute = (path: string): string => {
@@ -60,5 +67,5 @@ export const appLinkRoute = (path: string): string => {
     const route = url.pathname.slice(webBasePath.length) || "/";
     return `${route}${url.search}${url.hash}`;
   }
-  return siteRoute(url.pathname) ?? path;
+  return siteRoute(url) ?? path;
 };

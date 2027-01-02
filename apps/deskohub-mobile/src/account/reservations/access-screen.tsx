@@ -83,6 +83,7 @@ import {
   openDirections,
 } from "./establishment";
 import { invitedReservationOfOrderAtom } from "./invited-reservations";
+import { isNotFound, OrderNotFound } from "./order-status-screen";
 import { orderStatusAtoms } from "./order-status-state";
 import { reservationOfOrderAtom } from "./order-ticket-view";
 import { repeatBookingHref } from "./rebooking";
@@ -192,6 +193,16 @@ export function ReservationAccessScreen({
       }}
     />
   );
+  if (isNotFound(read)) {
+    return (
+      <>
+        {header}
+        <ScrollScreen refreshing={refreshing} onRefresh={refresh}>
+          <OrderNotFound />
+        </ScrollScreen>
+      </>
+    );
+  }
   if (AccessScreenState.$is("NoPin")(state)) {
     return (
       <>

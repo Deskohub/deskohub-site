@@ -43,6 +43,7 @@ const localePageRoutes = {
   "/[locale]/faq": true,
   "/[locale]/gallery": true,
   "/[locale]/in-app/[document]": true,
+  "/[locale]/link-problem/[kind]": true,
   "/[locale]/logo": true,
   "/[locale]/map-preview": true,
   "/[locale]/marketing-communications": true,
