@@ -35,6 +35,7 @@ import {
   type CliSessionType,
   CliStandaloneAccessCodeCleanupRequired,
   CliStandaloneAccessCodeReconciled,
+  standaloneAccessCodeWindowIssueMessages,
   toAdministrationActorName,
 } from "@deskohub/workspace-admin-api";
 import { Console, Effect, Exit, Layer, Option, Redacted, Schema } from "effect";
@@ -1467,6 +1468,20 @@ describe("dhw mutation commands", () => {
       ],
       layer
     ).pipe(Effect.flip, Effect.runPromise);
+    const tooLongError = await runCommand(
+      [
+        "--json",
+        "access-codes",
+        "create",
+        "Booth A",
+        "--starts-at",
+        "2026-09-10T10:00",
+        "--ends-at",
+        "2026-10-09T10:00",
+        "--yes",
+      ],
+      layer
+    ).pipe(Effect.flip, Effect.runPromise);
     const parseError = await runCommand(
       [
         "--json",
@@ -1482,7 +1497,14 @@ describe("dhw mutation commands", () => {
       layer
     ).pipe(Effect.flip, Effect.runPromise);
 
-    expect(reversedError).toMatchObject({ _tag: "InvalidMutationInputError" });
+    expect(reversedError).toMatchObject({
+      _tag: "InvalidMutationInputError",
+      message: standaloneAccessCodeWindowIssueMessages.end_not_after_start,
+    });
+    expect(tooLongError).toMatchObject({
+      _tag: "InvalidMutationInputError",
+      message: standaloneAccessCodeWindowIssueMessages.too_long,
+    });
     expect(parseError).toBeDefined();
     expect(accessCodeCreations).toHaveLength(0);
   });

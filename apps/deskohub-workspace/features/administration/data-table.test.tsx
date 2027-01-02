@@ -121,10 +121,6 @@ describe("AdministrationDataTable", () => {
     const [first, second] = bodyRows(view.getByRole("table"));
     if (!(first && second)) throw new Error("Expected two desk rows.");
 
-    expect(first.getAttribute("tabindex")).toBe("0");
-    expect(first.getAttribute("aria-expanded")).toBe("false");
-    expect(second.getAttribute("aria-expanded")).toBe("true");
-
     fireEvent.click(within(first).getByText("Window desk"));
     fireEvent.click(within(second).getByText("Quiet desk"));
     fireEvent.click(within(first).getByRole("button"));
@@ -134,33 +130,22 @@ describe("AdministrationDataTable", () => {
     ]);
   });
 
-  test("activates a focused row with Enter or Space only", () => {
-    const activations: string[] = [];
+  test("keeps rows out of the Tab order and free of an expanded state", () => {
     const view = render(
       <AdministrationDataTable
         ariaLabel="Desks"
         columns={deskColumns}
         data={desks}
+        expandedId="b"
         getRowId={(item) => item.id}
-        onRowActivate={(item) => activations.push(item.id)}
+        onRowActivate={() => undefined}
+        renderActions={(item) => <Button>{`Open ${item.name}`}</Button>}
       />
     );
-    const [first] = bodyRows(view.getByRole("table"));
-    if (!first) throw new Error("Expected a desk row.");
-
-    const enter = new KeyboardEvent("keydown", {
-      bubbles: true,
-      cancelable: true,
-      key: "Enter",
-    });
-    first.dispatchEvent(enter);
-    expect(enter.defaultPrevented).toBe(true);
-    fireEvent.keyDown(first, { key: " " });
-    fireEvent.keyDown(first, { key: "Escape" });
-    fireEvent.keyDown(within(first).getByText("Window desk"), {
-      key: "Enter",
-    });
-    expect(activations).toEqual(["a", "a"]);
+    for (const row of view.getByRole("table").querySelectorAll("tbody tr")) {
+      expect(row.hasAttribute("tabindex")).toBe(false);
+      expect(row.hasAttribute("aria-expanded")).toBe(false);
+    }
   });
 
   test("leaves rows the table refuses to activate inert", () => {
@@ -178,10 +163,7 @@ describe("AdministrationDataTable", () => {
     const [, second] = bodyRows(view.getByRole("table"));
     if (!second) throw new Error("Expected two desk rows.");
 
-    expect(second.hasAttribute("tabindex")).toBe(false);
-    expect(second.hasAttribute("aria-expanded")).toBe(false);
     fireEvent.click(within(second).getByText("Quiet desk"));
-    fireEvent.keyDown(second, { key: "Enter" });
     expect(activations).toEqual([]);
   });
 
@@ -195,9 +177,7 @@ describe("AdministrationDataTable", () => {
       />
     );
     for (const row of bodyRows(view.getByRole("table"))) {
-      expect(row.hasAttribute("tabindex")).toBe(false);
       fireEvent.click(row);
-      fireEvent.keyDown(row, { key: "Enter" });
     }
   });
 

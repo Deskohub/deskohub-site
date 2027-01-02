@@ -88,7 +88,7 @@ function ReservationDateShortcutLinks({
           ],
         ] as const
       ).map(([id, label, range]) => (
-        <Button asChild key={id} size="sm" variant="secondary">
+        <Button asChild key={id} size="sm" variant="secondary" wrap>
           <Link href={getHref(range)}>{label}</Link>
         </Button>
       ))}
@@ -114,13 +114,13 @@ export function AdministrationFilterActions({
       className="flex min-w-0 flex-wrap items-center justify-end gap-2 border-0 p-0"
     >
       {filtered && (
-        <Button asChild size="md" variant="ghost">
+        <Button asChild size="md" variant="ghost" wrap>
           <Link href={clearHref}>
             {m.administrationFilterClear({}, { locale })}
           </Link>
         </Button>
       )}
-      <Button size="md" type="submit">
+      <Button size="md" type="submit" wrap>
         {m.administrationFilterApply({}, { locale })}
       </Button>
     </fieldset>
@@ -190,7 +190,7 @@ export function OrdersAdministrationFilterForm({
           />
         )}
       />
-      <Button size="md" type="submit">
+      <Button size="md" type="submit" wrap>
         {m.administrationFilterShowOrders({}, { locale })}
       </Button>
     </AdministrationFilterForm>
@@ -241,7 +241,7 @@ export function BookingsAdministrationFilterForm({
         type="hidden"
         value={values.direction}
       />
-      <Button size="md" type="submit">
+      <Button size="md" type="submit" wrap>
         {m.administrationFilterShowBookings({}, { locale })}
       </Button>
     </AdministrationFilterForm>
@@ -338,7 +338,7 @@ export function OperationsAdministrationFilterForm({
           ))}
         </AdministrationFilterSelect>
       </AdministrationFilterField>
-      <Button size="md" type="submit">
+      <Button size="md" type="submit" wrap>
         {m.administrationFilterShowOperations({}, { locale })}
       </Button>
     </AdministrationFilterForm>

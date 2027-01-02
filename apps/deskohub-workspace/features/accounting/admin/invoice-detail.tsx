@@ -36,7 +36,7 @@ export function InvoiceDetailActions({
   return (
     <div className="space-y-2">
       <div className="flex flex-wrap gap-2">
-        <Button asChild variant="secondary">
+        <Button asChild variant="secondary" wrap>
           <a download href={localizeAdministrationHref(invoice.pdfUrl, locale)}>
             <Download aria-hidden className="size-4" />{" "}
             {m.accountingInvoiceDownloadPdf({}, { locale })}
@@ -48,6 +48,7 @@ export function InvoiceDetailActions({
             disabled={retry.isExecuting}
             onClick={() => retry.execute(invoice.id)}
             type="button"
+            wrap
           >
             <RotateCw aria-hidden className="size-4" />{" "}
             {retry.isExecuting
@@ -181,6 +182,7 @@ export function InvoiceCancellationActions({
             disabled={retry.isExecuting}
             onClick={() => retry.execute(invoice.id)}
             type="button"
+            wrap
           >
             <RotateCw aria-hidden className="size-4" />{" "}
             {retry.isExecuting
@@ -226,6 +228,7 @@ export function InvoicePartialCreditNoticesRetry({
         disabled={retry.isExecuting}
         onClick={() => retry.execute(invoiceId)}
         type="button"
+        wrap
       >
         <RotateCw aria-hidden className="size-4" />{" "}
         {retry.isExecuting

@@ -10,6 +10,7 @@ import {
   AdministrationStandaloneAccessCodePin,
 } from "@deskohub/workspace-admin-api";
 import { Result, Schema } from "effect";
+import { m } from "@/features/administration/i18n";
 import {
   type CreateStandaloneAccessCodeFormInput,
   createStandaloneAccessCodeFormDefaults,
@@ -313,7 +314,7 @@ describe("standalone access-code form schema", () => {
       endsAt: [
         {
           path: "endsAt",
-          message: "The end must be 1 to 672 hours after the start.",
+          message: m.accessCodesWindowEndNotAfterStart({}, { locale: "en-US" }),
         },
       ],
     });
@@ -337,7 +338,7 @@ describe("standalone access-code form schema", () => {
       "cs-CZ"
     );
     expect(outOfWindow.endsAt?.map(({ message }) => message)).toEqual([
-      "Konec musí být 1 až 672 hodin po začátku.",
+      m.accessCodesWindowEndNotAfterStart({}, { locale: "cs-CZ" }),
     ]);
   });
 

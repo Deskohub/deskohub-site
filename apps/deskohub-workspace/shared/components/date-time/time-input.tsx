@@ -41,7 +41,11 @@ export type TimeInputProps = {
   /** Defaults to the route locale. */
   readonly locale?: string | undefined;
   readonly maximum?: ControlBound | undefined;
+  /** Said instead of the control's own text about a value after `maximum`. */
+  readonly maximumMessage?: string | undefined;
   readonly minimum?: ControlBound | undefined;
+  /** Said instead of the control's own text about a value before `minimum`. */
+  readonly minimumMessage?: string | undefined;
   /** Submits the value with the form under this name. */
   readonly name?: string | undefined;
   readonly onBlur?: (() => void) | undefined;
@@ -80,11 +84,14 @@ export const roundTimeUpToStep = (
     : undefined;
 };
 
+/** Why a complete time can't be the value. */
+type TimeRejection = "afterMaximum" | "beforeMinimum" | "offStep";
+
 /**
- * Whether the time is on the step sequence and inside the bounds. Bounds are
- * canonical `HH:mm` values read at the check.
+ * The rule the time breaks: the step sequence first, then the bounds. Bounds
+ * are canonical `HH:mm` values read at the check.
  */
-const isTimeAccepted = ({
+const getTimeRejection = ({
   maximum,
   minimum,
   stepMinutes,
@@ -94,15 +101,52 @@ const isTimeAccepted = ({
   readonly minimum: string | undefined;
   readonly stepMinutes: number;
   readonly time: Temporal.PlainTime;
-}) => {
+}): TimeRejection | undefined => {
   const minimumTime = parseCanonicalTime(minimum);
   const maximumTime = parseCanonicalTime(maximum);
-  return (
-    minutesOfDay(time) % stepMinutes === 0 &&
-    time.second === 0 &&
-    (!minimumTime || Temporal.PlainTime.compare(time, minimumTime) >= 0) &&
-    (!maximumTime || Temporal.PlainTime.compare(time, maximumTime) <= 0)
-  );
+  if (minutesOfDay(time) % stepMinutes !== 0 || time.second !== 0)
+    return "offStep";
+  if (minimumTime && Temporal.PlainTime.compare(time, minimumTime) < 0)
+    return "beforeMinimum";
+  if (maximumTime && Temporal.PlainTime.compare(time, maximumTime) > 0)
+    return "afterMaximum";
+  return undefined;
+};
+
+/** Why the edit on screen can't be the value. */
+type TimeProblem = TimeRejection | "incomplete" | "unavailable";
+
+/**
+ * Names the rule an edit breaks, or only says it isn't available when the
+ * rule has no words of its own, such as a day with no time left.
+ */
+const getTimeProblemMessage = ({
+  earliest,
+  latest,
+  locale,
+  problem,
+  stepMinutes,
+}: {
+  /** The first time the field takes that day. */
+  readonly earliest: Temporal.PlainTime | undefined;
+  readonly latest: Temporal.PlainTime | undefined;
+  readonly locale: string;
+  readonly problem: TimeProblem;
+  readonly stepMinutes: number;
+}) => {
+  const messageLocale = isLocale(locale) ? { locale } : undefined;
+  const format = (time: Temporal.PlainTime) =>
+    time.toLocaleString(locale, { timeStyle: "short" });
+  const hasTimeLeft =
+    !(earliest && latest) || Temporal.PlainTime.compare(earliest, latest) <= 0;
+  if (problem === "incomplete") return m.timeInputIncomplete({}, messageLocale);
+  if (problem === "offStep" && stepMinutes === 60)
+    return m.timeInputWholeHour({}, messageLocale);
+  if (problem === "beforeMinimum" && earliest && hasTimeLeft)
+    return m.timeInputBeforeMinimum({ time: format(earliest) }, messageLocale);
+  if (problem === "afterMaximum" && latest && hasTimeLeft)
+    return m.timeInputAfterMaximum({ time: format(latest) }, messageLocale);
+  return m.timeInputUnavailable({}, messageLocale);
 };
 
 /**
@@ -126,7 +170,9 @@ export function TimeInput({
   label,
   locale: localeProp,
   maximum,
+  maximumMessage,
   minimum,
+  minimumMessage,
   name,
   onBlur,
   onChange,
@@ -166,7 +212,7 @@ export function TimeInput({
    */
   const [problemState, setProblemState] = useState<{
     readonly explained: boolean;
-    readonly kind: "incomplete" | "unavailable";
+    readonly kind: TimeProblem;
     readonly value: string;
   }>();
   const [syncedValue, setSyncedValue] = useState(committed.value);
@@ -196,32 +242,27 @@ export function TimeInput({
     setProblemState(undefined);
   });
 
-  /** Whether the time is on the step and inside the bounds as they are now. */
-  const isAccepted = (time: Temporal.PlainTime) =>
-    isTimeAccepted({
+  /** The step or bound the time breaks, with the bounds as they are now. */
+  const getRejection = (time: Temporal.PlainTime) =>
+    getTimeRejection({
       maximum: resolveBound(maximum),
       minimum: resolveBound(minimum),
       stepMinutes: resolvedStepMinutes,
       time,
     });
-  /** The committed time still holds: bounds can move after it was chosen. */
-  const isCommittedAccepted = () => {
-    const time = parseCanonicalTime(committed.value);
-    return !time || isAccepted(time);
-  };
-  const getProblem = (editor: HTMLInputElement) => {
+  /** Why the field itself can't take the edit on screen, if it can't. */
+  const getEditProblem = (
+    editor: HTMLInputElement
+  ): TimeProblem | undefined => {
     if (editor.validity.badInput) return "incomplete";
-    if (editor.value !== committed.value || !isCommittedAccepted())
-      return "unavailable";
-    return undefined;
-  };
-  /** Whether the editor shows an edit the field itself can't take. */
-  const showsRejectedEdit = (editor: HTMLInputElement) => {
-    if (editor.validity.badInput) return true;
-    if (editor.value === "") return false;
+    if (editor.value === "") return undefined;
     const time = parseCanonicalTime(editor.value);
-    return !(time && isAccepted(time));
+    return time ? getRejection(time) : "unavailable";
   };
+  /** Also a committed time that bounds moved past, or an edit not taken. */
+  const getProblem = (editor: HTMLInputElement): TimeProblem | undefined =>
+    getEditProblem(editor) ??
+    (editor.value === committed.value ? undefined : "unavailable");
   useSubmitGuard(hiddenFieldRef, () => {
     const editor = editorRef.current;
     const nextProblem = editor && !disabled ? getProblem(editor) : undefined;
@@ -249,7 +290,7 @@ export function TimeInput({
     // second keystroke can finish it (typing 1 then 1 for 11:00 passes
     // 01:00). It never becomes the value.
     const time = parseCanonicalTime(editor.value);
-    if (time && isAccepted(time)) {
+    if (time && !getRejection(time)) {
       setProblemState(undefined);
       committed.setValue(formatCanonicalTime(time));
     }
@@ -257,14 +298,16 @@ export function TimeInput({
 
   const handleBlur = (event: FocusEvent<HTMLInputElement>) => {
     const editor = event.currentTarget;
-    if (showsRejectedEdit(editor)) {
+    const editProblem = getEditProblem(editor);
+    if (editProblem) {
       // An unfinished or rejected edit stays on screen and empties the value,
       // so neither leaving the field nor pressing a submit button, which
       // takes focus first, swaps the edit for the time before it.
-      const kind = editor.validity.badInput ? "incomplete" : "unavailable";
       setProblemState({
-        explained: problem?.explained === true && problem.kind === kind,
-        kind,
+        // A message already shown stays and changes its words: removing it here
+        // would move the submit button from under the pointer.
+        explained: problem?.explained === true,
+        kind: editProblem,
         value: "",
       });
       if (committed.value !== "") {
@@ -274,11 +317,14 @@ export function TimeInput({
     } else if (editor.value !== committed.value) {
       // A controlled parent didn't take the edit: the field shows its value.
       editor.value = committed.value;
-      if (isCommittedAccepted()) setProblemState(undefined);
+      if (!getEditProblem(editor)) setProblemState(undefined);
     }
     onBlur?.();
   };
-  const messageLocale = isLocale(locale) ? { locale } : undefined;
+  const boundMessage =
+    (explainedProblem === "afterMaximum" && maximumMessage) ||
+    (explainedProblem === "beforeMinimum" && minimumMessage) ||
+    undefined;
   const invalid = Boolean(ariaInvalid || problem);
 
   return (
@@ -331,10 +377,14 @@ export function TimeInput({
         className="mt-2 text-sm font-medium text-burned-orange empty:sr-only"
       >
         {explainedProblem &&
-          {
-            incomplete: m.timeInputIncomplete,
-            unavailable: m.timeInputUnavailable,
-          }[explainedProblem]({}, messageLocale)}
+          (boundMessage ??
+            getTimeProblemMessage({
+              earliest: editorMinimum,
+              latest: parseCanonicalTime(resolveBound(maximum)),
+              locale,
+              problem: explainedProblem,
+              stepMinutes: resolvedStepMinutes,
+            }))}
       </p>
     </div>
   );

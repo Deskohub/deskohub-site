@@ -162,6 +162,7 @@ export function OwedRestoration({
               onClick={() => settle({ sendRestorationEmail: owed.email })}
               size="sm"
               type="button"
+              wrap
             >
               {(owed.email
                 ? m.administrationReservationRestorationOwedEmailSend
@@ -182,6 +183,7 @@ export function OwedRestoration({
                 size="sm"
                 type="button"
                 variant="secondary"
+                wrap
               >
                 {m.administrationReservationRestorationOwedEmailDecline(
                   {},

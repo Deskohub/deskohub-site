@@ -44,7 +44,7 @@ export async function InvoicesAdministrationScreen({
     <AdministrationPage>
       <AdministrationPageHeader
         actions={
-          <Button asChild>
+          <Button asChild wrap>
             <Link href={administrationHref("/[locale]/admin/invoices/new")}>
               <FilePlus2 aria-hidden className="size-4" />{" "}
               {m.accountingInvoiceListNewInvoice({}, { locale })}

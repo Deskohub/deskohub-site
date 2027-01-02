@@ -172,7 +172,7 @@ async function ReservationDetailContent({
             reservationId={reservation.id}
           />
 
-          <div className="grid gap-4 md:grid-cols-3">
+          <div className="grid grid-cols-1 gap-4 md:grid-cols-3">
             <ReservationCustomerSection detail={detail} locale={locale} />
 
             <ReservationPaymentSection

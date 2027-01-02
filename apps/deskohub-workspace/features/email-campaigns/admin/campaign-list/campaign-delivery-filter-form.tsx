@@ -25,7 +25,7 @@ export function CampaignDeliveryFilterForm({
       variant="standalone"
     >
       <AdministrationFilterField
-        className="w-48"
+        className="w-48 max-w-full"
         htmlFor="campaign-delivery"
         label={m.emailAutomationsListDeliveryFilter({}, { locale })}
       >
@@ -50,13 +50,13 @@ export function CampaignDeliveryFilterForm({
         className="flex min-w-0 items-center justify-end gap-2 self-end border-0 p-0"
       >
         {delivery && (
-          <Button asChild size="md" variant="ghost">
+          <Button asChild size="md" variant="ghost" wrap>
             <Link href={administrationHref("/[locale]/admin/email-campaigns")}>
               {m.administrationFilterClear({}, { locale })}
             </Link>
           </Button>
         )}
-        <Button size="md" type="submit">
+        <Button size="md" type="submit" wrap>
           {m.administrationFilterApply({}, { locale })}
         </Button>
       </fieldset>

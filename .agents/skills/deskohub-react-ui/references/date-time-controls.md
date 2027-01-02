@@ -26,7 +26,7 @@ The Workspace has one implementation of each: `DateInput`, `TimeInput`, and `Dat
 ## Labels and copy
 
 - `label` (`dateLabel` and `timeLabel` on `DateTimeInput`) names each field, and the date field's calendar button and calendar. A visible label passed as `aria-labelledby` names the date field instead; the time field of a date-time keeps `timeLabel`. Pass complete localized strings: administration labels come from the area's administration catalog.
-- The controls' own copy (format hint, typed-date errors, calendar button, Clear, incomplete date-time) is in the customer catalog under `dateInput*` and `dateTimeInput*`, worded without addressing the reader, so the same text serves customers and operators. Never import the administration catalog into these controls: it would ship administration copy to customer pages.
+- The controls' own copy (format hint, typed-date errors, calendar button, Clear, incomplete date-time, and a time off the step or outside a bound) is in the customer catalog under `dateInput*`, `timeInput*` and `dateTimeInput*`, worded without addressing the reader, so the same text serves customers and operators. Never import the administration catalog into these controls: it would ship administration copy to customer pages.
 - `locale` defaults to the route locale. `getCalendarLocale` (`shared/components/ui/calendar.tsx`) maps it to the calendar's month and weekday names and spoken labels. Weeks start on Monday in every language, as in the app; `Calendar` sets that, so never set `weekStartsOn` in a feature.
 
 ## Policy
@@ -34,6 +34,7 @@ The Workspace has one implementation of each: `DateInput`, `TimeInput`, and `Dat
 Feature policy stays in the caller or a thin adapter; the controls only take generic hooks:
 
 - `minimum` and `maximum`: canonical bounds in the control's own format, or functions read again at every check so a bound that moves with the clock holds without a re-render. A date-time's bounds also bound its date field and, on the bound's own day, its time field.
+- `minimumMessage` and `maximumMessage`: the rule behind a bound, in the feature's words, shown in place of the control's own text when an entry breaks that bound. Build them from the rule the server checks, as `features/access-codes/admin` does with the door-code window.
 - `isDateDisabled`: dates the calendar doesn't offer and typed text can't choose, such as unavailable reservation days.
 - `stepMinutes`: the time step, counted from midnight (60 for whole hours). A minimum off the step rounds up to the next step.
 - `defaultTime` (date-time): the time a date gets before any time is chosen, so a date alone completes the value. Picking a date moves an earlier time up to the minimum's time on the minimum's day.

@@ -36,7 +36,6 @@ import {
   type AdministrationServiceDateType,
   AdministrationStandaloneAccessCodeAttemptId,
   type AdministrationStandaloneAccessCodeAttemptIdType,
-  AdministrationStandaloneAccessCodeCreateInput,
   type AdministrationStandaloneAccessCodeCreateInputType,
   type AdministrationStandaloneAccessCodeCreationOutcomeType,
   AdministrationStandaloneAccessCodeName,
@@ -55,8 +54,10 @@ import {
   CliSessionId,
   CliStandaloneAccessCodeCleanupRequired,
   CliStandaloneAccessCodeReconciled,
+  findStandaloneAccessCodeWindowIssue,
   makeCliAuthenticationChallenge,
   makeCliAuthenticationVerifier,
+  standaloneAccessCodeWindowIssueMessages,
   WORKSPACE_SITE_TIME_ZONE,
 } from "@deskohub/workspace-admin-api";
 import { administrationCalendarDate } from "@deskohub/workspace-admin-api/calendar-date";
@@ -2887,18 +2888,16 @@ const accessCodesCreateCommand = Command.make(
               "This legacy CLI session cannot create access codes. Run dhw auth again.",
           });
         }
-        const request = yield* Schema.decodeUnknownEffect(
-          AdministrationStandaloneAccessCodeCreateInput,
-          administrationInputParseOptions
-        )({ name, startsAt, endsAt }).pipe(
-          Effect.mapError(
-            () =>
-              new InvalidMutationInputError({
-                message:
-                  "The access window must span 1 to 672 whole hours between site-local whole-hour times.",
-              })
-          )
-        );
+        const windowIssue = findStandaloneAccessCodeWindowIssue({
+          startsAt,
+          endsAt,
+        });
+        if (windowIssue) {
+          return yield* new InvalidMutationInputError({
+            message: standaloneAccessCodeWindowIssueMessages[windowIssue],
+          });
+        }
+        const request = { name, startsAt, endsAt };
         const confirmed = yield* confirmChange(
           "administration.createStandaloneAccessCode",
           yes,

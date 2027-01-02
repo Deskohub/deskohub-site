@@ -295,6 +295,7 @@
   "administrationLoadingBreadcrumb": "Loading breadcrumb",
   "administrationLoadingCustomerActivity": "Loading customer activity",
   "administrationLoadingDiscountForm": "Loading discount code form",
+  "administrationLoadingList": "Loading the list…",
   "administrationLoadingPage": "Loading administration page",
   "administrationLoadingReservationActivity": "Loading reservation activity",
   "administrationLoadingReservationCounts": "Loading reservation counts",

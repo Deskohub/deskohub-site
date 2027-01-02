@@ -22,6 +22,9 @@ const { typeTimeAsBrowsers } = await import("./time-input.test-utils");
 const timeLabel = "Start time";
 const en = { locale: "en-US" } as const;
 
+const spoken = (time: string) =>
+  Temporal.PlainTime.from(time).toLocaleString("en-US", { timeStyle: "short" });
+
 /** The texts that describe a field, through its aria-describedby ids. */
 const describedText = (field: HTMLElement) =>
   (field.getAttribute("aria-describedby") ?? "")
@@ -317,7 +320,56 @@ describe("TimeInput", () => {
 
     expect(onSubmit).not.toHaveBeenCalled();
     expect(document.activeElement === editor).toBe(true);
-    expect(describedText(editor)).toContain(m.timeInputUnavailable({}, en));
+    expect(describedText(editor)).toContain(
+      m.timeInputBeforeMinimum({ time: spoken("09:00") }, en)
+    );
+  });
+
+  describe("names the rule a time breaks", () => {
+    const explain = async (props: Partial<TimeInputProps>, time: string) => {
+      const { editor, form } = renderInForm(props);
+      await typeTimeAsBrowsers(editor, time);
+      fireEvent.submit(form);
+      return describedText(editor);
+    };
+    const bounds = { maximum: "17:00", minimum: "10:20", stepMinutes: 60 };
+
+    test("a time off the whole hour, also when it is outside the bounds", async () => {
+      const message = m.timeInputWholeHour({}, en);
+      expect(await explain(bounds, "12:30")).toContain(message);
+      cleanup();
+      expect(await explain(bounds, "08:30")).toContain(message);
+    });
+
+    test("the first and last time the field takes", async () => {
+      expect(await explain(bounds, "09:00")).toContain(
+        m.timeInputBeforeMinimum({ time: spoken("11:00") }, en)
+      );
+      cleanup();
+      expect(await explain(bounds, "18:00")).toContain(
+        m.timeInputAfterMaximum({ time: spoken("17:00") }, en)
+      );
+    });
+
+    test("the owner's own reason for a bound", async () => {
+      const owned = {
+        ...bounds,
+        maximumMessage: "synthetic late",
+        minimumMessage: "synthetic early",
+      };
+      expect(await explain(owned, "09:00")).toContain("synthetic early");
+      cleanup();
+      expect(await explain(owned, "18:00")).toContain("synthetic late");
+    });
+
+    test("no earliest time on a day that has none left", async () => {
+      expect(
+        await explain(
+          { maximum: "17:00", minimum: "17:30", stepMinutes: 60 },
+          "16:00"
+        )
+      ).toContain(m.timeInputUnavailable({}, en));
+    });
   });
 
   test("a changed value replaces an unfinished edit", () => {

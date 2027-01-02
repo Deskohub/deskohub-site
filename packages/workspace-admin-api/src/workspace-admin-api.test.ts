@@ -56,7 +56,7 @@ import {
   AdministrationStandaloneAccessCodePin,
   AdministrationStandaloneAccessCodeResult,
   AdministrationWorkspaceSiteLocalWholeHourDateTime,
-  isStandaloneAccessCodeWindowWithinContractDuration,
+  findStandaloneAccessCodeWindowIssue,
 } from "./standalone-access-codes";
 import {
   AdminCliInfo,
@@ -241,43 +241,43 @@ describe("standalone access-code duration contract", () => {
 
   test("accepts the bounds and counts the repeated fall-back hour on instants", () => {
     expect(
-      isStandaloneAccessCodeWindowWithinContractDuration(
+      findStandaloneAccessCodeWindowIssue(
         contractWindow("2026-09-10T10:00", "2026-09-10T11:00")
       )
-    ).toBe(true);
+    ).toBeUndefined();
     expect(
-      isStandaloneAccessCodeWindowWithinContractDuration(
+      findStandaloneAccessCodeWindowIssue(
         contractWindow("2026-09-10T10:00", "2026-10-08T10:00")
       )
-    ).toBe(true);
+    ).toBeUndefined();
     expect(
-      isStandaloneAccessCodeWindowWithinContractDuration(
+      findStandaloneAccessCodeWindowIssue(
         contractWindow("2026-10-24T01:00", "2026-11-21T00:00")
       )
-    ).toBe(true);
+    ).toBeUndefined();
   });
 
-  test("rejects empty, reversed, and overshooting windows", () => {
+  test("names the rule an empty, reversed, or overshooting window breaks", () => {
     expect(
-      isStandaloneAccessCodeWindowWithinContractDuration(
+      findStandaloneAccessCodeWindowIssue(
         contractWindow("2026-09-10T10:00", "2026-09-10T10:00")
       )
-    ).toBe(false);
+    ).toBe("end_not_after_start");
     expect(
-      isStandaloneAccessCodeWindowWithinContractDuration(
+      findStandaloneAccessCodeWindowIssue(
         contractWindow("2026-09-10T11:00", "2026-09-10T10:00")
       )
-    ).toBe(false);
+    ).toBe("end_not_after_start");
     expect(
-      isStandaloneAccessCodeWindowWithinContractDuration(
+      findStandaloneAccessCodeWindowIssue(
         contractWindow("2026-09-10T10:00", "2026-10-08T11:00")
       )
-    ).toBe(false);
+    ).toBe("too_long");
     expect(
-      isStandaloneAccessCodeWindowWithinContractDuration(
+      findStandaloneAccessCodeWindowIssue(
         contractWindow("2026-10-24T00:00", "2026-11-21T00:00")
       )
-    ).toBe(false);
+    ).toBe("too_long");
   });
 });
 

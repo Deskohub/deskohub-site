@@ -21,6 +21,7 @@
     }
   ],
   "accessCodesWindowLegend": "Časové okno prístupu ({timeZone})",
+  "accessCodesWindowHint": "Oba časy sú o celej hodine. Koniec je po začiatku, najviac o {days} ({hours}) neskôr.",
   "accessCodesStartsLabel": "Začiatok",
   "accessCodesStartsTimeLabel": "Čas začiatku",
   "accessCodesStartRequired": "Vyberte čas začiatku.",
@@ -29,24 +30,8 @@
   "accessCodesEndsTimeLabel": "Čas konca",
   "accessCodesEndRequired": "Vyberte čas konca.",
   "accessCodesEndInvalid": "Vyberte platný čas konca o celej hodine.",
-  "accessCodesWindowDurationInvalid": [
-    {
-      "declarations": [
-        "input minimum",
-        "input maximum",
-        "local maximumPlural = maximum: plural",
-        "local formattedMinimum = minimum: number",
-        "local formattedMaximum = maximum: number"
-      ],
-      "selectors": ["maximumPlural"],
-      "match": {
-        "maximumPlural=one": "Koniec musí byť {formattedMinimum} až {formattedMaximum} hodinu po začiatku.",
-        "maximumPlural=few": "Koniec musí byť {formattedMinimum} až {formattedMaximum} hodiny po začiatku.",
-        "maximumPlural=many": "Koniec musí byť {formattedMinimum} až {formattedMaximum} hodiny po začiatku.",
-        "maximumPlural=other": "Koniec musí byť {formattedMinimum} až {formattedMaximum} hodín po začiatku."
-      }
-    }
-  ],
+  "accessCodesWindowEndNotAfterStart": "Koniec musí byť po začiatku.",
+  "accessCodesWindowTooLong": "Koniec môže byť najviac {days} ({hours}) po začiatku.",
   "accessCodesDurationSummary": "Trvanie: {duration}",
   "accessCodesSubmit": "Vytvoriť prístupový kód",
   "accessCodesSubmitting": "Vytvára sa…",

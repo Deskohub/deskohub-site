@@ -12,6 +12,7 @@ import {
 } from "@/shared/components/ui/status-badge";
 import { useRouteLocale } from "@/shared/i18n/route-locale";
 import { formatMoney } from "@/shared/money/money";
+import { cn } from "@/shared/utils";
 import { AdministrationLink as Link } from "./admin-link";
 import type { AdministrationReservationSummary } from "./administration.service";
 import { administrationHref } from "./administration-href";
@@ -179,10 +180,10 @@ export function ReservationTable({
       mobile={
         <ul className="divide-y divide-navy-blue/10">
           {reservations.map((reservation) => (
-            <li key={reservation.id}>
+            <li className="@container" key={reservation.id}>
               <div className="px-4 py-4">
-                <div className="flex items-start justify-between gap-3">
-                  <div>
+                <div className="flex flex-wrap items-start justify-between gap-x-3 gap-y-2">
+                  <div className="min-w-0 flex-[1_1_10rem]">
                     <p className="font-semibold">
                       <Link
                         className="underline decoration-navy-blue/20 underline-offset-4 hover:decoration-navy-blue"
@@ -318,7 +319,12 @@ function ReservationStatus({
   );
   const note = getAdministrationReservationNote(reservation);
   return (
-    <div className={alignRight ? "space-y-1.5 text-right" : "space-y-1.5"}>
+    <div
+      className={cn(
+        "min-w-0 space-y-1.5",
+        alignRight && "@min-[18rem]:text-right"
+      )}
+    >
       {note ? (
         <ReservationStatusBadge
           // A finished refund asks nothing more of staff.

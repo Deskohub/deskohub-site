@@ -14,6 +14,7 @@ import {
   AdministrationFilterSelect,
 } from "@/features/administration/filter-controls";
 import { m } from "@/features/administration/i18n";
+import { useReportListLoading } from "@/features/administration/list-loading";
 import { AdministrationResponsiveTable } from "@/features/administration/table-frame";
 import {
   AdministrationTableCount,
@@ -73,6 +74,7 @@ export function AdminPassFilters({
   const results = current?.data ?? initialPage;
   const [pending, setPending] = useState(false);
   const [failed, setFailed] = useState(false);
+  useReportListLoading(pending);
   const page = applied.page ?? 1;
   const endpoint = localizeAdministrationHref(
     administrationHref("/[locale]/admin/passes/search"),
@@ -128,7 +130,7 @@ export function AdminPassFilters({
   return (
     <>
       <form action={endpoint} method="post" onSubmit={submit}>
-        <fieldset disabled={pending}>
+        <fieldset className="min-w-0" disabled={pending}>
           <AdministrationTableToolbar
             actions={actions}
             label={m.passesControls({}, { locale })}
@@ -241,6 +243,7 @@ export function AdminPassFilters({
                   className="col-span-full 2xl:col-span-1"
                   type="submit"
                   variant="secondary"
+                  wrap
                 >
                   {m.passesSearchSubmit({}, { locale })}
                 </Button>
@@ -250,14 +253,11 @@ export function AdminPassFilters({
         </fieldset>
       </form>
       <p className="sr-only" role="status">
-        {pending
-          ? m.passesSearchPending({}, { locale })
-          : m.passesCount(
-              {
-                count: formatCount(results.total, locale),
-              },
-              { locale }
-            )}
+        {!pending &&
+          m.passesCount(
+            { count: formatCount(results.total, locale) },
+            { locale }
+          )}
       </p>
       <div role="alert">
         {failed && (
@@ -275,12 +275,13 @@ export function AdminPassFilters({
         <PassResults locale={locale} passes={results.passes} />
       </div>
       {(page > 1 || results.hasNextPage) && (
-        <div className="mt-4 flex justify-end gap-2">
+        <div className="mt-4 flex flex-wrap justify-end gap-2">
           <Button
             disabled={pending || page === 1}
             onClick={() => void search({ ...applied, page: page - 1 })}
             type="button"
             variant="secondary"
+            wrap
           >
             {m.passesPrevious({}, { locale })}
           </Button>
@@ -289,6 +290,7 @@ export function AdminPassFilters({
             onClick={() => void search({ ...applied, page: page + 1 })}
             type="button"
             variant="secondary"
+            wrap
           >
             {m.passesNext({}, { locale })}
           </Button>

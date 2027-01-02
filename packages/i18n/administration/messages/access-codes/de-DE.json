@@ -19,6 +19,7 @@
     }
   ],
   "accessCodesWindowLegend": "Zeitfenster für den Zugang ({timeZone})",
+  "accessCodesWindowHint": "Beide Zeiten sind volle Stunden. Das Ende liegt nach dem Beginn, höchstens {days} ({hours}) später.",
   "accessCodesStartsLabel": "Beginn",
   "accessCodesStartsTimeLabel": "Beginn (Uhrzeit)",
   "accessCodesStartRequired": "Wählen Sie eine Startzeit.",
@@ -27,22 +28,8 @@
   "accessCodesEndsTimeLabel": "Ende (Uhrzeit)",
   "accessCodesEndRequired": "Wählen Sie eine Endzeit.",
   "accessCodesEndInvalid": "Wählen Sie eine gültige Endzeit zur vollen Stunde.",
-  "accessCodesWindowDurationInvalid": [
-    {
-      "declarations": [
-        "input minimum",
-        "input maximum",
-        "local maximumPlural = maximum: plural",
-        "local formattedMinimum = minimum: number",
-        "local formattedMaximum = maximum: number"
-      ],
-      "selectors": ["maximumPlural"],
-      "match": {
-        "maximumPlural=one": "Das Ende muss {formattedMinimum} bis {formattedMaximum} Stunde nach dem Beginn liegen.",
-        "maximumPlural=other": "Das Ende muss {formattedMinimum} bis {formattedMaximum} Stunden nach dem Beginn liegen."
-      }
-    }
-  ],
+  "accessCodesWindowEndNotAfterStart": "Das Ende muss nach dem Beginn liegen.",
+  "accessCodesWindowTooLong": "Das Ende darf höchstens {days} ({hours}) nach dem Beginn liegen.",
   "accessCodesDurationSummary": "Dauer: {duration}",
   "accessCodesSubmit": "Zugangscode erstellen",
   "accessCodesSubmitting": "Wird erstellt …",

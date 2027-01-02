@@ -18,6 +18,7 @@
     }
   ],
   "accessCodesWindowLegend": "Khung giờ ra vào ({timeZone})",
+  "accessCodesWindowHint": "Cả hai mốc đều là giờ tròn. Thời điểm kết thúc phải sau thời điểm bắt đầu, muộn nhất {days} ({hours}).",
   "accessCodesStartsLabel": "Bắt đầu",
   "accessCodesStartsTimeLabel": "Giờ bắt đầu",
   "accessCodesStartRequired": "Vui lòng chọn giờ bắt đầu.",
@@ -26,21 +27,8 @@
   "accessCodesEndsTimeLabel": "Giờ kết thúc",
   "accessCodesEndRequired": "Vui lòng chọn giờ kết thúc.",
   "accessCodesEndInvalid": "Vui lòng chọn giờ kết thúc hợp lệ, tròn giờ.",
-  "accessCodesWindowDurationInvalid": [
-    {
-      "declarations": [
-        "input minimum",
-        "input maximum",
-        "local maximumPlural = maximum: plural",
-        "local formattedMinimum = minimum: number",
-        "local formattedMaximum = maximum: number"
-      ],
-      "selectors": ["maximumPlural"],
-      "match": {
-        "maximumPlural=other": "Thời điểm kết thúc phải cách thời điểm bắt đầu từ {formattedMinimum} đến {formattedMaximum} giờ."
-      }
-    }
-  ],
+  "accessCodesWindowEndNotAfterStart": "Thời điểm kết thúc phải sau thời điểm bắt đầu.",
+  "accessCodesWindowTooLong": "Thời điểm kết thúc phải cách thời điểm bắt đầu nhiều nhất {days} ({hours}).",
   "accessCodesDurationSummary": "Thời lượng: {duration}",
   "accessCodesSubmit": "Tạo mã ra vào",
   "accessCodesSubmitting": "Đang tạo…",

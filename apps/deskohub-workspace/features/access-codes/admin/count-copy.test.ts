@@ -10,12 +10,6 @@ describe("access code administration count copy", () => {
       expect(m.accessCodesNameTooLong({ maximum: 1000 }, { locale })).toContain(
         formatCount(1000, locale)
       );
-      const window = m.accessCodesWindowDurationInvalid(
-        { minimum: 1000, maximum: 2000 },
-        { locale }
-      );
-      expect(window).toContain(formatCount(1000, locale));
-      expect(window).toContain(formatCount(2000, locale));
     }
   );
 
@@ -28,8 +22,5 @@ describe("access code administration count copy", () => {
     expect(m.accessCodesNameTooLong({ maximum: 4 }, cs)).toBe(
       "Použijte nejvýše 4 znaky."
     );
-    expect(
-      m.accessCodesWindowDurationInvalid({ minimum: 1, maximum: 24 }, cs)
-    ).toBe("Konec musí být 1 až 24 hodin po začátku.");
   });
 });

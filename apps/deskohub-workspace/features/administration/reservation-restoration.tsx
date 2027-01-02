@@ -15,7 +15,6 @@ import { ChoiceCard } from "@/shared/components/ui/choice-card";
 import {
   Dialog,
   DialogClose,
-  DialogContent,
   DialogDescription,
   DialogFooter,
   DialogHeader,
@@ -35,6 +34,7 @@ import { formatMoney } from "@/shared/money/money";
 import { useWorkspaceAction } from "@/shared/utils/use-workspace-action";
 import type { AdministrationReservationDetail } from "./administration.service";
 import type { ReservationRestorationInput } from "./contracts";
+import { AdministrationDialogContent } from "./dialog-content";
 import { m } from "./i18n";
 import { AdministrationAlert } from "./notice";
 import type { ReservationAdministrationRestorationResult } from "./reservation-administration.service";
@@ -339,7 +339,7 @@ function ReservationRestorationDialog({
           {m.administrationReservationRestorationOpen({}, { locale })}
         </Button>
       </DialogTrigger>
-      <DialogContent locale={locale}>
+      <AdministrationDialogContent locale={locale}>
         <DialogHeader>
           <DialogTitle>
             {m.administrationReservationRestorationTitle({}, { locale })}
@@ -500,7 +500,7 @@ function ReservationRestorationDialog({
             </DialogFooter>
           </form>
         </Form>
-      </DialogContent>
+      </AdministrationDialogContent>
     </Dialog>
   );
 }

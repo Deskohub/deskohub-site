@@ -13,8 +13,7 @@ const tableRowVariants = cva("", {
     },
     activation: {
       none: "",
-      focusable:
-        "cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-burned-orange",
+      clickable: "cursor-pointer",
     },
   },
   defaultVariants: { activation: "none", tone: "default" },
@@ -28,7 +27,7 @@ const tableCellVariants = cva("", {
   defaultVariants: { textAlign: "start", inset: "default" },
 });
 
-/** A table row with a tone (selected, detail, header) and optional keyboard activation styling. */
+/** A table row with a tone (selected, detail, header) and an optional pointer cursor for a clickable row. */
 function TableRowVariant({
   activation,
   className,

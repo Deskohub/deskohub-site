@@ -68,8 +68,6 @@ const isTableRowControl = (target: EventTarget | null) =>
   target instanceof Element &&
   Boolean(target.closest("a, button, input, select, textarea, label, summary"));
 
-const rowActivationKeys = new Set(["Enter", " "]);
-
 /** Opens the row's detail when the table lets this row activate, else nothing. */
 const getRowActivation = <T extends RowData>(
   item: T,
@@ -81,7 +79,12 @@ const getRowActivation = <T extends RowData>(
     ? () => onRowActivate(item, expanded)
     : undefined;
 
-/** A body row that, when it can activate, opens from a click outside its controls or Enter/Space on the row itself. */
+/**
+ * A body row that, when it can activate, opens from a click outside its
+ * controls. The click is a shortcut for the mouse: one of the row's own
+ * controls does the same and carries the focus and any expanded state, which
+ * a table row can't have.
+ */
 function ActivatableTableRow({
   activate,
   children,
@@ -91,11 +94,9 @@ function ActivatableTableRow({
   readonly children: ReactNode;
   readonly expanded: boolean;
 }) {
-  const canActivate = activate !== undefined;
   return (
     <TableRowVariant
-      activation={canActivate ? "focusable" : "none"}
-      aria-expanded={canActivate ? expanded : undefined}
+      activation={activate ? "clickable" : "none"}
       className="relative"
       onClick={(event) => {
         if (!activate || isTableRowControl(event.target)) {
@@ -103,18 +104,6 @@ function ActivatableTableRow({
         }
         activate();
       }}
-      onKeyDown={(event) => {
-        if (
-          !activate ||
-          event.target !== event.currentTarget ||
-          !rowActivationKeys.has(event.key)
-        ) {
-          return;
-        }
-        event.preventDefault();
-        activate();
-      }}
-      tabIndex={canActivate ? 0 : undefined}
       tone={expanded ? "selected" : "default"}
     >
       {children}

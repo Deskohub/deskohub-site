@@ -11,7 +11,7 @@ import {
 import { WORKSPACE_SITE_TIME_ZONE } from "@deskohub/workspace-admin-api/site-time-zone";
 import { Result, Schema } from "effect";
 import { Plus } from "lucide-react";
-import { useRef, useState } from "react";
+import { useId, useRef, useState } from "react";
 import { type UseFormReturn, useForm, useWatch } from "react-hook-form";
 import { m } from "@/features/administration/i18n";
 import { AdministrationAlert } from "@/features/administration/notice";
@@ -48,6 +48,8 @@ import {
   standaloneAccessCodeEarliestLocalEnd,
   standaloneAccessCodeElapsedHours,
   standaloneAccessCodeFailureNotice,
+  standaloneAccessCodeWindowHint,
+  standaloneAccessCodeWindowIssueText,
 } from "./create-access-code";
 
 type CreatedOutcome = Extract<
@@ -369,6 +371,7 @@ function CreateAnotherStandaloneAccessCode({
         fullWidth
         onClick={onCreateAnother}
         type="button"
+        wrap
       >
         <Plus aria-hidden className="size-4" />
         {m.accessCodesCreateAnother({}, { locale })}
@@ -437,6 +440,7 @@ function StandaloneAccessCodeWindowForm({
     control: form.control,
     name: ["startsAt", "endsAt"],
   });
+  const windowHintId = useId();
   const startsAt = watchedStartsAt ?? "";
   const endsAt = watchedEndsAt ?? "";
   const endMin = isStandaloneAccessCodeLocalDateTime(startsAt)
@@ -480,13 +484,16 @@ function StandaloneAccessCodeWindowForm({
               </FormItem>
             )}
           />
-          <fieldset>
+          <fieldset aria-describedby={windowHintId}>
             <legend className="text-sm font-medium text-navy-blue">
               {m.accessCodesWindowLegend(
                 { timeZone: WORKSPACE_SITE_TIME_ZONE },
                 { locale }
               )}
             </legend>
+            <p className="mt-2 text-sm text-navy-blue/65" id={windowHintId}>
+              {standaloneAccessCodeWindowHint(locale)}
+            </p>
             <div className="mt-5 grid gap-5 sm:grid-cols-2">
               <FormField
                 control={form.control}
@@ -520,7 +527,15 @@ function StandaloneAccessCodeWindowForm({
                       {...field}
                       dateLabel={m.accessCodesEndsLabel({}, { locale })}
                       maximum={endMax}
+                      maximumMessage={standaloneAccessCodeWindowIssueText(
+                        "too_long",
+                        locale
+                      )}
                       minimum={endMin}
+                      minimumMessage={standaloneAccessCodeWindowIssueText(
+                        "end_not_after_start",
+                        locale
+                      )}
                       required
                       stepMinutes={60}
                       timeLabel={m.accessCodesEndsTimeLabel({}, { locale })}
@@ -550,7 +565,7 @@ function StandaloneAccessCodeWindowForm({
         )}
 
         <div className="mt-6 flex justify-end border-t border-navy-blue/10 pt-5">
-          <Button disabled={isExecuting} type="submit">
+          <Button disabled={isExecuting} type="submit" wrap>
             {isExecuting
               ? m.accessCodesSubmitting({}, { locale })
               : m.accessCodesSubmit({}, { locale })}
@@ -641,11 +656,11 @@ function CleanupConfirmationForm({
           )}
         />
         <div className="mt-6 flex flex-wrap gap-3 border-t border-navy-blue/10 pt-5">
-          <Button disabled={!cleanupConfirmed} type="submit">
+          <Button disabled={!cleanupConfirmed} type="submit" wrap>
             <Plus aria-hidden className="size-4" />
             {m.accessCodesCreateAnother({}, { locale })}
           </Button>
-          <Button onClick={onStartOver} type="button" variant="secondary">
+          <Button onClick={onStartOver} type="button" variant="secondary" wrap>
             {m.accessCodesStartOver({}, { locale })}
           </Button>
         </div>

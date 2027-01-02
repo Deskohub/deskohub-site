@@ -6,6 +6,7 @@ import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { useForm } from "react-hook-form";
 import { AdministrationAlert } from "@/features/administration/components";
+import { AdministrationDialogContent } from "@/features/administration/dialog-content";
 import { m } from "@/features/administration/i18n";
 import { getCurrentWorkspaceDate } from "@/features/reservation/reservation-date";
 import { FormDateInput } from "@/shared/components/date-time/form-fields";
@@ -13,7 +14,6 @@ import { Button } from "@/shared/components/ui/button";
 import {
   Dialog,
   DialogClose,
-  DialogContent,
   DialogDescription,
   DialogFooter,
   DialogHeader,
@@ -87,12 +87,12 @@ export function InvoicePayment({
       open={open}
     >
       <DialogTrigger asChild>
-        <Button type="button" variant="secondary">
+        <Button type="button" variant="secondary" wrap>
           <CircleCheck aria-hidden className="size-4" />{" "}
           {m.accountingInvoiceMarkPaid({}, { locale })}
         </Button>
       </DialogTrigger>
-      <DialogContent locale={locale}>
+      <AdministrationDialogContent locale={locale}>
         <DialogHeader>
           <DialogTitle>
             {m.accountingInvoiceMarkPaidTitle({ invoiceNumber }, { locale })}
@@ -152,11 +152,12 @@ export function InvoicePayment({
                   disabled={isExecuting}
                   type="button"
                   variant="secondary"
+                  wrap
                 >
                   {m.administrationConfirmDialogCancel({}, { locale })}
                 </Button>
               </DialogClose>
-              <Button disabled={isExecuting} type="submit">
+              <Button disabled={isExecuting} type="submit" wrap>
                 {isExecuting
                   ? m.accountingInvoiceMarkPaidSubmitting({}, { locale })
                   : m.accountingInvoiceMarkPaid({}, { locale })}
@@ -164,7 +165,7 @@ export function InvoicePayment({
             </DialogFooter>
           </form>
         </Form>
-      </DialogContent>
+      </AdministrationDialogContent>
     </Dialog>
   );
 }

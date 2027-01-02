@@ -14,6 +14,7 @@ import {
   type AdministrationHref,
   localizeAdministrationHref,
 } from "@/features/administration/administration-href";
+import { AdministrationDialogContent } from "@/features/administration/dialog-content";
 import { m } from "@/features/administration/i18n";
 import { formatDiscountAdjustment } from "@/features/checkout/format-discount-adjustment";
 import type {
@@ -26,7 +27,6 @@ import { Button } from "@/shared/components/ui/button";
 import {
   Dialog,
   DialogClose,
-  DialogContent,
   DialogDescription,
   DialogFooter,
   DialogHeader,
@@ -325,7 +325,7 @@ export function CustomerPromotionCodeAction({
               : m.discountsAdd({}, { locale }))}
         </Button>
       </DialogTrigger>
-      <DialogContent locale={locale}>
+      <AdministrationDialogContent locale={locale}>
         <DialogHeader>
           <DialogTitle>{dialogText.title}</DialogTitle>
           <DialogDescription>{dialogText.description}</DialogDescription>
@@ -348,7 +348,7 @@ export function CustomerPromotionCodeAction({
             mutations={mutations}
           />
         </DialogFooter>
-      </DialogContent>
+      </AdministrationDialogContent>
     </Dialog>
   );
 }
@@ -376,6 +376,7 @@ function CustomerPromotionDialogActions({
           onClick={() => execute(mutations.delete)}
           type="button"
           variant="secondary"
+          wrap
         >
           {copy.deleteLabel({}, { locale })}
         </Button>
@@ -384,6 +385,7 @@ function CustomerPromotionDialogActions({
           onClick={() => execute(mutations.makeUnrestricted)}
           tone="burned-orange-ink"
           type="button"
+          wrap
         >
           {m.discountsMakeAvailableToAll({}, { locale })}
         </Button>
@@ -394,7 +396,7 @@ function CustomerPromotionDialogActions({
   return (
     <>
       <DialogClose asChild>
-        <Button type="button" variant="secondary">
+        <Button type="button" variant="secondary" wrap>
           {confirmation.cancelLabel({}, { locale })}
         </Button>
       </DialogClose>
@@ -403,6 +405,7 @@ function CustomerPromotionDialogActions({
         onClick={() => execute(mutations[confirmation.mutation])}
         tone="burned-orange-ink"
         type="button"
+        wrap
       >
         {confirmation.confirmLabel({}, { locale })}
       </Button>

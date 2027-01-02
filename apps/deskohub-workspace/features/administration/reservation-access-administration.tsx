@@ -105,6 +105,7 @@ export function ReservationAccessAdministration({
             }}
             size="sm"
             type="button"
+            wrap
           >
             {isExecuting
               ? m.administrationReservationAccessRetrying({}, { locale })
@@ -177,7 +178,7 @@ function ReservationAccessReconciliation({
 }) {
   return (
     <details className="mt-4 rounded-xl border border-burned-orange/25 bg-burned-orange/5 p-4">
-      <Button asChild size="sm">
+      <Button asChild size="sm" wrap>
         <summary>
           {m.administrationReservationAccessReconcile({}, { locale })}
         </summary>
@@ -189,7 +190,12 @@ function ReservationAccessReconciliation({
             { locale }
           )}
         </p>
-        <Button disabled={isExecuting} onClick={onConfirmRemoved} type="button">
+        <Button
+          disabled={isExecuting}
+          onClick={onConfirmRemoved}
+          type="button"
+          wrap
+        >
           {isExecuting
             ? m.administrationReservationAccessRetrying({}, { locale })
             : m.administrationReservationAccessConfirmRemoved({}, { locale })}

@@ -7,6 +7,7 @@ import {
   AdministrationStandaloneAccessCodeAttemptId,
   AdministrationStandaloneAccessCodeName,
   AdministrationStandaloneAccessCodePin,
+  standaloneAccessCodeWindowIssueMessages,
 } from "@deskohub/workspace-admin-api";
 import { Context, Effect, Layer, Schema } from "effect";
 import { m } from "@/features/administration/i18n";
@@ -207,7 +208,7 @@ describe("createStandaloneAccessCode action", () => {
       validationErrors: {
         formErrors: [],
         fieldErrors: {
-          endsAt: ["The end must be 1 to 672 hours after the start."],
+          endsAt: [standaloneAccessCodeWindowIssueMessages.end_not_after_start],
         },
       },
     });

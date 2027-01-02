@@ -207,6 +207,7 @@ export function MutationForm<Input extends FieldValues, Values = Input>({
             disabled={disabled}
             tone={isDirty ? "burned-orange-ink" : "burned-orange"}
             type="submit"
+            wrap
           >
             {submitIcon}
             {isExecuting ? m.discountsSaving({}, { locale }) : submitLabel}
@@ -284,6 +285,7 @@ export function ConfirmedMutationButton({
         tone={tone}
         type="button"
         variant="secondary"
+        wrap
       >
         {icon}
         {children && (isExecuting ? pending({}, { locale }) : children)}

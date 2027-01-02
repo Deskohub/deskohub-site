@@ -41,6 +41,7 @@ mock.module("next/link", () => ({
       </a>
     );
   },
+  useLinkStatus: () => ({ pending: false }),
 }));
 
 const nextNavigation = await import("next/navigation");

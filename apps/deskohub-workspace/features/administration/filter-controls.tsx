@@ -16,7 +16,8 @@ import {
   localizeAdministrationHref,
 } from "./administration-href";
 
-const fieldLabelClassName = "text-xs font-semibold text-navy-blue/65";
+const fieldLabelClassName =
+  "min-w-0 text-xs font-semibold text-navy-blue/65 wrap-anywhere";
 
 export function AdministrationFilterField({
   children,
@@ -104,7 +105,7 @@ export function AdministrationFilterForm({
     <form
       className={cn(
         {
-          standalone: "flex flex-wrap items-end gap-3",
+          standalone: "flex max-w-full flex-wrap items-end gap-3",
           toolbar: "grid gap-3 sm:grid-cols-2 2xl:items-end 2xl:justify-end",
         }[variant],
         className

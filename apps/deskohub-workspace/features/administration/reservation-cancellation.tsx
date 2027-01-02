@@ -12,7 +12,6 @@ import { Button } from "@/shared/components/ui/button";
 import {
   Dialog,
   DialogClose,
-  DialogContent,
   DialogDescription,
   DialogFooter,
   DialogHeader,
@@ -23,6 +22,7 @@ import { Form } from "@/shared/components/ui/form";
 import { useRouteLocale } from "@/shared/i18n/route-locale";
 import { useWorkspaceAction } from "@/shared/utils/use-workspace-action";
 import { cancelAdministrationReservation } from "./actions";
+import { AdministrationDialogContent } from "./dialog-content";
 import { m } from "./i18n";
 import { AdministrationAlert } from "./notice";
 import {
@@ -197,7 +197,7 @@ function ReservationCancellationDialog({
           {openLabel}
         </Button>
       </DialogTrigger>
-      <DialogContent locale={locale}>
+      <AdministrationDialogContent locale={locale}>
         <DialogHeader>
           <DialogTitle>
             {(finishing
@@ -299,7 +299,7 @@ function ReservationCancellationDialog({
             </DialogFooter>
           </form>
         </Form>
-      </DialogContent>
+      </AdministrationDialogContent>
     </Dialog>
   );
 }

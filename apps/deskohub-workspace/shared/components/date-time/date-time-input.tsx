@@ -49,7 +49,11 @@ export type DateTimeInputProps = {
   /** Defaults to the route locale. */
   readonly locale?: string | undefined;
   readonly maximum?: ControlBound | undefined;
+  /** Said instead of the control's own text about a value after `maximum`. */
+  readonly maximumMessage?: string | undefined;
   readonly minimum?: ControlBound | undefined;
+  /** Said instead of the control's own text about a value before `minimum`. */
+  readonly minimumMessage?: string | undefined;
   /** Submits the value with the form under this name. */
   readonly name?: string | undefined;
   readonly onBlur?: (() => void) | undefined;
@@ -118,7 +122,9 @@ export function DateTimeInput({
   isDateDisabled,
   locale: localeProp,
   maximum,
+  maximumMessage,
   minimum,
+  minimumMessage,
   name,
   onBlur,
   onChange,
@@ -311,7 +317,9 @@ export function DateTimeInput({
           label={dateLabel}
           locale={locale}
           maximum={() => resolveMaximum()?.toPlainDate().toString()}
+          maximumMessage={maximumMessage}
           minimum={() => resolveMinimum()?.toPlainDate().toString()}
+          minimumMessage={minimumMessage}
           onBlur={onBlur}
           onChange={handleDateChange}
           required={required}
@@ -334,6 +342,8 @@ export function DateTimeInput({
             const time = getSameDayTime(draft.date, resolveMinimum());
             return time && formatCanonicalTime(time);
           }}
+          maximumMessage={maximumMessage}
+          minimumMessage={minimumMessage}
           onBlur={onBlur}
           onChange={(time) => updateDraft({ ...draft, time })}
           required={required}

@@ -10,6 +10,7 @@ import { FileX } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useId, useRef, useState } from "react";
 import { AdministrationAlert } from "@/features/administration/components";
+import { AdministrationDialogContent } from "@/features/administration/dialog-content";
 import { m } from "@/features/administration/i18n";
 import { AdministrationPanelLoading } from "@/features/administration/loading";
 import { MoneyInput } from "@/features/administration/money-input";
@@ -27,7 +28,6 @@ import { Button } from "@/shared/components/ui/button";
 import {
   Dialog,
   DialogClose,
-  DialogContent,
   DialogDescription,
   DialogFooter,
   DialogHeader,
@@ -194,13 +194,13 @@ export function InvoiceCancellation({
             <FileX aria-hidden className="size-4" />
           </Button>
         ) : (
-          <Button type="button" variant="secondary">
+          <Button type="button" variant="secondary" wrap>
             <FileX aria-hidden className="size-4" />{" "}
             {m.accountingInvoiceCancelOpen({}, { locale })}
           </Button>
         )}
       </DialogTrigger>
-      <DialogContent locale={locale}>
+      <AdministrationDialogContent locale={locale}>
         <DialogHeader>
           <DialogTitle>
             {mode === "partial"
@@ -270,7 +270,7 @@ export function InvoiceCancellation({
             preview={preview}
           />
         )}
-      </DialogContent>
+      </AdministrationDialogContent>
     </Dialog>
   );
 }
@@ -299,7 +299,7 @@ function InvoiceCancellationPending({
       )}
       <DialogFooter>
         <DialogClose asChild>
-          <Button type="button" variant="secondary">
+          <Button type="button" variant="secondary" wrap>
             {m.accountingInvoiceCancelKeep({}, { locale })}
           </Button>
         </DialogClose>

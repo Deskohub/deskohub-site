@@ -7,24 +7,27 @@ import {
   type AdministrationHref,
   localizeAdministrationHref,
 } from "./administration-href";
+import { ListLoadingLinkStatus } from "./list-loading";
 
 /**
  * Links an administration path from `administrationHref` to its page in the
  * current route locale, asking before leaving an editor with unsaved changes.
+ * One that reloads the page's own list shows that the list is loading.
  */
 export function AdministrationLink({
+  children,
   href,
   ...props
 }: Omit<ComponentProps<typeof GuardedLink>, "href"> & {
   readonly href: AdministrationHref;
 }) {
   const locale = useRouteLocale();
+  const localizedHref = localizeAdministrationHref(href, locale);
   return (
-    <GuardedLink
-      {...props}
-      href={localizeAdministrationHref(href, locale)}
-      prefetch={false}
-    />
+    <GuardedLink {...props} href={localizedHref} prefetch={false}>
+      {children}
+      <ListLoadingLinkStatus href={localizedHref} />
+    </GuardedLink>
   );
 }
 

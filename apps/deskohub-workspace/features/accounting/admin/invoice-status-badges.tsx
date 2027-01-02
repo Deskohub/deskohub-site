@@ -47,7 +47,7 @@ export function InvoiceStatusBadges({
   const hasPartialCredits =
     invoice.cancellation === null && (invoice.partialCredits?.length ?? 0) > 0;
   return (
-    <span className="inline-flex flex-wrap items-center gap-1">
+    <span className="inline-flex min-w-0 max-w-full flex-wrap items-center gap-1">
       <InvoicePaymentStatusBadge status={invoice.paymentStatus} />
       {invoice.cancellation && (
         <StatusBadge tone="neutral">

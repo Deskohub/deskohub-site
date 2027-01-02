@@ -69,7 +69,11 @@ export type DateInputProps = {
   /** Defaults to the route locale. */
   readonly locale?: string | undefined;
   readonly maximum?: ControlBound | undefined;
+  /** Said instead of the control's own text about a value after `maximum`. */
+  readonly maximumMessage?: string | undefined;
   readonly minimum?: ControlBound | undefined;
+  /** Said instead of the control's own text about a value before `minimum`. */
+  readonly minimumMessage?: string | undefined;
   /** Submits the value with the form under this name. */
   readonly name?: string | undefined;
   readonly onBlur?: (() => void) | undefined;
@@ -118,9 +122,17 @@ const getDateInputFormat = (locale: string) => {
 const getTypedDateErrorMessage = (
   typedError: TypedDateError | undefined,
   locale: string,
-  { format, isoFormat, messageLocale }: ReturnType<typeof getDateInputFormat>
+  { format, isoFormat, messageLocale }: ReturnType<typeof getDateInputFormat>,
+  {
+    maximumMessage,
+    minimumMessage,
+  }: Pick<DateInputProps, "maximumMessage" | "minimumMessage">
 ) => {
   if (!typedError) return undefined;
+  if (typedError.kind === "afterMaximum" && maximumMessage)
+    return maximumMessage;
+  if (typedError.kind === "beforeMinimum" && minimumMessage)
+    return minimumMessage;
   if (typedError.kind === "invalid") {
     return m.dateInputInvalid({ format, isoFormat }, messageLocale);
   }
@@ -369,7 +381,9 @@ export function DateInput({
   label,
   locale: localeProp,
   maximum,
+  maximumMessage,
   minimum,
+  minimumMessage,
   name,
   onBlur,
   onChange,
@@ -590,7 +604,10 @@ export function DateInput({
         aria-live="polite"
         className="text-sm font-medium text-burned-orange empty:sr-only"
       >
-        {getTypedDateErrorMessage(typedError, locale, inputFormat)}
+        {getTypedDateErrorMessage(typedError, locale, inputFormat, {
+          maximumMessage,
+          minimumMessage,
+        })}
       </p>
     </div>
   );

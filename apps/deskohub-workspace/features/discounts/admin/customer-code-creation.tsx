@@ -235,11 +235,16 @@ function DiscountCodeCreatedNotice({
     >
       <p className="font-semibold">{notice}</p>
       <div className="mt-4 flex flex-wrap gap-3">
-        <Button onClick={onCreateAnother} type="button" variant="secondary">
+        <Button
+          onClick={onCreateAnother}
+          type="button"
+          variant="secondary"
+          wrap
+        >
           {m.discountsCodeCreateAnother({}, { locale })}
         </Button>
         {onClose && (
-          <Button onClick={onClose} type="button" variant="ghost">
+          <Button onClick={onClose} type="button" variant="ghost" wrap>
             {m.discountsCancel({}, { locale })}
           </Button>
         )}
@@ -360,11 +365,11 @@ function DiscountCodeCreationActions({
   return (
     <div className="mt-6 flex flex-wrap justify-end gap-3 border-t border-navy-blue/10 pt-5">
       {showCancel && (
-        <Button onClick={onCancel} type="button" variant="secondary">
+        <Button onClick={onCancel} type="button" variant="secondary" wrap>
           {m.discountsCancel({}, { locale })}
         </Button>
       )}
-      <Button disabled={isExecuting} type="submit">
+      <Button disabled={isExecuting} type="submit" wrap>
         <Plus aria-hidden className="size-4" />
         {isExecuting
           ? m.discountsCreating({}, { locale })

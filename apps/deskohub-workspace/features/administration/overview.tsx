@@ -44,6 +44,21 @@ export async function AdministrationOverview() {
 
   return (
     <AdministrationPage>
+      <Suspense fallback={null}>
+        <ReservationAttention counts={reservationAttention} />
+      </Suspense>
+      <Suspense fallback={null}>
+        <FioRefundAttention locale={locale} />
+      </Suspense>
+      <Suspense fallback={null}>
+        <PassWithdrawalAttention locale={locale} />
+      </Suspense>
+      <Suspense fallback={null}>
+        <PassChangeAttention locale={locale} />
+      </Suspense>
+      <Suspense fallback={null}>
+        <UnreleasedPassAttention locale={locale} />
+      </Suspense>
       <section aria-labelledby="reservation-activity-heading" className="mb-8">
         <div className="mb-3 flex flex-wrap items-baseline justify-between gap-2">
           <h1 className="text-xl" id="reservation-activity-heading">
@@ -63,21 +78,6 @@ export async function AdministrationOverview() {
           />
         </Suspense>
       </section>
-      <Suspense fallback={null}>
-        <ReservationAttention counts={reservationAttention} />
-      </Suspense>
-      <Suspense fallback={null}>
-        <FioRefundAttention locale={locale} />
-      </Suspense>
-      <Suspense fallback={null}>
-        <PassWithdrawalAttention locale={locale} />
-      </Suspense>
-      <Suspense fallback={null}>
-        <PassChangeAttention locale={locale} />
-      </Suspense>
-      <Suspense fallback={null}>
-        <UnreleasedPassAttention locale={locale} />
-      </Suspense>
       <section
         aria-labelledby="reservation-counts-heading"
         className="@container"

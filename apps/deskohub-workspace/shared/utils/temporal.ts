@@ -9,7 +9,6 @@ export {
   instantStringSchema,
   isMidnight,
   isPlainDateString,
-  isWholeHour,
   localDateTimeSchema,
   localDateTimeToInstant,
   localDateTimeToTemporalInstantString,

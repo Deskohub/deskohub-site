@@ -27,7 +27,7 @@ import type { AdminDiscount } from "./discount-administration.service";
  * half of a date pair room for a whole date.
  */
 export const discountDialogFrame = {
-  bodyClassName: "p-4 sm:p-6",
+  bodyClassName: "wrap-anywhere p-4 sm:p-6",
   className: "max-w-4xl",
 };
 
@@ -50,7 +50,7 @@ export function DiscountCodeCreationDialog({
         open={open}
       >
         <DialogTrigger asChild>
-          <Button size="sm">
+          <Button size="sm" wrap>
             <Plus aria-hidden className="size-4" />
             {m.discountsCodeCreateButton({}, { locale })}
           </Button>
@@ -90,7 +90,7 @@ export function SaleDiscountCreationDialog() {
         open={open}
       >
         <DialogTrigger asChild>
-          <Button size="sm">
+          <Button size="sm" wrap>
             <Plus aria-hidden className="size-4" />
             {m.discountsSaleCreateButton({}, { locale })}
           </Button>
@@ -113,7 +113,7 @@ export function SaleDiscountCreationDialog() {
                 <p className="font-semibold">{completion}</p>
                 <div className="mt-4 flex flex-wrap gap-3">
                   <DialogClose asChild>
-                    <Button type="button">
+                    <Button type="button" wrap>
                       {m.discountsDialogClose({}, { locale })}
                     </Button>
                   </DialogClose>
@@ -121,6 +121,7 @@ export function SaleDiscountCreationDialog() {
                     onClick={() => setCompletion(null)}
                     type="button"
                     variant="secondary"
+                    wrap
                   >
                     {m.discountsSaleCreateAnother({}, { locale })}
                   </Button>
@@ -151,7 +152,7 @@ export function VoucherCreationDialog() {
         open={open}
       >
         <DialogTrigger asChild>
-          <Button size="sm">
+          <Button size="sm" wrap>
             <Plus aria-hidden className="size-4" />
             {m.discountsVoucherCreateButton({}, { locale })}
           </Button>

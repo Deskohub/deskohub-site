@@ -60,6 +60,7 @@ export function CustomerVoucherCreationForm({
           onClick={close}
           type="button"
           variant="secondary"
+          wrap
         >
           {m.discountsCancel({}, { locale })}
         </Button>

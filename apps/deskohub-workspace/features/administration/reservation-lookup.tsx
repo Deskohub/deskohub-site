@@ -9,6 +9,7 @@ import { getAdministrationReservation } from "./actions";
 import { AdministrationLink as Link } from "./admin-link";
 import { CustomerSearch } from "./customer-search";
 import { m } from "./i18n";
+import { useListNavigation } from "./list-loading";
 import {
   type ReservationListQuery,
   reservationListQuery,
@@ -27,6 +28,7 @@ export function ReservationLookup({
   readonly variant?: "card" | "toolbar";
 }) {
   const router = useRouter();
+  const openList = useListNavigation();
   const locale = useRouteLocale();
   const { executeAsync } = useWorkspaceAction(getAdministrationReservation, {});
 
@@ -60,16 +62,26 @@ export function ReservationLookup({
         submitLabel: m.administrationReservationLookupSubmit({}, { locale }),
         emptyMessage: m.administrationReservationLookupNoMatch({}, { locale }),
       }}
-      renderCustomerAction={({ id: customerId }, closeResults) => (
-        <Button asChild size="sm" variant="secondary" wrap>
-          <Link
-            href={reservationListQuery.customerHref(query, customerId)}
-            onClick={closeResults}
-          >
-            {m.administrationReservationLookupShowReservations({}, { locale })}
-          </Link>
-        </Button>
-      )}
+      renderCustomerAction={({ id: customerId }, closeResults) => {
+        const href = reservationListQuery.customerHref(query, customerId);
+        return (
+          <Button asChild size="sm" variant="secondary" wrap>
+            <Link
+              href={href}
+              onNavigate={(event) => {
+                event.preventDefault();
+                closeResults();
+                openList(href);
+              }}
+            >
+              {m.administrationReservationLookupShowReservations(
+                {},
+                { locale }
+              )}
+            </Link>
+          </Button>
+        );
+      }}
       variant={variant}
     />
   );

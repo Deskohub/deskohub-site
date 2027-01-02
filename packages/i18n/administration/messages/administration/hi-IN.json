@@ -295,6 +295,7 @@
   "administrationLoadingBreadcrumb": "नेविगेशन पथ लोड हो रहा है",
   "administrationLoadingCustomerActivity": "ग्राहकों की गतिविधि लोड हो रही है",
   "administrationLoadingDiscountForm": "छूट कोड का फ़ॉर्म लोड हो रहा है",
+  "administrationLoadingList": "सूची लोड हो रही है…",
   "administrationLoadingPage": "प्रशासन का पेज लोड हो रहा है",
   "administrationLoadingReservationActivity": "बुकिंग गतिविधि लोड हो रही है",
   "administrationLoadingReservationCounts": "बुकिंग की संख्याएँ लोड हो रही हैं",

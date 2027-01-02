@@ -255,12 +255,12 @@ export function AdministrationBreadcrumbs({
                 />
               )}
               {last ? (
-                <span className="truncate font-semibold text-navy-blue">
+                <span className="min-w-0 font-semibold text-navy-blue max-lg:wrap-anywhere lg:truncate">
                   {crumb.label}
                 </span>
               ) : (
                 <Link
-                  className="truncate hover:text-navy-blue"
+                  className="min-w-0 hover:text-navy-blue max-lg:wrap-anywhere lg:truncate"
                   href={crumb.href}
                 >
                   {crumb.label}

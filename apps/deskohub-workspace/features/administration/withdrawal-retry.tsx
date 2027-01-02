@@ -79,6 +79,7 @@ export function WithdrawalRetryNotice({
             size="sm"
             type="button"
             variant="secondary"
+            wrap
           >
             {isRetrying
               ? m.administrationWithdrawalRetrying({}, { locale })

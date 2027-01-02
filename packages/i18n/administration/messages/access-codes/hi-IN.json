@@ -19,6 +19,7 @@
     }
   ],
   "accessCodesWindowLegend": "पहुँच का समय-अंतराल ({timeZone})",
+  "accessCodesWindowHint": "दोनों समय पूरे घंटे के हों। समाप्ति शुरुआत के बाद हो, ज़्यादा से ज़्यादा {days} ({hours}) बाद।",
   "accessCodesStartsLabel": "शुरुआत",
   "accessCodesStartsTimeLabel": "शुरुआत का समय",
   "accessCodesStartRequired": "शुरुआत का समय चुनें।",
@@ -27,22 +28,8 @@
   "accessCodesEndsTimeLabel": "समाप्ति का समय",
   "accessCodesEndRequired": "समाप्ति का समय चुनें।",
   "accessCodesEndInvalid": "पूरे घंटे पर समाप्ति का मान्य समय चुनें।",
-  "accessCodesWindowDurationInvalid": [
-    {
-      "declarations": [
-        "input minimum",
-        "input maximum",
-        "local maximumPlural = maximum: plural",
-        "local formattedMinimum = minimum: number",
-        "local formattedMaximum = maximum: number"
-      ],
-      "selectors": ["maximumPlural"],
-      "match": {
-        "maximumPlural=one": "समाप्ति शुरुआत के {formattedMinimum} से {formattedMaximum} घंटे बाद होनी चाहिए।",
-        "maximumPlural=other": "समाप्ति शुरुआत के {formattedMinimum} से {formattedMaximum} घंटे बाद होनी चाहिए।"
-      }
-    }
-  ],
+  "accessCodesWindowEndNotAfterStart": "समाप्ति शुरुआत के बाद होनी चाहिए।",
+  "accessCodesWindowTooLong": "समाप्ति शुरुआत के ज़्यादा से ज़्यादा {days} ({hours}) बाद होनी चाहिए।",
   "accessCodesDurationSummary": "अवधि: {duration}",
   "accessCodesSubmit": "प्रवेश कोड बनाएँ",
   "accessCodesSubmitting": "बनाया जा रहा है…",

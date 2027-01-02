@@ -15,7 +15,7 @@ export function StatusBadge({
   return (
     <span
       className={cn(
-        "inline-flex items-center rounded-full border px-2.5 py-1 text-xs font-semibold",
+        "inline-flex max-w-full items-center rounded-full border px-2.5 py-1 text-xs font-semibold",
         {
           attention:
             "border-burned-orange/25 bg-burned-orange/10 text-burned-orange-ink",
