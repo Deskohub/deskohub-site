@@ -103,7 +103,7 @@ export interface WorkspaceFeatureFlagSources {
   readonly makeRequestFlags: () => WorkspaceRequestFlags;
 }
 
-type WorkspaceFeatureFlagSourcesLoad =
+export type WorkspaceFeatureFlagSourcesLoad =
   () => Promise<WorkspaceFeatureFlagSources>;
 
 let registeredSourcesLoader: WorkspaceFeatureFlagSourcesLoad | undefined;

@@ -23,6 +23,7 @@ import {
   rowValues,
 } from "../../db/recording-database.test-utils";
 import { emailCampaignAudiences, emailCampaigns } from "../../db/schema";
+import { ConfiguredCloudTasksPublisher } from "../../shared/backend/queue/configured-cloud-tasks-publisher";
 import { previewTaskPublication } from "../../shared/backend/queue/preview-task-publication";
 import {
   PreviewExternalProviders,
@@ -292,7 +293,13 @@ export const campaignApi = async (
     caller
   ).pipe(
     Layer.provideMerge(
-      Layer.mergeAll(database.layer, host.layer, settings, log.layer)
+      Layer.mergeAll(
+        database.layer,
+        ConfiguredCloudTasksPublisher,
+        host.layer,
+        settings,
+        log.layer
+      )
     )
   );
   const call = <A, E>(use: (client: Client) => Effect.Effect<A, E>) =>

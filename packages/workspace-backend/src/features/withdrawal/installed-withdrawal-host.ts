@@ -7,7 +7,7 @@ import {
 } from "../../shared/backend/workspace-request-context";
 import { requireAccountFeature } from "../account/backend/account-feature-withheld";
 import { onPaymentHost } from "../checkout/checkout-payment-lookup";
-import { StandaloneFeatureFlagSourcesLayer } from "../feature-flags/backend/standalone-feature-flag-sources";
+import { HostFeatureFlagSourcesLayer } from "../feature-flags/backend/host-feature-flag-sources";
 import {
   CoworkPassesReleaseGate,
   CoworkPassesReleaseGateForRun,
@@ -26,7 +26,7 @@ const requiresPassRelease = Match.type<WithdrawableContractRef["kind"]>().pipe(
 const installedWithdrawalGates = Layer.mergeAll(
   WithdrawalReleaseGateForRun,
   CoworkPassesReleaseGateForRun
-).pipe(Layer.provide(StandaloneFeatureFlagSourcesLayer));
+).pipe(Layer.provide(HostFeatureFlagSourcesLayer));
 
 const released = Effect.fnUntraced(function* (
   contract: WithdrawableContractRef

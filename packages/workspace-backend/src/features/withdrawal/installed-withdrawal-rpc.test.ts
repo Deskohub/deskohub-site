@@ -36,6 +36,11 @@ import {
   contractWithdrawals,
 } from "../../db/schema";
 import {
+  featureFlagSourcesOf,
+  type HostFeatureFlagSources,
+} from "../../features/feature-flags/backend/host-feature-flag-sources";
+import { StandaloneHostFeatureFlagSources } from "../../features/feature-flags/backend/standalone-feature-flag-sources";
+import {
   PreviewTaskPublication,
   previewTaskPublication,
 } from "../../shared/backend/queue/preview-task-publication";
@@ -168,7 +173,8 @@ const runWithHandlers = <A, E>(options: {
   readonly record?: WithdrawalRecording["Service"]["record"];
   readonly settleRecorded?: WithdrawalService["Service"]["settleRecorded"];
   readonly settlementLayer?: Layer.Layer<WithdrawalService, unknown>;
-  readonly outerFlags?: Layer.Layer<never>;
+  /** Flag sources around the call, which are not the host's. */
+  readonly outerFlags?: Layer.Layer<HostFeatureFlagSources>;
   readonly call: (
     client: Effect.Success<ReturnType<typeof makeWithdrawalClient>>
   ) => Effect.Effect<A, E>;
@@ -253,8 +259,13 @@ const runWithHandlers = <A, E>(options: {
             userAgent: Option.none(),
           }),
           captureLogs,
-          options.outerFlags ?? Layer.empty
-        ).pipe(Layer.provideMerge(options.host))
+          options.outerFlags
+            ? featureFlagSourcesOf(options.outerFlags)
+            : Layer.empty
+        ).pipe(
+          Layer.provideMerge(StandaloneHostFeatureFlagSources),
+          Layer.provideMerge(options.host)
+        )
       ),
       Effect.exit,
       Effect.map((exit) => ({
@@ -403,7 +414,7 @@ describe("installed preview withdrawal RPCs", () => {
       }),
     });
 
-    // Even if outer flags say everything is open, installed preview uses host StandaloneFeatureFlagSourcesLayer.
+    // Even if outer flags say everything is open, an installed preview uses its host's.
     for (const host of [noOverrides.layer, malformedOverrides.layer]) {
       for (const contract of allContracts) {
         let called = 0;
@@ -904,7 +915,13 @@ describe("installed preview withdrawal RPCs", () => {
             })
           ).pipe(
             Layer.provide(
-              Layer.mergeAll(database.layer, lock, reviews, session)
+              Layer.mergeAll(
+                database.layer,
+                lock,
+                reviews,
+                session,
+                StandaloneHostFeatureFlagSources
+              )
             ),
             Layer.provideMerge(host.layer)
           )
@@ -1246,7 +1263,8 @@ describe("installed preview withdrawal RPCs", () => {
                   }),
                   Layer.mock(ReviewAccounts)({
                     isReviewAccount: () => Effect.succeed(authCase.review),
-                  })
+                  }),
+                  StandaloneHostFeatureFlagSources
                 )
               ),
               Layer.provideMerge(host.layer)

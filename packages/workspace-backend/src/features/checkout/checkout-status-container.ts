@@ -1,5 +1,5 @@
 import { Effect, Layer } from "effect";
-import { StandaloneFeatureFlagSourcesLayer } from "../feature-flags/backend/standalone-feature-flag-sources";
+import { HostFeatureFlagSourcesLayer } from "../feature-flags/backend/host-feature-flag-sources";
 import { SeatingMapReleaseGate } from "../reservation/backend/seating-map-release-gate";
 import { ReviewSandbox } from "../review-accounts/backend/review-sandbox.service";
 import { CheckoutStatusService } from "./backend/checkout/checkout-status.service";
@@ -17,7 +17,7 @@ export const ContainerCheckoutStatus = Layer.unwrap(
     paymentStatusServices({
       channel: containerPaymentChannel,
       seatingMap: SeatingMapReleaseGate.Live.pipe(
-        Layer.provide(StandaloneFeatureFlagSourcesLayer)
+        Layer.provide(HostFeatureFlagSourcesLayer)
       ),
     }),
     ({ timeout, layer }) =>

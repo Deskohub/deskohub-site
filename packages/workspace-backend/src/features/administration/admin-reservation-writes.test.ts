@@ -11,6 +11,7 @@ import {
   runtimeFor,
   runtimeSettingsFor,
 } from "../../shared/preview-runtime.test-utils";
+import { StandaloneBackendHost } from "../../standalone-backend-host";
 import { reservationAccessAdministration } from "./admin-reservation-writes";
 import { ReservationAccessAdministration } from "./reservation-access-administration.service";
 
@@ -36,7 +37,12 @@ const operator = async (role: "tasks-worker" | "api") => {
     })
   );
   const result = await ReservationAccessAdministration.pipe(
-    Effect.provide(reservationAccessAdministration.pipe(Layer.provide(host))),
+    Effect.provide(
+      reservationAccessAdministration.pipe(
+        Layer.provide(StandaloneBackendHost),
+        Layer.provide(host)
+      )
+    ),
     Effect.result,
     Effect.runPromise
   );

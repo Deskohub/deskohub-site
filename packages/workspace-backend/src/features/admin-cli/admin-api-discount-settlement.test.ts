@@ -4,8 +4,9 @@ import { discountAdminMutationSchema } from "@deskohub/workspace-domain/features
 import { ConfigProvider, Effect, Layer, Schema } from "effect";
 import { FetchHttpClient } from "effect/http";
 import { cacheInvalidationTopic } from "../../shared/frontend-invalidation-queue";
+import { StandaloneBackendHost } from "../../standalone-backend-host";
+import { DiscountCacheInvalidationSettlement } from "../discounts/admin/discount-cache-invalidation-settlement";
 import { DiscountMutationSettlement } from "../discounts/admin/discount-operations.service";
-import { adminApiDiscountSettlement } from "./admin-api-container-layers";
 
 test("the admin API's discount settlement creates a cache-invalidation task", async () => {
   const taskRequests: string[] = [];
@@ -31,7 +32,8 @@ test("the admin API's discount settlement creates a cache-invalidation task", as
     ).pipe(
       Effect.provideService(FetchHttpClient.Fetch, fetch),
       Effect.provide(
-        adminApiDiscountSettlement.pipe(
+        DiscountCacheInvalidationSettlement.pipe(
+          Layer.provide(StandaloneBackendHost),
           Layer.provideMerge(
             ConfigProvider.layer(
               ConfigProvider.fromEnvRecord({

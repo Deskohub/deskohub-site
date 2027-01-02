@@ -30,6 +30,7 @@ import {
 } from "../../shared/preview-runtime.test-utils";
 import { routerRequestContext } from "../../shared/router-request-context";
 import { toWebHandler } from "../../shared/web-handler";
+import { StandaloneBackendHost } from "../../standalone-backend-host";
 import {
   ContainerAccountReaders,
   ContainerAuthGateway,
@@ -124,7 +125,12 @@ const makeContainerServices = async (linked: boolean) => {
   });
   return {
     database,
-    processServices: Layer.mergeAll(database.layer, lock, reviews),
+    processServices: Layer.mergeAll(
+      database.layer,
+      lock,
+      reviews,
+      StandaloneBackendHost
+    ),
   };
 };
 

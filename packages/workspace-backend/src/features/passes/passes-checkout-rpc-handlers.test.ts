@@ -200,14 +200,17 @@ const call = <A, E>(
             })
           ),
           onlyReleased(),
-          collectQueuePublications([]),
           layerCallerContextClient({
             correlationId: crypto.randomUUID(),
             locale: "cs-CZ",
             clientAddress: Option.none(),
             userAgent: Option.none(),
           })
-        ).pipe(Layer.provide(untouchedDatabase))
+        ).pipe(
+          Layer.provide(
+            Layer.merge(untouchedDatabase, collectQueuePublications([]))
+          )
+        )
       )
     )
   );

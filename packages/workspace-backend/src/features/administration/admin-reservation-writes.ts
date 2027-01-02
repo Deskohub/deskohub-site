@@ -1,7 +1,6 @@
 import { Effect, Layer } from "effect";
 import { WorkspaceServerAnalyticsLayer } from "../../shared/backend/analytics/workspace-server-analytics";
 import { WorkspaceEmailLayer } from "../../shared/backend/config/email.config";
-import { ConfiguredCloudTasksPublisher } from "../../shared/backend/queue/configured-cloud-tasks-publisher";
 import { ContainerDotypos } from "../../shared/container-dotypos";
 import { ContainerIgloohome } from "../../shared/container-igloohome";
 import { SealedStateKeys } from "../../shared/sealed-state-keys.service";
@@ -29,7 +28,7 @@ import { PaymentRefundService } from "../checkout/backend/payment/payment-refund
 import { PaymentRefundRepository } from "../checkout/backend/repositories/payment-refund.repository";
 import { WorkspaceTableAssignmentService } from "../checkout/backend/reservation/workspace-table-assignment.service";
 import { getProviderRuntime } from "../checkout/checkout-payment-runtime";
-import { StandaloneFeatureFlagSourcesLayer } from "../feature-flags/backend/standalone-feature-flag-sources";
+import { HostFeatureFlagSourcesLayer } from "../feature-flags/backend/host-feature-flag-sources";
 import { WorkspaceFeatureFlagService } from "../feature-flags/backend/workspace-feature-flag.service";
 import { EntryPackWithdrawals } from "../passes/backend/entry-pack-withdrawals";
 import { UnlimitedPassWithdrawals } from "../passes/backend/unlimited-pass-withdrawals";
@@ -63,7 +62,7 @@ import { ReservationRestorationService } from "./reservation-restoration.service
 /** The release decisions the API reads without the Next app's flag cache. */
 const seatingMapReleaseGate = SeatingMapReleaseGate.Default.pipe(
   Layer.provide(WorkspaceFeatureFlagService.Default),
-  Layer.provide(StandaloneFeatureFlagSourcesLayer)
+  Layer.provide(HostFeatureFlagSourcesLayer)
 );
 
 const email = WorkspaceEmailLayer.pipe(
@@ -161,7 +160,7 @@ export const reservationAdministration =
         reservationEmail,
         WorkspaceReservationRepository.Default,
         WorkspaceFeatureFlagService.Default.pipe(
-          Layer.provide(StandaloneFeatureFlagSourcesLayer)
+          Layer.provide(HostFeatureFlagSourcesLayer)
         ),
         InvoiceCancellationService.Default.pipe(
           Layer.provide(
@@ -172,9 +171,7 @@ export const reservationAdministration =
             )
           )
         ),
-        PaidFulfillmentQueueService.Default.pipe(
-          Layer.provide(ConfiguredCloudTasksPublisher)
-        ),
+        PaidFulfillmentQueueService.Default,
         reservationInvoices,
         paymentRefunds,
         AccountingDocumentSnapshots.Default.pipe(

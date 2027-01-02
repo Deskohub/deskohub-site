@@ -570,12 +570,6 @@ describe("shard inputs outside the package", () => {
       "apps/deskohub-workspace-api/src/task-consumers.ts"
     );
     expect(outsideInputs).toContain(
-      "apps/deskohub-workspace-api/src/application-rpc.ts"
-    );
-    expect(outsideInputs).toContain(
-      "apps/deskohub-workspace-api/src/rpc-options.ts"
-    );
-    expect(outsideInputs).toContain(
       "apps/deskohub-workspace-api/tsconfig.json"
     );
     expect(outsideInputs).toContain(

@@ -81,7 +81,7 @@ import type { CheckoutRelease } from "./checkout-release-decision";
 import { reservationPaymentAccount } from "./reopen-payment-page-rpc";
 
 /** The queues a payment step follows up on, over one publisher. */
-const paymentQueues = (publisher: Layer.Layer<QueuePublisher>) =>
+const paymentQueues = <R>(publisher: Layer.Layer<QueuePublisher, never, R>) =>
   Layer.mergeAll(
     PaidFulfillmentQueueService.Default,
     LatePaymentRecoveryQueueService.Default,
@@ -104,11 +104,11 @@ type PassPaymentHandler<E, R> = Effect.Effect<
  * else checkout, payment status and settlement run with is assembled here, so
  * no surface can leave a payment service out or build it another way.
  */
-export interface PaymentChannel<AE, AR, PE = never, PR = never> {
+export interface PaymentChannel<AE, AR, PE = never, PR = never, HR = never> {
   /** Use the requested mode or the host's provider for steps without a choice. */
   readonly provider: CheckoutPaymentSource;
   /** Collects follow-up messages for the caller, or sends them at once. */
-  readonly publisher: Layer.Layer<QueuePublisher>;
+  readonly publisher: Layer.Layer<QueuePublisher, never, HR>;
   readonly analytics: Layer.Layer<CheckoutAnalytics, AE, AR>;
   /**
    * How a paid reservation is fulfilled when its queue message isn't enough:
@@ -118,7 +118,9 @@ export interface PaymentChannel<AE, AR, PE = never, PR = never> {
    * publishes to Cloud Tasks itself passes a run that doesn't depend on the
    * same queue.
    */
-  readonly fulfillReservation: "queued" | ReservationFulfillmentRun;
+  readonly fulfillReservation:
+    | "queued"
+    | Effect.Effect<ReservationFulfillmentRun, never, HR>;
   /** Choose where to deliver a pass only after verifying the payment host. */
   readonly passPurchase?: (host: {
     readonly installed: boolean;
@@ -126,14 +128,13 @@ export interface PaymentChannel<AE, AR, PE = never, PR = never> {
 }
 
 /** The order payment handlers: reservations always, pass purchases if given. */
-export const orderPaymentHandlers = <PE = never, PR = never>({
+export const orderPaymentHandlers = <PE = never, PR = never, HR = never>({
   fulfillReservation,
   passPurchase,
 }: {
-  readonly fulfillReservation: PaymentChannel<
-    never,
-    never
-  >["fulfillReservation"];
+  readonly fulfillReservation:
+    | "queued"
+    | Effect.Effect<ReservationFulfillmentRun, never, HR>;
   readonly passPurchase?: PassPaymentHandler<PE, PR> | undefined;
 }) =>
   Layer.effect(
@@ -145,7 +146,7 @@ export const orderPaymentHandlers = <PE = never, PR = never>({
         fulfill:
           fulfillReservation === "queued"
             ? (orderId) => fulfillments.enqueue({ orderId })
-            : fulfillReservation,
+            : yield* fulfillReservation,
         enqueueRecovery: recoveries.enqueue,
       });
       const passHandler = passPurchase ? yield* passPurchase : undefined;
@@ -286,8 +287,14 @@ export const paymentRecords = Layer.mergeAll(
  * payment handlers, the queues they follow up on, provider status lookups
  * and analytics. `timeout` bounds one provider request.
  */
-export const paymentFinalizationRuntime = <AE, AR, PE = never, PR = never>(
-  channel: PaymentChannel<AE, AR, PE, PR>
+export const paymentFinalizationRuntime = <
+  AE,
+  AR,
+  PE = never,
+  PR = never,
+  HR = never,
+>(
+  channel: PaymentChannel<AE, AR, PE, PR, HR>
 ) =>
   Effect.map(getProviderRuntime(channel.provider), (runtime) => {
     const timeout = Duration.millis(runtime.timeout);
@@ -318,6 +325,7 @@ export const paymentFinalizationRuntime = <AE, AR, PE = never, PR = never>(
 export const checkoutServices = <
   AE,
   AR,
+  HR,
   CE,
   CR,
   PricingE,
@@ -325,7 +333,7 @@ export const checkoutServices = <
   ReleaseE,
   ReleaseR,
 >(input: {
-  readonly channel: PaymentChannel<AE, AR>;
+  readonly channel: PaymentChannel<AE, AR, never, never, HR>;
   readonly signedInCustomer: Layer.Layer<CustomerAccountSections, CE, CR>;
   readonly pricing: Layer.Layer<CheckoutPricingService, PricingE, PricingR>;
   readonly passRelease: Layer.Layer<

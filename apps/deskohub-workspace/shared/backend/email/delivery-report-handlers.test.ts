@@ -1,3 +1,4 @@
+import { StandaloneHostFeatureFlagSources } from "@deskohub/workspace-backend/features/feature-flags/backend/standalone-feature-flag-sources";
 import "@/shared/testing/workspace-test-env";
 
 import { describe, expect, test } from "bun:test";
@@ -44,11 +45,14 @@ describe("Workspace delivery-report handlers on a campaign test email", () => {
     const outcome = await Effect.runPromise(
       ingestDeliveryReport(request, standaloneDeliveryReportHandlers).pipe(
         Effect.provide(
-          Layer.succeed(ResendWebhookConfig, {
-            apiKey: "re_test",
-            deploymentEnvironment,
-            webhookSecret,
-          })
+          Layer.merge(
+            StandaloneHostFeatureFlagSources,
+            Layer.succeed(ResendWebhookConfig, {
+              apiKey: "re_test",
+              deploymentEnvironment,
+              webhookSecret,
+            })
+          )
         )
       )
     );
@@ -69,7 +73,9 @@ describe("Workspace delivery-report handlers on a campaign test email", () => {
       });
 
       const outcome = await Effect.runPromise(
-        dispatchDeliveryReport(report, standaloneDeliveryReportHandlers)
+        dispatchDeliveryReport(report, standaloneDeliveryReportHandlers).pipe(
+          Effect.provide(StandaloneHostFeatureFlagSources)
+        )
       );
 
       expect(outcome).toEqual(ignoredAsUnhandled);

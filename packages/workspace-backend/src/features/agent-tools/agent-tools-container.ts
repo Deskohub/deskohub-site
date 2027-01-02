@@ -2,7 +2,6 @@ import { AgentToolError } from "@deskohub/workspace-domain/features/agent-tools/
 import { Effect, Layer, Option, type Schema } from "effect";
 import { AgentTrafficEvents } from "../../shared/backend/agent-traffic/agent-traffic-events";
 import { WorkspaceServerAnalyticsLayer } from "../../shared/backend/analytics/workspace-server-analytics";
-import { ConfiguredCloudTasksPublisher } from "../../shared/backend/queue/configured-cloud-tasks-publisher";
 import { RequestBudget } from "../../shared/backend/request-budget/request-budget.service";
 import { withWorkspaceRequestContext } from "../../shared/backend/workspace-request-context";
 import { ContainerDotypos } from "../../shared/container-dotypos";
@@ -55,7 +54,7 @@ import { CustomerBookingContainerServices } from "../customer-api/customer-booki
 import { customerContainerServices } from "../customer-api/customer-container-services";
 import { CustomerPassContainerLayers } from "../customer-api/customer-pass-container-layers";
 import { ContainerCheckoutStatusService } from "../customer-api/customer-reservation-container-layers";
-import { StandaloneFeatureFlagSourcesLayer } from "../feature-flags/backend/standalone-feature-flag-sources";
+import { HostFeatureFlagSourcesLayer } from "../feature-flags/backend/host-feature-flag-sources";
 import { CoworkPassesReleaseGateForRun } from "../passes/backend/cowork-passes-release-gate";
 import { CoworkUnlimitedAutoRenewalReleaseGateForRun } from "../passes/backend/cowork-unlimited-auto-renewal-release-gate";
 import { CustomerPasses } from "../passes/backend/customer-passes.service";
@@ -253,17 +252,15 @@ export const AgentToolsGatewayContainer = Layer.effect(
       SealedStateKeys.Default
     ).pipe(
       Layer.provideMerge(booking),
-      Layer.provideMerge(
-        Layer.merge(ContainerDotypos, ConfiguredCloudTasksPublisher)
-      ),
+      Layer.provideMerge(ContainerDotypos),
       Layer.orDie
     );
     const services = Layer.mergeAll(
       CoworkUnlimitedAutoRenewalReleaseGateForRun.pipe(
-        Layer.provide(StandaloneFeatureFlagSourcesLayer)
+        Layer.provide(HostFeatureFlagSourcesLayer)
       ),
       CoworkPassesReleaseGateForRun.pipe(
-        Layer.provide(StandaloneFeatureFlagSourcesLayer)
+        Layer.provide(HostFeatureFlagSourcesLayer)
       ),
       administration,
       AgentToolAdmission.admittedAtEdge,

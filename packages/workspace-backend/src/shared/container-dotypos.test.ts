@@ -20,6 +20,7 @@ import { RpcTest } from "effect/rpc";
 import { TestClock } from "effect/testing";
 import { WorkspaceDatabase } from "../db/database.service";
 import { makeTestDatabaseClient } from "../db/recording-database.test-utils";
+import { StandaloneHostFeatureFlagSources } from "../features/feature-flags/backend/standalone-feature-flag-sources";
 import { ReservationAvailabilityRpcHandlers } from "../features/reservation/availability-rpc-handlers";
 import { CallerContextLive } from "../workspace-rpc-handlers";
 import { ContainerDotypos } from "./container-dotypos";
@@ -74,7 +75,11 @@ const availabilityClient = () =>
   RpcTest.makeClient(ReservationAvailabilityRpcs).pipe(
     Effect.provide(
       Layer.mergeAll(
-        ReservationAvailabilityRpcHandlers.pipe(Layer.provide(unusedDatabase)),
+        ReservationAvailabilityRpcHandlers.pipe(
+          Layer.provide(
+            Layer.merge(unusedDatabase, StandaloneHostFeatureFlagSources)
+          )
+        ),
         CallerContextLive,
         layerCallerContextClient({
           correlationId: crypto.randomUUID(),

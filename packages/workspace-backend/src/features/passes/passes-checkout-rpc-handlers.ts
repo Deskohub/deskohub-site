@@ -16,7 +16,6 @@ import {
 import { Effect, Layer, Option, Predicate, Schema } from "effect";
 import { answerFailure } from "../../shared/answer-unavailable";
 import { publishQueuePublications } from "../../shared/backend/queue/collected-queue-publisher";
-import { ConfiguredCloudTasksPublisher } from "../../shared/backend/queue/configured-cloud-tasks-publisher";
 import type { QueuePublication } from "../../shared/backend/queue/queue-publisher";
 import { collectCacheInvalidation } from "../../shared/cache-invalidation";
 import { ContainerDotypos } from "../../shared/container-dotypos";
@@ -511,4 +510,4 @@ export const PassesCheckoutRpcHandlers = PassesCheckoutRpcs.toLayer(
       ).pipe(sendPaymentAnalytics(effects.analytics));
     }),
   })
-).pipe(Layer.provide(ConfiguredCloudTasksPublisher));
+);

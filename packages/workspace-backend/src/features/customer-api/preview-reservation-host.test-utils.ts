@@ -28,6 +28,7 @@ import {
   runtimeFor,
   runtimeSettingsFor,
 } from "../../shared/preview-runtime.test-utils";
+import { StandaloneBackendHost } from "../../standalone-backend-host";
 import { ReviewAccounts } from "../review-accounts/backend/review-accounts.repository";
 
 const keyMaterial = (seed: string) =>
@@ -215,11 +216,6 @@ export const previewReservationHost = (
   const reviewAccountsLayer = ReviewAccounts.Default.pipe(
     Layer.provide(database.layer)
   );
-  const processLayer = Layer.mergeAll(
-    database.layer,
-    advisoryLockLayer,
-    reviewAccountsLayer
-  );
 
   const runtime = runtimeFor(spec.prNumber, "api");
   const binding = bindingFor(runtime);
@@ -261,6 +257,12 @@ export const previewReservationHost = (
         });
 
   const requestScope = Layer.mergeAll(providersLayer, configLayer);
+  const processLayer = Layer.mergeAll(
+    database.layer,
+    advisoryLockLayer,
+    reviewAccountsLayer,
+    StandaloneBackendHost.pipe(Layer.provide(requestScope))
+  );
 
   return {
     origin,

@@ -19,6 +19,7 @@ import { WebMcpGatewayContainer } from "@deskohub/workspace-backend/features/age
 import { WebMcpGateway } from "@deskohub/workspace-backend/features/agent-tools/web-mcp-gateway";
 import { CustomerApiGatewayContainer } from "@deskohub/workspace-backend/features/customer-api/customer-api-container";
 import { CustomerApiGateway } from "@deskohub/workspace-backend/features/customer-api/customer-api-gateway";
+import { StandaloneHostFeatureFlagSources } from "@deskohub/workspace-backend/features/feature-flags/backend/standalone-feature-flag-sources";
 import { PassesRpcHandlers } from "@deskohub/workspace-backend/features/passes/passes-rpc-handlers";
 import {
   type CustomerPassPurchase,
@@ -211,50 +212,54 @@ const host = async (
   const confirmations: string[] = [];
   let deliveries = 0;
   let confirmationsOfDays = 0;
-  const services = Layer.mergeAll(
-    Logger.layer([
-      Logger.make(({ message }) => {
-        if (!Array.isArray(message)) return;
-        const [event, detail] = message;
-        if (
-          event === "Console Email Provider - Sending Email" &&
-          Schema.is(confirmation)(detail)
-        )
-          confirmations.push(detail.category);
-        if (
-          event === "Console Email Provider - Email sent" &&
-          Schema.is(delivery)(detail) &&
-          isConsoleEmailDeliveryId(detail.id)
-        )
-          deliveries++;
-      }),
-    ]),
-    database.layer,
-    collectQueuePublications([]),
-    WorkspaceDatabaseAdvisoryLock.makeLayer(database.databasePool),
-    authority,
-    ReviewAccounts.Default.pipe(Layer.provide(database.layer)),
-    reads.layer,
-    !ordinaryDotypos
-      ? previewExternalProviders({
-          role: "api",
-          binding: bindingFor(runtime),
-          checkoutPayment: "mock",
-          calendar,
-          calendarResources,
-          dotypos: Layer.succeed(DotyposService, {
-            ...fixtures.service,
-            setReservationStatusIf: (request) =>
-              fixtures.service.setReservationStatusIf(request).pipe(
-                Effect.tap(() =>
-                  Effect.sync(() => {
-                    confirmationsOfDays++;
-                  })
-                )
-              ),
+  const services = StandaloneHostFeatureFlagSources.pipe(
+    Layer.provideMerge(
+      Layer.mergeAll(
+        Logger.layer([
+          Logger.make(({ message }) => {
+            if (!Array.isArray(message)) return;
+            const [event, detail] = message;
+            if (
+              event === "Console Email Provider - Sending Email" &&
+              Schema.is(confirmation)(detail)
+            )
+              confirmations.push(detail.category);
+            if (
+              event === "Console Email Provider - Email sent" &&
+              Schema.is(delivery)(detail) &&
+              isConsoleEmailDeliveryId(detail.id)
+            )
+              deliveries++;
           }),
-        })
-      : Layer.empty
+        ]),
+        database.layer,
+        collectQueuePublications([]),
+        WorkspaceDatabaseAdvisoryLock.makeLayer(database.databasePool),
+        authority,
+        ReviewAccounts.Default.pipe(Layer.provide(database.layer)),
+        reads.layer,
+        !ordinaryDotypos
+          ? previewExternalProviders({
+              role: "api",
+              binding: bindingFor(runtime),
+              checkoutPayment: "mock",
+              calendar,
+              calendarResources,
+              dotypos: Layer.succeed(DotyposService, {
+                ...fixtures.service,
+                setReservationStatusIf: (request) =>
+                  fixtures.service.setReservationStatusIf(request).pipe(
+                    Effect.tap(() =>
+                      Effect.sync(() => {
+                        confirmationsOfDays++;
+                      })
+                    )
+                  ),
+              }),
+            })
+          : Layer.empty
+      )
+    )
   );
   const run = <A, E>(
     use: (client: Effect.Success<typeof rpcClient>) => Effect.Effect<A, E>,
@@ -271,9 +276,6 @@ const host = async (
             PassesRpcHandlers,
             CallerContextLive,
             RequireCustomerLive,
-            enabled
-              ? onlyReleased("cowork_passes", "discount_codes")
-              : onlyReleased(),
             layerCallerContextClient({
               correlationId: crypto.randomUUID(),
               locale: "en-US",
@@ -281,7 +283,14 @@ const host = async (
               userAgent: Option.none(),
               cookie: session,
             })
-          ).pipe(Layer.provideMerge(services))
+          ).pipe(
+            Layer.provideMerge(
+              enabled
+                ? onlyReleased("cowork_passes", "discount_codes")
+                : onlyReleased()
+            ),
+            Layer.provideMerge(services)
+          )
         ),
         Effect.result
       )

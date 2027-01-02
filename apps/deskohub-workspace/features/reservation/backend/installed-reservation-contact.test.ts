@@ -1,3 +1,4 @@
+import { StandaloneBackendHost } from "@deskohub/workspace-backend/standalone-backend-host";
 import "@/shared/testing/workspace-test-env";
 
 import {
@@ -286,6 +287,7 @@ const accountHost = async (options: HostOptions) => {
     database,
     sessionReads: () => sessionReads,
     handlers: Layer.merge(AccountPageRpcHandlers, CallerContextLive).pipe(
+      Layer.provide(StandaloneBackendHost),
       Layer.provide(services)
     ),
   };

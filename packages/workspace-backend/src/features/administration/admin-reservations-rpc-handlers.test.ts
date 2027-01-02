@@ -40,12 +40,14 @@ import {
   databaseFailureCauses,
   expectFailureLogged,
 } from "../../shared/testing/cloud-log-fixtures";
+import { StandaloneBackendHost } from "../../standalone-backend-host";
 import { CallerContextLive } from "../../workspace-rpc-handlers";
 import {
   RequireAdministratorLive,
   WorkspaceSessionAuthority,
 } from "../account/auth/rpc-session";
 import { AccountRoleGrants } from "../administrators/backend/account-role-grants.service";
+import { StandaloneHostFeatureFlagSources } from "../feature-flags/backend/standalone-feature-flag-sources";
 import { ReviewAccounts } from "../review-accounts/backend/review-accounts.repository";
 import { WithdrawalService } from "../withdrawal/backend/withdrawal.service";
 import { WithdrawalUnavailableError } from "../withdrawal/backend/withdrawal-recording";
@@ -211,6 +213,7 @@ const run = (
   });
   const layer = Layer.mergeAll(
     adminReservationsRpcHandlersOver(reads, writes).pipe(
+      Layer.provide(StandaloneHostFeatureFlagSources),
       Layer.provide(scenario.host ?? Layer.empty)
     ),
     RequireAdministratorLive.pipe(
@@ -604,6 +607,7 @@ const runRealGetReservation = async (options: {
   const host = Layer.mergeAll(
     database.layer,
     makeRecordingAdvisoryLock().layer,
+    StandaloneBackendHost,
     config ? config.layer : Layer.empty,
     options.hostServices ?? Layer.empty,
     options.transport

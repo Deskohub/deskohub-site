@@ -1,5 +1,10 @@
 import { expect, test } from "bun:test";
 import {
+  previewRpcPath,
+  type WorkspaceRpcPath,
+  workspaceRpcOptions,
+} from "@deskohub/workspace-backend/application-rpc-options";
+import {
   backendRevisionHeader,
   cloudRunRevisionHeader,
   previewDatabaseEndpoint,
@@ -14,11 +19,6 @@ import { Rpc, RpcGroup, RpcSerialization, RpcServer } from "effect/rpc";
 import { workspaceHttpRouterOptions } from "./http-server";
 import { declaredEnv } from "./preview-environment-routes.test-utils";
 import { workspaceRoutes } from "./routes";
-import {
-  previewRpcPath,
-  type WorkspaceRpcPath,
-  workspaceRpcOptions,
-} from "./rpc-options";
 
 const directUrl = "postgresql://ep-synthetic.eu.aws.neon.tech/workspace";
 const pooledUrl =

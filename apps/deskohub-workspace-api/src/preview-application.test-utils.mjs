@@ -1,3 +1,5 @@
+import { WorkspaceBackendLive } from "@deskohub/workspace-backend";
+import { applicationRpcRoutes } from "@deskohub/workspace-backend/application-rpc";
 import { AgentToolViewDocuments } from "@deskohub/workspace-backend/features/agent-tools/agent-tool-view";
 import { loadCampaignSigningKeys } from "@deskohub/workspace-backend/features/email-campaigns/backend/campaign-signing-keys";
 import { signCampaignUnsubscribeToken } from "@deskohub/workspace-backend/features/email-campaigns/campaign-unsubscribe-token";
@@ -7,7 +9,6 @@ import {
 } from "@deskohub/workspace-cloud-run/preview-application-settings";
 import { ConfigProvider, Effect, Layer } from "effect";
 import { resolvePreviewFeatureFlags } from "./preview-release-settings.test-utils.ts";
-import { applicationRpcRoutes } from "./application-rpc.ts";
 import {
   installedHandler,
   publishedRuntime,
@@ -69,7 +70,10 @@ export async function publishedApplication(
     transport: tasks.submit,
   };
   const apiRoutes = applicationRpcRoutes(
-    Layer.succeed(AgentToolViewDocuments, new Map())
+    Layer.merge(
+      WorkspaceBackendLive,
+      Layer.succeed(AgentToolViewDocuments, new Map())
+    )
   );
   const server = await installedHandler(
     api,

@@ -77,7 +77,10 @@ const reservationHandler = (
       provider: "nexi",
       publisher,
       analytics: Layer.mock(CheckoutAnalytics)({}),
-      fulfillReservation,
+      fulfillReservation:
+        fulfillReservation === "queued"
+          ? "queued"
+          : Effect.succeed(fulfillReservation),
     });
     const { byKind } = yield* OrderPaymentHandlers.pipe(
       Effect.provide(

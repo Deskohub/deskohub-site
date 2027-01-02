@@ -7,6 +7,7 @@ import {
 import { ConfigProvider, Effect, Layer, Option } from "effect";
 import { RpcTest } from "effect/rpc";
 import { EmailWebhookRpcHandlers } from "./email-webhook-handlers";
+import { StandaloneBackendHost } from "./standalone-backend-host";
 import { CallerContextLive } from "./workspace-rpc-handlers";
 
 test("email webhook RPCs verify raw bodies before accessing delivery providers", async () => {
@@ -44,7 +45,7 @@ test("email webhook RPCs verify raw bodies before accessing delivery providers",
       Effect.scoped,
       Effect.provide(
         Layer.mergeAll(
-          EmailWebhookRpcHandlers,
+          EmailWebhookRpcHandlers.pipe(Layer.provide(StandaloneBackendHost)),
           CallerContextLive,
           layerCallerContextClient({
             correlationId: crypto.randomUUID(),

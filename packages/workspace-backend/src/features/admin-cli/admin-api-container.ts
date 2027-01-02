@@ -1,18 +1,13 @@
 import { AdminCliApi } from "@deskohub/workspace-admin-api";
-import { Context, Effect, Layer } from "effect";
-import { WorkspaceDatabase } from "../../db/database.service";
-import { WorkspaceDatabaseAdvisoryLock } from "../../db/postgres-advisory-lock";
+import { Effect, Layer } from "effect";
 import { withWorkspaceRequestContext } from "../../shared/backend/workspace-request-context";
 import { containerWebHandlerHost } from "../../shared/container-web-handler";
 import { continueMutationsAfterDisconnect } from "../../shared/http-api-requests";
 import { routerRequestContext } from "../../shared/router-request-context";
 import { toWebHandler } from "../../shared/web-handler";
 import { ContainerAuthGateway } from "../account/auth/container-auth";
-import { ReviewAccounts } from "../review-accounts/backend/review-accounts.repository";
-import {
-  type AdminApiProcessServices,
-  provideAdminApiContainerServices,
-} from "./admin-api-container-layers";
+import { customerContainerServices } from "../customer-api/customer-container-services";
+import { provideAdminApiContainerServices } from "./admin-api-container-layers";
 import { AdminApiGateway } from "./admin-api-gateway";
 import { CliAuthentication } from "./cli-authentication.service";
 import { CliAuthenticationAdmission } from "./cli-authentication-admission.service";
@@ -57,15 +52,7 @@ export const AdminApiGatewayContainer = Layer.effect(
     const auth = yield* ContainerAuthGateway;
     if (auth === null) return null;
     // Keep enclosing router middleware out of the nested administration API.
-    const shared = Layer.succeedContext(
-      (yield* Effect.context<AdminApiProcessServices>()).pipe(
-        Context.pick(
-          WorkspaceDatabase,
-          WorkspaceDatabaseAdvisoryLock,
-          ReviewAccounts
-        )
-      )
-    );
+    const shared = yield* customerContainerServices;
     const host = {
       ...(yield* containerWebHandlerHost),
       memoMap: Layer.makeMemoMapUnsafe(),

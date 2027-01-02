@@ -6,6 +6,7 @@ import { ConfigProvider, Effect, Exit, Fiber, Layer } from "effect";
 import { FetchHttpClient } from "effect/http";
 import { TestClock } from "effect/testing";
 import { capturedCloudLog } from "../../shared/testing/cloud-log-fixtures";
+import { StandaloneBackendHost } from "../../standalone-backend-host";
 import { paidFulfillmentTopic } from "./backend/fulfillment/paid-fulfillment-queue-publication";
 import {
   boundRequestFulfillment,
@@ -43,7 +44,11 @@ const publishTo = (answers: readonly CloudTasksAnswer[]) => {
     { preconnect: globalThis.fetch.preconnect }
   );
   const publishing = paidFulfillmentTopic.publish({ orderId }).pipe(
-    Effect.provide(Layer.merge(containerPaymentChannel.publisher, log)),
+    Effect.provide(
+      Layer.merge(containerPaymentChannel.publisher, log).pipe(
+        Layer.provide(StandaloneBackendHost)
+      )
+    ),
     Effect.provideService(FetchHttpClient.Fetch, fetch),
     Effect.provide(
       ConfigProvider.layer(

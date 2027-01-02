@@ -1,3 +1,4 @@
+import { ConfiguredCloudTasksPublisher } from "@deskohub/workspace-backend/shared/backend/queue/configured-cloud-tasks-publisher";
 import "@/shared/testing/workspace-test-env";
 
 import { beforeEach, describe, expect, mock, test } from "bun:test";
@@ -126,6 +127,7 @@ const passPagePreviews = () => {
           Layer.provide(
             onlyReleased("cowork_passes", "cowork_unlimited_auto_renewal")
           ),
+          Layer.provide(ConfiguredCloudTasksPublisher),
           Layer.provide(
             Layer.mergeAll(
               unusedWorkspaceDatabase,

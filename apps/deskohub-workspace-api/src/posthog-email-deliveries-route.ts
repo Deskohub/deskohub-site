@@ -1,5 +1,6 @@
+import { StandaloneBackendHost } from "@deskohub/workspace-backend/standalone-backend-host";
 import { WorkerPostHogEmailDeliveryPolling } from "@deskohub/workspace-backend/workers/posthog-email-delivery-polling";
-import { Effect, type Layer } from "effect";
+import { Effect, Layer } from "effect";
 import { schedulerCronRoute } from "./worker-routes";
 
 /**
@@ -13,7 +14,9 @@ export const postHogEmailDeliveriesRoute = (
   polling: Layer.Layer<
     WorkerPostHogEmailDeliveryPolling,
     unknown
-  > = WorkerPostHogEmailDeliveryPolling.Live
+  > = WorkerPostHogEmailDeliveryPolling.Live.pipe(
+    Layer.provide(StandaloneBackendHost)
+  )
 ) =>
   schedulerCronRoute({
     path: "/api/cron/workspace/posthog-email-deliveries",

@@ -20,6 +20,7 @@ import { adminReservationsRpcHandlersOver } from "@deskohub/workspace-backend/fe
 import { AdministrationReservationReads } from "@deskohub/workspace-backend/features/administration/administration-reservation-reads.service";
 import { ReservationAccessAdministrationError } from "@deskohub/workspace-backend/features/administration/reservation-access-administration.service";
 import { ReservationAdministrationError } from "@deskohub/workspace-backend/features/administration/reservation-administration.service";
+import { StandaloneHostFeatureFlagSources } from "@deskohub/workspace-backend/features/feature-flags/backend/standalone-feature-flag-sources";
 import { WithdrawalUnavailableError } from "@deskohub/workspace-backend/features/withdrawal/backend/withdrawal-recording";
 import { CacheInvalidation } from "@deskohub/workspace-backend/shared/cache-invalidation";
 import { withAmbientEnv } from "@deskohub/workspace-backend/shared/preview-runtime.test-utils";
@@ -200,6 +201,7 @@ const {
   ReservationAccessAdministrationError,
   ReservationAdministrationError,
   ReservationAdministrationService,
+  StandaloneHostFeatureFlagSources,
   WithdrawalService,
   WithdrawalUnavailableError,
   CacheInvalidation,

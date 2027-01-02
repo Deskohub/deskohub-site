@@ -14,7 +14,7 @@ import { FulfillmentLedger } from "../features/checkout/backend/fulfillment/fulf
 import { WorkspaceCheckoutNetworkDetailsService } from "../features/checkout/backend/fulfillment/network-details.service";
 import { ReservationFulfillment } from "../features/checkout/backend/fulfillment/reservation-fulfillment.service";
 import { WorkspaceReservationEmailService } from "../features/checkout/backend/fulfillment/workspace-reservation-email.service";
-import { StandaloneFeatureFlagSourcesLayer } from "../features/feature-flags/backend/standalone-feature-flag-sources";
+import { HostFeatureFlagSourcesLayer } from "../features/feature-flags/backend/host-feature-flag-sources";
 import { SeatingMapReleaseGate } from "../features/reservation/backend/seating-map-release-gate";
 import { WorkspaceReservationRepository } from "../features/reservation/backend/workspace-reservation.repository";
 import { WorkspaceReservationService } from "../features/reservation/backend/workspace-reservation.service";
@@ -96,7 +96,7 @@ export const WorkerReservationFulfillmentLive =
         WorkspaceIgloohomeLayer,
         WorkspaceServerAnalyticsLayer,
         SeatingMapReleaseGate.Live.pipe(
-          Layer.provide(StandaloneFeatureFlagSourcesLayer)
+          Layer.provide(HostFeatureFlagSourcesLayer)
         )
       )
     )

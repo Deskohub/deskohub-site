@@ -60,8 +60,8 @@ type PassChangeServices = Effect.Services<ReturnType<typeof changePass>>;
  * process without Dotypos or queue configuration still starts and answers
  * those calls as unavailable.
  */
-export const adminPassesRpcHandlersOver = <E, R, CE, CR, WE, WR>(
-  release: Layer.Layer<CoworkPassesReleaseGate>,
+export const adminPassesRpcHandlersOver = <RR, E, R, CE, CR, WE, WR>(
+  release: Layer.Layer<CoworkPassesReleaseGate, never, RR>,
   sources: Layer.Layer<AdministrationCustomerDirectory | DotyposService, E, R>,
   changes: Layer.Layer<
     Exclude<PassChangeServices, CurrentAdministrator | WorkspaceDatabase>,

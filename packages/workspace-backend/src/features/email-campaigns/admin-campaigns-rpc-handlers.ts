@@ -11,7 +11,6 @@ import {
   answerUnavailable,
   logUnavailableCause,
 } from "../../shared/answer-unavailable";
-import { ConfiguredCloudTasksPublisher } from "../../shared/backend/queue/configured-cloud-tasks-publisher";
 import { ContainerAvailabilityInventory } from "../../shared/container-availability-inventory";
 import { ContainerDotypos } from "../../shared/container-dotypos";
 import { RequireAdministratorDefault } from "../account/auth/rpc-session";
@@ -32,7 +31,7 @@ import { OperationRequestLedger } from "./backend/operation-request-ledger.servi
 
 /**
  * The port as the Admin UI runs it. Each operation connects only to the
- * providers it reads, and sends are queued on Cloud Tasks. The UI applies each
+ * providers it reads, and sends go to the host's queue. The UI applies each
  * request directly, as it does locally: Workspace RPC doesn't retry a call
  * on its own.
  */
@@ -41,8 +40,7 @@ const hostedOperations = Layer.merge(
     Layer.provide(
       Layer.mergeAll(
         calendarExpressionPhrasingLayer,
-        ContainerAvailabilityInventory,
-        ConfiguredCloudTasksPublisher
+        ContainerAvailabilityInventory
       )
     )
   ),

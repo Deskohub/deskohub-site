@@ -9,6 +9,7 @@ import { ReservationAccessRepository } from "@deskohub/workspace-backend/feature
 import { ReservationAccessService } from "@deskohub/workspace-backend/features/reservation-access/backend/reservation-access.service";
 import { WorkspaceDotyposLayer } from "@deskohub/workspace-backend/shared/backend/config/dotypos.config";
 import type { CacheInvalidation } from "@deskohub/workspace-backend/shared/cache-invalidation";
+import { StandaloneBackendHost } from "@deskohub/workspace-backend/standalone-backend-host";
 import { WorkerCacheInvalidation } from "@deskohub/workspace-backend/workers/cache-invalidation";
 import { WorkerReservationFulfillmentLive } from "@deskohub/workspace-backend/workers/reservation-fulfillment-live";
 import { decodeReservationWebhookIds } from "@deskohub/workspace-domain/features/reservation-access/reservation-webhook-payload";
@@ -62,7 +63,8 @@ export class ReservationAccessReconciler extends Context.Service<
         WorkerReservationFulfillmentLive,
         WorkspaceReservationRepository.Default
       ).pipe(Layer.provideMerge(WorkspaceDatabase.Default))
-    )
+    ),
+    Layer.provide(StandaloneBackendHost)
   );
 }
 

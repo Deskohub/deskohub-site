@@ -1,3 +1,4 @@
+import { ConfiguredCloudTasksPublisher } from "@deskohub/workspace-backend/shared/backend/queue/configured-cloud-tasks-publisher";
 import "@/shared/testing/workspace-test-env";
 
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
@@ -307,6 +308,7 @@ const callAs = async <A, E>(
     database.layer,
     referrals ? onlyReleased("referrals") : onlyReleased(),
     WorkspaceDatabaseAdvisoryLock.makeLayer(database.databasePool),
+    ConfiguredCloudTasksPublisher,
     Layer.succeed(WorkspaceSessionAuthority, {
       getSession: async () =>
         session
