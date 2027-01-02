@@ -30,7 +30,12 @@ import { mobileAppVersionHeader } from "@deskohub/workspace-customer-api/mobile-
 import { nativeAppOrigin } from "@deskohub/workspace-domain/features/account/native-app";
 import { canonicalPromotionCodeSchema } from "@deskohub/workspace-domain/features/discounts/contracts";
 import { unlimitedPassDays } from "@deskohub/workspace-domain/features/passes/pass-offer";
-import { HttpClient, HttpClientRequest, HttpClientResponse } from "effect/http";
+import {
+  FetchHttpClient,
+  HttpClient,
+  HttpClientRequest,
+  HttpClientResponse,
+} from "effect/http";
 import {
   discountCodes,
   discountProductTargets,
@@ -43,7 +48,7 @@ import {
   withPreviewMcpClient,
 } from "@/shared/rpc/preview-mcp-client.test-utils";
 import "@/shared/testing/workspace-test-env";
-import { expect, spyOn, test } from "bun:test";
+import { afterAll, expect, spyOn, test } from "bun:test";
 import {
   DotyposCloudIdSchema,
   DotyposCustomerIdSchema,
@@ -77,11 +82,16 @@ import {
   runtimeFor,
   runtimeSettingsFor,
 } from "@deskohub/workspace-backend/shared/preview-runtime.test-utils";
-import { orderIdSchema } from "@deskohub/workspace-domain/features/order/order";
+import { consumeWorkerPaidOrderMessage } from "@deskohub/workspace-backend/workers/paid-fulfillment-triggers";
+import {
+  type OrderId,
+  orderIdSchema,
+} from "@deskohub/workspace-domain/features/order/order";
 import {
   getEntryPackPayPath,
   getPassPurchaseStatusPath,
 } from "@deskohub/workspace-domain/features/passes/pass-checkout";
+import { workspaceReservationIdSchema } from "@deskohub/workspace-domain/features/reservation/persistence-contracts";
 import { getCurrentWorkspaceDate } from "@deskohub/workspace-domain/features/reservation/reservation-date";
 import {
   layerCallerContextClient,
@@ -91,6 +101,7 @@ import {
 import { Effect, Layer, Logger, Option, Schema } from "effect";
 import { RpcTest } from "effect/rpc";
 import { callSessionTool } from "@/features/agent-tools/webmcp/agent-tool-mcp-client";
+import { fulfillPassPurchases } from "@/features/checkout/backend/payment/order-payment-handlers.service";
 import type { Money } from "@/shared/money/money";
 import { insertContractWithdrawal } from "@/shared/testing/contract-withdrawal-row.test-utils";
 import { workspaceFixtures } from "@/shared/testing/workspace-fixtures.test-utils";
@@ -119,6 +130,15 @@ const confirmation = Schema.Struct({
   sensitive: Schema.Literal(true),
 });
 const delivery = Schema.Struct({ id: EmailDeliveryIdSchema });
+const tasksWorkerOrigin = "https://tasks-worker.example.test";
+const cloudTask = Schema.Struct({
+  task: Schema.Struct({
+    httpRequest: Schema.Struct({
+      url: Schema.String,
+      body: Schema.StringFromBase64,
+    }),
+  }),
+});
 const host = async (
   database: WorkspacePostgresSuiteDatabase,
   pr: number,
@@ -204,10 +224,40 @@ const host = async (
           GOOGLE_CALENDAR_PRIVATE_KEY: "synthetic-key",
           GOOGLE_CALENDAR_WORKSPACE_LIMITATIONS_ID: "synthetic-limitations",
           GOOGLE_CALENDAR_SALES_ID: "synthetic-sales",
+          WORKSPACE_TASKS_PROJECT_ID: "synthetic-project",
+          WORKSPACE_TASKS_LOCATION: "europe-west1",
+          WORKSPACE_TASKS_AUDIENCE: tasksWorkerOrigin,
+          WORKSPACE_TASKS_INVOKER_EMAIL: testEmailAddress("tasks-invoker"),
         }),
     BETTER_AUTH_SECRETS: `1:${randomBytes(32).toString("base64url")}`,
     RESERVATION_ACCESS_TOKEN_SECRET: randomBytes(32).toString("base64url"),
   });
+  const queuedTasks: {
+    readonly url: string;
+    readonly message: unknown;
+    readonly emailsBefore: number;
+  }[] = [];
+  /** Answers Google's task queue, and sends any other request on its way. */
+  const googleTasksFetch = Object.assign(
+    async (...[input, init]: Parameters<typeof fetch>) => {
+      const { hostname } = new URL(
+        input instanceof Request ? input.url : String(input)
+      );
+      if (hostname === "metadata.google.internal")
+        return Response.json({ access_token: "synthetic", expires_in: 3600 });
+      if (hostname !== "cloudtasks.googleapis.com") return fetch(input, init);
+      const { httpRequest } = Schema.decodeUnknownSync(cloudTask)(
+        await new Response(init?.body).json()
+      ).task;
+      queuedTasks.push({
+        url: httpRequest.url,
+        message: JSON.parse(httpRequest.body),
+        emailsBefore: confirmations.length,
+      });
+      return Response.json({});
+    },
+    { preconnect: fetch.preconnect }
+  );
   const confirmations: string[] = [];
   let deliveries = 0;
   let confirmationsOfDays = 0;
@@ -230,7 +280,9 @@ const host = async (
       }),
     ]),
     database.layer,
-    collectQueuePublications([]),
+    // An ordinary host queues through its own Cloud Tasks publisher.
+    ordinaryDotypos ? Layer.empty : collectQueuePublications([]),
+    Layer.succeed(FetchHttpClient.Fetch, googleTasksFetch),
     WorkspaceDatabaseAdvisoryLock.makeLayer(database.databasePool),
     authority,
     ReviewAccounts.Default.pipe(Layer.provide(database.layer)),
@@ -693,6 +745,47 @@ const host = async (
         [id]
       )
     ).rows;
+  const readPayPage = (id: string, provider?: "mock") =>
+    run((rpc) =>
+      rpc("PassesCheckout.readPage", {
+        kind: "entry-pack",
+        order: { orderId: id, step: "pay" },
+        ...(provider && { provider }),
+      })
+    );
+  /** Ends the order's payment unpaid, as an expired payment page does. */
+  const expirePayment = async (id: OrderId) => {
+    await database.pool.query(
+      "update payment_attempts set state = 'expired', failure_code = 'synthetic_expired' where order_id = $1",
+      [id]
+    );
+    await database.pool.query(
+      "update orders set payment_state = 'expired' where id = $1",
+      [id]
+    );
+    await database.pool.query(
+      "update pass_purchases set status = 'void' where id = $1",
+      [id]
+    );
+  };
+  /** The website delivering an order the backend handed it. */
+  const deliverOnWebsite = (id: OrderId) =>
+    Effect.runPromise(
+      fulfillPassPurchases([id]).pipe(Effect.provide(services))
+    );
+  /** The worker taking the order's paid-fulfillment task. */
+  const deliverQueued = (id: OrderId) =>
+    Effect.runPromise(
+      consumeWorkerPaidOrderMessage({
+        orderId: workspaceReservationIdSchema.make(id),
+      }).pipe(Effect.provide(services))
+    );
+  /** What a request that stopped once the payment was saved leaves behind. */
+  const undeliver = (id: OrderId) =>
+    database.pool.query(
+      "update orders set fulfillment_state = 'not_started', fulfilled_at = null where id = $1",
+      [id]
+    );
   const deliveryEvidence = () => ({
     confirmations: [...confirmations],
     deliveries,
@@ -700,6 +793,12 @@ const host = async (
     days: [...fixtures.reservations.values()].map((row) => row.status),
   });
   return {
+    deliverOnWebsite,
+    deliverQueued,
+    undeliver,
+    readPayPage,
+    expirePayment,
+    queuedTasks,
     deliveryEvidence,
     addComplimentaryCode,
     grant,
@@ -953,6 +1052,45 @@ const withPreviewPair = async (
     await left.close();
   }
 };
+/**
+ * The Dotypos the ordinary APIs' customers live in. Its client is shared by
+ * the whole process, so every test uses this one server.
+ */
+const ordinaryDotypos = Bun.serve({
+  hostname: "127.0.0.1",
+  port: 0,
+  fetch: (request) => {
+    const { pathname } = new URL(request.url);
+    if (pathname === "/signin/token")
+      return Response.json({ accessToken: crypto.randomUUID() });
+    const match = /^\/clouds\/1\/customers\/(pass-(1878|18780))$/.exec(
+      pathname
+    );
+    if (request.method !== "GET" || !match)
+      return new Response(null, { status: 404 });
+    return Response.json({
+      id: match[1],
+      _cloudId: "1",
+      firstName: "Synthetic",
+      lastName: "Buyer",
+      email: testEmailAddress(`delivered+pass-buyer-${match[2]}`),
+      phone: "+420123456789",
+      points: null,
+      flags: "0",
+      display: true,
+      deleted: false,
+    });
+  },
+});
+afterAll(() => ordinaryDotypos.stop(true));
+const withOrdinaryPair = (run: (first: Host, second: Host) => Promise<void>) =>
+  withPreviewPair(run, ordinaryDotypos.url.origin);
+/** The task a paid pass is queued as before anything is delivered. */
+const paidPassTask = (id: OrderId) => ({
+  emailsBefore: 0,
+  url: `${tasksWorkerOrigin}/api/queues/workspace/paid-fulfillment`,
+  message: { orderId: id },
+});
 const postgres = test.skipIf(!process.env.WORKSPACE_TEST_DATABASE_URL);
 postgres(
   "pass checkout setup uses each installed database and session",
@@ -1160,103 +1298,152 @@ postgres(
   45000
 );
 postgres(
-  "ordinary web checkout leaves delivery to the website on a paid return and an internal payment",
-  async () => {
-    const provider = Bun.serve({
-      hostname: "127.0.0.1",
-      port: 0,
-      fetch: (request) => {
-        const { pathname } = new URL(request.url);
-        if (pathname === "/signin/token")
-          return Response.json({ accessToken: crypto.randomUUID() });
-        const match = /^\/clouds\/1\/customers\/(pass-(1878|18780))$/.exec(
-          pathname
-        );
-        if (request.method !== "GET" || !match)
-          return new Response(null, { status: 404 });
-        return Response.json({
-          id: match[1],
-          _cloudId: "1",
-          firstName: "Synthetic",
-          lastName: "Buyer",
-          email: testEmailAddress(`delivered+pass-buyer-${match[2]}`),
-          phone: "+420123456789",
-          points: null,
-          flags: "0",
-          display: true,
-          deleted: false,
-        });
-      },
-    });
-    try {
-      await withPreviewPair(async (returning, discounted) => {
-        for (const self of [returning, discounted]) {
-          const id = orderIdSchema.make(crypto.randomUUID());
-          const begun = await self.begin(id);
-          if (
-            begun._tag === "Failure" ||
-            begun.success.result.checkout.status !== "ready"
-          )
-            throw new Error(
-              "Cannot begin ordinary purchase " +
-                (begun._tag === "Failure"
-                  ? "refused"
-                  : begun.success.result.checkout.status)
-            );
-          let fingerprint = begun.success.result.checkout.price.fingerprint;
-          if (self === discounted) {
-            const repriced = await self.reprice(
-              id,
-              fingerprint,
-              "entry-pack",
-              await self.addComplimentaryCode()
-            );
-            if (
-              repriced._tag === "Failure" ||
-              repriced.success.result.checkout.status !== "ready"
-            )
-              throw new Error("Cannot reprice ordinary purchase");
-            fingerprint = repriced.success.result.checkout.price.fingerprint;
-          }
-          const paid = await self.pay(
+  "an ordinary API delivers a pass itself on a paid return and an internal payment",
+  () =>
+    withOrdinaryPair(async (returning, discounted) => {
+      for (const self of [returning, discounted]) {
+        const id = orderIdSchema.make(crypto.randomUUID());
+        const begun = await self.begin(id);
+        if (
+          begun._tag === "Failure" ||
+          begun.success.result.checkout.status !== "ready"
+        )
+          throw new Error(
+            "Cannot begin ordinary purchase " +
+              (begun._tag === "Failure"
+                ? "refused"
+                : begun.success.result.checkout.status)
+          );
+        let fingerprint = begun.success.result.checkout.price.fingerprint;
+        if (self === discounted) {
+          const repriced = await self.reprice(
             id,
             fingerprint,
-            "mock",
-            true,
-            "entry-pack"
+            "entry-pack",
+            await self.addComplimentaryCode()
           );
-          if (paid._tag === "Failure")
-            throw new Error("Cannot pay for ordinary purchase");
-          const checkout = paid.success.result.checkout;
-          if (self === discounted) {
-            expect(checkout.status).toBe("paid");
-            expect(paid.success.result.fulfillments).toEqual([id]);
-          } else {
-            if (checkout.status !== "hosted")
-              throw new Error(
-                `Missing mock checkout on ordinary return ${checkout.status}`
-              );
-            const capability = expectHosted(checkout.redirectUrl, self.origin);
-            expect(await self.authorize(capability)).toBe(true);
-            await self.decide(capability, "approved");
-            const returned = await self.status(id, "mock");
-            expect(returned).toMatchObject({
-              _tag: "Success",
-              success: { result: { fulfillments: [id] } },
-            });
-          }
-          expect(self.deliveryEvidence()).toEqual({
-            confirmations: [],
-            deliveries: 0,
-            confirmationsOfDays: 0,
-            days: [],
+          if (
+            repriced._tag === "Failure" ||
+            repriced.success.result.checkout.status !== "ready"
+          )
+            throw new Error("Cannot reprice ordinary purchase");
+          fingerprint = repriced.success.result.checkout.price.fingerprint;
+        }
+        const paid = await self.pay(
+          id,
+          fingerprint,
+          "mock",
+          true,
+          "entry-pack"
+        );
+        if (paid._tag === "Failure")
+          throw new Error("Cannot pay for ordinary purchase");
+        const checkout = paid.success.result.checkout;
+        if (self === discounted) {
+          expect(checkout.status).toBe("paid");
+          expect(paid.success.result.fulfillments).toEqual([id]);
+        } else {
+          if (checkout.status !== "hosted")
+            throw new Error(
+              `Missing mock checkout on ordinary return ${checkout.status}`
+            );
+          const capability = expectHosted(checkout.redirectUrl, self.origin);
+          expect(await self.authorize(capability)).toBe(true);
+          await self.decide(capability, "approved");
+          const returned = await self.status(id, "mock");
+          expect(returned).toMatchObject({
+            _tag: "Success",
+            success: { result: { fulfillments: [id] } },
           });
         }
-      }, provider.url.origin);
-    } finally {
-      await provider.stop(true);
-    }
-  },
+        const delivered = {
+          confirmations: ["entry_pack_purchase"],
+          deliveries: 1,
+          confirmationsOfDays: 0,
+          days: [],
+        };
+        expect(self.deliveryEvidence()).toEqual(delivered);
+        expect(self.queuedTasks).toEqual([paidPassTask(id)]);
+        expect(await self.readOrder(id)).toEqual([expectedOrder(true)]);
+
+        // The website still acts on the order it is handed, and the queued
+        // task arrives too. Neither finds anything left to do.
+        await Promise.all([
+          self.deliverOnWebsite(id),
+          self.deliverQueued(id),
+          self.deliverQueued(id),
+        ]);
+        expect(self.deliveryEvidence()).toEqual(delivered);
+
+        await self.undeliver(id);
+        await Promise.all([
+          self.deliverQueued(id),
+          self.deliverOnWebsite(id),
+          self.deliverQueued(id),
+        ]);
+        expect(self.deliveryEvidence()).toMatchObject({ deliveries: 2 });
+        expect(await self.readOrder(id)).toEqual([expectedOrder(true)]);
+      }
+    }),
+  45000
+);
+postgres(
+  "an ordinary API's payment page finds a payment that arrived late and delivers its pass",
+  () =>
+    withOrdinaryPair(async (own, other) => {
+      const id = orderIdSchema.make(crypto.randomUUID());
+      const begun = await own.begin(id);
+      if (
+        begun._tag === "Failure" ||
+        begun.success.result.checkout.status !== "ready"
+      )
+        throw new Error("Cannot begin ordinary purchase");
+      const payPage = (draft: { readonly kind: string }) => ({
+        _tag: "Success",
+        success: { result: { kind: "entry-pack", draft } },
+      });
+      expect(await own.readPayPage(id, "mock")).toMatchObject(
+        payPage({ kind: "ready" })
+      );
+      expect(await other.readPayPage(id, "mock")).toMatchObject(
+        payPage({ kind: "missing" })
+      );
+
+      const paid = await own.pay(
+        id,
+        begun.success.result.checkout.price.fingerprint,
+        "mock",
+        true,
+        "entry-pack"
+      );
+      if (
+        paid._tag === "Failure" ||
+        paid.success.result.checkout.status !== "hosted"
+      )
+        throw new Error("Missing mock checkout");
+      const capability = expectHosted(
+        paid.success.result.checkout.redirectUrl,
+        own.origin
+      );
+      await own.decide(capability, "approved");
+      await own.expirePayment(id);
+      // The host's own provider can't vouch for a test payment.
+      expect(await own.readPayPage(id)).toMatchObject(
+        payPage({ kind: "status" })
+      );
+      expect(own.deliveryEvidence()).toMatchObject({ deliveries: 0 });
+
+      expect(await own.readPayPage(id, "mock")).toMatchObject(
+        payPage({ kind: "status" })
+      );
+      expect(await own.readOrder(id)).toEqual([expectedOrder(true)]);
+      expect(own.queuedTasks).toEqual([paidPassTask(id)]);
+      await Promise.all([own.deliverQueued(id), own.readPayPage(id, "mock")]);
+      expect(own.deliveryEvidence()).toMatchObject({
+        confirmations: ["entry_pack_purchase"],
+        deliveries: 1,
+      });
+    }),
   45000
 );
 postgres(

@@ -113,6 +113,8 @@ type RenewalWorld = {
   bookingsBeforeFailure: number | undefined;
   /** Runs before each booking is created. */
   onBooking: Effect.Effect<void> | undefined;
+  /** Runs once Dotypos has confirmed a day, before Workspace hears back. */
+  onDayConfirmed: Effect.Effect<void> | undefined;
   /** What Nexi says about a submitted order. */
   nexi: "paid" | "declined" | "unreachable" | "unknown-order" | "empty";
   /** The charge request itself never reaches Nexi. */
@@ -120,6 +122,8 @@ type RenewalWorld = {
   /** Runs once Nexi has the charge, before Workspace hears back. */
   onCharge: Effect.Effect<void> | undefined;
   mailDown: boolean;
+  /** Runs once the mail server has an email, before Workspace hears back. */
+  onMail: Effect.Effect<void> | undefined;
   salesOpen: boolean;
 };
 
@@ -149,10 +153,12 @@ export const openRenewalScenario = async (firstDay = "2034-01-02") => {
     dotyposDown: false,
     bookingsBeforeFailure: undefined,
     onBooking: undefined,
+    onDayConfirmed: undefined,
     nexi: "paid",
     chargeLost: false,
     onCharge: undefined,
     mailDown: false,
+    onMail: undefined,
     salesOpen: true,
   };
   let now = Temporal.Instant.from(`${firstDay}T10:00:00Z`).subtract({
@@ -181,6 +187,8 @@ export const openRenewalScenario = async (firstDay = "2034-01-02") => {
       (): Effect.Effect<A, E | DotyposUnavailable, R> =>
         world.dotyposDown ? Effect.fail(outage(operation)) : effect
     );
+  /** The booking each confirmation named, in the order Dotypos got them. */
+  const confirmedDays: string[] = [];
   const dotypos = {
     ...inMemory.service,
     getTables: () => whenUp("getTables", inMemory.service.getTables()),
@@ -194,7 +202,14 @@ export const openRenewalScenario = async (firstDay = "2034-01-02") => {
     setReservationStatusIf: (...args) =>
       whenUp(
         "setReservationStatusIf",
-        inMemory.service.setReservationStatusIf(...args)
+        inMemory.service.setReservationStatusIf(...args).pipe(
+          Effect.tap(() => {
+            const [{ reservationId, status }] = args;
+            if (status !== "CONFIRMED") return Effect.void;
+            confirmedDays.push(reservationId);
+            return world.onDayConfirmed ?? Effect.void;
+          })
+        )
       ),
     createReservation: (...args) =>
       Effect.suspend(() => {
@@ -275,7 +290,7 @@ export const openRenewalScenario = async (firstDay = "2034-01-02") => {
           if (world.mailDown)
             return Effect.fail(new EmailServiceError("synthetic mail outage"));
           sent.push(message);
-          return Effect.succeed({
+          return Effect.as(world.onMail ?? Effect.void, {
             id: EmailDeliveryIdSchema.make(crypto.randomUUID()),
             status: "sent" as const,
             provider: "fixture",
@@ -474,7 +489,8 @@ export const openRenewalScenario = async (firstDay = "2034-01-02") => {
   });
   type PaidPass = Effect.Success<ReturnType<typeof orderPaidPass>>;
 
-  const activatePass = Effect.fn("activatePass")(function* ({
+  /** Saves the payment and holds the days, and delivers nothing yet. */
+  const payForHeldDays = Effect.fn("payForHeldDays")(function* ({
     purchase,
     attemptId,
   }: PaidPass) {
@@ -489,6 +505,11 @@ export const openRenewalScenario = async (firstDay = "2034-01-02") => {
       })
       .where(eq(orders.id, purchase.id));
     yield* settlePassPurchase(purchase.id);
+  });
+
+  const activatePass = Effect.fn("activatePass")(function* (paid: PaidPass) {
+    const { purchase, attemptId } = paid;
+    yield* payForHeldDays(paid);
     yield* confirmUnlimitedPassDays(purchase);
     const active = yield* settlePassPurchase(purchase.id, attemptId);
     if (!active) throw new Error("The pass did not activate");
@@ -556,6 +577,7 @@ export const openRenewalScenario = async (firstDay = "2034-01-02") => {
     analytics,
     charges,
     checks,
+    confirmedDays,
     email,
     run,
     sent,
@@ -587,6 +609,22 @@ export const openRenewalScenario = async (firstDay = "2034-01-02") => {
     /** The customer buys and pays for a pass from `startDate`, without renewal. */
     buy: (startDate: PlainDate) =>
       run(Effect.flatMap(orderPaidPass(startDate, false), activatePass)),
+    /** The same, stopped once the payment is saved and nothing is delivered. */
+    buyUndelivered: (startDate: PlainDate) =>
+      run(
+        Effect.flatMap(orderPaidPass(startDate, false), (paid) =>
+          Effect.as(payForHeldDays(paid), paid.purchase.id)
+        )
+      ),
+    /** One process delivering a paid pass over connections of its own. */
+    deliver: (orderId: OrderId) =>
+      run(
+        Effect.exit(
+          Effect.flatMap(makePassPurchaseFulfillment, (fulfill) =>
+            fulfill(orderId)
+          )
+        )
+      ),
     stop: (orderId: OrderId) => run(cancelSessionUnlimitedAutoRenewal(orderId)),
     renewals: () => run(listUnlimitedAutoRenewals(accountId)),
     /** The customer's passes, oldest period first. */

@@ -349,12 +349,20 @@ Every failed Nexi try logs `Nexi request try failed` with its status, `retryAfte
 1. Decode the provider envelope and record its identity in `webhook_events`, scoped to the provider. A processed duplicate succeeds without changing payment state. It queues the follow-up again only while the paid order's fulfillment is `not_started` and nothing is being refunded, or while its late-payment recovery is `pending`. Older releases could mark an event processed without queuing its message.
 2. Load the attempt by provider and `provider_order_id`. Nexi marks `securityToken` optional: accept a missing token, compare a present one in constant time, and reject a mismatch (including any token for an attempt that was never issued one).
 3. Ask the stored provider to verify the payment. Nexi uses `GET /orders/{orderId}`. Only an authoritative verification moves payment state. A lookup that still fails marks the event `failed`. Don't count on Nexi to notify again: the sandbox was seen not to. The 15-minute late-payment sweep, or the 15-minute pass sweep, asks about the order instead (`hasUnsettledNotification`).
-4. In one transaction, mark attempt and reservation paid and redeem the claim; then queue `workspace-paid-fulfillment` or `workspace-late-payment-recovery`. Pass purchases fulfill in the request instead.
+4. In one transaction, mark attempt and reservation paid and redeem the claim; then queue `workspace-paid-fulfillment` or `workspace-late-payment-recovery`. A paid pass is delivered as [Pass delivery](#pass-delivery) describes.
 5. Mark the event processed last. If the message can't be queued, the event is marked failed and the answer is a 500, so a repeated delivery runs these steps again and queues it. Never mark the event processed before its message is queued.
 
 A checkout referral's invitation claim stores its referrer and code. Every paid transaction that redeems it (including the zero-total internal payment and late-recovery settlement) records the referral attribution through `ReferralInvitationLedger.redeem`, whatever the `referrals` flag says; a conflicting referrer or a cycle keeps the existing graph and never fails the payment. Lock order is in the referrals skill. The paid status page and the zero-total payment action clear the remembered referral-code cookie.
 
 Never store the notification body, token, `customerInfo`, warnings, `additionalData`, or card data.
+
+#### Pass delivery
+
+The Workspace API delivers a paid pass on every host: the Unlimited days, the gift invitation, the receipt and the invoice. On an ordinary host `makeRequestPassPurchaseOrderPaymentHandler` (`packages/workspace-backend/src/workers/pass-purchase-order-payment-handler.ts`) first queues a `workspace-paid-fulfillment` message, so the delivery survives the request, and then delivers in the request. Both share `requestPassDeliveryBudget` (20 seconds), so the buyer normally returns to a finished pass. The payment is already saved, so neither step can fail the request. Installed previews deliver in the request and queue nothing.
+
+- `consumeWorkerPaidOrderMessage` (`workers/paid-fulfillment-triggers.ts`) looks up the order's kind and delivers the pass or fulfills the reservation. A failed pass delivery is redelivered with backoff. The 15-minute pass job finishes anything left.
+- Any number of processes may deliver one order at once. Each step takes `WorkspaceLockSections.passPurchaseFulfillment`, reads the stored state again and does only what is missing. A receipt or invitation repeated after a crash carries the same idempotency key.
+- The website still delivers the orders listed in an answer's `fulfillments` and then finds nothing left to do. Keep the field until no supported website release reads it.
 
 Status-page and cleanup reconciliation go through provider payment finalization. After marking an attempt paid, or finding a paid order whose fulfillment is `not_started` or `processing`, it enqueues one `workspace-paid-fulfillment` message with idempotency key `paid-fulfillment:<orderId>`, and fulfills inline only when the enqueue is rejected. An order already in `awaiting_delivery`, `fulfilled`, or `failed` triggers no work from the status page.
 

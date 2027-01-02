@@ -133,7 +133,7 @@ const describePaidFulfillmentProgress = (
 };
 
 /** Redelivers the message with backoff: fulfillment can still progress. */
-class PaidFulfillmentPendingError extends Data.TaggedError(
+export class PaidFulfillmentPendingError extends Data.TaggedError(
   "PaidFulfillmentPendingError"
 )<{
   readonly orderId: WorkspaceReservationId;

@@ -20,8 +20,10 @@ import { ConfiguredCloudTasksPublisher } from "../../shared/backend/queue/config
 import type { QueuePublication } from "../../shared/backend/queue/queue-publisher";
 import { collectCacheInvalidation } from "../../shared/cache-invalidation";
 import { ContainerDotypos } from "../../shared/container-dotypos";
-import { configurationSourceError } from "../../shared/env/inherited-configuration";
-import { makePassPurchaseOrderPaymentHandler } from "../../workers/pass-purchase-order-payment-handler";
+import {
+  makePassPurchaseOrderPaymentHandler,
+  makeRequestPassPurchaseOrderPaymentHandler,
+} from "../../workers/pass-purchase-order-payment-handler";
 import { decideReleaseForCaller } from "../account/auth/caller-release";
 import { CustomerAccountLinkRepository } from "../account/backend/customer-account-link.repository";
 import { CustomerAccountSections } from "../account/backend/customer-account-sections";
@@ -58,7 +60,6 @@ import { ReferralRelease } from "../referrals/referral.service";
 import { ReviewAccounts } from "../review-accounts/backend/review-accounts.repository";
 import { WithdrawalRepository } from "../withdrawal/backend/withdrawal.repository";
 import { CoworkPassesReleaseGate } from "./backend/cowork-passes-release-gate";
-import { makeEntryPackOrderPaymentHandler } from "./backend/entry-pack-order-payment-handler";
 import {
   type EntryPackStatus,
   loadEntryPackStatus,
@@ -90,7 +91,9 @@ type CheckoutRequest = typeof PassCheckoutRequests.reprice.Type;
 
 /**
  * What a checkout step leaves behind: payment analytics and queue messages
- * sent before the step answers, and fulfillments for the website to deliver.
+ * sent before the step answers, and the passes it found paid. The backend
+ * delivers those itself. A website that still delivers the ones it is handed
+ * repeats nothing, because runs for one order take turns.
  */
 type PassPaymentEffects = {
   readonly analytics: RecordedPaymentAnalytics[];
@@ -117,8 +120,9 @@ const accountDependencies = Layer.mergeAll(
 /**
  * What a pass checkout step runs with: the signed-in buyer, the pass and
  * reservation payment handlers, the providers, the release decisions and the
- * documents the website showed. Only ordinary hosts return paid passes for
- * website delivery. An installed preview delivers on its own database.
+ * documents the website showed. Every host delivers a paid pass itself. An
+ * ordinary host queues the delivery first and also names the pass in its
+ * answer, for the website releases that deliver it too.
  */
 const passCheckoutRuntime = (
   input: Pick<CheckoutRequest, "terms"> & {
@@ -141,11 +145,9 @@ const passCheckoutRuntime = (
       passPurchase: ({ installed }) =>
         installed
           ? makePassPurchaseOrderPaymentHandler
-          : makeEntryPackOrderPaymentHandler((orderId) =>
-              Effect.sync(() => {
-                effects.fulfillments.push(orderId);
-              })
-            ),
+          : makeRequestPassPurchaseOrderPaymentHandler((orderId) => {
+              effects.fulfillments.push(orderId);
+            }),
     },
     buyer: accountDependencies,
     offer: Layer.mergeAll(
@@ -165,9 +167,10 @@ const passCheckoutRuntime = (
 };
 
 /**
- * What the website delivers after a payment step. Its queue messages and
+ * What a payment step hands back to the website. Its queue messages and
  * payment analytics are sent here once the step has finished, so none are
- * handed back.
+ * handed back. The paid passes stay listed until no supported website release
+ * reads them.
  */
 const websiteEffects = (effects: PassPaymentEffects) => ({
   analytics: [],
@@ -176,9 +179,8 @@ const websiteEffects = (effects: PassPaymentEffects) => ({
 
 /**
  * Publishes the queue messages a step collected once it has finished. A
- * queue outage must not hold back a paid pass's delivery: with passes to
- * deliver, a message that cannot be published is logged and the step still
- * answers with them.
+ * queue outage must not make a paid pass look unpaid: once a pass is paid, a
+ * message that cannot be published is logged and the step still answers.
  */
 const publishStepMessages = (effects: PassPaymentEffects) => {
   const published = publishQueuePublications(effects.publications);
@@ -434,16 +436,9 @@ export const PassesCheckoutRpcHandlers = PassesCheckoutRpcs.toLayer(
     "PassesCheckout.readPage": Effect.fnUntraced(function* (request) {
       const effects = makeEffects();
       return yield* refused(
-        // Prove the installation before the session or an order is read.
+        // Refuse a partial installation before the session or an order is read.
         onPaymentHost(
-          Effect.fnUntraced(function* (host) {
-            if (host !== "installed") {
-              return yield* Effect.fail(
-                configurationSourceError(
-                  "Pass pages are read only on an installed preview."
-                )
-              );
-            }
+          Effect.fnUntraced(function* () {
             // Only a continued Unlimited purchase discloses a renewal, which
             // needs its release and the documents the website shows.
             const offer =
@@ -459,7 +454,13 @@ export const PassesCheckoutRpcHandlers = PassesCheckoutRpcs.toLayer(
               readPassPage(request).pipe(
                 Effect.provide(
                   passCheckoutRuntime(
-                    { ...offer, provider: hostPaymentProvider },
+                    {
+                      ...offer,
+                      provider:
+                        (request.kind === "entry-pack"
+                          ? request.provider
+                          : undefined) ?? hostPaymentProvider,
+                    },
                     effects
                   )
                 ),

@@ -82,14 +82,14 @@ const installedPassApi = (): PassApiHost => {
 };
 
 /** A shared API: no installation, but every setting its own reads need. */
-const ordinaryPassApi = (): PassApiHost => ({
+const ordinaryPassApi = (stage: "preview" | "production"): PassApiHost => ({
   settings: withNexiCredentials({
     ...dotyposEnvironment,
     GOOGLE_CALENDAR_SERVICE_ACCOUNT_EMAIL: testEmailAddress("pages-calendar"),
     GOOGLE_CALENDAR_PRIVATE_KEY: "synthetic-private-key",
     GOOGLE_CALENDAR_WORKSPACE_LIMITATIONS_ID: "synthetic-limitations",
     GOOGLE_CALENDAR_SALES_ID: "synthetic-sales",
-    WORKSPACE_DEPLOYMENT_STAGE: "preview",
+    WORKSPACE_DEPLOYMENT_STAGE: stage,
     DATABASE_URL: runtimeSettingsFor(runtimeFor(1878, "api")).DATABASE_URL,
   }),
 });
@@ -682,7 +682,6 @@ describe("an installed pass page never falls back to the website", () => {
   });
 
   const refusedHosts: readonly (readonly [string, PassApiHost])[] = [
-    ["an ordinary API", ordinaryPassApi()],
     ["an API without its providers", { settings: installedPassApi().settings }],
     ...refusedCheckoutProviders().map(
       (host, index) => [`unproven installation ${index + 1}`, host] as const
@@ -699,6 +698,34 @@ describe("an installed pass page never falls back to the website", () => {
     }
   );
 });
+
+test.each(["preview", "production"] as const)(
+  "an ordinary %s API answers every page read",
+  async (stage) => {
+    const signedOut = { kind: "signed-out" } as const;
+    readBuyer.mockImplementation(() => Effect.succeed(signedOut));
+    readLocale.mockImplementation(() => Effect.succeed("de-DE"));
+    readContinuation.mockImplementation(() =>
+      Effect.succeed({ kind: "status", locale: "cs-CZ" })
+    );
+    readRenewal.mockImplementation(() =>
+      Effect.succeed({ kind: "in-progress" })
+    );
+    const api = await previews.onHost(ordinaryPassApi(stage));
+    const answers: unknown[] = [];
+    for (const read of everyRead) {
+      answers.push(Object(await visit(api, read)).success);
+    }
+    expect(answers).toMatchObject([
+      "de-DE",
+      { buyer: signedOut },
+      { buyer: signedOut },
+      { buyer: signedOut },
+      { kind: "status", locale: "cs-CZ" },
+      { kind: "in-progress" },
+    ]);
+  }
+);
 
 test("an ordinary page keeps reading on the website", async () => {
   readRenewal.mockImplementation(() =>
