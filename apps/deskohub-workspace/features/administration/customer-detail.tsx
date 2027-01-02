@@ -115,7 +115,8 @@ export function AdministrationCustomerDetail({
   return (
     <AdministrationPage>
       <AdministrationPageHeader title={customerName} />
-      {/* The contact card comes last until it gets its own column. */}
+      {/* The contact card comes last until it gets its own column, so until
+          then the email and phone are shown here instead of in the card. */}
       <CustomerContactLinks
         className="-mt-4 mb-5 xl:hidden"
         customer={customer}
@@ -176,6 +177,7 @@ export function AdministrationCustomerDetail({
             </h2>
             <dl className="mt-4 grid gap-4 text-sm">
               <AdministrationFact
+                className="hidden xl:block"
                 label={m.administrationCustomerProfileEmailLabel(
                   {},
                   { locale }
@@ -189,6 +191,7 @@ export function AdministrationCustomerDetail({
                 }
               />
               <AdministrationFact
+                className="hidden xl:block"
                 label={m.administrationCustomerProfilePhoneLabel(
                   {},
                   { locale }

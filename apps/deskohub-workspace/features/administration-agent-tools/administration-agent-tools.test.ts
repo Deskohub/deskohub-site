@@ -185,6 +185,7 @@ describe("administration agent tool for restoring a reservation", () => {
     expect([...restore.argumentNames].sort()).toEqual([
       "acknowledgeRefundedPayment",
       "confirm",
+      "confirmedPaymentFacts",
       "declineOwedRestorationEmail",
       "reservationId",
       "sendRestorationEmail",
