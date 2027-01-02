@@ -253,7 +253,7 @@
   "emailLinkMyPasses": "Meine Pakete und Mitgliedschaften",
   "emailLinkEmailSettings": "E-Mail-Einstellungen",
   "emailLinkUnavailableTitle": "Wir können diesen Link gerade nicht öffnen",
-  "emailLinkUnavailableBody": "Der Fehler liegt bei uns, und der Link ist vielleicht in Ordnung. Warte eine Minute und versuch es noch einmal. Wenn er sich dann immer noch nicht öffnet, kontaktiere uns.",
+  "emailLinkUnavailableBody": "Der Link ist vielleicht in Ordnung. Warte ein paar Minuten und öffne ihn noch einmal aus der E-Mail. Wenn er sich dann immer noch nicht öffnet, kontaktiere uns.",
   "actionTimedOut": "Die Anfrage hat zu lange gedauert. Versuch es bitte noch einmal.",
   "actionFailedUnexpectedly": "Bei der Verarbeitung der Anfrage ist etwas schiefgelaufen.",
   "emailPreviewTitle": "E-Mail-Vorschauen für Workspace",

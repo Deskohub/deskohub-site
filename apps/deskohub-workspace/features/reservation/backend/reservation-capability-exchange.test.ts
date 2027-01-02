@@ -79,7 +79,13 @@ describe("a reservation link that doesn't work", () => {
   );
 
   test("keeps the bare answer for a program", async () => {
-    for (const accept of ["*/*", "application/json", "text/markdown"]) {
+    for (const accept of [
+      "*/*",
+      "application/json",
+      "application/json,text/html;q=0",
+      "application/json,text/html;q=0.1",
+      "text/markdown",
+    ]) {
       const response = await open(
         `access/${orderId}?accessToken=${brokenToken}`,
         accept
@@ -102,20 +108,15 @@ describe.each([
   });
   const link = `access/${orderId}?accessToken=${token}`;
 
-  test("asks the person to try the same address again", async () => {
+  test("sends the person to a page without the link", async () => {
     const response = await open(link);
 
-    expect(response.status).toBe(503);
-    expect(response.headers.get("retry-after")).toBe("60");
+    expect(response.status).toBe(303);
+    expect(response.headers.get("location")).toBe(
+      `${origin}/${locale}/link-unavailable/outage`
+    );
     expect(response.headers.get("cache-control")).toBe("private, no-store");
     expect(response.headers.get("referrer-policy")).toBe("no-referrer");
-    const page = await response.text();
-    expect(page).toContain(`<html lang="${locale}">`);
-    expect(page).toContain('href=""');
-    expect(page).toContain(`href="/${locale}/contact"`);
-    expect(page).not.toContain("<script");
-    expect(page).not.toContain(token);
-    expect(page).not.toContain(orderId);
   });
 
   test("is logged once without the link", async () => {

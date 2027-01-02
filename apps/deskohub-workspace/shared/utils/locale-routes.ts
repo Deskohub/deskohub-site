@@ -79,6 +79,7 @@ const localeRouteHandlers = {
   "/[locale]/account/invoices/export": true,
   "/[locale]/auth/app-google-return": true,
   "/[locale]/checkout/pay/return/[orderId]": true,
+  "/[locale]/link-unavailable/[reason]": true,
   "/[locale]/marketing-preferences/access": true,
 } as const satisfies Record<LocaleRoute<AppRouteHandlerRoute>, true>;
 

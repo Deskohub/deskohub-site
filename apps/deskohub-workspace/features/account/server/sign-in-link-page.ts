@@ -1,17 +1,14 @@
 import "server-only";
 
-import { supportedLocales } from "@deskohub/i18n/locale-registry";
-import { pathnameHasLocale } from "@deskohub/i18n/pathname";
 import { Effect } from "effect";
 import {
   answerEmailLinkAsPage,
-  emailLinkUnavailablePage,
   opensEmailLinkAsPage,
   redirectToBrokenEmailLinkPage,
+  redirectToEmailLinkUnavailablePage,
   resolveEmailLinkLocale,
 } from "@/features/email-links/email-link-problem-response";
 import { runWorkspaceEffectOrElse } from "@/shared/backend/workspace-effect";
-import { isUnmatchedLocalePath } from "@/shared/utils/locale-routes";
 
 const signInLinkPath = "/api/auth/magic-link/verify";
 
@@ -20,31 +17,23 @@ export const opensSignInLinkAsPage = (request: Request) =>
   new URL(request.url).pathname === signInLinkPath &&
   opensEmailLinkAsPage(request);
 
-/** The page the link continues to, unless the link was cut off before its end. */
-const findContinuation = ({ searchParams, origin }: URL) => {
-  const [callback, duplicate] = searchParams.getAll("callbackURL");
-  if (!callback || duplicate !== undefined) return undefined;
-  const pathname = URL.parse(callback, origin)?.pathname;
-  if (!pathname) return undefined;
-  const isWhole =
-    pathname.startsWith("/app/") ||
-    (pathnameHasLocale(pathname, supportedLocales) &&
-      !isUnmatchedLocalePath(pathname));
-  return isWhole ? pathname : undefined;
-};
-
 /**
- * Opens a sign-in link for a person. Verifying uses the link up, so one that
- * was cut off is refused before that: the whole link in the email still works.
+ * Opens a sign-in link for a person. Every sign-in email names a callback and
+ * a token, so a link without either was cut off and isn't verified. One cut
+ * off within its token matches nothing (`signInEmailLinkFor` puts it last),
+ * so the whole link in the email still works either way.
  */
 export const openSignInLinkAsPage = (
   request: Request,
   verify: (request: Request) => Promise<Response>
 ): Promise<Response> => {
-  const url = new URL(request.url);
-  const continuation = findContinuation(url);
-  const locale = resolveEmailLinkLocale(request, continuation);
-  if (!continuation || !url.searchParams.get("token")) {
+  const { searchParams, origin } = new URL(request.url);
+  const callback = searchParams.get("callbackURL");
+  const locale = resolveEmailLinkLocale(
+    request,
+    callback ? URL.parse(callback, origin)?.pathname : undefined
+  );
+  if (!callback || !searchParams.get("token")) {
     return Promise.resolve(
       redirectToBrokenEmailLinkPage(request, locale, "sign-in")
     );
@@ -57,7 +46,7 @@ export const openSignInLinkAsPage = (
     runWorkspaceEffectOrElse("account.auth.sign-in-link", {
       boundary: "route",
       failureCode: "sign_in_link_unavailable",
-      orElse: () => emailLinkUnavailablePage(locale),
+      orElse: () => redirectToEmailLinkUnavailablePage(request, locale),
     })
   );
 };

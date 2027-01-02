@@ -197,7 +197,7 @@ test("gives a person a page for a link that doesn't work", async () => {
   expect(response.headers.get("referrer-policy")).toBe("no-referrer");
 });
 
-test("asks a person to try again while preferences can't open", async () => {
+test("gives a person a page without the link while preferences can't open", async () => {
   unavailable = true;
   try {
     const response = await GET(
@@ -206,10 +206,10 @@ test("asks a person to try again while preferences can't open", async () => {
       })
     );
 
-    expect(response.status).toBe(503);
-    const page = await response.text();
-    expect(page).toContain('<html lang="sk-SK">');
-    expect(page).not.toContain(signedToken);
+    expect(response.status).toBe(303);
+    expect(response.headers.get("location")).toBe(
+      "https://workspace.deskohub.test/sk-SK/link-unavailable/outage"
+    );
   } finally {
     unavailable = false;
   }

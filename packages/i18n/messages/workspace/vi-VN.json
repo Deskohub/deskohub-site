@@ -252,7 +252,7 @@
   "emailLinkMyPasses": "Các gói của tôi",
   "emailLinkEmailSettings": "Cài đặt email",
   "emailLinkUnavailableTitle": "Hiện chúng tôi không thể mở liên kết này",
-  "emailLinkUnavailableBody": "Lỗi ở phía chúng tôi và liên kết có thể vẫn dùng được. Hãy đợi một phút rồi thử lại. Nếu vẫn không mở được, hãy liên hệ với chúng tôi.",
+  "emailLinkUnavailableBody": "Liên kết có thể vẫn dùng được. Hãy đợi vài phút rồi mở lại từ email. Nếu vẫn không mở được, hãy liên hệ với chúng tôi.",
   "actionTimedOut": "Yêu cầu mất quá nhiều thời gian. Hãy thử lại.",
   "actionFailedUnexpectedly": "Đã xảy ra lỗi khi xử lý yêu cầu.",
   "emailPreviewTitle": "Xem trước email Workspace",

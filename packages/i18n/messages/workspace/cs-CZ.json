@@ -254,7 +254,7 @@
   "emailLinkMyPasses": "Moje balíčky a členství",
   "emailLinkEmailSettings": "Nastavení e-mailů",
   "emailLinkUnavailableTitle": "Tento odkaz teď nemůžeme otevřít",
-  "emailLinkUnavailableBody": "Chyba je na naší straně a odkaz může být v pořádku. Počkej minutu a zkus to znovu. Pokud se pořád neotevře, kontaktuj nás.",
+  "emailLinkUnavailableBody": "Odkaz může být v pořádku. Počkej pár minut a otevři ho znovu z e-mailu. Pokud se pořád neotevře, kontaktuj nás.",
   "actionTimedOut": "Požadavek trval příliš dlouho. Zkus to prosím znovu.",
   "actionFailedUnexpectedly": "Při zpracování požadavku se něco pokazilo.",
   "emailPreviewTitle": "Náhledy e-mailů Workspace",

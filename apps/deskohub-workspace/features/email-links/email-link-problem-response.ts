@@ -1,16 +1,17 @@
+import { preferredMediaType } from "@deskohub/workspace-domain/shared/utils/media-type-negotiation";
+import { Struct } from "effect";
 import { NextResponse } from "next/server";
 import { cookieStoreFromHeader } from "posthog-node";
 import { type Locale, m } from "@/features/i18n";
 import { resolveWorkspaceLocale } from "@/features/i18n/locale-resolution";
 import { getLocalizedPagePath } from "@/features/i18n/page-path";
-import { prefersMarkdown } from "@/features/public-pages/page-markdown-negotiation";
 import { publicUrl } from "@/shared/deployment/public-origin";
 import { markPrivateResponse } from "@/shared/utils/private-response";
 import type { EmailLinkKind } from "./email-link-kind";
 
 /**
  * Whether a person's browser opened the address as a page. Programs, mail
- * scanners and scripts, which don't name HTML in `Accept`, keep the bare
+ * scanners and scripts, which don't prefer HTML in `Accept`, keep the bare
  * answer.
  */
 export const opensEmailLinkAsPage = ({
@@ -18,8 +19,14 @@ export const opensEmailLinkAsPage = ({
   method,
 }: Pick<Request, "headers" | "method">) =>
   method === "GET" &&
-  (headers.get("accept") ?? "").toLowerCase().includes("text/html") &&
-  !prefersMarkdown(headers);
+  preferredMediaType(headers, [
+    "application/json",
+    "text/html",
+    "text/markdown",
+  ]) === "text/html";
+
+const redirectToPage = (request: Pick<Request, "url">, path: string) =>
+  markPrivateResponse(NextResponse.redirect(publicUrl(path, request.url), 303));
 
 /**
  * Sends the person to the page about a link that doesn't work, which answers
@@ -31,14 +38,33 @@ export const redirectToBrokenEmailLinkPage = (
   locale: Locale,
   kind: EmailLinkKind
 ) =>
-  markPrivateResponse(
-    NextResponse.redirect(
-      publicUrl(
-        getLocalizedPagePath(locale, "/[locale]/link-problem/[kind]", { kind }),
-        request.url
-      ),
-      303
-    )
+  redirectToPage(
+    request,
+    getLocalizedPagePath(locale, "/[locale]/link-problem/[kind]", { kind })
+  );
+
+/** Why a link that may be fine can't open, with the status its page answers. */
+const unavailableStatuses = { busy: 429, outage: 503 } as const;
+
+type EmailLinkUnavailableReason = keyof typeof unavailableStatuses;
+
+export const emailLinkUnavailableReasons = Struct.keys(unavailableStatuses);
+
+/**
+ * Sends the person to the page about a link that may be fine while we can't
+ * check it. The link stays out of that address, so nothing there can send it
+ * again: the page asks for the email's link to be opened once more.
+ */
+export const redirectToEmailLinkUnavailablePage = (
+  request: Pick<Request, "url">,
+  locale: Locale,
+  reason: EmailLinkUnavailableReason = "outage"
+) =>
+  redirectToPage(
+    request,
+    getLocalizedPagePath(locale, "/[locale]/link-unavailable/[reason]", {
+      reason,
+    })
   );
 
 const escapeHtml = (text: string) =>
@@ -49,18 +75,15 @@ const escapeHtml = (text: string) =>
     .replaceAll('"', "&quot;");
 
 /**
- * The page for a link that may be fine while we can't check it. It answers at
- * the link's own address, so trying again opens the same link, and it runs no
- * script, so analytics never see that address. Next can't give a rendered page
- * this status.
+ * The page for a link that may be fine while we can't check it. Next can't
+ * give a rendered page a 429 or 503.
  */
 export const emailLinkUnavailablePage = (
   locale: Locale,
-  status: 429 | 503 = 503
+  reason: EmailLinkUnavailableReason
 ) => {
   const title = escapeHtml(m.emailLinkUnavailableTitle({}, { locale }));
   const body = escapeHtml(m.emailLinkUnavailableBody({}, { locale }));
-  const retry = escapeHtml(m.errorPageRetry({}, { locale }));
   const contact = escapeHtml(m.landingFooterContactCta({}, { locale }));
   const contactPath = getLocalizedPagePath(locale, "/[locale]/contact");
 
@@ -78,13 +101,11 @@ export const emailLinkUnavailablePage = (
 body{margin:0;min-height:100vh;display:flex;flex-direction:column;background:#f4f1ea;color:#00024f;font:400 1.125rem/1.75 system-ui,sans-serif;hyphens:auto;overflow-wrap:break-word}
 header{background:#00024f;padding:1.25rem 1rem;text-align:center}
 header a{color:#fff;font-weight:700;text-decoration:none}
-main{flex:1;display:grid;place-items:center;padding:4rem 1rem}
-div{min-width:0;max-width:36rem;text-align:center}
+main{flex:1;display:grid;grid-template-columns:minmax(0,36rem);place-content:center;padding:4rem 1rem;text-align:center}
 h1{margin:0;font-size:clamp(2rem,6vw,3rem);line-height:1.15;text-wrap:balance}
 p{margin:1.25rem 0 0;color:#4d4e83}
 nav{display:flex;flex-wrap:wrap;justify-content:center;gap:.75rem;margin-top:2rem}
-nav a{border:1px solid #00024f;border-radius:999px;padding:.625rem 1.5rem;color:#00024f;font-size:1rem;font-weight:600;text-decoration:none}
-nav a:first-child{background:#00024f;color:#fff}
+nav a{min-width:0;max-width:100%;border:1px solid #00024f;border-radius:999px;padding:.625rem 1.5rem;background:#00024f;color:#fff;font-size:1rem;font-weight:600;text-decoration:none}
 a:focus-visible{outline:3px solid #b83b06;outline-offset:3px}
 </style>
 </head>
@@ -93,12 +114,12 @@ a:focus-visible{outline:3px solid #b83b06;outline-offset:3px}
 <main><div>
 <h1>${title}</h1>
 <p>${body}</p>
-<nav><a href="">${retry}</a><a href="${contactPath}">${contact}</a></nav>
+<nav><a href="${contactPath}">${contact}</a></nav>
 </div></main>
 </body>
 </html>`,
       {
-        status,
+        status: unavailableStatuses[reason],
         headers: {
           "Content-Type": "text/html; charset=utf-8",
           "Content-Security-Policy":
@@ -139,8 +160,10 @@ export const answerEmailLinkAsPage = (
   kind: EmailLinkKind
 ) => {
   if (response.status >= 300 && response.status < 400) return response;
-  if (response.status === 429) return emailLinkUnavailablePage(locale, 429);
+  if (response.status === 429) {
+    return redirectToEmailLinkUnavailablePage(request, locale, "busy");
+  }
   return response.status >= 500
-    ? emailLinkUnavailablePage(locale)
+    ? redirectToEmailLinkUnavailablePage(request, locale)
     : redirectToBrokenEmailLinkPage(request, locale, kind);
 };

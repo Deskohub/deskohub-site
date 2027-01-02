@@ -9,9 +9,9 @@ import { Effect, Schema } from "effect";
 import { type NextRequest, NextResponse } from "next/server";
 import type { EmailLinkKind } from "@/features/email-links/email-link-kind";
 import {
-  emailLinkUnavailablePage,
   opensEmailLinkAsPage,
   redirectToBrokenEmailLinkPage,
+  redirectToEmailLinkUnavailablePage,
 } from "@/features/email-links/email-link-problem-response";
 import type { Locale } from "@/features/i18n";
 import { unlimitedAccessTokenQueryParam } from "@/features/passes/unlimited-access";
@@ -130,7 +130,7 @@ export const exchangeReservationCapability = (
       failureCode: "reservation_link_exchange_unavailable",
       orElse: () =>
         opensEmailLinkAsPage(request)
-          ? emailLinkUnavailablePage(locale)
+          ? redirectToEmailLinkUnavailablePage(request, locale)
           : bareNotFound(),
     })
   );

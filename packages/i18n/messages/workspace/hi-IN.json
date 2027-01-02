@@ -253,7 +253,7 @@
   "emailLinkMyPasses": "मेरे पैक और सदस्यता",
   "emailLinkEmailSettings": "Email सेटिंग",
   "emailLinkUnavailableTitle": "हम यह लिंक अभी नहीं खोल सकते",
-  "emailLinkUnavailableBody": "समस्या हमारी ओर है और लिंक सही हो सकता है। एक मिनट रुकें और फिर से कोशिश करें। अगर यह फिर भी न खुले, तो हमसे संपर्क करें।",
+  "emailLinkUnavailableBody": "लिंक सही हो सकता है। कुछ मिनट रुकें और फिर ईमेल से इसे दोबारा खोलें। अगर यह फिर भी न खुले, तो हमसे संपर्क करें।",
   "actionTimedOut": "अनुरोध में बहुत ज़्यादा समय लगा। कृपया फिर से कोशिश करें।",
   "actionFailedUnexpectedly": "अनुरोध को प्रोसेस करते समय कुछ गड़बड़ हो गई।",
   "emailPreviewTitle": "Workspace के email प्रीव्यू",

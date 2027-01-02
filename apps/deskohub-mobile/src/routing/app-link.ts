@@ -1,4 +1,5 @@
 import { supportedLocales } from "@deskohub/i18n/locale-registry";
+import { withoutCallbackCredentials } from "../auth/native-handoff-request";
 
 /**
  * Maps an incoming https App Link to the app route Expo Router should open.
@@ -7,7 +8,8 @@ import { supportedLocales } from "@deskohub/i18n/locale-registry";
  *   the same /app/ links (a magic link opened from a mail app). Expo Router
  *   applies its `/app` base URL only on web, so on native such a link arrives
  *   as `/app/<route>` and matches no route. It maps to `<route>`, keeping the
- *   query and hash.
+ *   query and hash but no sign-in credential for a route that doesn't read
+ *   one, such as a callback address that was cut off.
  * - The app also claims some website pages (app.config.ts lists them), with or
  *   without a locale tag as the first segment. Each maps to the app screen
  *   showing the same thing, without the query and hash: the access page's
@@ -19,6 +21,12 @@ import { supportedLocales } from "@deskohub/i18n/locale-registry";
  * Anything else passes through unchanged.
  */
 const webBasePath = "/app";
+
+/** The app routes that read a sign-in credential from their address. */
+const credentialRoutes: ReadonlySet<string> = new Set([
+  "/auth/callback",
+  "/sign-in",
+]);
 
 const siteAccountRoutes: Readonly<Record<string, `/${string}`>> = {
   "/account/reservations": "/reservations",
@@ -65,7 +73,10 @@ export const appLinkRoute = (path: string): string => {
     url.pathname.startsWith(`${webBasePath}/`)
   ) {
     const route = url.pathname.slice(webBasePath.length) || "/";
-    return `${route}${url.search}${url.hash}`;
+    const address = `${route}${url.search}${url.hash}`;
+    return credentialRoutes.has(route.replace(/\/$/, ""))
+      ? address
+      : withoutCallbackCredentials(`${url.origin}${address}`);
   }
   return siteRoute(url) ?? path;
 };

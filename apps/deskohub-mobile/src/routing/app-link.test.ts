@@ -11,6 +11,14 @@ describe("appLinkRoute", () => {
     ).toBe("/auth/callback?token=synthetic-token");
   });
 
+  test("keeps no credential for a callback address that was cut off", () => {
+    expect(
+      appLinkRoute(
+        "https://workspace.deskohub.cz/app/auth/call?token=synthetic-token&code=c&keep=1"
+      )
+    ).toBe("/auth/call?keep=1");
+  });
+
   test("routes the web app's root to the app's root", () => {
     expect(appLinkRoute("https://workspace.deskohub.cz/app")).toBe("/");
     expect(appLinkRoute("https://workspace.deskohub.cz/app/")).toBe("/");

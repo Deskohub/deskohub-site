@@ -307,14 +307,12 @@ describe("Better Auth route wrapper", () => {
     const problemPage = `https://${HOST}/de-DE/link-problem/sign-in`;
 
     test.each([
+      "callbackURL=%2Fde-DE%2Fauth%2Fcall",
       `callbackURL=${callback}`,
-      `token=&callbackURL=${callback}`,
+      `callbackURL=${callback}&token=`,
       "token=synthetic",
       "token=synthetic&callbackURL=",
-      "token=synthetic&callbackURL=%2Fde-",
-      "token=synthetic&callbackURL=%2Fde-DE%2Fauth%2Fcall",
-      `token=synthetic&callbackURL=${callback}&callbackURL=${callback}`,
-    ])("keeps a link that was cut off unused (%#)", async (query) => {
+    ])("doesn't verify a link cut off before its end (%#)", async (query) => {
       const verify = mock(() => cannedResponse({ status: 200 }));
       handlerOverride = verify;
 
@@ -325,23 +323,24 @@ describe("Better Auth route wrapper", () => {
       expect(response.headers.get("location")).toBe(problemPage);
     });
 
+    const unavailablePage = (reason: string) =>
+      `https://${HOST}/de-DE/link-unavailable/${reason}`;
+
     test.each([
-      [400, 303],
-      [429, 429],
-      [500, 503],
-      [503, 503],
-    ])("shows a page instead of a bare %i", async (answer, status) => {
+      [400, problemPage],
+      [429, unavailablePage("busy")],
+      [500, unavailablePage("outage")],
+      [503, unavailablePage("outage")],
+    ])("shows a page instead of a bare %i", async (answer, page) => {
       handlerOverride = () =>
         cannedResponse({ status: answer, body: "synthetic reason" });
       const response = await openLink(
-        `token=synthetic&callbackURL=${callback}`
+        `callbackURL=${callback}&token=synthetic`
       );
 
-      expect(response.status).toBe(status);
-      expect(response.headers.get("location")).toBe(
-        status === 303 ? problemPage : null
-      );
-      expect(await response.text()).not.toContain("synthetic");
+      expect(response.status).toBe(303);
+      expect(response.headers.get("location")).toBe(page);
+      expect(response.headers.get("cache-control")).toBe("private, no-store");
     });
 
     test("shows a page when verifying crashes", async () => {
@@ -349,29 +348,36 @@ describe("Better Auth route wrapper", () => {
         throw new Error("Synthetic verification crash");
       };
       const response = await openLink(
-        `token=synthetic&callbackURL=${callback}`
+        `callbackURL=${callback}&token=synthetic`
       );
-      expect(response.status).toBe(503);
+      expect(response.headers.get("location")).toBe(unavailablePage("outage"));
     });
 
-    test.each([callback, encodeURIComponent("/app/auth/web-callback")])(
-      "continues a whole link (%#)",
-      async (callbackURL) => {
-        handlerOverride = () =>
-          cannedResponse({ status: 302, headers: { location: "/synthetic" } });
-        const response = await openLink(
-          `token=synthetic&callbackURL=${callbackURL}`
-        );
-        expect(response.status).toBe(302);
-        expect(response.headers.get("location")).toBe("/synthetic");
-      }
-    );
+    test.each([
+      callback,
+      encodeURIComponent("/"),
+      encodeURIComponent("/app/auth/web-callback"),
+    ])("continues a whole link (%#)", async (callbackURL) => {
+      handlerOverride = () =>
+        cannedResponse({ status: 302, headers: { location: "/synthetic" } });
+      const response = await openLink(
+        `token=synthetic&callbackURL=${callbackURL}`
+      );
+      expect(response.status).toBe(302);
+      expect(response.headers.get("location")).toBe("/synthetic");
+    });
 
     test("leaves a program's request to Better Auth", async () => {
       handlerOverride = () => cannedResponse({ status: 400, body: "reason" });
-      const response = await openLink("token=synthetic", "application/json");
-      expect(response.status).toBe(400);
-      expect(await response.text()).toBe("reason");
+      for (const accept of [
+        "application/json",
+        "application/json,text/html;q=0",
+        "application/json,text/html;q=0.1",
+      ]) {
+        const response = await openLink("token=synthetic", accept);
+        expect(response.status).toBe(400);
+        expect(await response.text()).toBe("reason");
+      }
     });
   });
 

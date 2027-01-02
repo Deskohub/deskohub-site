@@ -253,7 +253,7 @@
   "emailLinkMyPasses": "My packs and memberships",
   "emailLinkEmailSettings": "Email settings",
   "emailLinkUnavailableTitle": "We can’t open this link right now",
-  "emailLinkUnavailableBody": "The problem is on our side, and the link may be fine. Wait a minute and try again. If it still doesn’t open, contact us.",
+  "emailLinkUnavailableBody": "The link may be fine. Wait a few minutes, then open it from the email again. If it still doesn’t open, contact us.",
   "actionTimedOut": "Request timed out. Please try again.",
   "actionFailedUnexpectedly": "Something went wrong while executing the operation.",
   "emailPreviewTitle": "Workspace email previews",
