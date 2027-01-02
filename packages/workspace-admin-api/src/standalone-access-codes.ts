@@ -82,31 +82,48 @@ const toWorkspaceSiteInstant = (
 export const ADMINISTRATION_STANDALONE_ACCESS_CODE_MINIMUM_DURATION_HOURS = 1;
 export const ADMINISTRATION_STANDALONE_ACCESS_CODE_MAXIMUM_DURATION_HOURS = 672;
 
-export const isStandaloneAccessCodeWindowWithinContractDuration = ({
-  startsAt,
-  endsAt,
-}: {
+export type StandaloneAccessCodeWindow = {
   readonly startsAt: AdministrationWorkspaceSiteLocalWholeHourDateTime;
   readonly endsAt: AdministrationWorkspaceSiteLocalWholeHourDateTime;
-}) => {
+};
+
+/** Which rule an access window breaks; both of its times are whole hours. */
+export type StandaloneAccessCodeWindowIssue = "end_not_after_start" | "too_long";
+
+/** The rule `window` breaks, if any: what every surface that takes a window checks. */
+export const findStandaloneAccessCodeWindowIssue = ({
+  startsAt,
+  endsAt,
+}: StandaloneAccessCodeWindow): StandaloneAccessCodeWindowIssue | undefined => {
   const start = toWorkspaceSiteInstant(startsAt);
   const end = toWorkspaceSiteInstant(endsAt);
   const elapsedHours =
     Number(end.epochNanoseconds - start.epochNanoseconds) / 3_600_000_000_000;
 
-  return (
-    Temporal.Instant.compare(end, start) > 0 &&
-    Number.isInteger(elapsedHours) &&
-    elapsedHours >=
-      ADMINISTRATION_STANDALONE_ACCESS_CODE_MINIMUM_DURATION_HOURS &&
-    elapsedHours <= ADMINISTRATION_STANDALONE_ACCESS_CODE_MAXIMUM_DURATION_HOURS
-  );
+  if (
+    elapsedHours < ADMINISTRATION_STANDALONE_ACCESS_CODE_MINIMUM_DURATION_HOURS
+  ) {
+    return "end_not_after_start";
+  }
+  return elapsedHours >
+    ADMINISTRATION_STANDALONE_ACCESS_CODE_MAXIMUM_DURATION_HOURS
+    ? "too_long"
+    : undefined;
 };
 
-const administrationStandaloneAccessCodeWindow = Schema.makeFilter<{
-  readonly startsAt: AdministrationWorkspaceSiteLocalWholeHourDateTime;
-  readonly endsAt: AdministrationWorkspaceSiteLocalWholeHourDateTime;
-}>(isStandaloneAccessCodeWindowWithinContractDuration);
+/** The contract's own English wording of each broken window rule. */
+export const standaloneAccessCodeWindowIssueMessages: Readonly<
+  Record<StandaloneAccessCodeWindowIssue, string>
+> = {
+  end_not_after_start: "The end must be at least one whole hour after the start.",
+  too_long: `The end must be at most ${ADMINISTRATION_STANDALONE_ACCESS_CODE_MAXIMUM_DURATION_HOURS / 24} days (${ADMINISTRATION_STANDALONE_ACCESS_CODE_MAXIMUM_DURATION_HOURS} hours) after the start.`,
+};
+
+const administrationStandaloneAccessCodeWindow =
+  Schema.makeFilter<StandaloneAccessCodeWindow>((window) => {
+    const issue = findStandaloneAccessCodeWindowIssue(window);
+    return issue ? standaloneAccessCodeWindowIssueMessages[issue] : true;
+  });
 
 export const AdministrationStandaloneAccessCodePin = Schema.String.check(
   Schema.isPattern(/^[0-9]{7,9}$/)

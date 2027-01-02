@@ -758,7 +758,9 @@ export {
   type AdministrationStandaloneAccessCodeResult as AdministrationStandaloneAccessCodeResultType,
   AdministrationWorkspaceSiteLocalWholeHourDateTime,
   type AdministrationWorkspaceSiteLocalWholeHourDateTime as AdministrationWorkspaceSiteLocalWholeHourDateTimeType,
-  isStandaloneAccessCodeWindowWithinContractDuration,
+  findStandaloneAccessCodeWindowIssue,
+  type StandaloneAccessCodeWindowIssue,
+  standaloneAccessCodeWindowIssueMessages,
 } from "./standalone-access-codes";
 export {
   AdminCliAdministrationApi,

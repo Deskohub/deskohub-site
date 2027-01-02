@@ -14,6 +14,7 @@ import assert from "node:assert/strict";
 import { ADMINISTRATION_STANDALONE_ACCESS_CODE_MAXIMUM_DURATION_HOURS } from "@deskohub/workspace-admin-api";
 import { Schema } from "effect";
 import type { Locale } from "@/features/i18n";
+import { typeTimeAsBrowsers } from "@/shared/components/date-time/time-input.test-utils";
 import { RouteLocaleProvider } from "@/shared/i18n/route-locale";
 import { elementOf } from "@/shared/testing/dom-element.test-utils";
 import { workspaceUseAction } from "@/shared/testing/workspace-component-module-mocks";
@@ -313,6 +314,50 @@ describe("CreateStandaloneAccessCodeForm", () => {
     enterWindowBound(view, labels.endsAt, latestEnd);
     expect(latestTime).not.toBe("");
     expect(submittedWindow(view).endsAt).toBe(latestEnd);
+  });
+
+  test("states the window's rules and names the one each wrong time breaks", async () => {
+    withActionOptions();
+    const view = await renderForm();
+    const labels = await windowFieldLabels();
+    const { m } = await import("@/features/administration/i18n");
+    const { standaloneAccessCodeWindowHint, standaloneAccessCodeWindowIssueText } =
+      await import("./create-access-code");
+    const customer = await import("@deskohub/i18n/paraglide/messages");
+    const described = (field: HTMLElement) =>
+      (field.getAttribute("aria-describedby") ?? "")
+        .split(" ")
+        .map((id) => document.getElementById(id)?.textContent);
+    expect(
+      described(
+        view.getByRole("group", {
+          name: m.accessCodesWindowLegend(
+            { timeZone: "Europe/Prague" },
+            { locale: "en-US" }
+          ),
+        })
+      )
+    ).toContain(standaloneAccessCodeWindowHint("en-US"));
+
+    await fillForm(view);
+    enterWindowTime(view, labels.startsAt, "10:30");
+    await submitForm(view);
+    expect(described(windowTimeField(view, labels.startsAt))).toContain(
+      customer.timeInputWholeHour({}, { locale: "en-US" })
+    );
+
+    enterWindowTime(view, labels.startsAt, "10:00");
+    await typeTimeAsBrowsers(windowTimeField(view, labels.endsAt), "09:00");
+    await submitForm(view);
+    expect(described(windowTimeField(view, labels.endsAt))).toContain(
+      standaloneAccessCodeWindowIssueText("end_not_after_start", "en-US")
+    );
+
+    typeWindowDate(view, labels.endsAt, "2026-10-09");
+    expect(described(windowDateField(view, labels.endsAt))).toContain(
+      standaloneAccessCodeWindowIssueText("too_long", "en-US")
+    );
+    expect(execute).not.toHaveBeenCalled();
   });
 
   test("wires the window field errors to the date and time fields", async () => {

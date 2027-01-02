@@ -14,6 +14,7 @@ import {
   AdministrationFilterSelect,
 } from "@/features/administration/filter-controls";
 import { m } from "@/features/administration/i18n";
+import { useReportListLoading } from "@/features/administration/list-loading";
 import { AdministrationResponsiveTable } from "@/features/administration/table-frame";
 import {
   AdministrationTableCount,
@@ -73,6 +74,7 @@ export function AdminPassFilters({
   const results = current?.data ?? initialPage;
   const [pending, setPending] = useState(false);
   const [failed, setFailed] = useState(false);
+  useReportListLoading(pending);
   const page = applied.page ?? 1;
   const endpoint = localizeAdministrationHref(
     administrationHref("/[locale]/admin/passes/search"),
@@ -250,14 +252,11 @@ export function AdminPassFilters({
         </fieldset>
       </form>
       <p className="sr-only" role="status">
-        {pending
-          ? m.passesSearchPending({}, { locale })
-          : m.passesCount(
-              {
-                count: formatCount(results.total, locale),
-              },
-              { locale }
-            )}
+        {!pending &&
+          m.passesCount(
+            { count: formatCount(results.total, locale) },
+            { locale }
+          )}
       </p>
       <div role="alert">
         {failed && (

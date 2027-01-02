@@ -35,9 +35,11 @@ const nextModuleStubs: Readonly<Record<string, string>> = {
     export default function Link({ href, prefetch: _prefetch, ...props }) {
       return createElement("a", { ...props, href: String(href) });
     }
+    export const useLinkStatus = () => ({ pending: false });
   `,
   "next/navigation": `
     export const usePathname = () => window.location.pathname;
+    export const useRouter = () => ({});
     export const useSearchParams = () =>
       new URLSearchParams(window.location.search);
   `,

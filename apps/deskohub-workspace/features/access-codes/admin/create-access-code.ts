@@ -4,28 +4,24 @@ import {
   AdministrationStandaloneAccessCodeAttemptId,
   AdministrationStandaloneAccessCodeCreateInput,
   type AdministrationStandaloneAccessCodeCreationOutcome,
-  type AdministrationWorkspaceSiteLocalWholeHourDateTime,
-  isStandaloneAccessCodeWindowWithinContractDuration,
+  AdministrationWorkspaceSiteLocalWholeHourDateTime,
+  findStandaloneAccessCodeWindowIssue,
+  type StandaloneAccessCodeWindowIssue,
+  standaloneAccessCodeWindowIssueMessages,
 } from "@deskohub/workspace-admin-api";
 import { WORKSPACE_SITE_TIME_ZONE } from "@deskohub/workspace-admin-api/site-time-zone";
 import type { StandaloneAccessCodeCreationFailure } from "@deskohub/workspace-domain/features/access-codes/standalone-access-code-creation-failure";
 import type { StandardSchemaV1 } from "@standard-schema/spec";
-import { Option, Result, Schema } from "effect";
+import { Result, Schema } from "effect";
 import { formatAdministrationDateTime } from "@/features/administration/formatters";
 import { m } from "@/features/administration/i18n";
 import type { Locale } from "@/features/i18n";
 import { formatDuration } from "@/shared/utils/format-duration";
 import {
-  isWholeHour,
   localDateTimeToInstant,
   localDateTimeToTemporalInstantString,
 } from "@/shared/utils/temporal";
 import type { StandaloneAccessCodeCreationOutcome } from "../standalone-access-code";
-
-// The action contract's own validation copy: the form validates the same
-// window first with localized copy, and the client never renders action
-// validation errors.
-const standaloneAccessCodeWindowDurationIssue = `The end must be ${ADMINISTRATION_STANDALONE_ACCESS_CODE_MINIMUM_DURATION_HOURS} to ${ADMINISTRATION_STANDALONE_ACCESS_CODE_MAXIMUM_DURATION_HOURS} hours after the start.`;
 
 const nanosecondsPerHour = 3_600_000_000_000n;
 
@@ -41,14 +37,17 @@ export const createStandaloneAccessCodeInputSchema = Schema.toStandardSchemaV1(
       readonly startsAt: AdministrationWorkspaceSiteLocalWholeHourDateTime;
       readonly endsAt: AdministrationWorkspaceSiteLocalWholeHourDateTime;
     }>(
-      ({ startsAt, endsAt }) =>
-        isStandaloneAccessCodeWindowWithinContractDuration({
-          startsAt,
-          endsAt,
-        }) || {
-          path: ["endsAt"],
-          issue: standaloneAccessCodeWindowDurationIssue,
-        }
+      (window) => {
+        // The client validates the same window first with localized copy and
+        // never renders action validation errors.
+        const issue = findStandaloneAccessCodeWindowIssue(window);
+        return (
+          !issue || {
+            path: ["endsAt"],
+            issue: standaloneAccessCodeWindowIssueMessages[issue],
+          }
+        );
+      }
     )
   ),
   { parseOptions: { errors: "all", onExcessProperty: "error" } }
@@ -108,23 +107,10 @@ export interface StandaloneAccessCodeWindowValues {
   readonly endsAt: string;
 }
 
-const checkStandaloneAccessCodeLocalDateTime = Option.liftThrowable(
-  (value: string) => {
-    const dateTime = Temporal.PlainDateTime.from(value);
-    if (dateTime.toString({ smallestUnit: "minute" }) !== value) return false;
-    if (!isWholeHour(dateTime)) return false;
-    return dateTime
-      .toZonedDateTime(WORKSPACE_SITE_TIME_ZONE)
-      .toPlainDateTime()
-      .equals(dateTime);
-  }
-);
-
 /** Whether a value is a canonical whole-hour local time that exists on site. */
-export const isStandaloneAccessCodeLocalDateTime = (value: string) =>
-  checkStandaloneAccessCodeLocalDateTime(value).pipe(
-    Option.getOrElse(() => false)
-  );
+export const isStandaloneAccessCodeLocalDateTime = Schema.is(
+  AdministrationWorkspaceSiteLocalWholeHourDateTime
+);
 
 export const standaloneAccessCodeElapsedHours = ({
   startsAt,
@@ -178,17 +164,56 @@ export const standaloneAccessCodeEarliestLocalEnd = (startsAt: string) => {
   return candidate;
 };
 
+/** The contract's rule a window of two whole-hour times breaks, if any. */
+const findWindowIssue = ({
+  startsAt,
+  endsAt,
+}: Pick<StandaloneAccessCodeWindowValues, "startsAt" | "endsAt">) =>
+  isStandaloneAccessCodeLocalDateTime(startsAt) &&
+  isStandaloneAccessCodeLocalDateTime(endsAt)
+    ? findStandaloneAccessCodeWindowIssue({ startsAt, endsAt })
+    : undefined;
+
 export const isStandaloneAccessCodeWindowValid = (
   values: Pick<StandaloneAccessCodeWindowValues, "startsAt" | "endsAt">
-) => {
-  const elapsedHours = standaloneAccessCodeElapsedHours(values);
-  return (
-    elapsedHours !== null &&
-    elapsedHours >=
-      ADMINISTRATION_STANDALONE_ACCESS_CODE_MINIMUM_DURATION_HOURS &&
-    elapsedHours <= ADMINISTRATION_STANDALONE_ACCESS_CODE_MAXIMUM_DURATION_HOURS
-  );
-};
+) =>
+  isStandaloneAccessCodeLocalDateTime(values.startsAt) &&
+  isStandaloneAccessCodeLocalDateTime(values.endsAt) &&
+  !findWindowIssue(values);
+
+/** The longest window in days and hours: clock changes make its days uneven. */
+const longestWindow = (locale: Locale) => ({
+  days: formatDuration(
+    [
+      {
+        value:
+          ADMINISTRATION_STANDALONE_ACCESS_CODE_MAXIMUM_DURATION_HOURS / 24,
+        unit: "day",
+      },
+    ],
+    locale
+  ),
+  hours: formatStandaloneAccessCodeDuration(
+    ADMINISTRATION_STANDALONE_ACCESS_CODE_MAXIMUM_DURATION_HOURS,
+    locale
+  ),
+});
+
+/** The window's rules, shown before anything is entered. */
+export const standaloneAccessCodeWindowHint = (locale: Locale) =>
+  m.accessCodesWindowHint(longestWindow(locale), { locale });
+
+/** What a window that breaks a rule says, next to the end it concerns. */
+export const standaloneAccessCodeWindowIssueText = (
+  issue: StandaloneAccessCodeWindowIssue,
+  locale: Locale
+) =>
+  ({
+    end_not_after_start: () =>
+      m.accessCodesWindowEndNotAfterStart({}, { locale }),
+    too_long: () =>
+      m.accessCodesWindowTooLong(longestWindow(locale), { locale }),
+  })[issue]();
 
 const standaloneAccessCodeFormWholeHourDateTime = (
   emptyMessage: string,
@@ -230,19 +255,15 @@ export const createStandaloneAccessCodeFormSchema = (locale: Locale) =>
       readonly startsAt: string;
       readonly endsAt: string;
     }>(
-      ({ startsAt, endsAt }) =>
-        isStandaloneAccessCodeWindowValid({ startsAt, endsAt }) || {
-          path: ["endsAt"],
-          issue: m.accessCodesWindowDurationInvalid(
-            {
-              minimum:
-                ADMINISTRATION_STANDALONE_ACCESS_CODE_MINIMUM_DURATION_HOURS,
-              maximum:
-                ADMINISTRATION_STANDALONE_ACCESS_CODE_MAXIMUM_DURATION_HOURS,
-            },
-            { locale }
-          ),
-        }
+      (window) => {
+        const issue = findWindowIssue(window);
+        return (
+          !issue || {
+            path: ["endsAt"],
+            issue: standaloneAccessCodeWindowIssueText(issue, locale),
+          }
+        );
+      }
     )
   );
 

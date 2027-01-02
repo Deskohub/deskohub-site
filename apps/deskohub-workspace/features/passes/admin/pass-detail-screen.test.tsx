@@ -1,5 +1,6 @@
 import { expect, mock, test } from "bun:test";
 import { DotyposTableIdSchema } from "@deskohub/dotypos";
+import { getLegalDocumentSummary } from "@deskohub/workspace-domain/features/legal/legal-document-summaries";
 import { renderToStaticMarkup } from "react-dom/server";
 import { m } from "@/features/administration/i18n";
 import { paymentAttemptIdSchema } from "@/features/checkout/checkout-identifiers";
@@ -113,6 +114,49 @@ test("shows the early start request of a buyer who made one", () => {
   expect(consent({ earlyPerformanceConsent: true })).toContain(requested);
   expect(consent({})).not.toContain(requested);
 });
+
+test.each(["en-US", "cs-CZ", "hi-IN"] as const)(
+  "names every accepted document in the staff member's language in %s",
+  (locale) => {
+    const documents = [
+      ["termsAndConditions", "/en-US/terms-and-conditions"],
+      ["operatingRules", "/en-US/operating-rules"],
+      // A key added later, known only by its published path or not at all.
+      ["houseRules", "/de-DE/privacy-policy"],
+      ["somethingLater", "/en-US/something-later"],
+    ] as const;
+    const html = renderToStaticMarkup(
+      <RouteLocaleProvider locale={locale}>
+        <AdminPassDetailView
+          detail={{
+            ...detail,
+            consent: documents.map(([documentKey, documentPath]) => ({
+              id: legalEvidenceEventIdSchema.make(documentKey),
+              documentKey,
+              documentPath,
+              accepted: true,
+              acceptedAt: detail.createdAt,
+              acknowledgements: null,
+            })),
+          }}
+          locale={locale}
+        />
+      </RouteLocaleProvider>
+    );
+    for (const key of [
+      "terms-and-conditions",
+      "operating-rules",
+      "privacy-policy",
+    ] as const) {
+      expect(html).toContain(getLegalDocumentSummary(locale, key).title);
+    }
+    expect(html).toContain(m.passesConsentDocument({}, { locale }));
+    for (const [key, path] of documents) {
+      expect(html).not.toContain(path);
+      expect(html).not.toContain(`>${key}<`);
+    }
+  }
+);
 
 test("shows the claim badge on an issued self-purchase", () => {
   const html = renderToStaticMarkup(

@@ -6,12 +6,8 @@ import {
   AdministrationInvoicePaymentStatus,
 } from "@deskohub/workspace-admin-api";
 import { Option, Schema } from "effect";
-import { useRouter } from "next/navigation";
 import { AdministrationLink as Link } from "@/features/administration/admin-link";
-import {
-  administrationHref,
-  localizeAdministrationHref,
-} from "@/features/administration/administration-href";
+import { administrationHref } from "@/features/administration/administration-href";
 import { CustomerSearch } from "@/features/administration/customer-search";
 import {
   AdministrationFilterField,
@@ -20,6 +16,7 @@ import {
 } from "@/features/administration/filter-controls";
 import { AdministrationFilterActions } from "@/features/administration/filter-forms";
 import { m } from "@/features/administration/i18n";
+import { useListNavigation } from "@/features/administration/list-loading";
 import { Button } from "@/shared/components/ui/button";
 import { useRouteLocale } from "@/shared/i18n/route-locale";
 import {
@@ -37,7 +34,7 @@ const decodeInvoiceNumber = Schema.decodeUnknownOption(
  * by a customer, whose match lists that customer's invoices.
  */
 export function InvoiceSearch({ query }: { readonly query: InvoiceListQuery }) {
-  const router = useRouter();
+  const openList = useListNavigation();
   const locale = useRouteLocale();
   return (
     <CustomerSearch
@@ -46,11 +43,8 @@ export function InvoiceSearch({ query }: { readonly query: InvoiceListQuery }) {
         open: async (text) => {
           const number = decodeInvoiceNumber(text);
           if (Option.isNone(number)) return "not_found";
-          router.push(
-            localizeAdministrationHref(
-              invoiceListQuery.searchHref(query, { number: number.value }),
-              locale
-            )
+          openList(
+            invoiceListQuery.searchHref(query, { number: number.value })
           );
           return "opened";
         },
@@ -59,16 +53,23 @@ export function InvoiceSearch({ query }: { readonly query: InvoiceListQuery }) {
         submitLabel: m.accountingInvoiceSearchSubmit({}, { locale }),
         emptyMessage: m.accountingInvoiceListFilteredEmpty({}, { locale }),
       }}
-      renderCustomerAction={({ id: customerId }, closeResults) => (
-        <Button asChild size="sm" variant="secondary" wrap>
-          <Link
-            href={invoiceListQuery.searchHref(query, { customerId })}
-            onClick={closeResults}
-          >
-            {m.accountingInvoiceSearchShowInvoices({}, { locale })}
-          </Link>
-        </Button>
-      )}
+      renderCustomerAction={({ id: customerId }, closeResults) => {
+        const href = invoiceListQuery.searchHref(query, { customerId });
+        return (
+          <Button asChild size="sm" variant="secondary" wrap>
+            <Link
+              href={href}
+              onNavigate={(event) => {
+                event.preventDefault();
+                closeResults();
+                openList(href);
+              }}
+            >
+              {m.accountingInvoiceSearchShowInvoices({}, { locale })}
+            </Link>
+          </Button>
+        );
+      }}
       variant="toolbar"
     />
   );

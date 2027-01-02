@@ -309,6 +309,7 @@
   "administrationLoadingBreadcrumb": "Завантаження навігаційного ланцюжка",
   "administrationLoadingCustomerActivity": "Завантаження активності клієнтів",
   "administrationLoadingDiscountForm": "Завантаження форми коду знижки",
+  "administrationLoadingList": "Завантаження списку…",
   "administrationLoadingPage": "Завантаження сторінки адміністрування",
   "administrationLoadingReservationActivity": "Завантаження активності бронювань",
   "administrationLoadingReservationCounts": "Завантаження кількості бронювань",

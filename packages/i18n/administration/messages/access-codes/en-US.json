@@ -19,6 +19,7 @@
     }
   ],
   "accessCodesWindowLegend": "Access window ({timeZone})",
+  "accessCodesWindowHint": "Both times are whole hours. The end is after the start, at most {days} ({hours}) later.",
   "accessCodesStartsLabel": "Starts",
   "accessCodesStartsTimeLabel": "Start time",
   "accessCodesStartRequired": "Choose a start time.",
@@ -27,22 +28,8 @@
   "accessCodesEndsTimeLabel": "End time",
   "accessCodesEndRequired": "Choose an end time.",
   "accessCodesEndInvalid": "Choose a valid end time on the whole hour.",
-  "accessCodesWindowDurationInvalid": [
-    {
-      "declarations": [
-        "input minimum",
-        "input maximum",
-        "local maximumPlural = maximum: plural",
-        "local formattedMinimum = minimum: number",
-        "local formattedMaximum = maximum: number"
-      ],
-      "selectors": ["maximumPlural"],
-      "match": {
-        "maximumPlural=one": "The end must be {formattedMinimum} to {formattedMaximum} hour after the start.",
-        "maximumPlural=other": "The end must be {formattedMinimum} to {formattedMaximum} hours after the start."
-      }
-    }
-  ],
+  "accessCodesWindowEndNotAfterStart": "The end must be after the start.",
+  "accessCodesWindowTooLong": "The end can be at most {days} ({hours}) after the start.",
   "accessCodesDurationSummary": "Duration: {duration}",
   "accessCodesSubmit": "Create access code",
   "accessCodesSubmitting": "Creating…",

@@ -21,6 +21,7 @@
     }
   ],
   "accessCodesWindowLegend": "Часове вікно доступу ({timeZone})",
+  "accessCodesWindowHint": "Обидва часи — повні години. Кінець — після початку, щонайбільше через {days} ({hours}).",
   "accessCodesStartsLabel": "Початок",
   "accessCodesStartsTimeLabel": "Час початку",
   "accessCodesStartRequired": "Оберіть час початку.",
@@ -29,24 +30,8 @@
   "accessCodesEndsTimeLabel": "Час закінчення",
   "accessCodesEndRequired": "Оберіть час завершення.",
   "accessCodesEndInvalid": "Оберіть правильний час завершення — лише повні години.",
-  "accessCodesWindowDurationInvalid": [
-    {
-      "declarations": [
-        "input minimum",
-        "input maximum",
-        "local maximumPlural = maximum: plural",
-        "local formattedMinimum = minimum: number",
-        "local formattedMaximum = maximum: number"
-      ],
-      "selectors": ["maximumPlural"],
-      "match": {
-        "maximumPlural=one": "Кінець має бути через {formattedMinimum}–{formattedMaximum} годину після початку.",
-        "maximumPlural=few": "Кінець має бути через {formattedMinimum}–{formattedMaximum} години після початку.",
-        "maximumPlural=many": "Кінець має бути через {formattedMinimum}–{formattedMaximum} годин після початку.",
-        "maximumPlural=other": "Кінець має бути через {formattedMinimum}–{formattedMaximum} години після початку."
-      }
-    }
-  ],
+  "accessCodesWindowEndNotAfterStart": "Кінець має бути після початку.",
+  "accessCodesWindowTooLong": "Кінець має бути щонайбільше через {days} ({hours}) після початку.",
   "accessCodesDurationSummary": "Тривалість: {duration}",
   "accessCodesSubmit": "Створити код доступу",
   "accessCodesSubmitting": "Створення…",

@@ -1,5 +1,6 @@
 import type { ReactNode } from "react";
 import { cn } from "@/shared/utils";
+import { AdministrationListRegion } from "./list-loading";
 
 export function AdministrationTableFrame({
   children,
@@ -9,14 +10,14 @@ export function AdministrationTableFrame({
   readonly className?: string;
 }) {
   return (
-    <div
+    <AdministrationListRegion
       className={cn(
         "overflow-hidden rounded-xl border border-navy-blue/10 bg-white",
         className
       )}
     >
       {children}
-    </div>
+    </AdministrationListRegion>
   );
 }
 

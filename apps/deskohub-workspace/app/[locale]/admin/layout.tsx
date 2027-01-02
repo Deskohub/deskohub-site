@@ -7,6 +7,7 @@ import {
 } from "@/features/administration/admin-shell";
 import { AdministrationLocaleSwitcher } from "@/features/administration/administration-locale-switcher";
 import { m } from "@/features/administration/i18n";
+import { AdministrationListLoadingProvider } from "@/features/administration/list-loading";
 import { getRequestLocale } from "@/features/i18n/server/request-locale";
 import { isAdminPassViewsOpen } from "@/features/passes/admin/pass-admin-access.server";
 import { UnsavedChangesProvider } from "@/shared/components/unsaved-changes-guard";
@@ -55,7 +56,9 @@ export default function AdminLayout({
           />
         }
       >
-        {children}
+        <AdministrationListLoadingProvider>
+          {children}
+        </AdministrationListLoadingProvider>
       </AdminShell>
       {modal}
     </UnsavedChangesProvider>

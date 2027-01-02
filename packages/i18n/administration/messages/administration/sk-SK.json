@@ -309,6 +309,7 @@
   "administrationLoadingBreadcrumb": "Načítava sa navigačná cesta",
   "administrationLoadingCustomerActivity": "Načítava sa aktivita zákazníkov",
   "administrationLoadingDiscountForm": "Načítava sa formulár zľavového kódu",
+  "administrationLoadingList": "Načítava sa zoznam…",
   "administrationLoadingPage": "Načítava sa stránka administrácie",
   "administrationLoadingReservationActivity": "Načítava sa aktivita rezervácií",
   "administrationLoadingReservationCounts": "Načítavajú sa počty rezervácií",

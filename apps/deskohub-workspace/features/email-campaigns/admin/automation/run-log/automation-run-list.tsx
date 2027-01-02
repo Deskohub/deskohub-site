@@ -20,6 +20,7 @@ import {
   AdministrationFilterSelect,
 } from "@/features/administration/filter-controls";
 import { m } from "@/features/administration/i18n";
+import { AdministrationListRegion } from "@/features/administration/list-loading";
 import {
   AdministrationTableCount,
   AdministrationTableToolbar,
@@ -438,7 +439,7 @@ export function AutomationRunList({
           }
         />
       ) : (
-        <>
+        <AdministrationListRegion>
           <ul className="grid gap-3 @3xl:hidden">
             {rows.map((row) => (
               <RunCard key={row.run.runId} locale={locale} row={row} />
@@ -447,7 +448,7 @@ export function AutomationRunList({
           <div className="hidden @3xl:block">
             <RunTable locale={locale} rows={rows} />
           </div>
-        </>
+        </AdministrationListRegion>
       )}
       {(laterPage || nextCursor !== null) && (
         <nav

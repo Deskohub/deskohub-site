@@ -1,4 +1,10 @@
 import type { DotyposTableId } from "@deskohub/dotypos";
+import {
+  findLegalDocumentOfPathname,
+  isLegalDocumentKey,
+} from "@deskohub/workspace-domain/features/legal/legal-document-path";
+import { getLegalDocumentSummary } from "@deskohub/workspace-domain/features/legal/legal-document-summaries";
+import { String } from "effect";
 import type { ReactNode } from "react";
 import { LinkedInvoices } from "@/features/accounting/admin/linked-invoices";
 import { AdministrationLink } from "@/features/administration/admin-link";
@@ -455,6 +461,30 @@ function PaymentAttempts({ detail, locale }: PassDetailProps) {
   );
 }
 
+/**
+ * The title of the document a consent names, in the staff member's language.
+ * Evidence keys are the published documents' keys in camel case, and the
+ * stored path covers one that isn't. An unpublished document has no title.
+ */
+const getConsentDocumentTitle = (
+  {
+    documentKey,
+    documentPath,
+  }: Pick<
+    AdminPassDetail["consent"][number],
+    "documentKey" | "documentPath"
+  >,
+  locale: Locale
+) => {
+  const publishedKey = String.kebabCase(documentKey);
+  const document = isLegalDocumentKey(publishedKey)
+    ? publishedKey
+    : findLegalDocumentOfPathname(documentPath)?.documentKey;
+  return document
+    ? getLegalDocumentSummary(locale, document).title
+    : m.passesConsentDocument({}, { locale });
+};
+
 function Consent({ detail, locale }: PassDetailProps) {
   if (!detail.consent.length) return null;
   return (
@@ -463,9 +493,7 @@ function Consent({ detail, locale }: PassDetailProps) {
         {detail.consent.map((item) => (
           <li className="space-y-1" key={item.id}>
             <p className="font-medium">
-              {item.documentKey === "termsAndConditions"
-                ? m.passesTerms({}, { locale })
-                : item.documentPath}
+              {getConsentDocumentTitle(item, locale)}
             </p>
             <p className="text-navy-blue/70">
               {(item.accepted ? m.passesAccepted : m.passesDeclined)(
