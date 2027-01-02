@@ -67,7 +67,7 @@ export function EmailEditor({
       publishedImageSources={publishedImageSources}
     >
       <div className="@container">
-        <div className="grid gap-5 @5xl:grid-cols-[minmax(0,1fr)_minmax(0,28rem)]">
+        <div className="grid grid-cols-1 gap-5 @5xl:grid-cols-[minmax(0,1fr)_minmax(0,28rem)]">
           <div className="min-w-0 space-y-5">
             <EmailEditorSettings />
             <EmailValuesSection discounts={discounts} />
@@ -113,7 +113,7 @@ function EmailLanguageTabs() {
       >
         <TabsList
           aria-label={m.emailsEditorLanguagesLabel({}, { locale })}
-          className="mb-4"
+          className="mb-4 w-full sm:w-fit"
         >
           {locales.map((language) => {
             const count = emailEditorLanguageProblemCount(problems, language);

@@ -25,8 +25,8 @@ export function CampaignTemplatePreview({
   return (
     <Dialog>
       <DialogTrigger asChild>
-        <Button size="sm" type="button" variant="secondary">
-          <Eye aria-hidden className="size-4" />
+        <Button size="sm" type="button" variant="secondary" wrap>
+          <Eye aria-hidden className="size-4 shrink-0" />
           {m.emailCampaignsComposerTemplatePreview({}, { locale })}
         </Button>
       </DialogTrigger>

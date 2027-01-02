@@ -106,6 +106,7 @@ export const staffHandoffs = {
     "campaigns.archiveCampaignAudience": workflows.audiences,
     "campaigns.unarchiveCampaignAudience": workflows.audiences,
     "campaigns.deleteCampaignAudience": workflows.audiences,
+    "campaigns.countCampaignAudienceRecipients": workflows.audiences,
     "campaigns.listCampaignTemplates": workflows.campaigns,
     "campaigns.previewCampaignTemplate": workflows.campaigns,
     "campaigns.listCampaigns": workflows.campaigns,

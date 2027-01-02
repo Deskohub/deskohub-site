@@ -1,8 +1,14 @@
 import type {
+  AdministrationCampaignId,
   AutomationActivation,
   AutomationDetail,
   AutomationDryRun,
+  AutomationReadinessBlocker,
+  AutomationReadinessBlockerSection,
+  KnownAutomationReadinessBlockerCode,
 } from "@deskohub/workspace-admin-api";
+import { AdministrationLink } from "@/features/administration/admin-link";
+import { administrationHref } from "@/features/administration/administration-href";
 import { AdministrationAlert } from "@/features/administration/components";
 import { m } from "@/features/administration/i18n";
 import type { Locale } from "@/features/i18n";
@@ -15,9 +21,77 @@ import {
   AutomationDryRunButton,
 } from "./automation-preview-actions";
 
+const sectionLabels = {
+  flow: m.emailAutomationsSectionFlow,
+  email: m.emailAutomationsSectionEmail,
+} as const satisfies Record<
+  AutomationReadinessBlockerSection,
+  (
+    inputs: Record<string, never>,
+    options: { readonly locale: Locale }
+  ) => string
+>;
+
+const blockerMessages: Readonly<
+  Record<
+    KnownAutomationReadinessBlockerCode,
+    (
+      inputs: Record<string, never>,
+      options: { readonly locale: Locale }
+    ) => string
+  >
+> = {
+  "missing-flow": m.emailAutomationActivationMissingFlow,
+  "flow-invalid": m.emailAutomationActivationFlowInvalid,
+  "pass-reminders-unavailable":
+    m.emailAutomationActivationPassRemindersUnavailable,
+  "pass-reminder-purpose": m.emailAutomationActivationPassReminderPurpose,
+  "pass-reminder-trigger-in-use":
+    m.emailAutomationActivationPassReminderTriggerInUse,
+  "missing-audience": m.emailAutomationActivationMissingAudience,
+  "archived-audience": m.emailAutomationActivationAudienceArchived,
+  "audience-filter-invalid": m.emailAutomationActivationAudienceFilterInvalid,
+  "missing-email": m.emailAutomationActivationMissingEmail,
+  "linked-email-unavailable": m.emailAutomationActivationLinkedEmailUnavailable,
+  "missing-fallback-content": m.emailAutomationActivationMissingFallbackContent,
+  "linked-email-trigger-mismatch":
+    m.emailAutomationActivationLinkedEmailTriggerMismatch,
+  "linked-email-discount-unavailable":
+    m.emailAutomationActivationLinkedEmailDiscountUnavailable,
+};
+
+const blockerMessageMap = new Map<
+  string,
+  (
+    inputs: Record<string, never>,
+    options: { readonly locale: Locale }
+  ) => string
+>(Object.entries(blockerMessages));
+
+const describeBlocker = (
+  blocker: AutomationReadinessBlocker,
+  locale: Locale
+) => {
+  const localized = blockerMessageMap.get(blocker.code);
+  return localized ? localized({}, { locale }) : blocker.message;
+};
+
+const blockerHref = (
+  campaignId: AdministrationCampaignId,
+  section: AutomationReadinessBlockerSection
+) =>
+  section === "flow"
+    ? administrationHref("/[locale]/admin/email-campaigns/[campaignId]", {
+        campaignId,
+      })
+    : administrationHref("/[locale]/admin/email-campaigns/[campaignId]/email", {
+        campaignId,
+      });
+
 /**
- * The activation panel's body: what `automation.activation` says, a failed
- * or superseded dry run's notice, and the dry run and Activate buttons.
+ * The activation panel's body: what `automation.activation` and
+ * `automation.readinessBlockers` say, a failed or superseded dry run's notice,
+ * and the dry run and Activate buttons.
  */
 export function AutomationActivationPanel({
   automation,
@@ -29,7 +103,8 @@ export function AutomationActivationPanel({
   /** The failed or superseded dry run the page shows instead of results. */
   readonly settled: AutomationDryRun | undefined;
 }) {
-  const { activation } = automation;
+  const { activation, readinessBlockers: blockers } = automation;
+  const blocked = blockers.length > 0;
   const running = activation._tag === "PreviewRunning" && !settled;
   const progress =
     activation._tag === "PreviewRunning"
@@ -46,15 +121,21 @@ export function AutomationActivationPanel({
           : {
               PreviewRequired: "",
               PreviewRunning: "",
-              Ready: m.emailAutomationActivationReadyAnnouncement(
-                {},
-                { locale }
-              ),
+              Ready: blocked
+                ? ""
+                : m.emailAutomationActivationReadyAnnouncement({}, { locale }),
               Published: "",
             }[activation._tag]}
       </p>
       <div className="space-y-4 text-sm leading-6">
         {settled && <SettledDryRunAlert locale={locale} settled={settled} />}
+        {blocked && (
+          <ReadinessChecklist
+            blockers={blockers}
+            campaignId={automation.campaignId}
+            locale={locale}
+          />
+        )}
         {activation._tag === "PreviewRequired" && (
           <DryRunRequiredExplanation automation={automation} locale={locale} />
         )}
@@ -65,14 +146,68 @@ export function AutomationActivationPanel({
             progress={progress}
           />
         )}
-        <ActivationReadiness automation={automation} locale={locale} />
+        <ActivationReadiness
+          automation={automation}
+          blocked={blocked}
+          locale={locale}
+        />
         <AutomationPreviewControls
           automation={automation}
+          blocked={blocked}
           locale={locale}
           settled={settled}
         />
       </div>
     </>
+  );
+}
+
+/** Everything missing before the working copy can run a dry run or activate. */
+function ReadinessChecklist({
+  blockers,
+  campaignId,
+  locale,
+}: {
+  readonly blockers: readonly AutomationReadinessBlocker[];
+  readonly campaignId: AdministrationCampaignId;
+  readonly locale: Locale;
+}) {
+  return (
+    <section
+      aria-labelledby="automation-readiness-checklist-heading"
+      className="rounded-xl border border-burned-orange/25 bg-burned-orange/[0.04] px-4 py-3.5"
+    >
+      <p
+        className="font-semibold text-navy-blue/65 text-xs uppercase tracking-[0.1em]"
+        id="automation-readiness-checklist-heading"
+      >
+        {m.emailAutomationActivationChecklistHeading({}, { locale })}
+      </p>
+      <p className="mt-1 font-medium text-navy-blue text-sm">
+        {m.emailAutomationActivationChecklistCount(
+          { count: blockers.length },
+          { locale }
+        )}
+      </p>
+      <ul className="mt-2.5 space-y-1">
+        {blockers.map((blocker) => (
+          <li key={`${blocker.code}:${blocker.section}:${blocker.message}`}>
+            <AdministrationLink
+              className="inline-block rounded text-burned-orange-ink text-sm underline-offset-4 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-burned-orange"
+              href={blockerHref(campaignId, blocker.section)}
+            >
+              {m.emailAutomationActivationChecklistItem(
+                {
+                  place: sectionLabels[blocker.section]({}, { locale }),
+                  message: describeBlocker(blocker, locale),
+                },
+                { locale }
+              )}
+            </AdministrationLink>
+          </li>
+        ))}
+      </ul>
+    </section>
   );
 }
 
@@ -175,12 +310,14 @@ function DryRunProgress({
 /** That the working copy can be activated, or already is live. */
 function ActivationReadiness({
   automation: { activation, activeVersion },
+  blocked,
   locale,
 }: {
   readonly automation: AutomationDetail;
+  readonly blocked: boolean;
   readonly locale: Locale;
 }) {
-  if (activation._tag === "Ready") {
+  if (activation._tag === "Ready" && !blocked) {
     return (
       <p className="max-w-prose text-navy-blue/75">
         {activeVersion
@@ -202,10 +339,12 @@ function ActivationReadiness({
 /** The dry run and Activate buttons, which an archived automation lacks. */
 function AutomationPreviewControls({
   automation: { activation, activeVersion, campaignId, status, trigger },
+  blocked,
   locale,
   settled,
 }: {
   readonly automation: AutomationDetail;
+  readonly blocked: boolean;
   readonly locale: Locale;
   readonly settled: AutomationDryRun | undefined;
 }) {
@@ -226,13 +365,16 @@ function AutomationPreviewControls({
         <AutomationDryRunButton
           again={settled !== undefined || refreshable}
           campaignId={campaignId}
+          disabled={blocked}
         />
       )}
       {activation._tag !== "Published" && (
         <AutomationActivateButton
           campaignId={campaignId}
           previewId={
-            activation._tag === "Ready" ? activation.previewId : undefined
+            !blocked && activation._tag === "Ready"
+              ? activation.previewId
+              : undefined
           }
           publishesChanges={activeVersion !== null}
         />

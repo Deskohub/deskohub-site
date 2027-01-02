@@ -685,4 +685,156 @@ describe("administration agent tool calls", () => {
     });
     expect(served).toEqual([]);
   });
+
+  test("binds admin_send_campaign repeat input to the single preview token and re-previews when omitted on confirm", async () => {
+    const { WorkspaceAdminApi } = await import("@deskohub/workspace-admin-api");
+    const boundWorkspaceTools = Array.from(
+      bindAdministrationAgentOperationTools(
+        deriveAdministrationOperationTools(WorkspaceAdminApi)
+      ).values()
+    );
+    const boundSendTool = boundWorkspaceTools.find(
+      (candidate) => candidate.name === "admin_send_campaign"
+    );
+    assert(boundSendTool, "Expected admin_send_campaign tool");
+
+    const campaignId = "01990000-0000-7000-8000-000000000001";
+    const freshToken = "preview-token-fresh";
+    const staleToken = "preview-token-stale";
+    const requests: Array<{
+      readonly method: string;
+      readonly pathname: string;
+      readonly body: unknown;
+    }> = [];
+    const workspaceTransport = async (request: Request) => {
+      const pathname = new URL(request.url).pathname;
+      const body =
+        request.method === "POST"
+          ? await request
+              .clone()
+              .json()
+              .catch(() => null)
+          : null;
+      requests.push({ method: request.method, pathname, body });
+      if (pathname.endsWith("/recipients")) {
+        return Response.json({
+          recipients: [
+            {
+              customerId: "synthetic-customer",
+              email: testEmailAddress("mcp-preview"),
+              locale: "cs-CZ",
+            },
+          ],
+          exclusions: [],
+          duplicates: [],
+          campaignTitle: "Spring hours",
+          campaignPurpose: "operational",
+          audienceTitle: "Regular visitors",
+          totalRecipients: 1,
+          locales: ["cs-CZ"],
+          previewToken: freshToken,
+        });
+      }
+      if (pathname.endsWith("/send")) {
+        return Response.json({
+          sendId: "01990000-0000-7000-8000-000000000099",
+          recipientCount: 1,
+        });
+      }
+      throw new Error(`Unexpected path ${pathname}`);
+    };
+    const workspaceServices = Layer.mergeAll(
+      administratorAuthorization,
+      agentDocuments,
+      AdministrationApiClient.forApi(WorkspaceAdminApi).pipe(
+        Layer.provide(
+          Layer.succeed(AdministrationApiTransport, workspaceTransport)
+        )
+      )
+    );
+    const invokeSend = (args: Schema.Json) =>
+      boundSendTool
+        .call(args, Option.some(caller))
+        .pipe(
+          Effect.provide(workspaceServices),
+          Effect.result,
+          Effect.runPromise
+        );
+
+    // Preview without confirm makes 1 read and returns fresh confirmedPreviewToken, replacing an older token.
+    const preview = await invokeSend({
+      campaignId,
+      confirmationCode: "ABCD1234",
+      confirmedPreviewToken: staleToken,
+    });
+    assert(preview._tag === "Success", "Expected preview success");
+    expect(resultOf(preview.success)).toMatchObject({
+      outcome: "confirmation-required",
+      operation: "admin_send_campaign",
+      input: {
+        campaignId,
+        confirmationCode: "ABCD1234",
+        confirmedPreviewToken: freshToken,
+      },
+      current: {
+        "campaigns.previewCampaignRecipients": {
+          campaignTitle: "Spring hours",
+          campaignPurpose: "operational",
+          audienceTitle: "Regular visitors",
+          totalRecipients: 1,
+          previewToken: freshToken,
+        },
+      },
+    });
+    expect(requests.map(({ pathname }) => pathname)).toEqual([
+      `/api/v1/cli/campaigns/${campaignId}/recipients`,
+    ]);
+
+    // Confirm without confirmedPreviewToken re-previews instead of sending.
+    requests.length = 0;
+    const missingTokenConfirm = await invokeSend({
+      campaignId,
+      confirmationCode: "ABCD1234",
+      confirm: true,
+    });
+    assert(
+      missingTokenConfirm._tag === "Success",
+      "Expected re-preview when confirmedPreviewToken is omitted"
+    );
+    expect(resultOf(missingTokenConfirm.success)).toMatchObject({
+      outcome: "confirmation-required",
+      input: {
+        campaignId,
+        confirmationCode: "ABCD1234",
+        confirmedPreviewToken: freshToken,
+      },
+    });
+    expect(requests.map(({ pathname }) => pathname)).toEqual([
+      `/api/v1/cli/campaigns/${campaignId}/recipients`,
+    ]);
+
+    // Repeating the returned input with confirm: true submits the protected send.
+    requests.length = 0;
+    const applied = await invokeSend({
+      campaignId,
+      confirmationCode: "ABCD1234",
+      confirmedPreviewToken: freshToken,
+      confirm: true,
+    });
+    assert(applied._tag === "Success", "Expected protected send success");
+    expect(resultOf(applied.success)).toMatchObject({
+      outcome: "applied",
+      result: { recipientCount: 1 },
+    });
+    expect(requests).toEqual([
+      {
+        method: "POST",
+        pathname: `/api/v1/cli/campaigns/${campaignId}/send`,
+        body: {
+          confirmationCode: "ABCD1234",
+          confirmedPreviewToken: freshToken,
+        },
+      },
+    ]);
+  });
 });

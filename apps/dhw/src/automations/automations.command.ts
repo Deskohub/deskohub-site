@@ -72,6 +72,10 @@ class AutomationDryRunTimeoutError extends Data.TaggedError(
   "AutomationDryRunTimeoutError"
 )<{ readonly message: string }> {}
 
+class AutomationNotReadyError extends Data.TaggedError(
+  "AutomationNotReadyError"
+)<{ readonly message: string }> {}
+
 /** A dry run normally settles within minutes; rerunning reuses it. */
 const dryRunTimeout = "15 minutes";
 
@@ -116,6 +120,15 @@ const formatAutomationDetail = (automation: AutomationDetailType) =>
     [automation.campaignId, automation.status].join("\t"),
     `Trigger\t${automation.trigger?.kind ?? "No flow saved"}`,
     `Activation\t${describeActivation(automation.activation)}`,
+    ...(automation.readinessBlockers.length === 0
+      ? []
+      : [
+          `Readiness\tBlocked (${automation.readinessBlockers.length})`,
+          ...automation.readinessBlockers.map(
+            (blocker) =>
+              `Blocker\t${blocker.section}\t${blocker.code}\t${blocker.message}`
+          ),
+        ]),
     `Active version\t${
       automation.activeVersion === null
         ? "None"
@@ -491,6 +504,16 @@ const automationsActivateCommand = Command.make(
               : `Automation ${campaignId} has nothing to activate: its working copy is the active version.`
           );
           return;
+        }
+        if (automation.readinessBlockers.length > 0) {
+          return yield* new AutomationNotReadyError({
+            message: [
+              `Automation ${campaignId} is not ready to activate:`,
+              ...automation.readinessBlockers.map(
+                (blocker) => `- [${blocker.section}] ${blocker.message}`
+              ),
+            ].join("\n"),
+          });
         }
         const { dryRun, previewId } = yield* Option.match(preview, {
           onNone: () =>

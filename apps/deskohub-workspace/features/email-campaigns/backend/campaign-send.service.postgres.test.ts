@@ -11,7 +11,12 @@ import {
   EmailServiceTag,
 } from "@deskohub/email";
 import { resendSimulatorAddress, testEmailAddress } from "@deskohub/test-email";
+import {
+  resolveCampaignContentHash,
+  signCampaignRecipientPreviewToken,
+} from "@deskohub/workspace-backend/features/email-campaigns/backend/campaign-preview-token";
 import { storedActionOf } from "@deskohub/workspace-backend/shared/testing/administration-action-log-fixtures";
+import { CampaignRecipientsChanged } from "@deskohub/workspace-domain/features/email-campaigns/errors";
 import { NodeCrypto } from "@effect/platform-node";
 import { Cause, Effect, Exit, Layer, Option } from "effect";
 import { WorkspaceDatabase } from "@/db/database.service";
@@ -282,11 +287,21 @@ describe.skipIf(!testDatabase)(
         )
       );
 
-    const send = (campaignId: CampaignId, confirmationCode: string) =>
+    const send = (
+      campaignId: CampaignId,
+      confirmationCode: string,
+      confirmedPreviewToken?: string
+    ) =>
       runExit(
         CampaignSendService.pipe(
           Effect.flatMap((sends) =>
-            sends.send({ campaignId, confirmationCode })
+            sends.send({
+              campaignId,
+              confirmationCode,
+              ...(confirmedPreviewToken !== undefined && {
+                confirmedPreviewToken,
+              }),
+            })
           )
         )
       );
@@ -896,6 +911,67 @@ describe.skipIf(!testDatabase)(
       const sent = await send(campaign.id, code);
 
       expect(Exit.isSuccess(sent) && sent.value.recipientCount).toBe(2);
+      expect(await storedStatus(campaign.id)).toBe("sending");
+    });
+
+    test("rejects a stale confirmedPreviewToken without freezing or consuming the code, and succeeds after refreshing", async () => {
+      const campaign = await createDraft();
+      const { audienceId } = campaign;
+      assert(audienceId !== null, "Expected the campaign audience");
+      await testSend(campaign.id);
+      const code = mailedCode();
+
+      const tokenFor = async (
+        emails: readonly string[],
+        overrides: Partial<{
+          readonly campaignTitle: string;
+          readonly audienceTitle: string;
+        }> = {}
+      ) =>
+        Effect.runPromise(
+          signCampaignRecipientPreviewToken({
+            campaignId: campaign.id,
+            campaignTitle: overrides.campaignTitle ?? campaign.title,
+            campaignPurpose: campaign.purpose,
+            contentHash: resolveCampaignContentHash(campaign, undefined),
+            audienceId,
+            audienceTitle: overrides.audienceTitle ?? "Everyone",
+            audienceFilter: everyoneFilter,
+            recipients: emails.map((_, index) => ({
+              dotyposCustomerId: customerId(`recipient-${index}`),
+              locale: index === 0 ? "cs-CZ" : "en-US",
+            })),
+          })
+        );
+
+      const initialToken = await tokenFor(resolvedEmails);
+      // A renamed campaign title must also fail comparison without freezing.
+      const renamedTitleToken = await tokenFor(resolvedEmails, {
+        campaignTitle: "Old title",
+      });
+      const renamedRefused = await send(campaign.id, code, renamedTitleToken);
+      expect(failure(renamedRefused)).toBeInstanceOf(CampaignRecipientsChanged);
+      expect(await storedStatus(campaign.id)).toBe("draft");
+      expect(await sendCount(campaign.id)).toBe(0);
+
+      // One eligible recipient drops before confirming send.
+      resolvedEmails = [testEmailAddress("ada")];
+
+      const refused = await send(campaign.id, code, initialToken);
+      expect(failure(refused)).toBeInstanceOf(CampaignRecipientsChanged);
+      expect(failure(refused)).toMatchObject({
+        _tag: "CampaignRecipientsChanged",
+        campaignId: campaign.id,
+        recipientCount: 1,
+      });
+      expect(await storedStatus(campaign.id)).toBe("draft");
+      expect(await sendCount(campaign.id)).toBe(0);
+      expect(enqueued).toEqual([]);
+
+      // The confirmation code is still valid once refreshed to the new token.
+      const refreshedToken = await tokenFor(resolvedEmails);
+      const sent = await send(campaign.id, code, refreshedToken);
+      expect(Exit.isSuccess(sent) && sent.value.recipientCount).toBe(1);
       expect(await storedStatus(campaign.id)).toBe("sending");
     });
   }

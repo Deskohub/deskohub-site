@@ -97,5 +97,36 @@
   "emailAutomationActivationRun": "Почати пробне виконання",
   "emailAutomationActivationRunAgain": "Почати знову",
   "emailAutomationActivationRunning": "Пробне виконання триває. Сторінка оновлюється автоматично.",
-  "emailAutomationActivationTruncated": "Подій за останні 30 днів: {total}. Пробне виконання відтворило найновіші 1 000 із них."
+  "emailAutomationActivationTruncated": "Подій за останні 30 днів: {total}. Пробне виконання відтворило найновіші 1 000 із них.",
+  "emailAutomationActivationChecklistHeading": "Перед пробним виконанням",
+  "emailAutomationActivationChecklistCount": [
+    {
+      "declarations": [
+        "input count",
+        "local countPlural = count: plural",
+        "local formattedCount = count: number"
+      ],
+      "selectors": ["countPlural"],
+      "match": {
+        "countPlural=one": "Перед пробним виконанням не вистачає {formattedCount} вимоги.",
+        "countPlural=few": "Перед пробним виконанням не вистачає {formattedCount} вимог.",
+        "countPlural=many": "Перед пробним виконанням не вистачає {formattedCount} вимог.",
+        "countPlural=other": "Перед пробним виконанням не вистачає {formattedCount} вимог."
+      }
+    }
+  ],
+  "emailAutomationActivationChecklistItem": "{place}: {message}",
+  "emailAutomationActivationMissingFlow": "Оберіть подію запуску та збережіть послідовність.",
+  "emailAutomationActivationMissingAudience": "Оберіть аудиторію.",
+  "emailAutomationActivationAudienceArchived": "Обрану аудиторію архівовано. Оберіть активну аудиторію.",
+  "emailAutomationActivationMissingEmail": "Напишіть лист або оберіть опублікований багаторазовий лист.",
+  "emailAutomationActivationLinkedEmailUnavailable": "Повʼязаний лист не опубліковано або він не відповідає призначенню кампанії. Оберіть інший.",
+  "emailAutomationActivationMissingFallbackContent": "Додайте чеську версію листа як резервну мову для одержувачів.",
+  "emailAutomationActivationPassReminderPurpose": "Нагадування про абонементи потребують маркетингового призначення кампанії.",
+  "emailAutomationActivationPassRemindersUnavailable": "Події запуску нагадувань про абонементи наразі недоступні.",
+  "emailAutomationActivationPassReminderTriggerInUse": "Інша активна кампанія вже використовує цю подію запуску нагадувань про абонементи.",
+  "emailAutomationActivationFlowInvalid": "Послідовність іще недійсна. Перевірте подію запуску, розклад і умови.",
+  "emailAutomationActivationAudienceFilterInvalid": "Обрана аудиторія містить умови, які не допускаються для збережених аудиторій.",
+  "emailAutomationActivationLinkedEmailTriggerMismatch": "Повʼязаний лист несумісний із подією запуску цієї автоматизації.",
+  "emailAutomationActivationLinkedEmailDiscountUnavailable": "Повʼязаний лист використовує знижку, якої більше не існує. Оновіть і повторно опублікуйте його."
 }

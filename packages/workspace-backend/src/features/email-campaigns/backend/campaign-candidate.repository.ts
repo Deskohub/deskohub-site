@@ -69,6 +69,7 @@ export type CampaignCandidateFacts = {
   readonly latestReservationLocale: string | null;
   readonly latestReservationAt: Temporal.Instant | null;
   readonly consentLocale: string | null;
+  readonly hasActiveMarketingConsent: boolean;
 };
 
 /**
@@ -575,6 +576,9 @@ export class CampaignCandidateRepository extends Context.Service<
           .select({
             dotyposCustomerId: customerMarketingConsents.dotyposCustomerId,
             locale: customerMarketingConsents.locale,
+            state: marketingConsentState(
+              customerMarketingConsents.dotyposCustomerId
+            ),
           })
           .from(customerMarketingConsents)
           .where(
@@ -608,14 +612,15 @@ export class CampaignCandidateRepository extends Context.Service<
             return pool.map((dotyposCustomerId): CampaignCandidateFacts => {
               const reservation = reservationsById.get(dotyposCustomerId);
               const account = accountsById.get(dotyposCustomerId);
+              const consent = consentsById.get(dotyposCustomerId);
               return {
                 dotyposCustomerId,
                 hasAccount: account !== undefined,
                 accountLocale: account?.locale ?? null,
                 latestReservationLocale: reservation?.locale ?? null,
                 latestReservationAt: reservation?.createdAt ?? null,
-                consentLocale:
-                  consentsById.get(dotyposCustomerId)?.locale ?? null,
+                consentLocale: consent?.locale ?? null,
+                hasActiveMarketingConsent: consent?.state === "active",
               };
             });
           }
