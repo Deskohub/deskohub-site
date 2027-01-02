@@ -157,7 +157,7 @@ export const makePassPurchaseOrderPaymentHandler = Effect.flatMap(
  * page the customer returns to shows the pass and its gift invitation as done.
  * It stays below the 25 seconds after which a preview's website gives up.
  */
-export const requestPassDeliveryBudget = Duration.seconds(20);
+const requestPassDeliveryBudget = Duration.seconds(20);
 
 /**
  * Takes a pass payment in a customer's request. A paid order is queued first,
