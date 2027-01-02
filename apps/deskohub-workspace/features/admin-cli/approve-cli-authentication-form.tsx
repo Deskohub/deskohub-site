@@ -8,7 +8,6 @@ import { useForm, useWatch } from "react-hook-form";
 import { approveCliAuthentication } from "@/features/admin-cli/actions";
 import { m } from "@/features/administration/i18n";
 import type { Locale } from "@/features/i18n";
-import { useClientReady } from "@/shared/browser/use-client-ready";
 import { PageForm } from "@/shared/components/page-form";
 import { Button } from "@/shared/components/ui/button";
 import { Checkbox } from "@/shared/components/ui/checkbox";
@@ -108,7 +107,6 @@ export function ApproveCliAuthenticationForm({
 }: {
   readonly code?: string;
 }) {
-  const isReady = useClientReady();
   const locale = useRouteLocale();
   const [isPending, startTransition] = useTransition();
   const submissionStarted = useRef(false);
@@ -132,7 +130,7 @@ export function ApproveCliAuthenticationForm({
   return (
     <Form {...form}>
       <PageForm
-        form={form}
+        waitsUntilReady
         noValidate
         onSubmit={(event) => {
           void form.handleSubmit((values) => {
@@ -233,11 +231,7 @@ export function ApproveCliAuthenticationForm({
             )}
           />
         </fieldset>
-        <Button
-          aria-busy={isPending}
-          disabled={!isReady || isPending}
-          type="submit"
-        >
+        <Button aria-busy={isPending} disabled={isPending} type="submit">
           {m.adminCliApprovalFormSubmit({}, { locale })}
         </Button>
       </PageForm>

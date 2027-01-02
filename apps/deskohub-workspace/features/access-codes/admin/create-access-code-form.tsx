@@ -16,7 +16,6 @@ import { type UseFormReturn, useForm, useWatch } from "react-hook-form";
 import { m } from "@/features/administration/i18n";
 import { AdministrationAlert } from "@/features/administration/notice";
 import type { Locale } from "@/features/i18n";
-import { useClientReady } from "@/shared/browser/use-client-ready";
 import { FormDateTimeInput } from "@/shared/components/date-time/form-fields";
 import { PageForm } from "@/shared/components/page-form";
 import { Button } from "@/shared/components/ui/button";
@@ -435,7 +434,6 @@ function StandaloneAccessCodeWindowForm({
   readonly notice: string | null;
   readonly onSubmit: (values: CreateStandaloneAccessCodeFormValues) => void;
 }) {
-  const isReady = useClientReady();
   const [watchedStartsAt, watchedEndsAt] = useWatch({
     control: form.control,
     name: ["startsAt", "endsAt"],
@@ -455,7 +453,7 @@ function StandaloneAccessCodeWindowForm({
   return (
     <Form {...form}>
       <PageForm
-        form={form}
+        waitsUntilReady
         aria-label={m.accessCodesFormName({}, { locale })}
         data-standalone-access-code-creation="editing"
         noValidate
@@ -554,7 +552,7 @@ function StandaloneAccessCodeWindowForm({
         )}
 
         <div className="mt-6 flex justify-end border-t border-navy-blue/10 pt-5">
-          <Button disabled={!isReady || isExecuting} type="submit">
+          <Button disabled={isExecuting} type="submit">
             {isExecuting
               ? m.accessCodesSubmitting({}, { locale })
               : m.accessCodesSubmit({}, { locale })}
@@ -600,7 +598,6 @@ function CleanupConfirmationForm({
   readonly onConfirmed: () => void;
   readonly onStartOver: () => void;
 }) {
-  const isReady = useClientReady();
   const cleanupForm = useForm<
     CleanupConfirmationFormInput,
     unknown,
@@ -619,6 +616,7 @@ function CleanupConfirmationForm({
   return (
     <Form {...cleanupForm}>
       <PageForm
+        waitsUntilReady
         aria-label={m.accessCodesCleanupFormName({}, { locale })}
         className="mt-5"
         onSubmit={cleanupForm.handleSubmit(onConfirmed)}
@@ -646,7 +644,7 @@ function CleanupConfirmationForm({
           )}
         />
         <div className="mt-6 flex flex-wrap gap-3 border-t border-navy-blue/10 pt-5">
-          <Button disabled={!isReady || !cleanupConfirmed} type="submit">
+          <Button disabled={!cleanupConfirmed} type="submit">
             <Plus aria-hidden className="size-4" />
             {m.accessCodesCreateAnother({}, { locale })}
           </Button>

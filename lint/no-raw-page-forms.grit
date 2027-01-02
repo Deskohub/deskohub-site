@@ -3,19 +3,19 @@ language js(typescript, jsx)
 
 // A visitor can submit a form in the server HTML before the page's scripts run.
 // A raw `<form>` then reloads the page with every field in its address.
-// `PageForm` can't. The same holds for a button's `formMethod` or `formAction`
-// address, which override the form's own, and for `method="get"`, which only
-// the shared filter form may use.
+// `PageForm` can't: it has no `method`, so only its types need to hold. A
+// button's `formMethod` or `formAction` address would still override it.
 //
 // The components named below may hold a raw `<form>`, because each renders it
 // inside a dialog that opens on a click, after scripts run. Don't add a
-// component here; `PageForm` works in a dialog too. Two more are exceptions:
+// component here; `PageForm` works in a dialog too. The exceptions are:
 // - PageForm itself.
+// - AdministrationFilterForm: the one form that sends GET, on purpose.
 // - CustomerSearch and ReservationLookup: changing in separate work.
 file($name, $body) where {
   $name <: r".*apps/deskohub-workspace/.*\.[cm]?[jt]sx?$",
   not $name <: r".*(?:\.(?:test|test-fixture|test-utils|browser-harness)\.[cm]?[jt]sx?|/e2e/.*)$",
-  $body <: r"(?s).*(?:<form|[\"']form[\"']|formMethod|formAction|[\"']get[\"']).*",
+  $body <: r"(?s).*(?:<form|[\"']form[\"']|formMethod|formAction).*",
   $body <: contains bubble or {
     JsxOpeningElement(name = $tag) as $found where { $tag <: r"^form$" },
     JsxSelfClosingElement(name = $tag) as $found where { $tag <: r"^form$" },
@@ -28,14 +28,13 @@ file($name, $body) where {
       $attribute <: r"^formAction$",
       $address <: r"^=\s*\{?\s*[\"'`].*"
     },
-    JsxAttribute(name = $attribute, initializer = $method) as $found where {
-      $attribute <: r"^method$",
-      $method <: r"(?i)^=\s*\{?\s*[\"'`]get[\"'`].*",
-      not $filename <: r".*features/administration/filter-controls\.tsx$"
+    // The same two as properties of a created element.
+    JsPropertyObjectMember(name = $property) as $found where {
+      $property <: r"^[\"']?form(?:Method|Action)[\"']?$"
     }
   } where {
     not $found <: within JsFunctionDeclaration(id = $component) where {
-      $component <: r"^(?:PageForm|PasskeyRenameForm|InvoiceCancellationForm|InvoicePayment|RenameCliSession|RevokeCliSession|ReservationCancellationDialog|ReservationRestorationDialog|CtaButtonForm|PassOfferForm|CampaignConfirmSendDialog|TestSendRecipientForm|PassActionDialog|WithdrawalStatementForm|CustomerSearch|ReservationLookup)$"
+      $component <: r"^(?:PageForm|AdministrationFilterForm|PasskeyRenameForm|InvoiceCancellationForm|InvoicePayment|RenameCliSession|RevokeCliSession|ReservationCancellationDialog|ReservationRestorationDialog|CtaButtonForm|PassOfferForm|CampaignConfirmSendDialog|TestSendRecipientForm|PassActionDialog|WithdrawalStatementForm|CustomerSearch|ReservationLookup)$"
     },
     register_diagnostic(
       span = $found,

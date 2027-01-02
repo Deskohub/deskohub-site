@@ -99,7 +99,6 @@ export function ReusableEmailForm({
   readonly publishedImageSources: readonly string[];
   readonly publishedVersion: number | null;
 }) {
-  const isReady = useClientReady();
   const locale = useRouteLocale();
   const router = useRouter();
   const form = useForm<EmailDraftFormValues, unknown, EmailDraft>({
@@ -142,17 +141,13 @@ export function ReusableEmailForm({
   return (
     <FormProvider {...form}>
       <PageForm
-        form={form}
+        waitsUntilReady
         className="space-y-6"
         noValidate
         onSubmit={(event) => write(false, event)}
       >
         <div className="flex flex-wrap items-center gap-3">
-          <Button
-            type="submit"
-            disabled={!isReady || save.isExecuting}
-            variant="secondary"
-          >
+          <Button type="submit" disabled={save.isExecuting} variant="secondary">
             {m.emailsLibrarySaveDraft({}, { locale })}
           </Button>
           <Button

@@ -18,7 +18,6 @@ import { ConfirmDialog } from "@/features/administration/confirm-dialog";
 import { m } from "@/features/administration/i18n";
 import { AdministrationAlert } from "@/features/administration/notice";
 import type { Locale } from "@/features/i18n";
-import { useClientReady } from "@/shared/browser/use-client-ready";
 import { PageForm } from "@/shared/components/page-form";
 import { Button } from "@/shared/components/ui/button";
 import {
@@ -132,7 +131,6 @@ function AudienceForm({
   readonly audience: AudienceEditorData | undefined;
   readonly lookups: AudienceValueLookups;
 }) {
-  const isReady = useClientReady();
   const router = useRouter();
   const locale = useRouteLocale();
   const [feedback, setFeedback] = useState<Feedback | null>(null);
@@ -175,7 +173,7 @@ function AudienceForm({
   return (
     <Form {...form}>
       <PageForm
-        form={form}
+        waitsUntilReady
         noValidate
         className="space-y-6"
         onSubmit={form.handleSubmit((values) => {
@@ -250,9 +248,7 @@ function AudienceForm({
           <Button
             type="submit"
             disabled={
-              !isReady ||
-              isExecuting ||
-              (audience !== undefined && !form.formState.isDirty)
+              isExecuting || (audience !== undefined && !form.formState.isDirty)
             }
           >
             {isExecuting

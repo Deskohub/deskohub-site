@@ -532,6 +532,7 @@ export function ReservationCheckoutForm<
     <ReservationFormCard sale={getSaleBanner(displayedPrice.sale, locale)}>
       <Form {...form}>
         <PageForm
+          waitsUntilReady
           className="space-y-7"
           noValidate
           onSubmit={(event) => {

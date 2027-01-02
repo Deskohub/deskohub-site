@@ -15,8 +15,6 @@ import { formatAdministrationDateTime } from "@/features/administration/componen
 import { EmptyState } from "@/features/administration/empty-state";
 import {
   AdministrationFilterField,
-  AdministrationFilterForm,
-  AdministrationFilterInput,
   AdministrationFilterSelect,
 } from "@/features/administration/filter-controls";
 import { m } from "@/features/administration/i18n";
@@ -39,6 +37,7 @@ import { upperCaseFirst } from "@/shared/utils/text-case";
 import type { AutomationRunSummaryWithLifecycle } from "../../../automation/backend/automation-run-log.service";
 import { automationTriggerLabel } from "../automation-trigger-labels";
 import { AutomationRunCustomer } from "./automation-run-customer";
+import { AutomationRunFilterForm } from "./automation-run-filter-form";
 import type { AutomationRunFilters } from "./automation-run-filters";
 import type { AutomationFlowsByVersion } from "./automation-run-log.server";
 import {
@@ -64,7 +63,7 @@ const outcomeOptions = [
   "archived",
 ] as const satisfies readonly AutomationRunOutcome[];
 
-function AutomationRunFilterForm({
+function AutomationRunFilterChoices({
   action,
   filters,
   flow,
@@ -78,10 +77,9 @@ function AutomationRunFilterForm({
   readonly versions: readonly AutomationVersionSummary[];
 }) {
   return (
-    <AdministrationFilterForm
+    <AutomationRunFilterForm
       action={action}
-      className="grid @2xl:grid-cols-3 @6xl:flex"
-      variant="standalone"
+      appliedCustomerId={Option.getOrElse(filters.customerId, () => "")}
     >
       <AdministrationFilterField
         htmlFor="automation-run-state"
@@ -189,36 +187,7 @@ function AutomationRunFilterForm({
           ))}
         </AdministrationFilterSelect>
       </AdministrationFilterField>
-      <AdministrationFilterField
-        htmlFor="automation-run-customer"
-        label={m.emailAutomationRunsFilterCustomer({}, { locale })}
-      >
-        <AdministrationFilterInput
-          autoComplete="off"
-          defaultValue={Option.getOrElse(filters.customerId, () => "")}
-          id="automation-run-customer"
-          inputMode="numeric"
-          name="customer"
-          // The browser checks it before scripts run, so a name or an email
-          // address never reaches the page's address.
-          pattern="[0-9]+"
-          placeholder={m.emailAutomationRunsFilterCustomerPlaceholder(
-            {},
-            { locale }
-          )}
-        />
-      </AdministrationFilterField>
-      <div className="flex items-end gap-2">
-        <Button size="md" type="submit">
-          {m.emailAutomationRunsFilterApply({}, { locale })}
-        </Button>
-        <Button asChild size="md" variant="ghost">
-          <AdministrationLink href={action}>
-            {m.emailAutomationRunsFilterClear({}, { locale })}
-          </AdministrationLink>
-        </Button>
-      </div>
-    </AdministrationFilterForm>
+    </AutomationRunFilterForm>
   );
 }
 
@@ -423,7 +392,7 @@ export function AutomationRunList({
           />
         }
         filters={
-          <AutomationRunFilterForm
+          <AutomationRunFilterChoices
             action={basePath}
             filters={filters}
             flow={flow}

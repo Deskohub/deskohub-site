@@ -16,24 +16,10 @@ import {
   type UseFormReturn,
 } from "react-hook-form";
 import { useClientReady } from "@/shared/browser/use-client-ready";
+import { cn } from "@/shared/utils";
 
 /** What a visitor entered before the page's scripts ran, by field name. */
 export type EarlyEntries = ReadonlyMap<string, string | boolean>;
-
-/** How a form is sent when its page's scripts haven't run. */
-type PageFormSubmission =
-  /** It isn't: the browser leaves the page and every entry as they are. */
-  | { readonly action?: undefined; readonly method?: undefined }
-  /** A Server Action, which React also renders as a native POST. */
-  | {
-      readonly action: (formData: FormData) => void | Promise<void>;
-      readonly method?: undefined;
-    }
-  /**
-   * A navigation with every named field in the address. Only the shared
-   * filter form may use it, and never with a field that takes free text.
-   */
-  | { readonly action?: string | undefined; readonly method: "get" };
 
 /** The React Hook Form methods that take over early entries. */
 export type EarlyEntryForm<Input extends FieldValues, Output> = Pick<
@@ -41,20 +27,39 @@ export type EarlyEntryForm<Input extends FieldValues, Output> = Pick<
   "getValues" | "setValue"
 >;
 
+/** How a form's state learns what its fields show when the scripts arrive. */
+export type EarlyEntryProps<Input extends FieldValues, Output> = {
+  /**
+   * The React Hook Form state that takes over what was entered early, for
+   * fields with a default value whose state is the text or choice itself. A
+   * field that derives other state when it changes needs its own handling.
+   */
+  readonly form?: EarlyEntryForm<Input, Output>;
+  /** Takes over what was entered early in a form with its own state. */
+  readonly onEarlyEntries?: (entries: EarlyEntries) => void;
+};
+
 type PageFormProps<Input extends FieldValues, Output> = Omit<
   ComponentProps<"form">,
   "action" | "method"
-> &
-  PageFormSubmission & {
-    /**
-     * The React Hook Form state that takes over what was entered early, for
-     * fields with a default value whose state is the text or choice itself. A
-     * field that derives other state when it changes needs its own handling.
-     */
-    readonly form?: EarlyEntryForm<Input, Output>;
-    /** Takes over what was entered early in a form with its own state. */
-    readonly onEarlyEntries?: (entries: EarlyEntries) => void;
-  };
+> & {
+  /** A Server Action, which React also renders as a native POST. */
+  readonly action?: (formData: FormData) => void | Promise<void>;
+} & (
+    | (EarlyEntryProps<Input, Output> & {
+        readonly waitsUntilReady?: undefined;
+      })
+    | {
+        readonly form?: undefined;
+        readonly onEarlyEntries?: undefined;
+        /**
+         * Nothing in the form can be edited or sent until the scripts run. For
+         * a form where a choice changes other state, or whose controls have no
+         * names, so that it couldn't take over every early entry.
+         */
+        readonly waitsUntilReady: true;
+      }
+  );
 
 const readEntry = (field: Element): string | boolean | undefined => {
   if (field instanceof HTMLInputElement) {
@@ -95,24 +100,14 @@ const readEarlyEntries = (formId: string): EarlyEntries => {
 };
 
 /**
- * The form element for anything in a page's server HTML, where a visitor can
- * type and press Enter before the scripts run.
- *
- * A plain `<form onSubmit>` would then reload the page with every field in its
- * address. Without an `action`, this form uses `method="dialog"`, which
- * browsers ignore outside a `<dialog>`, so it works on static pages too.
- *
- * It never changes a field. With `form` or `onEarlyEntries`, the state takes
- * over what the fields already show.
+ * Hands a form what its fields already show when the page's scripts arrive.
+ * It never changes a field. Returns the ID the form element must have.
  */
-export function PageForm<Input extends FieldValues, Output = Input>({
-  action,
+export const useEarlyEntries = <Input extends FieldValues, Output>({
   form,
   id,
-  method,
   onEarlyEntries,
-  ...props
-}: PageFormProps<Input, Output>) {
+}: EarlyEntryProps<Input, Output> & { readonly id?: string | undefined }) => {
   const generatedId = useId();
   const formId = id ?? generatedId;
   // Already ready at its first render, the form was never in the server HTML.
@@ -139,13 +134,53 @@ export function PageForm<Input extends FieldValues, Output = Input>({
     onEarlyEntries?.(entries);
   }, [form, onEarlyEntries]);
 
+  return formId;
+};
+
+/**
+ * The form element for anything in a page's server HTML, where a visitor can
+ * type and press Enter before the scripts run.
+ *
+ * A plain `<form onSubmit>` would then reload the page with every field in its
+ * address. This form has no `method` to choose: with a Server Action it is a
+ * native POST, and without one `method="dialog"`, which browsers ignore
+ * outside a `<dialog>`, so the page and the entries stay, on static pages too.
+ *
+ * It either takes over early entries or, with `waitsUntilReady`, allows none.
+ */
+export function PageForm<Input extends FieldValues, Output = Input>({
+  action,
+  children,
+  className,
+  form,
+  id,
+  onEarlyEntries,
+  waitsUntilReady,
+  ...props
+}: PageFormProps<Input, Output>) {
+  const formId = useEarlyEntries({ form, id, onEarlyEntries });
+  const isReady = useClientReady();
+
   return (
     <form
       {...props}
       action={action}
+      className={waitsUntilReady ? "min-w-0" : className}
       id={formId}
-      method={action === undefined && method === undefined ? "dialog" : method}
-    />
+      method={action === undefined ? "dialog" : undefined}
+    >
+      {waitsUntilReady ? (
+        <fieldset
+          className={cn("min-w-0", className)}
+          disabled={!isReady}
+          role="presentation"
+        >
+          {children}
+        </fieldset>
+      ) : (
+        children
+      )}
+    </form>
   );
 }
 

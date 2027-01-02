@@ -14,8 +14,10 @@ import {
   AutomationDetail,
 } from "@deskohub/workspace-admin-api";
 import { Schema } from "effect";
+import { renderToString } from "react-dom/server";
 import { m } from "@/features/administration/i18n";
 import { RouteLocaleProvider } from "@/shared/i18n/route-locale";
+import { elementOf, isLocked } from "@/shared/testing/dom-element.test-utils";
 import { workspaceUseAction } from "@/shared/testing/workspace-component-module-mocks";
 import {
   registerWorkspaceComponentTestEnv,
@@ -111,7 +113,7 @@ const renderBuilder = (
     activation: { _tag: "PreviewRequired" },
     updatedAt: "2026-10-19T08:00:00Z",
   });
-  const view = render(
+  const page = (
     <RouteLocaleProvider locale={locale}>
       <AutomationFlowBuilder
         campaign={campaign}
@@ -120,6 +122,7 @@ const renderBuilder = (
       />
     </RouteLocaleProvider>
   );
+  const view = render(page);
   const stepMenuName = (step: FlowStepValue, number: number) =>
     m.emailAutomationFlowStepMenuLabel(
       { step: stepLabel(step, number, locale) },
@@ -148,7 +151,15 @@ const renderBuilder = (
         })
       );
     });
-  return { view, stepMenu, insertPoint, menuItem, select, save };
+  return {
+    page,
+    view,
+    stepMenu,
+    insertPoint,
+    menuItem,
+    select,
+    save,
+  };
 };
 
 const isDisabled = (item: HTMLElement) =>
@@ -339,6 +350,9 @@ test("switching the trigger saves the steps unchanged", async () => {
   ]);
 });
 
+const waitCount = (container: Element) =>
+  elementOf(container.querySelector('input[type="number"]'), HTMLInputElement);
+
 test("lock the flow while a save is in flight", () => {
   workspaceUseAction.mockImplementation(() => ({
     execute: mock(),
@@ -346,13 +360,35 @@ test("lock the flow while a save is in flight", () => {
   }));
   const { view } = renderBuilder([wait, send]);
 
-  expect(view.container.querySelector("fieldset")?.disabled).toBe(true);
+  expect(isLocked(waitCount(view.container))).toBe(true);
 });
 
 test("leave the flow editable when no save is in flight", () => {
   const { view } = renderBuilder([wait, send]);
 
-  expect(view.container.querySelector("fieldset")?.disabled).toBe(false);
+  expect(isLocked(waitCount(view.container))).toBe(false);
+});
+
+test("a wait can't be edited before the page is ready, when the edit would be lost", async () => {
+  const { page, save } = renderBuilder([wait, send]);
+  const container = document.createElement("div");
+  container.innerHTML = renderToString(page);
+
+  for (const field of container.querySelectorAll("input, select, button")) {
+    expect(isLocked(field)).toBe(true);
+  }
+
+  cleanup();
+  document.body.append(container);
+  const view = render(page, { container, hydrate: true });
+  const count = waitCount(view.container);
+  expect(isLocked(count)).toBe(false);
+  fireEvent.change(count, { target: { value: "9" } });
+  await save();
+
+  expect(savedSteps()).toStrictEqual([
+    [{ ...wait, wait: { _tag: "Duration", count: 9, unit: "hour" } }, send],
+  ]);
 });
 
 describe("Send delivery rules", () => {

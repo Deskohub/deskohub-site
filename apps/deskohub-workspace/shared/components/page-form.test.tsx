@@ -4,6 +4,7 @@ import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import { act, type ReactNode, useState } from "react";
 import { renderToStaticMarkup, renderToString } from "react-dom/server";
 import { Controller, useForm } from "react-hook-form";
+import { elementOf, isLocked } from "@/shared/testing/dom-element.test-utils";
 import { PageForm } from "./page-form";
 import { Input } from "./ui/input";
 
@@ -52,11 +53,21 @@ test("without an action, the server HTML asks the browser not to navigate", () =
   expect(html).not.toContain("action=");
 });
 
-test("a filter keeps its GET address", () => {
-  const html = renderToStaticMarkup(<PageForm action="/orders" method="get" />);
+test("a form that waits can't be edited until the page is ready", async () => {
+  const input = (form: HTMLFormElement) =>
+    elementOf(form.querySelector("input"), HTMLInputElement);
+  const states: boolean[] = [];
+  const form = await hydrateAfter(
+    <PageForm className="space-y-4" waitsUntilReady>
+      <Input aria-label="count" defaultValue="2" />
+    </PageForm>,
+    (early) => {
+      states.push(isLocked(input(early)));
+    }
+  );
+  states.push(isLocked(input(form)));
 
-  expect(html).toContain('action="/orders"');
-  expect(html).toContain('method="get"');
+  expect(states).toEqual([true, false]);
 });
 
 type Values = {

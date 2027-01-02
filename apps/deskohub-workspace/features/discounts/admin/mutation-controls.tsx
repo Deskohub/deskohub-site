@@ -13,7 +13,6 @@ import {
 } from "react-hook-form";
 import { m } from "@/features/administration/i18n";
 import { AdministrationAlert } from "@/features/administration/notice";
-import { useClientReady } from "@/shared/browser/use-client-ready";
 import { PageForm } from "@/shared/components/page-form";
 import { Button } from "@/shared/components/ui/button";
 import { Form } from "@/shared/components/ui/form";
@@ -141,13 +140,12 @@ export function MutationForm<Input extends FieldValues, Values = Input>({
     },
   });
 
-  const isReady = useClientReady();
   const disabled = isExecuting || (requireDirty && !isDirty);
 
   return (
     <Form {...form}>
       <PageForm
-        form={form}
+        waitsUntilReady
         className={cn(compact && "grid gap-3")}
         noValidate
         onSubmit={(event) => {
@@ -185,7 +183,7 @@ export function MutationForm<Input extends FieldValues, Values = Input>({
         >
           {!compact && <div>{deleteControl}</div>}
           <Button
-            disabled={!isReady || disabled}
+            disabled={disabled}
             tone={isDirty ? "burned-orange-ink" : "burned-orange"}
             type="submit"
           >

@@ -6,7 +6,10 @@ import {
   DateInput,
   type DateInputProps,
 } from "@/shared/components/date-time/date-input";
-import { type EarlyEntryForm, PageForm } from "@/shared/components/page-form";
+import {
+  type EarlyEntryProps,
+  useEarlyEntries,
+} from "@/shared/components/page-form";
 import {
   FilterInput,
   filterControlClassName,
@@ -87,34 +90,38 @@ export function AdministrationFilterSelect({
 }
 
 /**
- * A list's filters, which the address keeps. The browser can submit it before
- * the scripts run, so every field that can't wait for them takes a choice or a
- * checked ID, never free text. A form with a date field disables its
- * submit button until then.
+ * A list's filters, which the address keeps: the only form that sends GET. The
+ * browser can submit it before the scripts run, so a form with typed text or a
+ * date disables its submit button until they do. Typed text never gets a
+ * field name; the address takes only what the scripts make of it.
  */
 export function AdministrationFilterForm<
   Input extends FieldValues,
   Output = Input,
 >({
   action,
-  children,
   className,
   form,
+  id,
+  onEarlyEntries,
   variant = "toolbar",
   ...props
-}: Omit<ComponentProps<"form">, "action" | "method"> & {
-  readonly action?: AdministrationHref;
-  readonly form?: EarlyEntryForm<Input, Output>;
-  readonly variant?: "standalone" | "toolbar";
-}) {
+}: Omit<ComponentProps<"form">, "action" | "method"> &
+  EarlyEntryProps<Input, Output> & {
+    readonly action?: AdministrationHref;
+    readonly variant?: "standalone" | "toolbar";
+  }) {
   const locale = useRouteLocale();
-  const localizedAction =
-    action === undefined
-      ? undefined
-      : localizeAdministrationHref(action, locale);
+  const formId = useEarlyEntries({ form, id, onEarlyEntries });
 
   return (
-    <PageForm
+    <form
+      {...props}
+      action={
+        action === undefined
+          ? undefined
+          : localizeAdministrationHref(action, locale)
+      }
       className={cn(
         {
           standalone: "flex flex-wrap items-end gap-3",
@@ -122,12 +129,8 @@ export function AdministrationFilterForm<
         }[variant],
         className
       )}
-      action={localizedAction}
-      form={form}
+      id={formId}
       method="get"
-      {...props}
-    >
-      {children}
-    </PageForm>
+    />
   );
 }

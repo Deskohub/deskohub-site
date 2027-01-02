@@ -224,19 +224,13 @@ export function CampaignComposer({
       <div className="@container">
         <div className="grid items-start gap-6 @5xl:grid-cols-[minmax(0,7fr)_minmax(0,5fr)]">
           <PageForm
-            form={form}
+            waitsUntilReady
             className="min-w-0 space-y-6"
             id="campaign-composer"
             // Creating opens the new campaign's page, which would drop edits
             // made meanwhile, so the form waits for it.
             inert={campaign?.readOnly || creating || created}
             noValidate
-            onEarlyEntries={(entries) => {
-              const choice = entries.get("delivery");
-              if (choice === "once" || choice === "automated") {
-                setNewDelivery(choice);
-              }
-            }}
             onSubmit={save}
           >
             <ComposerSection

@@ -68,6 +68,8 @@ export function CheckoutDiscountCodeForm({
     resolver: effectSchemaResolver(checkoutDiscountCodeFormSchema),
   });
   const { isSubmitting } = form.formState;
+  // Set before the pending state renders, so a second Enter sends nothing.
+  const isSending = useRef(false);
   const previousPayState = useRef({ defaultCode, payStateToken });
 
   useEffect(() => {
@@ -116,16 +118,22 @@ export function CheckoutDiscountCodeForm({
 
   const errorId = rejection ? "checkout-discount-code-error" : undefined;
   const action = applyDiscountCodeForm.bind(null, locale, payStateToken);
-  const submit = (event: FormEvent<HTMLFormElement>) => {
+  const submit = async (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    if (isSending.current) return;
+    isSending.current = true;
     const formData = new FormData(event.currentTarget);
-    void form.handleSubmit(async () => action(formData))(event);
+    try {
+      await form.handleSubmit(async () => action(formData))(event);
+    } finally {
+      isSending.current = false;
+    }
   };
 
   return (
     <>
       {referralAppliedFeedback}
       <PageForm
-        action={action}
         className="space-y-3"
         form={form}
         id="checkout-discount-code-form"

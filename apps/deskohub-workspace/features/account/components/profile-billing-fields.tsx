@@ -57,7 +57,6 @@ export function ProfileBillingFields({
                 aria-labelledby="account-profile-billing-kind-label"
                 className="w-full rounded-xl border border-navy-blue/14 bg-white px-3 py-2.5 text-navy-blue"
                 id="account-profile-billing-kind"
-                name={undefined}
                 onChange={(event) => {
                   field.onChange(event);
                   aresLookup.invalidate();

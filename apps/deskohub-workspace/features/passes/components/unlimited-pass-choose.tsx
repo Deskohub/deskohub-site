@@ -117,9 +117,16 @@ export function UnlimitedPassChoose({
           const tier = passTiers.find(
             (option) => option === entries.get("tier")
           );
+          const next = tier ? unlimitedPassOptionsForTier(tier) : options;
+          // The monitors shown belong to the workstation tier alone.
+          const monitorOption = workspaceProductMonitorOptions.find(
+            (option) => option === entries.get("monitorOption")
+          );
           const mode = entries.get("purchaseMode");
           changeOptions(
-            tier ? unlimitedPassOptionsForTier(tier) : options,
+            monitorOption && next.tier === "reserved-desk-workstation"
+              ? { ...next, monitorOption }
+              : next,
             mode === undefined ? undefined : mode === "auto-renew"
           );
         }}

@@ -157,6 +157,7 @@ export function AutomationFlowBuilder({
 
   return (
     <PageForm
+      waitsUntilReady
       noValidate
       className="@container"
       onSubmit={form.handleSubmit(({ trigger: chosen, steps: flowSteps }) => {

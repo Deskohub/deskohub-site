@@ -24,7 +24,6 @@ import { m } from "@/features/administration/i18n";
 import { MoneyInput } from "@/features/administration/money-input";
 import type { Locale } from "@/features/i18n";
 import { getLocalizedPagePath } from "@/features/i18n/routing";
-import { useClientReady } from "@/shared/browser/use-client-ready";
 import { FormDateInput } from "@/shared/components/date-time/form-fields";
 import { PageForm } from "@/shared/components/page-form";
 import { Button } from "@/shared/components/ui/button";
@@ -201,7 +200,6 @@ export function InvoiceCreationForm({
   readonly defaultServiceDate: string;
   readonly suggestedVariableSymbol: string;
 }) {
-  const isReady = useClientReady();
   const router = useRouter();
   const locale = useRouteLocale();
   // A currency outside the offered list accepts whole units only.
@@ -356,7 +354,7 @@ export function InvoiceCreationForm({
     <>
       <Form {...form}>
         <PageForm
-          form={form}
+          waitsUntilReady
           className="space-y-6"
           noValidate
           onSubmit={(event) => {
@@ -392,9 +390,7 @@ export function InvoiceCreationForm({
           <div className="flex justify-end">
             <Button
               disabled={
-                !isReady ||
-                isCreating ||
-                (customerMode === "existing" && !customer)
+                isCreating || (customerMode === "existing" && !customer)
               }
               type="submit"
             >
