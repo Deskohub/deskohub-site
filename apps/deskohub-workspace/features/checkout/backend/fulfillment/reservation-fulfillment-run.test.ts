@@ -12,7 +12,7 @@ import { EmailServiceError } from "@deskohub/email/backend/service";
 import { testEmailAddress } from "@deskohub/test-email";
 import { PAID_FULFILLMENT_PROCESSING_RETRY_AFTER_MS } from "@deskohub/workspace-backend/features/reservation/fulfillment-run-staleness";
 import { Effect, Layer } from "effect";
-import { env, getAccountingDocumentSnapshotSecret } from "@/env";
+import { backendEnv, env, getAccountingDocumentSnapshotSecret } from "@/env";
 import { customerAccountIdSchema } from "@/features/account/customer-account";
 import { ReservationInvoiceService } from "@/features/accounting/backend/reservation-invoice.service";
 import { paymentAttemptIdSchema } from "@/features/checkout/checkout-identifiers";
@@ -35,6 +35,7 @@ mock.module("server-only", () => ({}));
 // back here so this file always exercises the non-production fulfillment
 // branch regardless of test-file ordering.
 mock.module("@/env", () => ({
+  backendEnv,
   env: new Proxy(env, {
     get: (target, key) =>
       key === "VERCEL_ENV" ? undefined : Reflect.get(target, key),

@@ -1,5 +1,6 @@
 import { expect, test } from "bun:test";
 import { chromium, type Page, type Request } from "@playwright/test";
+import { fixtureEnvModule } from "@/shared/testing/fixture-env-module.test-utils";
 import { withNextAppFixture } from "@/shared/testing/next-app-fixture.test-utils";
 
 const fixtureBrowserTimeoutMs = 15_000;
@@ -104,12 +105,7 @@ export async function applyDiscountCodeForm(
   );
 }
 `,
-  "test-env.ts": `
-export const env = {
-  NEXT_PUBLIC_POSTHOG_PROJECT_TOKEN: undefined,
-  NEXT_PUBLIC_POSTHOG_HOST: undefined,
-} as const;
-`,
+  "test-env.ts": fixtureEnvModule(),
 };
 
 const waitForReactHandler = async (

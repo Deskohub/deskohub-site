@@ -1,6 +1,7 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { workspaceCacheTags } from "@deskohub/workspace-rpc/cache-tags";
 import { chromium } from "@playwright/test";
+import { fixtureEnvModule } from "@/shared/testing/fixture-env-module.test-utils";
 import { withNextAppFixture } from "@/shared/testing/next-app-fixture.test-utils";
 import { playwrightChromiumAvailable } from "@/shared/testing/playwright-browser";
 
@@ -56,13 +57,11 @@ export default {
   typescript: { ignoreBuildErrors: true },
 };
 `,
-  "test-env.ts": `
-export const env: Record<string, string | undefined> = {
-  VERCEL_ENV: "production",
-  // Read as a duration when the checkout modules load.
-  DOTYPOS_API_TIMEOUT: "5 seconds",
-};
-`,
+  "test-env.ts": fixtureEnvModule({
+    VERCEL_ENV: "production",
+    // Read as a duration when the checkout modules load.
+    DOTYPOS_API_TIMEOUT: "5 seconds",
+  }),
   // Delivering a paid pass needs the database and email.
   "no-delivery.ts": `
 import { Effect, Layer } from "effect";

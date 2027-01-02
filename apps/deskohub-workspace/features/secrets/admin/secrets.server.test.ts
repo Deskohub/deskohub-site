@@ -39,7 +39,8 @@ const envSecretNames = [
 ] as const;
 // Taken before mocking `@/env`: its namespace is live, so a later read would
 // reach the mock.
-const { readAccountingDocumentSnapshotSecrets } = workspaceEnv;
+const { readAccountingDocumentSnapshotSecrets, readConfiguredSetting } =
+  workspaceEnv;
 const snapshotSecretNames = Object.keys(
   readAccountingDocumentSnapshotSecrets()
 );
@@ -52,30 +53,25 @@ const reviewCredential = {
   email: testEmailAddress("secrets-review-account"),
   password: "synthetic-review-password",
 };
-const overrides: Partial<typeof workspaceEnv.env> = {
+const overrides: Partial<Record<string, string | undefined>> = {
   NEXI_API_KEY: "s3cr3t",
   EMAIL_API_KEY: "  ",
   POSTHOG_API_KEY: undefined,
   DOTYPOS_RESERVATION_WEBHOOK_SECRET: "synthetic-webhook-secret",
-  REVIEW_ACCOUNT_CREDENTIALS: [reviewCredential],
+  REVIEW_ACCOUNT_CREDENTIALS: JSON.stringify([reviewCredential]),
 };
-const secretReads: string[] = [];
 // Records each secret the loader reads, so the gate tests can prove none is.
-const env = { ...workspaceEnv.env };
-for (const name of envSecretNames) {
-  const value = Object.hasOwn(overrides, name)
-    ? overrides[name]
-    : workspaceEnv.env[name];
-  Object.defineProperty(env, name, {
-    get: () => {
-      secretReads.push(name);
-      return value;
-    },
-  });
-}
+const secretReads: string[] = [];
 mock.module("@/env", () => ({
   ...workspaceEnv,
-  env,
+  readConfiguredSetting: (
+    name: Parameters<typeof readConfiguredSetting>[0]
+  ) => {
+    secretReads.push(name);
+    return Object.hasOwn(overrides, name)
+      ? overrides[name]
+      : readConfiguredSetting(name);
+  },
   readAccountingDocumentSnapshotSecrets: () => {
     secretReads.push(...snapshotSecretNames);
     return readAccountingDocumentSnapshotSecrets();

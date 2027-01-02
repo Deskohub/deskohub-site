@@ -11,7 +11,7 @@ import { resolveGoogleSignInConfiguration } from "@deskohub/workspace-backend/fe
 import { Layer } from "effect";
 import { after } from "next/server";
 import { WorkspaceDatabaseAdvisoryLock } from "@/db/postgres-advisory-lock";
-import { env } from "@/env";
+import { backendEnv, env } from "@/env";
 import {
   PasskeyReleaseGateForRun,
   SignInCodeReleaseGateForRun,
@@ -32,7 +32,7 @@ import { workspaceDeploymentHosts } from "@/shared/backend/config/workspace-url.
 import { trustedClientAddressHeaders } from "@/shared/deployment/trusted-client-address";
 import { workspaceSiteConstants } from "@/shared/utils/site-constants";
 
-const secrets = parseBetterAuthSecrets(env.BETTER_AUTH_SECRETS);
+const secrets = parseBetterAuthSecrets(backendEnv.BETTER_AUTH_SECRETS);
 if (secrets.kind === "invalid") {
   throw new Error(`Workspace account bootstrap failed: ${secrets.message}`);
 }
@@ -77,7 +77,7 @@ if (mcpResource.kind === "invalid") {
 /** The canonical URL of this deployment's customer MCP server. */
 export const customerMcpResource = mcpResource.resource;
 
-const googleSignIn = resolveGoogleSignInConfiguration(env);
+const googleSignIn = resolveGoogleSignInConfiguration(backendEnv);
 if (googleSignIn.kind === "invalid") {
   throw new Error(
     `Workspace account bootstrap failed: ${googleSignIn.message}`
@@ -98,7 +98,7 @@ export const auth = makeWorkspaceAuth({
   customerMcpResource,
   httpsOnly: env.VERCEL_ENV !== "development",
   clientAddressHeaders: trustedClientAddressHeaders(env),
-  reviewAccountCredentials: env.REVIEW_ACCOUNT_CREDENTIALS ?? [],
+  reviewAccountCredentials: backendEnv.REVIEW_ACCOUNT_CREDENTIALS ?? [],
   googleSignIn:
     googleSignIn.kind === "enabled" ? googleSignIn.credentials : undefined,
   sendMagicLink: makeWorkspaceSendMagicLink(after),

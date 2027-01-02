@@ -102,10 +102,10 @@ The protected page (`app/[locale]/(site)/(minimal-header)/reservation/invoice/[o
 To rotate:
 
 1. Generate a new 32-byte key and escrow it in the company password manager before adding it to Vercel. Vercel can't reveal it later, and ciphertext is unrecoverable without it.
-2. Add the variable and a statically named `process.env` entry in `accountingDocumentSnapshotSecrets` in `env.ts`. Next doesn't inline computed env names.
+2. Add the variable. No code names it: the service, the startup check and the Secrets page all derive the name from the id with `accountingSnapshotKeySetting`.
 3. Deploy with the old key still present.
-4. Switch `ACCOUNTING_DOCUMENT_SNAPSHOT_ACTIVE_KEY_ID` in a second deployment.
-5. Keep every old key and registry entry while any snapshot it encrypted must stay readable.
+4. Switch `ACCOUNTING_DOCUMENT_SNAPSHOT_ACTIVE_KEY_ID` in a second deployment. The production build and startup refuse an id whose key is missing.
+5. Keep every old key while any snapshot it encrypted must stay readable.
 
 ## SQL logging
 

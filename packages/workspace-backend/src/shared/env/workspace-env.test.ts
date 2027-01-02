@@ -1,17 +1,18 @@
 import { describe, expect, test } from "bun:test";
 import { testEmailAddress } from "@deskohub/test-email";
-import { workspaceClientEnvSchema } from "@deskohub/workspace-domain/shared/env/client-env.schema";
-import { Record } from "effect";
-import { createWorkspaceEnv, type WorkspaceRuntimeEnv } from "./workspace-env";
-import { createWorkspaceEnvSchemas } from "./workspace-env.schema";
+import { Record, Schema } from "effect";
+import { createWorkspaceEnv } from "./workspace-env";
+import { createBackendEnvSchema } from "./workspace-env.schema";
 
 const featureFlagKeys = ["synthetic_flag"] as const;
-const { workspaceServerEnvSchema } = createWorkspaceEnvSchemas(featureFlagKeys);
+const { backendEnvSchema, backendEnvironmentChecks } =
+  createBackendEnvSchema(featureFlagKeys);
 
-const unsetEnvironment = Record.map(
-  { ...workspaceServerEnvSchema.fields, ...workspaceClientEnvSchema.fields },
-  () => undefined
-);
+type WorkspaceRuntimeEnv = Readonly<
+  Record<keyof typeof backendEnvSchema.fields, string | undefined>
+>;
+
+const unsetEnvironment = Record.map(backendEnvSchema.fields, () => undefined);
 
 // Synthetic values for every required variable of a development deployment;
 // each case overrides only the variables it is about.
@@ -38,8 +39,6 @@ const runtimeEnv = (
   IGLOOHOME_ALGOPIN_TARGET_DEVICE_ID: "synthetic-device",
   NEXI_API_KEY: "synthetic-nexi-key",
   NEXI_API_ORIGIN: "https://nexi.example",
-  NEXT_PUBLIC_CLOUDINARY_CLOUD_NAME: "synthetic-cloud",
-  NEXT_PUBLIC_VERCEL_ENV: "development",
   POSTHOG_API_HOST: "https://posthog.example",
   POSTHOG_INGEST_HOST: "https://posthog.example",
   RESEND_WEBHOOK_SECRET: "synthetic-webhook-secret",
@@ -50,7 +49,16 @@ const runtimeEnv = (
 });
 
 const parse = (overrides: Partial<WorkspaceRuntimeEnv>) =>
-  createWorkspaceEnv({ featureFlagKeys, runtimeEnv: runtimeEnv(overrides) });
+  createWorkspaceEnv({
+    environmentSchema: Schema.toStandardSchemaV1(
+      backendEnvSchema.check(
+        backendEnvironmentChecks.betterAuthSecretsProduction,
+        backendEnvironmentChecks.featureFlagOverrides,
+        backendEnvironmentChecks.paymentProvider
+      )
+    ),
+    runtimeEnv: runtimeEnv(overrides),
+  });
 
 const rejection = (overrides: Partial<WorkspaceRuntimeEnv>) => {
   try {
@@ -102,13 +110,6 @@ describe("createWorkspaceEnv", () => {
         VERCEL_ENV: "production",
       })
     ).toContain("Invalid PostHog feature flag override configuration.");
-  });
-
-  test("requires a container host to name its origin and client address header", () => {
-    const message = rejection({ WORKSPACE_RUNTIME_HOST: "container" });
-
-    expect(message).toContain("WORKSPACE_PUBLIC_ORIGIN");
-    expect(message).toContain("WORKSPACE_TRUSTED_CLIENT_ADDRESS_HEADER");
   });
 
   test("accepts only an https origin for the webhooks service", () => {

@@ -20,7 +20,7 @@ import { NodeCrypto } from "@effect/platform-node";
 import { eq } from "drizzle-orm";
 import { Deferred, Effect, Fiber, Layer } from "effect";
 import { reservationAccessGrants, workspaceReservations } from "@/db/schema";
-import { env, getAccountingDocumentSnapshotSecret } from "@/env";
+import { backendEnv, env, getAccountingDocumentSnapshotSecret } from "@/env";
 import { workspaceReservationDetailsFixture } from "@/features/reservation/backend/workspace-reservation.test-utils";
 import type { WorkspaceReservationId } from "@/features/reservation/persistence-contracts";
 import { insertContractWithdrawal } from "@/shared/testing/contract-withdrawal-row.test-utils";
@@ -31,7 +31,11 @@ import {
 import { createWorkspacePostgresSuiteDatabase } from "@/shared/testing/workspace-postgres-test-database.test-utils";
 
 mock.module("server-only", () => ({}));
-mock.module("@/env", () => ({ env, getAccountingDocumentSnapshotSecret }));
+mock.module("@/env", () => ({
+  backendEnv,
+  env,
+  getAccountingDocumentSnapshotSecret,
+}));
 
 // Services load after the module mocks.
 const { CustomerEmailLocaleService, ReservationAuthorDirectory } = await import(

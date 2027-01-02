@@ -86,7 +86,7 @@ Validation, in `features/feature-flags/feature-flag-overrides.schema.ts`:
 - Values of keys outside the contract stay unvalidated. One Vercel Preview value serves every branch and may name a flag that a branch hasn't synced yet, so an unknown key must not fail a preview build.
 - Production rejects any non-empty map.
 
-Keep these schemas and their tests in the feature-flag module; `env.schema.ts` composes them. T3 Env's field dictionary drops cross-field Effect Struct checks, so the production check runs in the named final-schema composer `createEnvironmentSchema`. Keep a regression test on that integration path.
+Keep these schemas and their tests in the feature-flag module; the backend's settings contract (`packages/workspace-backend/src/shared/env/workspace-env.schema.ts`) composes them and the website's `env.schema.ts` reuses them. T3 Env's field dictionary drops cross-field Effect Struct checks, so the production check runs in the named final-schema composer `createEnvironmentSchema`. Keep a regression test on that integration path.
 
 `resolveFeatureFlagOverrides` (`feature-flag-overrides.ts`) drops unknown keys and their values with a warning that names only the keys. Consumers read the resolved map from `postHogRuntimeConfig`, never the raw environment value. The map:
 

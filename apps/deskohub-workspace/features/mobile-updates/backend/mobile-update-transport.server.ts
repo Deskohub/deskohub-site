@@ -10,7 +10,7 @@ import {
 } from "@deskohub/workspace-rpc/mobile";
 import { Effect, Layer } from "effect";
 import { WorkspaceDatabase } from "@/db/database.service";
-import { env } from "@/env";
+import { backendEnv } from "@/env";
 import { WorkspaceRouteFailure } from "@/shared/backend/workspace-route";
 import { withMobileTransport } from "@/shared/rpc/mobile-transport.server";
 
@@ -46,7 +46,7 @@ export const readMobileManifest = (request: Request) =>
     withMobileTransport(
       respondToManifestRequest(
         request,
-        env.MOBILE_UPDATES_SIGNING_PRIVATE_KEY
+        backendEnv.MOBILE_UPDATES_SIGNING_PRIVATE_KEY
       ).pipe(Effect.provide(localPublications)),
       Effect.fnUntraced(function* (client) {
         const headers = Object.fromEntries(
@@ -72,9 +72,10 @@ export const readMobileManifest = (request: Request) =>
 export const recordMobileUpdate = (request: Request) =>
   mapUpdateFailure(
     withMobileTransport(
-      publishMobileUpdate(request, env.MOBILE_UPDATES_PUBLISH_TOKEN).pipe(
-        Effect.provide(localPublications)
-      ),
+      publishMobileUpdate(
+        request,
+        backendEnv.MOBILE_UPDATES_PUBLISH_TOKEN
+      ).pipe(Effect.provide(localPublications)),
       (client) =>
         Effect.tryPromise(() => request.text()).pipe(
           Effect.mapError(

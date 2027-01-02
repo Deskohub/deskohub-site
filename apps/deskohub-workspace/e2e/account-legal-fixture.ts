@@ -18,6 +18,7 @@ import {
 } from "@playwright/test";
 import postcss from "postcss";
 import loadPostCssConfig from "postcss-load-config";
+import { fixtureEnvModule } from "@/shared/testing/fixture-env-module.test-utils";
 import {
   allocateLoopbackPort,
   waitForOwnedLoopbackServer,
@@ -309,13 +310,6 @@ export const runWorkspaceEffect =
     Effect.runPromise(effect as Effect.Effect<A, never, never>);
 `;
 
-const fixtureEnv = `
-export const env = {
-  NEXT_PUBLIC_POSTHOG_HOST: undefined,
-  NEXT_PUBLIC_POSTHOG_PROJECT_TOKEN: undefined,
-} as const;
-`;
-
 const fixtureCookieConsent = `
 export type ConsentCategory = "necessary" | "analytics" | "marketing" | "preferences";
 
@@ -578,7 +572,7 @@ const writeFixture = async (
     ...(realCookieConsent
       ? {}
       : { "fixture/cookie-consent.ts": fixtureCookieConsent }),
-    "fixture/env.ts": fixtureEnv,
+    "fixture/env.ts": fixtureEnvModule(),
     "fixture/hydration.tsx": fixtureHydration,
     "fixture/invoice-history.server.ts": fixtureInvoiceHistory,
     "fixture/marketing-actions.ts": fixtureMarketingActions,

@@ -21,6 +21,10 @@ import { reservationAccessTokenQueryParam } from "@/features/reservation/reserva
 import { runCommand } from "@/scripts/shared/command";
 import type { AgentPageRequest } from "@/shared/backend/agent-traffic/agent-page-request";
 import {
+  containerProductionSettings,
+  vercelProductionSettings,
+} from "@/shared/testing/production-settings.test-utils";
+import {
   createReservationInvitationToken,
   getReservationInvitationCookieName,
 } from "./features/reservation/backend/reservation-invitation-capability";
@@ -162,11 +166,18 @@ const checkoutEntryRequests: readonly InspectedRequest[] = [
   ],
 ];
 
+const deployedSettings = {
+  development: undefined,
+  preview: undefined,
+  production: vercelProductionSettings,
+};
+
 const inspectCheckoutEntry = (
   deploymentEnvironment: "preview" | "production" | "development"
 ) =>
   inspectProxyResponses(checkoutEntryRequests, {
     ...process.env,
+    ...deployedSettings[deploymentEnvironment],
     VERCEL_ENV: deploymentEnvironment,
     // Deployed environments require a Resend key; the test env omits it.
     EMAIL_API_KEY: "re_test",
@@ -342,6 +353,7 @@ const inspectContainer = (deploymentStage: "preview" | "production") =>
     ...Object.fromEntries(
       Object.entries(process.env).filter(([name]) => !name.startsWith("VERCEL"))
     ),
+    ...containerProductionSettings,
     EMAIL_API_KEY: "re_test",
     WORKSPACE_DEPLOYMENT_STAGE: deploymentStage,
     WORKSPACE_PUBLIC_ORIGIN: "https://workspace-public.example",
@@ -378,7 +390,7 @@ test("keeps Vercel Production's canonical origin when a public origin is configu
     [["https://workspace-alias.vercel.app/en-US/faq?utm_source=synthetic", {}]],
     {
       ...process.env,
-      EMAIL_API_KEY: "re_test",
+      ...vercelProductionSettings,
       VERCEL_ENV: "production",
       WORKSPACE_PUBLIC_ORIGIN: "https://workspace-public.example",
     }
@@ -419,7 +431,7 @@ test("keeps a container's redirects on its public origin", async () => {
           ([name]) => !name.startsWith("VERCEL")
         )
       ),
-      EMAIL_API_KEY: "re_test",
+      ...containerProductionSettings,
       WORKSPACE_DEPLOYMENT_STAGE: "production",
       WORKSPACE_PUBLIC_ORIGIN: "https://workspace-public.example",
       WORKSPACE_RUNTIME_HOST: "container",

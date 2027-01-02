@@ -1,5 +1,5 @@
 import { CustomerAuthentication as Capability } from "@deskohub/workspace-backend/features/account/backend/customer-authentication.service";
-import { env } from "@/env";
+import { backendEnv } from "@/env";
 import { currentRequestHeaders } from "@/shared/backend/workspace-request-context";
 
 export {
@@ -10,7 +10,7 @@ export {
 
 export class CustomerAuthentication extends Capability {
   static Default = Capability.fromAuthority({
-    readBetterAuthSecretsRaw: () => env.BETTER_AUTH_SECRETS,
+    readBetterAuthSecretsRaw: () => backendEnv.BETTER_AUTH_SECRETS,
     phases: {
       requestHeaders: currentRequestHeaders,
       loadAuthority: () => import("@/features/account/server/auth.server"),

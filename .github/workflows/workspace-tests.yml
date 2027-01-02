@@ -140,6 +140,12 @@ jobs:
       - name: Test the repository scripts
         run: bun test ./scripts
 
+      # Following the website's imports leads to generated files.
+      - name: Generate the code the repository-wide tests read
+        run: >-
+          bun turbo i18n:compile temporal-polyfill:build generate
+          --filter=deskohub-workspace --filter=@deskohub/igloohome
+
       # A *.repository-wide.test.ts reads files across the repository, so no
       # package task caches it and the shards never depend on it. Every one
       # runs here, uncached, on every pull request.

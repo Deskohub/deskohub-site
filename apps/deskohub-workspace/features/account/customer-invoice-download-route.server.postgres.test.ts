@@ -6,7 +6,7 @@ import { testEmailAddress } from "@deskohub/test-email";
 import { CustomerInvoiceRecords } from "@deskohub/workspace-backend/features/account/backend/customer-invoice-records";
 import { BigDecimal, Effect, Layer, Schema } from "effect";
 import { WorkspaceDatabaseAdvisoryLock } from "@/db/postgres-advisory-lock";
-import { env } from "@/env";
+import { backendEnv } from "@/env";
 import { AccountingSnapshotKeyService } from "@/features/accounting/backend/accounting-snapshot-key.service";
 import { testAccountingStorage } from "@/features/accounting/backend/accounting-storage.test-utils";
 import { InvoiceRepository } from "@/features/accounting/backend/invoice.repository";
@@ -92,7 +92,7 @@ const makeInvoiceService = (auth: TestAuth) => {
   const requestSession = Layer.unwrap(
     Effect.map(currentRequestHeaders, (headers) =>
       CustomerAuthentication.fromEnvironment({
-        readBetterAuthSecretsRaw: () => env.BETTER_AUTH_SECRETS,
+        readBetterAuthSecretsRaw: () => backendEnv.BETTER_AUTH_SECRETS,
         readCurrentSession: makeAuthoritySessionRead({
           requestHeaders: Effect.succeed(headers),
           loadAuthority: async () => ({ auth }),
