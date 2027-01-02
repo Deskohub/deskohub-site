@@ -177,8 +177,8 @@ const releaseLeftoverVoucherClaims = Effect.fnUntraced(function* (
 });
 
 // One statement per table keeps the seed to a fixed number of round trips
-// inside its transaction. Parents precede children so foreign keys and the
-// promotion-code sync triggers, which read discount_codes, see their rows.
+// inside its transaction. Parents precede children so foreign keys see their
+// referenced rows.
 export const seedDiscountE2EFixtures: Effect.Effect<
   void,
   WorkspaceE2EError,
