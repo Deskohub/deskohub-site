@@ -45,36 +45,40 @@ const workerPaidOrders = {
  * backoff. One that leaves work without failing, such as an invoice another
  * run is sending, is finished by the scheduled pass reconciliation.
  */
-export const consumePaidOrderMessage =
-  <FindError, DeliverError, FulfillError>(paidOrders: {
-    readonly findPassPurchase: (
-      orderId: WorkspaceReservationId
-    ) => Effect.Effect<Option.Option<OrderId>, FindError>;
-    readonly deliverPassPurchase: (
-      orderId: OrderId
-    ) => Effect.Effect<void, DeliverError>;
-    readonly fulfillReservation: (message: {
-      readonly orderId: WorkspaceReservationId;
-    }) => Effect.Effect<unknown, FulfillError>;
-  }) =>
-  (message: { readonly orderId: WorkspaceReservationId }) =>
-    Effect.flatMap(
-      paidOrders.findPassPurchase(message.orderId),
-      Option.match({
-        onNone: () => Effect.asVoid(paidOrders.fulfillReservation(message)),
-        onSome: (orderId) =>
-          paidOrders.deliverPassPurchase(orderId).pipe(
-            Effect.mapError(
-              (cause) =>
-                new PaidFulfillmentPendingError({
-                  orderId: message.orderId,
-                  reason: "fulfillment_failed",
-                  cause,
-                })
-            )
-          ),
-      })
+export const consumePaidOrderMessage = <
+  FindError,
+  DeliverError,
+  FulfillError,
+>(paidOrders: {
+  readonly findPassPurchase: (
+    orderId: WorkspaceReservationId
+  ) => Effect.Effect<Option.Option<OrderId>, FindError>;
+  readonly deliverPassPurchase: (
+    orderId: OrderId
+  ) => Effect.Effect<void, DeliverError>;
+  readonly fulfillReservation: (message: {
+    readonly orderId: WorkspaceReservationId;
+  }) => Effect.Effect<unknown, FulfillError>;
+}) =>
+  Effect.fnUntraced(function* (message: {
+    readonly orderId: WorkspaceReservationId;
+  }) {
+    const pass = yield* paidOrders.findPassPurchase(message.orderId);
+    if (Option.isNone(pass)) {
+      yield* paidOrders.fulfillReservation(message);
+      return;
+    }
+    yield* paidOrders.deliverPassPurchase(pass.value).pipe(
+      Effect.mapError(
+        (cause) =>
+          new PaidFulfillmentPendingError({
+            orderId: message.orderId,
+            reason: "fulfillment_failed",
+            cause,
+          })
+      )
     );
+  });
 
 /** The same, over the worker's own database and providers. */
 export const consumeWorkerPaidOrderMessage =
