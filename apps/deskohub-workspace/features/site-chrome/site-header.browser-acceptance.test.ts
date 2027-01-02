@@ -191,6 +191,8 @@ type SiteHeaderPageOptions = {
   readonly afterControl?: boolean;
   // Enables touch input on the browser page for tap checks.
   readonly hasTouch?: boolean;
+  // Controls `prefers-reduced-motion` when checking live CSS transitions.
+  readonly reducedMotion?: "no-preference" | "reduce";
   // A long desktop page reserves a classic scrollbar, so the header is
   // narrower than the media queries' viewport width.
   readonly scrollbar?: boolean;
@@ -209,6 +211,7 @@ const openSiteHeader = async (
     administrator = false,
     afterControl = false,
     hasTouch = false,
+    reducedMotion = "reduce",
     scrollbar = false,
     session = "signed-out",
     teamTableEnabled = true,
@@ -219,7 +222,7 @@ const openSiteHeader = async (
   if (!browser) throw new Error("The SiteHeader browser has not launched.");
   const page = await browser.newPage({
     hasTouch,
-    reducedMotion: "reduce",
+    reducedMotion,
     viewport,
   });
   // The header reads the current page from the URL, so the harness is served
@@ -1107,3 +1110,101 @@ for (const { locale, textScale, width } of [
     }
   );
 }
+
+test.skipIf(!chromiumAvailable)(
+  "keeps dismissed mobile menu links out of Tab order during and after the closing animation",
+  async () => {
+    const page = await openSiteHeader(
+      "en-US",
+      { height: 740, width: 360 },
+      { afterControl: true, reducedMotion: "no-preference", textScale: 200 }
+    );
+    try {
+      const toggle = page.locator('[aria-controls="site-header-mobile-menu"]');
+      const menu = page.locator("#site-header-mobile-menu");
+
+      const freezeTransitionMidway = () =>
+        menu.evaluate((element) => {
+          const animations = element.getAnimations();
+          for (const animation of animations) {
+            animation.pause();
+            animation.currentTime = 100;
+          }
+          return animations.length;
+        });
+
+      const finishTransitions = () =>
+        menu.evaluate(async (element) => {
+          for (const animation of element.getAnimations()) {
+            animation.finish();
+          }
+          await new Promise<void>((resolve) =>
+            requestAnimationFrame(() => resolve())
+          );
+        });
+
+      const readFocusState = () =>
+        page.evaluate(() => {
+          const active = document.activeElement;
+          return {
+            controls: active?.getAttribute("aria-controls") ?? null,
+            id: active?.id ?? "",
+            inMenu: active?.closest("#site-header-mobile-menu") !== null,
+            tag: active?.tagName ?? "",
+          };
+        });
+
+      // 1. Close with Escape, freeze the 300ms transition mid-flight, then Tab.
+      await toggle.focus();
+      await page.keyboard.press("Enter");
+      await finishTransitions();
+      await page.keyboard.press("Escape");
+      expect(await freezeTransitionMidway()).toBeGreaterThan(0);
+      expect(await toggle.getAttribute("aria-expanded")).toBe("false");
+      expect(await menu.getByRole("link").count()).toBe(0);
+
+      await page.keyboard.press("Tab");
+      expect(await readFocusState()).toEqual({
+        controls: null,
+        id: "after-header-control",
+        inMenu: false,
+        tag: "A",
+      });
+
+      await finishTransitions();
+      expect(await readFocusState()).toEqual({
+        controls: null,
+        id: "after-header-control",
+        inMenu: false,
+        tag: "A",
+      });
+
+      // 2. Tab out from the last menu link, freeze closing mid-flight, then Shift+Tab.
+      await toggle.focus();
+      await page.keyboard.press("Enter");
+      await finishTransitions();
+      await menu.locator("a").last().focus();
+      await page.keyboard.press("Tab");
+      expect(await freezeTransitionMidway()).toBeGreaterThan(0);
+      expect(await toggle.getAttribute("aria-expanded")).toBe("false");
+
+      await page.keyboard.press("Shift+Tab");
+      expect(await readFocusState()).toEqual({
+        controls: "site-header-mobile-menu",
+        id: "",
+        inMenu: false,
+        tag: "BUTTON",
+      });
+
+      await finishTransitions();
+      expect(await readFocusState()).toEqual({
+        controls: "site-header-mobile-menu",
+        id: "",
+        inMenu: false,
+        tag: "BUTTON",
+      });
+    } finally {
+      await page.close();
+    }
+  }
+);

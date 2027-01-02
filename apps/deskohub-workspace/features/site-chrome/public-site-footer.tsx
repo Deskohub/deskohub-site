@@ -69,7 +69,7 @@ export async function PublicSiteFooter({
             </p>
             <nav
               aria-label={m.footerLegalLabel({}, { locale })}
-              className="grid grid-cols-1 gap-3 break-words text-sm leading-6 text-white/78"
+              className="grid grid-cols-1 gap-3 hyphens-auto wrap-break-word text-sm leading-6 text-white/78"
             >
               <Link
                 href={`${localePath}/privacy-policy`}
@@ -131,7 +131,7 @@ export async function PublicSiteFooter({
             </p>
             <nav
               aria-label={m.footerWorkspaceLabel({}, { locale })}
-              className="grid grid-cols-1 gap-3 break-words text-sm leading-6 text-white/78"
+              className="grid grid-cols-1 gap-3 hyphens-auto wrap-break-word text-sm leading-6 text-white/78"
             >
               <Link
                 href={`${localePath}`}

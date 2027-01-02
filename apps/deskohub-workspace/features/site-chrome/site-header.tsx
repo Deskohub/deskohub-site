@@ -380,6 +380,8 @@ export function SiteHeader({
 
       <div
         id="site-header-mobile-menu"
+        aria-hidden={!mobileMenuOpen || undefined}
+        inert={!mobileMenuOpen}
         className={cn(
           "bg-navy-blue/98 transition-[max-height,visibility] duration-300 motion-reduce:transition-none xl:hidden",
           mobileMenuOpen

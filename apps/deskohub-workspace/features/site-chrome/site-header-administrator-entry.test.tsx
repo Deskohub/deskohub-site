@@ -2,6 +2,7 @@ import { afterAll, afterEach, beforeAll, expect, mock, test } from "bun:test";
 import {
   act,
   cleanup,
+  fireEvent,
   type RenderResult,
   render,
 } from "@testing-library/react";
@@ -95,6 +96,10 @@ test("shows an administrator the header button and the menu button", async () =>
   );
 
   expect(adminLinks(view)).toHaveLength(2);
+  expect(view.getAllByRole("link", { name: "Admin" })).toHaveLength(1);
+  fireEvent.click(
+    view.getByRole("button", { name: siteHeaderProps.openNavigationMenuLabel })
+  );
   expect(view.getAllByRole("link", { name: "Admin" })).toHaveLength(2);
 });
 
