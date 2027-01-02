@@ -2,11 +2,11 @@ import { readPathnameHeader } from "@deskohub/i18n/next";
 import type { Metadata, ResolvingMetadata } from "next";
 import { headers } from "next/headers";
 import type { RouteProps_locale } from "@/app/[locale]/route";
-import { setLocale } from "@/features/i18n";
+import { type Locale, setLocale } from "@/features/i18n";
 import { getAllLocalizedPaths } from "@/features/i18n/utils/locale-url";
 import { PATHNAME_HEADER } from "@/shared/utils/constants";
 
-type MetadataText = string | (() => string);
+type MetadataText = (locale: Locale) => string;
 
 export function metadata({
   title,
@@ -23,17 +23,17 @@ export function metadata({
     const { locale } = await params;
     setLocale(locale, { reload: false });
 
-    const resolvedTitle = typeof title === "function" ? title() : title;
-    const resolvedDescription =
-      typeof description === "function" ? description() : description;
+    const resolvedTitle = title(locale);
+    const resolvedDescription = description(locale);
+    const localizedPaths = path ? getAllLocalizedPaths(path) : undefined;
 
     return {
       title: { default: resolvedTitle, template: `%s | ${resolvedTitle}` },
       description: resolvedDescription,
-      alternates: path
+      alternates: localizedPaths
         ? {
-            canonical: path,
-            languages: Object.fromEntries(getAllLocalizedPaths(path).entries()),
+            canonical: localizedPaths.get(locale),
+            languages: Object.fromEntries(localizedPaths.entries()),
           }
         : undefined,
     };

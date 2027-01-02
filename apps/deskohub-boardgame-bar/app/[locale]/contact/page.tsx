@@ -31,8 +31,8 @@ const getContactInitialValues = (
 });
 
 export const generateMetadata = metadata({
-  title: m["contact.pageTitle"](),
-  description: m["contact.pageDescription"](),
+  title: (locale) => m["contact.pageTitle"]({}, { locale }),
+  description: (locale) => m["contact.pageDescription"]({}, { locale }),
 });
 
 export default async function ContactPage({
