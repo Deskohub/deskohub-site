@@ -187,6 +187,12 @@ afterAll(async () => {
 type SiteHeaderPageOptions = {
   // A signed-in administrator also gets the admin entry.
   readonly administrator?: boolean;
+  // Mounts a real focusable control after the header to test Tab exit.
+  readonly afterControl?: boolean;
+  // Enables touch input on the browser page for tap checks.
+  readonly hasTouch?: boolean;
+  // Controls `prefers-reduced-motion` when checking live CSS transitions.
+  readonly reducedMotion?: "no-preference" | "reduce";
   // A long desktop page reserves a classic scrollbar, so the header is
   // narrower than the media queries' viewport width.
   readonly scrollbar?: boolean;
@@ -194,6 +200,7 @@ type SiteHeaderPageOptions = {
   // marks the account link as the current page.
   readonly session?: AccountSession;
   readonly teamTableEnabled?: boolean;
+  readonly textScale?: 100 | 200;
   readonly variant?: HeaderVariant;
 };
 
@@ -202,19 +209,27 @@ const openSiteHeader = async (
   viewport: { readonly height: number; readonly width: number },
   {
     administrator = false,
+    afterControl = false,
+    hasTouch = false,
+    reducedMotion = "reduce",
     scrollbar = false,
     session = "signed-out",
     teamTableEnabled = true,
+    textScale = 100,
     variant = "full",
   }: SiteHeaderPageOptions = {}
 ) => {
   if (!browser) throw new Error("The SiteHeader browser has not launched.");
-  const page = await browser.newPage({ reducedMotion: "reduce", viewport });
+  const page = await browser.newPage({
+    hasTouch,
+    reducedMotion,
+    viewport,
+  });
   // The header reads the current page from the URL, so the harness is served
   // at the page it stands in for.
   await page.route(`${harnessOrigin}/**`, (route) =>
     route.fulfill({
-      body: `<!doctype html><html lang="${locale}" style="${localeFontStyle(locale)}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"></head><body><div id="site-header-test-root" data-locale="${locale}" data-administrator="${administrator}" data-session="${session}" data-team-table-enabled="${teamTableEnabled}" data-variant="${variant}"></div></body></html>`,
+      body: `<!doctype html><html lang="${locale}" style="${localeFontStyle(locale)}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"></head><body><div id="site-header-test-root" data-locale="${locale}" data-administrator="${administrator}" data-after-control="${afterControl}" data-session="${session}" data-team-table-enabled="${teamTableEnabled}" data-variant="${variant}"></div></body></html>`,
       contentType: "text/html",
     })
   );
@@ -224,6 +239,11 @@ const openSiteHeader = async (
   await page.addStyleTag({ content: appStyles });
   if (scrollbar) {
     await page.addStyleTag({ content: "html { overflow-y: scroll; }" });
+  }
+  if (textScale !== 100) {
+    await page.addStyleTag({
+      content: `html { font-size: ${textScale}% !important; }`,
+    });
   }
   await page.addScriptTag({ path: browserBundlePath });
   await page.getByRole("banner").waitFor();
@@ -300,6 +320,57 @@ const expectNoHorizontalOverflow = async (
   expect(overflow.outsideViewport).toEqual([]);
   if (insideRowPadding) expect(overflow.outsideRowPadding).toEqual([]);
   expect(overflow.documentOverflow).toBeLessThanOrEqual(0);
+};
+
+// Every visible label inside a header control, mobile menu item, or language
+// menu item has to stay inside its control's content box (inside padding and
+// border), not only inside the viewport.
+const readLabelPaddingOverflows = (page: Page, selector: string) =>
+  page.evaluate((selector) => {
+    const violations: string[] = [];
+    for (const control of document.querySelectorAll(selector)) {
+      if (!control.checkVisibility({ visibilityProperty: true })) continue;
+      const box = control.getBoundingClientRect();
+      if (box.width <= 1 || box.height <= 1) continue;
+      const style = getComputedStyle(control);
+      const contentLeft =
+        box.left +
+        Number.parseFloat(style.borderLeftWidth) +
+        Number.parseFloat(style.paddingLeft);
+      const contentRight =
+        box.right -
+        Number.parseFloat(style.borderRightWidth) -
+        Number.parseFloat(style.paddingRight);
+
+      const walker = document.createTreeWalker(control, NodeFilter.SHOW_TEXT);
+      for (
+        let node = walker.nextNode();
+        node !== null;
+        node = walker.nextNode()
+      ) {
+        const text = node.textContent?.trim();
+        if (!text) continue;
+        const owner = node.parentElement;
+        if (!owner || owner.closest(".sr-only,[aria-hidden=true]")) continue;
+        if (!owner.checkVisibility({ visibilityProperty: true })) continue;
+        const range = document.createRange();
+        range.selectNodeContents(node);
+        const textRect = range.getBoundingClientRect();
+        if (textRect.width <= 0) continue;
+        const leftOver = contentLeft - textRect.left;
+        const rightOver = textRect.right - contentRight;
+        if (leftOver > 1.5 || rightOver > 1.5) {
+          violations.push(
+            `${control.tagName.toLowerCase()}:${Math.round(Math.max(leftOver, rightOver))}px:${text.slice(0, 30)}`
+          );
+        }
+      }
+    }
+    return violations;
+  }, selector);
+
+const expectLabelsInsidePadding = async (page: Page, selector: string) => {
+  expect(await readLabelPaddingOverflows(page, selector)).toEqual([]);
 };
 
 const languageMenuTrigger = (page: Page) =>
@@ -399,6 +470,7 @@ for (const locale of locales) {
             // The language menu stays in the bar at every width.
             expect(await languageMenuTrigger(page).isVisible()).toBe(true);
             await expectNoHorizontalOverflow(page);
+            await expectLabelsInsidePadding(page, "header a, header button");
           } finally {
             await page.close();
           }
@@ -761,6 +833,7 @@ for (const locale of locales) {
             expect(right).toBeLessThanOrEqual(width);
           }
           await expectNoHorizontalOverflow(page);
+          await expectLabelsInsidePadding(page, "header a, header button");
         } finally {
           await page.close();
         }
@@ -826,4 +899,312 @@ for (const locale of locales) {
       }
     );
   }
+
+  for (const { administrator, name, session, variant } of [
+    {
+      administrator: false,
+      name: "full header signed out",
+      session: "signed-out",
+      variant: "full",
+    },
+    {
+      administrator: false,
+      name: "full header signed in",
+      session: "signed-in",
+      variant: "full",
+    },
+    {
+      administrator: true,
+      name: "full header for an administrator",
+      session: "signed-in",
+      variant: "full",
+    },
+    {
+      administrator: false,
+      name: "minimal header",
+      session: "signed-out",
+      variant: "minimal",
+    },
+  ] as const) {
+    test.skipIf(!chromiumAvailable)(
+      `keeps the ${name} inside 360px and at most 112px tall at 200% text (${locale})`,
+      async () => {
+        const page = await openSiteHeader(
+          locale,
+          { height: 740, width: 360 },
+          { administrator, session, textScale: 200, variant }
+        );
+        try {
+          const heights = await readHeaderHeights(page);
+          expect(heights.header).toBeLessThanOrEqual(112);
+          expect(heights.variable).toBe(heights.header);
+
+          expect(await languageMenuTrigger(page).isVisible()).toBe(true);
+          await expectNoHorizontalOverflow(page);
+          await expectLabelsInsidePadding(page, "header a, header button");
+
+          if (variant === "full") {
+            expect(await readVisibleContactLinks(page, locale)).toEqual([]);
+
+            const menuButton = page.getByRole("button", {
+              exact: true,
+              name: m.openNavigationMenuLabel({}, { locale }),
+            });
+            await menuButton.click();
+            await page
+              .getByRole("button", {
+                exact: true,
+                name: m.closeNavigationMenuLabel({}, { locale }),
+              })
+              .waitFor();
+
+            const contactLinks = await readVisibleContactLinks(page, locale);
+            expect(contactLinks.map(({ inMenu }) => inMenu)).toEqual([true]);
+            for (const { left, right } of contactLinks) {
+              expect(left).toBeGreaterThanOrEqual(0);
+              expect(right).toBeLessThanOrEqual(360);
+            }
+            await expectNoHorizontalOverflow(page);
+            await expectLabelsInsidePadding(page, "header a, header button");
+
+            await page
+              .getByRole("button", {
+                exact: true,
+                name: m.closeNavigationMenuLabel({}, { locale }),
+              })
+              .click();
+          }
+
+          await languageMenuTrigger(page).click();
+          const languageMenu = page.locator("[data-locale-switcher]");
+          await languageMenu.waitFor();
+          const languageMenuBox = await languageMenu.boundingBox();
+          if (!languageMenuBox) {
+            throw new Error("The language menu popup is missing.");
+          }
+          expect(languageMenuBox.x).toBeGreaterThanOrEqual(0);
+          expect(languageMenuBox.x + languageMenuBox.width).toBeLessThanOrEqual(
+            360.5
+          );
+          await expectLabelsInsidePadding(
+            page,
+            '[data-locale-switcher] [role="menuitem"]'
+          );
+        } finally {
+          await page.close();
+        }
+      }
+    );
+  }
 }
+
+for (const { locale, textScale, width } of [
+  { locale: "en-US", textScale: 200, width: 360 },
+  { locale: "uk-UA", textScale: 200, width: 360 },
+  { locale: "en-US", textScale: 100, width: 320 },
+  { locale: "uk-UA", textScale: 100, width: 320 },
+] as const) {
+  test.skipIf(!chromiumAvailable)(
+    `closes the mobile menu on Tab exit and Escape while keeping portal and touch usable at ${width}px / ${textScale}% (${locale})`,
+    async () => {
+      const page = await openSiteHeader(
+        locale,
+        { height: 740, width },
+        { afterControl: true, hasTouch: true, textScale }
+      );
+      try {
+        const toggle = page.locator(
+          '[aria-controls="site-header-mobile-menu"]'
+        );
+        await toggle.focus();
+        await page.keyboard.press("Enter");
+        await page
+          .locator("#site-header-mobile-menu a:visible")
+          .first()
+          .waitFor();
+        expect(await toggle.getAttribute("aria-expanded")).toBe("true");
+
+        // Shift+Tab from the first menu item returns to the toggle and keeps the menu open.
+        await page.keyboard.press("Tab");
+        expect(
+          await page.evaluate(
+            () =>
+              document.activeElement?.closest("#site-header-mobile-menu") !==
+              null
+          )
+        ).toBe(true);
+        await page.keyboard.press("Shift+Tab");
+        expect(await toggle.getAttribute("aria-expanded")).toBe("true");
+        expect(
+          await toggle.evaluate((node) => document.activeElement === node)
+        ).toBe(true);
+
+        // Moving focus into the portaled language menu does not close the mobile menu.
+        await languageMenuTrigger(page).click();
+        const languageMenu = page.locator("[data-locale-switcher]");
+        await languageMenu.waitFor();
+        expect(await toggle.getAttribute("aria-expanded")).toBe("true");
+
+        // First Escape closes the language menu and returns focus to its trigger;
+        // second closes the mobile menu and focuses the menu toggle.
+        await page.keyboard.press("Escape");
+        await languageMenu.waitFor({ state: "detached" });
+        await page.waitForFunction(() =>
+          Boolean(
+            document.activeElement?.hasAttribute("data-language-menu-trigger")
+          )
+        );
+        expect(await toggle.getAttribute("aria-expanded")).toBe("true");
+
+        await page.keyboard.press("Escape");
+        expect(await toggle.getAttribute("aria-expanded")).toBe("false");
+        expect(
+          await toggle.evaluate((node) => document.activeElement === node)
+        ).toBe(true);
+
+        // Re-open with Enter, then Tab past the last menu link to the page control after the header.
+        await page.keyboard.press("Enter");
+        await page
+          .locator("#site-header-mobile-menu a:visible")
+          .first()
+          .waitFor();
+        const menuLinkCount = await page
+          .locator("#site-header-mobile-menu a:visible")
+          .count();
+        for (let step = 0; step <= menuLinkCount; step += 1) {
+          await page.keyboard.press("Tab");
+        }
+
+        expect(await toggle.getAttribute("aria-expanded")).toBe("false");
+        const focusedState = await page.evaluate(() => {
+          const active = document.activeElement;
+          if (!(active instanceof HTMLElement)) return null;
+          const rect = active.getBoundingClientRect();
+          const hit = document.elementFromPoint(
+            rect.left + rect.width / 2,
+            rect.top + rect.height / 2
+          );
+          return {
+            focusVisible: active.matches(":focus-visible"),
+            hitByMenu: hit?.closest("#site-header-mobile-menu") !== null,
+            hitMatchesActive:
+              hit === active || (hit !== null && active.contains(hit)),
+            id: active.id,
+          };
+        });
+        expect(focusedState).toEqual({
+          focusVisible: true,
+          hitByMenu: false,
+          hitMatchesActive: true,
+          id: "after-header-control",
+        });
+
+        // Touch tap still opens and closes the mobile menu cleanly.
+        await toggle.tap();
+        expect(await toggle.getAttribute("aria-expanded")).toBe("true");
+        await toggle.tap();
+        expect(await toggle.getAttribute("aria-expanded")).toBe("false");
+      } finally {
+        await page.close();
+      }
+    }
+  );
+}
+
+test.skipIf(!chromiumAvailable)(
+  "keeps dismissed mobile menu links out of Tab order during and after the closing animation",
+  async () => {
+    const page = await openSiteHeader(
+      "en-US",
+      { height: 740, width: 360 },
+      { afterControl: true, reducedMotion: "no-preference", textScale: 200 }
+    );
+    try {
+      const toggle = page.locator('[aria-controls="site-header-mobile-menu"]');
+      const menu = page.locator("#site-header-mobile-menu");
+
+      const freezeTransitionMidway = () =>
+        menu.evaluate((element) => {
+          const animations = element.getAnimations();
+          for (const animation of animations) {
+            animation.pause();
+            animation.currentTime = 100;
+          }
+          return animations.length;
+        });
+
+      const finishTransitions = () =>
+        menu.evaluate(async (element) => {
+          for (const animation of element.getAnimations()) {
+            animation.finish();
+          }
+          await new Promise<void>((resolve) =>
+            requestAnimationFrame(() => resolve())
+          );
+        });
+
+      const readFocusState = () =>
+        page.evaluate(() => {
+          const active = document.activeElement;
+          return {
+            controls: active?.getAttribute("aria-controls") ?? null,
+            id: active?.id ?? "",
+            inMenu: active?.closest("#site-header-mobile-menu") !== null,
+            tag: active?.tagName ?? "",
+          };
+        });
+
+      // 1. Close with Escape, freeze the 300ms transition mid-flight, then Tab.
+      await toggle.focus();
+      await page.keyboard.press("Enter");
+      await finishTransitions();
+      await page.keyboard.press("Escape");
+      expect(await freezeTransitionMidway()).toBeGreaterThan(0);
+      expect(await toggle.getAttribute("aria-expanded")).toBe("false");
+      expect(await menu.getByRole("link").count()).toBe(0);
+
+      await page.keyboard.press("Tab");
+      expect(await readFocusState()).toEqual({
+        controls: null,
+        id: "after-header-control",
+        inMenu: false,
+        tag: "A",
+      });
+
+      await finishTransitions();
+      expect(await readFocusState()).toEqual({
+        controls: null,
+        id: "after-header-control",
+        inMenu: false,
+        tag: "A",
+      });
+
+      // 2. Tab out from the last menu link, freeze closing mid-flight, then Shift+Tab.
+      await toggle.focus();
+      await page.keyboard.press("Enter");
+      await finishTransitions();
+      await menu.locator("a").last().focus();
+      await page.keyboard.press("Tab");
+      expect(await freezeTransitionMidway()).toBeGreaterThan(0);
+      expect(await toggle.getAttribute("aria-expanded")).toBe("false");
+
+      await page.keyboard.press("Shift+Tab");
+      expect(await readFocusState()).toEqual({
+        controls: "site-header-mobile-menu",
+        id: "",
+        inMenu: false,
+        tag: "BUTTON",
+      });
+
+      await finishTransitions();
+      expect(await readFocusState()).toEqual({
+        controls: "site-header-mobile-menu",
+        id: "",
+        inMenu: false,
+        tag: "BUTTON",
+      });
+    } finally {
+      await page.close();
+    }
+  }
+);
