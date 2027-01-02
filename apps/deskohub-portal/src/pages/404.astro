@@ -1,0 +1,66 @@
+---
+import PortalLocaleSwitch from "../components/PortalLocaleSwitch.astro";
+import PortalLayout from "../layouts/PortalLayout.astro";
+import {
+  redirectCacheControl,
+  resolveNotFoundLocale,
+} from "../lib/locale-routing";
+import {
+  getPortalDestinations,
+  getPortalNotFoundMetadata,
+} from "../lib/portal";
+import { m } from "../../features/i18n";
+
+export const prerender = false;
+
+const locale = resolveNotFoundLocale(Astro.request);
+const metadata = getPortalNotFoundMetadata(locale);
+const { barUrl, workspaceUrl } = getPortalDestinations(locale);
+
+Astro.response.status = 404;
+Astro.response.headers.set("cache-control", redirectCacheControl);
+Astro.response.headers.set("vary", "Accept-Language, Cookie");
+---
+
+<PortalLayout metadata={metadata}>
+  <main
+    class="portal-not-found"
+    aria-label={m.portalMainAriaLabel({}, { locale })}
+  >
+    <header class="portal-not-found-header">
+      <a class="portal-not-found-brand" href={`/${locale}/`}>
+        {m.portalTitle({}, { locale })}
+      </a>
+      <PortalLocaleSwitch locale={locale} markCurrent={false} />
+    </header>
+
+    <section class="portal-not-found-card" aria-labelledby="not-found-heading">
+      <p class="portal-not-found-code" aria-hidden="true">404</p>
+      <h1 id="not-found-heading" class="portal-not-found-heading">
+        {m.portalNotFoundHeading({}, { locale })}
+      </h1>
+      <p class="portal-not-found-description">
+        {m.portalNotFoundDescription({}, { locale })}
+      </p>
+
+      <div class="portal-not-found-actions">
+        <a class="portal-not-found-home" href={`/${locale}/`}>
+          {m.portalNotFoundHomeLink({}, { locale })}
+        </a>
+        <div class="portal-not-found-destinations">
+          <a class="portal-not-found-link portal-not-found-link-bar" href={barUrl}>
+            <span>{m.portalBarHeading({}, { locale })}</span>
+            <span aria-hidden="true">↗</span>
+          </a>
+          <a
+            class="portal-not-found-link portal-not-found-link-workspace"
+            href={workspaceUrl}
+          >
+            <span>{m.portalWorkspaceHeading({}, { locale })}</span>
+            <span aria-hidden="true">↗</span>
+          </a>
+        </div>
+      </div>
+    </section>
+  </main>
+</PortalLayout>
