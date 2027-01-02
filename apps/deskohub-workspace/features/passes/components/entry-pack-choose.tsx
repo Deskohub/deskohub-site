@@ -182,7 +182,7 @@ function EntryPackSeatFieldset({
               />
               <span
                 aria-hidden="true"
-                className="h-14 w-16 @min-[19rem]:h-18 @min-[19rem]:w-22 shrink-0 overflow-hidden rounded-xl sm:h-20 sm:w-26"
+                className="hidden h-14 w-16 @min-[16rem]:block @min-[19rem]:h-18 @min-[19rem]:w-22 shrink-0 overflow-hidden rounded-xl sm:h-20 sm:w-26"
               >
                 <Image
                   alt=""

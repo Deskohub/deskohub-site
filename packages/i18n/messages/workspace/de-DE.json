@@ -2045,7 +2045,7 @@
   "entryPackDiscoveryReservedDeskDescription": "Dein eigener Platz, den ganzen Tag für dich reserviert.",
   "entryPackDiscoveryWorkstationDescription": "Dein eigener Platz mit zwei einsatzbereiten Monitoren.",
   "entryPackDiscoveryValidity": "{entries} Eintritte, {months} Monate gültig",
-  "entryPackDiscoveryCoffee": "Kaffee +{price} pro Tag, bei der Reservierung dazubuchbar",
+  "entryPackDiscoveryCoffee": "Kaffee +{price} pro Tag, bei der Buchung wählbar",
   "entryPackDiscoveryPerDay": "{price} pro Tag",
   "entryPackDiscoveryBuy": "Kaufen",
   "entryPackDiscoveryBuyTier": "Eintrittspaket kaufen ({tier})",
