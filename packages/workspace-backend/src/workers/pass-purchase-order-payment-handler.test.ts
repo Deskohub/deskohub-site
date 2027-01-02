@@ -1,6 +1,6 @@
 import { expect, mock, test } from "bun:test";
 import { orderIdSchema } from "@deskohub/workspace-domain/features/order/order";
-import { Effect, Fiber, Layer, Logger } from "effect";
+import { type Duration, Effect, Fiber, Layer, Logger } from "effect";
 import { TestClock } from "effect/testing";
 import { WorkspaceDatabaseAdvisoryLock } from "../db/postgres-advisory-lock";
 import { unusedWorkspaceDatabase } from "../db/recording-database.test-utils";
@@ -32,27 +32,43 @@ mock.module("../features/passes/backend/pass-purchase-fulfillment", () => ({
 const { makeRequestPassPurchaseOrderPaymentHandler } = await import(
   "./pass-purchase-order-payment-handler"
 );
+const { startRequestFollowUp } = await import("../shared/request-follow-up");
 
-/** A request that has just saved a pass payment, run to its answer. */
+/**
+ * A request that saves a pass payment after a payment check of `checkedFor`,
+ * run to its answer. Its caller gives up 25 seconds after it started.
+ */
 const fulfillInRequest = async ({
+  checkedFor = "0 seconds",
   deliver = Effect.void,
   queue = "up",
 }: {
+  readonly checkedFor?: Duration.Input;
   readonly deliver?: typeof delivery;
   readonly queue?: "up" | "down" | "stuck";
 } = {}) => {
   steps.length = 0;
   delivery = deliver;
   const started = Effect.gen(function* () {
-    const handler = yield* makeRequestPassPurchaseOrderPaymentHandler((id) => {
-      steps.push(`told ${id}`);
-    });
-    const request = yield* Effect.forkChild(handler.fulfill(orderId));
-    // The website gives up after 25 seconds.
-    yield* TestClock.adjust("20 seconds");
-    return yield* Fiber.join(request);
+    const request = yield* Effect.forkChild(
+      Effect.gen(function* () {
+        const withinRequest = yield* startRequestFollowUp;
+        yield* Effect.sleep(checkedFor);
+        const handler = yield* makeRequestPassPurchaseOrderPaymentHandler({
+          onPaid: (id) => {
+            steps.push(`told ${id}`);
+          },
+          withinRequest,
+        });
+        yield* handler.fulfill(orderId);
+      })
+    );
+    yield* TestClock.adjust("24 seconds");
+    const answer = request.pollUnsafe()?._tag ?? "no answer";
+    yield* Fiber.interrupt(request);
+    return answer;
   });
-  const exit = await Effect.runPromiseExit(
+  return Effect.runPromise(
     started.pipe(
       Effect.provide(
         Layer.mergeAll(
@@ -78,7 +94,6 @@ const fulfillInRequest = async ({
       )
     )
   );
-  return exit._tag;
 };
 
 const queued = `queued workspace-paid-fulfillment ${JSON.stringify({ orderId })}`;
@@ -112,3 +127,14 @@ test.each([
     expect(steps).toContain(queued);
   }
 );
+
+test("a delivery behind a slow payment check still ends before the caller gives up", async () => {
+  const slow = { checkedFor: "15 seconds", deliver: Effect.never } as const;
+  expect(await fulfillInRequest(slow)).toBe("Success");
+  expect(steps).toEqual([`told ${orderId}`, queued, `delivered ${orderId}`]);
+});
+
+test("a payment check that used up the request leaves the whole delivery to the queue", async () => {
+  expect(await fulfillInRequest({ checkedFor: "21 seconds" })).toBe("Success");
+  expect(steps).toEqual([`told ${orderId}`, queued]);
+});

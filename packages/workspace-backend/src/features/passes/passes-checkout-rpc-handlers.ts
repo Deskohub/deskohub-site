@@ -21,6 +21,10 @@ import type { QueuePublication } from "../../shared/backend/queue/queue-publishe
 import { collectCacheInvalidation } from "../../shared/cache-invalidation";
 import { ContainerDotypos } from "../../shared/container-dotypos";
 import {
+  type RequestFollowUp,
+  startRequestFollowUp,
+} from "../../shared/request-follow-up";
+import {
   makePassPurchaseOrderPaymentHandler,
   makeRequestPassPurchaseOrderPaymentHandler,
 } from "../../workers/pass-purchase-order-payment-handler";
@@ -99,13 +103,20 @@ type PassPaymentEffects = {
   readonly analytics: RecordedPaymentAnalytics[];
   readonly publications: QueuePublication[];
   readonly fulfillments: OrderId[];
+  /** Bounds the delivery of a paid pass by what the request has left. */
+  readonly withinRequest: RequestFollowUp;
 };
 
-const makeEffects = (): PassPaymentEffects => ({
-  analytics: [],
-  publications: [],
-  fulfillments: [],
-});
+/** Made first in each step, since it starts the request's clock. */
+const makeEffects = Effect.map(
+  startRequestFollowUp,
+  (withinRequest): PassPaymentEffects => ({
+    analytics: [],
+    publications: [],
+    fulfillments: [],
+    withinRequest,
+  })
+);
 
 const accountDependencies = Layer.mergeAll(
   CustomerAccountSections.Default,
@@ -145,8 +156,11 @@ const passCheckoutRuntime = (
       passPurchase: ({ installed }) =>
         installed
           ? makePassPurchaseOrderPaymentHandler
-          : makeRequestPassPurchaseOrderPaymentHandler((orderId) => {
-              effects.fulfillments.push(orderId);
+          : makeRequestPassPurchaseOrderPaymentHandler({
+              onPaid: (orderId) => {
+                effects.fulfillments.push(orderId);
+              },
+              withinRequest: effects.withinRequest,
             }),
     },
     buyer: accountDependencies,
@@ -267,8 +281,8 @@ export const PassesCheckoutRpcHandlers = PassesCheckoutRpcs.toLayer(
       discountCodeOrderId,
       ...input
     }) {
+      const effects = yield* makeEffects;
       const release = yield* decideReleaseForCaller(decidePassCheckoutRelease);
-      const effects = makeEffects();
       const referralCode = promotionCode(rememberedReferralCode);
       return yield* refused(
         collectCacheInvalidation(
@@ -308,8 +322,8 @@ export const PassesCheckoutRpcHandlers = PassesCheckoutRpcs.toLayer(
       legacyPredecessorOrderIds,
       ...input
     }) {
+      const effects = yield* makeEffects;
       const release = yield* decideReleaseForCaller(decidePassCheckoutRelease);
-      const effects = makeEffects();
       const referralCode = promotionCode(rememberedReferralCode);
       return yield* refused(
         collectCacheInvalidation(
@@ -357,8 +371,8 @@ export const PassesCheckoutRpcHandlers = PassesCheckoutRpcs.toLayer(
       orderId: id,
       ...input
     }) {
+      const effects = yield* makeEffects;
       const release = yield* decideReleaseForCaller(decidePassCheckoutRelease);
-      const effects = makeEffects();
       const referralCode = promotionCode(rememberedReferralCode);
       return yield* refused(
         collectCacheInvalidation(
@@ -391,8 +405,8 @@ export const PassesCheckoutRpcHandlers = PassesCheckoutRpcs.toLayer(
       renewalAuthorization,
       ...input
     }) {
+      const effects = yield* makeEffects;
       const release = yield* decideReleaseForCaller(decidePassCheckoutRelease);
-      const effects = makeEffects();
       const code = promotionCode(submittedCode);
       return yield* refused(
         collectCacheInvalidation(
@@ -434,7 +448,7 @@ export const PassesCheckoutRpcHandlers = PassesCheckoutRpcs.toLayer(
       ).pipe(sendPaymentAnalytics(effects.analytics));
     }),
     "PassesCheckout.readPage": Effect.fnUntraced(function* (request) {
-      const effects = makeEffects();
+      const effects = yield* makeEffects;
       return yield* refused(
         // Refuse a partial installation before the session or an order is read.
         onPaymentHost(
@@ -477,7 +491,7 @@ export const PassesCheckoutRpcHandlers = PassesCheckoutRpcs.toLayer(
       provider,
       includeRecordedWithdrawal,
     }) {
-      const effects = makeEffects();
+      const effects = yield* makeEffects;
       return yield* refused(
         collectCacheInvalidation(
           Effect.gen(function* () {
