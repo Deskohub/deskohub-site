@@ -28,6 +28,47 @@ export const explicitConfiguration = (
   return ConfigProvider.layer(provider ?? ConfigProvider.fromUnknown({}));
 };
 
+/** The names at or below `path`; a name can also be the start of others. */
+const namesFrom = (
+  provider: ConfigProvider.ConfigProvider,
+  path: ReadonlyArray<string>
+): Effect.Effect<ReadonlyArray<string>, ConfigProvider.SourceError> =>
+  Effect.flatMap(provider.load(path), (node) => {
+    const name = path.join("_");
+    // The parent listed this name, so it is set even when it reads as empty.
+    if (node === undefined || node._tag === "Value") {
+      return Effect.succeed([name]);
+    }
+    const own = node.value === undefined ? [] : [name];
+    return node._tag === "Array"
+      ? Effect.succeed([...own, `${name}_<number>`])
+      : Effect.map(
+          Effect.forEach(node.keys, (key) =>
+            namesFrom(provider, [...path, key])
+          ),
+          (below) => [...own, ...below.flat()]
+        );
+  });
+
+/**
+ * The names of every setting this host has that starts with `prefix`, known to
+ * the code or not, in order. An empty setting counts. It returns names alone,
+ * never a value, so nothing can read a setting through it.
+ */
+export const settingNamesStartingWith = Effect.fnUntraced(
+  function* (prefix: `${string}_`) {
+    const provider = yield* ConfigProvider.ConfigProvider;
+    // A record lists whole names. The environment splits them at each `_`.
+    const root = yield* provider.load([]);
+    const whole = root?._tag === "Record" ? [...root.keys] : [];
+    const split = yield* namesFrom(provider, prefix.slice(0, -1).split("_"));
+    return [...new Set([...whole, ...split])]
+      .filter((name) => name.startsWith(prefix))
+      .sort();
+  },
+  Effect.mapError((cause) => new Config.ConfigError(cause))
+);
+
 /** Report unavailable host settings without exposing the provider to callers. */
 export const configurationSourceError = (message: string) =>
   new Config.ConfigError(new ConfigProvider.SourceError({ message }));

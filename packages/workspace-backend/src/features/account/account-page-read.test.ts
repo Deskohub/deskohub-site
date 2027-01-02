@@ -24,6 +24,7 @@ import { previewExternalProviders } from "../../shared/preview-external-provider
 import { makePreviewHarness } from "../../shared/preview-external-providers.test-utils";
 import {
   installedPreviewStatement,
+  ordinaryHostStatement,
   validTaskPublicationFor,
 } from "../../shared/preview-host-markers.test-utils";
 import {
@@ -196,7 +197,7 @@ const statementOf = (
     );
   }
   return options.role === "ordinary"
-    ? workspaceHost("ordinary")
+    ? ordinaryHostStatement
     : installedPreviewStatement(bindingFor(runtime), role);
 };
 

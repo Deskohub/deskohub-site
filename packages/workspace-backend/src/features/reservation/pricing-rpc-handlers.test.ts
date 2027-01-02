@@ -11,10 +11,13 @@ import { Effect, Layer, Option } from "effect";
 import { RpcTest } from "effect/rpc";
 import { makeRecordingAdvisoryLock } from "../../db/postgres-advisory-lock.test-utils";
 import { makeRecordingWorkspaceDatabase } from "../../db/recording-database.test-utils";
-import { refusedHosts } from "../../shared/preview-host-markers.test-utils";
+import {
+  ordinaryHostStatement,
+  refusedHosts,
+} from "../../shared/preview-host-markers.test-utils";
 import { configured } from "../../shared/preview-runtime.test-utils";
 import { SealedStateKeys } from "../../shared/sealed-state-keys.service";
-import { type WorkspaceHost, workspaceHost } from "../../shared/workspace-host";
+import type { WorkspaceHost } from "../../shared/workspace-host";
 import { CallerContextLive } from "../../workspace-rpc-handlers";
 import { WorkspaceSessionAuthority } from "../account/auth/rpc-session";
 import { openAdvertisedPriceState } from "../checkout/backend/checkout/advertised-price-state";
@@ -59,7 +62,7 @@ const makeClient = RpcTest.makeClient(ReservationPricingRpcs, {
 
 const askPrices = async (
   released: readonly PostHogFeatureFlagKey[],
-  statedHost: Layer.Layer<WorkspaceHost> = workspaceHost("ordinary")
+  statedHost: Layer.Layer<WorkspaceHost> = ordinaryHostStatement
 ) => {
   const database = await makeRecordingWorkspaceDatabase(() => []);
   let releaseReads = 0;

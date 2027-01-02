@@ -24,6 +24,7 @@ import {
 import { reservationInvalidationTags } from "../../shared/frontend-invalidation-queue";
 import { previewExternalProviders } from "../../shared/preview-external-providers";
 import { makePreviewHarness } from "../../shared/preview-external-providers.test-utils";
+import { ordinaryHostStatement } from "../../shared/preview-host-markers.test-utils";
 import {
   bindingFor,
   configured,
@@ -140,7 +141,7 @@ const handlers = makeWithdrawalRpcHandlers(
 );
 
 const ordinaryHost = Layer.merge(
-  workspaceHost("ordinary"),
+  ordinaryHostStatement,
   configured({ WORKSPACE_DEPLOYMENT_STAGE: "production" })
 );
 const runtime = runtimeFor(2382, "api");

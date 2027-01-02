@@ -964,13 +964,7 @@ describe("withdrawal RPC hosts", () => {
             })
           ).pipe(
             Layer.provide(
-              Layer.mergeAll(
-                database.layer,
-                lock,
-                reviews,
-                session,
-                Layer.mock(QueuePublisher, {})
-              )
+              Layer.mergeAll(database.layer, lock, reviews, session)
             ),
             Layer.provideMerge(host.layer)
           )

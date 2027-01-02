@@ -64,6 +64,8 @@ import {
   WorkspaceSessionAuthority,
 } from "@deskohub/workspace-backend/features/account/auth/rpc-session";
 import { listPaymentSubmitDocuments } from "@deskohub/workspace-backend/features/checkout/backend/checkout/payment-submit-documents";
+import { paidFulfillmentRedelivery } from "@deskohub/workspace-backend/features/checkout/backend/fulfillment/paid-fulfillment-queue-consumer";
+import { paidFulfillmentTopic } from "@deskohub/workspace-backend/features/checkout/backend/fulfillment/paid-fulfillment-queue-publication";
 import { mockHostedPaymentPath } from "@deskohub/workspace-backend/features/checkout/backend/payment/mock-payment-provider";
 import {
   authorizeMockPaymentRpc,
@@ -73,17 +75,20 @@ import {
 import { onlyReleased } from "@deskohub/workspace-backend/features/feature-flags/backend/fixed-release-switches.test-utils";
 import { PassesCheckoutRpcHandlers } from "@deskohub/workspace-backend/features/passes/passes-checkout-rpc-handlers";
 import { ReviewAccounts } from "@deskohub/workspace-backend/features/review-accounts/backend/review-accounts.repository";
+import { WithdrawalRpcHandlers } from "@deskohub/workspace-backend/features/withdrawal/withdrawal-rpc-handlers";
 import { collectQueuePublications } from "@deskohub/workspace-backend/shared/backend/queue/collected-queue-publisher";
 import { previewExternalProviders } from "@deskohub/workspace-backend/shared/preview-external-providers";
 import { makePreviewHarness } from "@deskohub/workspace-backend/shared/preview-external-providers.test-utils";
-import { installedPreviewStatement } from "@deskohub/workspace-backend/shared/preview-host-markers.test-utils";
+import {
+  installedPreviewStatement,
+  ordinaryHostStatement,
+} from "@deskohub/workspace-backend/shared/preview-host-markers.test-utils";
 import {
   bindingFor,
   observingConfig,
   runtimeFor,
   runtimeSettingsFor,
 } from "@deskohub/workspace-backend/shared/preview-runtime.test-utils";
-import { workspaceHost } from "@deskohub/workspace-backend/shared/workspace-host";
 import { consumeWorkerPaidFulfillmentMessage } from "@deskohub/workspace-backend/workers/paid-fulfillment-triggers";
 import {
   type OrderId,
@@ -99,6 +104,7 @@ import {
   layerCallerContextClient,
   PassesCheckoutRpcs,
   PassesRpcs,
+  WithdrawalRpcs,
 } from "@deskohub/workspace-rpc";
 import { Effect, Layer, Logger, Option, Schema } from "effect";
 import { RpcTest } from "effect/rpc";
@@ -116,9 +122,10 @@ import {
 type Capability = { readonly paymentId: string; readonly token: string };
 type Platform = "native" | "pwa";
 type Kind = CustomerPassPurchaseProduct["kind"];
-const rpcClient = RpcTest.makeClient(PassesCheckoutRpcs.merge(PassesRpcs), {
-  flatten: true,
-});
+const rpcClient = RpcTest.makeClient(
+  PassesCheckoutRpcs.merge(PassesRpcs, WithdrawalRpcs),
+  { flatten: true }
+);
 const documents = {
   locale: "en-US" as const,
   termsAndConditions: { path: "/en-US/legal/terms", hash: "b".repeat(64) },
@@ -141,8 +148,10 @@ const cloudTask = Schema.Struct({
     }),
   }),
 });
-const queuedPass = Schema.decodeUnknownSync(
-  Schema.fromJsonString(Schema.Struct({ orderId: orderIdSchema }))
+/** The worker's route for the paid-fulfillment queue. */
+const consumeTask = paidFulfillmentTopic.consume(
+  consumeWorkerPaidFulfillmentMessage,
+  paidFulfillmentRedelivery
 );
 const host = async (
   database: WorkspacePostgresSuiteDatabase,
@@ -264,7 +273,7 @@ const host = async (
         message: JSON.parse(httpRequest.body),
         emailsBefore: confirmations.length,
       });
-      workerRuns.push(deliverQueued(queuedPass(httpRequest.body).orderId));
+      workerRuns.push(takeTask(JSON.parse(httpRequest.body)));
       return Response.json({});
     },
     { preconnect: fetch.preconnect }
@@ -299,7 +308,7 @@ const host = async (
     ReviewAccounts.Default.pipe(Layer.provide(database.layer)),
     reads.layer,
     ordinaryDotypos
-      ? workspaceHost("ordinary")
+      ? ordinaryHostStatement
       : installedPreviewStatement(bindingFor(runtime)),
     !ordinaryDotypos
       ? previewExternalProviders({
@@ -335,6 +344,7 @@ const host = async (
           Layer.mergeAll(
             PassesCheckoutRpcHandlers,
             PassesRpcHandlers,
+            WithdrawalRpcHandlers,
             CallerContextLive,
             RequireCustomerLive,
             enabled
@@ -795,6 +805,47 @@ const host = async (
         orderId: workspaceReservationIdSchema.make(id),
       }).pipe(Effect.provide(services))
     );
+  /** The worker taking a task as the queue sends it. */
+  const takeTask = (payload: Schema.Json) =>
+    Effect.runPromise(
+      consumeTask(
+        {
+          payload,
+          topic: paidFulfillmentTopic.topic,
+          messageId: "synthetic-task",
+          deliveryCount: 1,
+        },
+        "durable"
+      ).pipe(Effect.asVoid, Effect.provide(services))
+    );
+  /** The email provider reporting that the pass's receipt arrived. */
+  const reportReceiptArrived = (id: OrderId) =>
+    database.pool.query(
+      "update pass_purchases set buyer_confirmation_delivered_at = now() where id = $1",
+      [id]
+    );
+  /** Withdraws from a bought pack on the terms its quote shows. */
+  const withdrawPack = (id: OrderId) => {
+    const contract = { kind: "entry-pack", id } as const;
+    return run((rpc) =>
+      Effect.gen(function* () {
+        const quoted = yield* rpc("Withdrawals.quote", { contract });
+        if (quoted.status !== "available")
+          throw new Error(`Cannot withdraw: ${quoted.reason}`);
+        return yield* rpc("Withdrawals.record", {
+          contract,
+          refundTermsKey: quoted.quote.refundTermsKey,
+        });
+      })
+    );
+  };
+  const withdrawals = async () =>
+    (
+      await database.pool.query(
+        `select id, contract_id, settled_at is not null as settled
+         from contract_withdrawals`
+      )
+    ).rows;
   /** What a request that stopped once the payment was saved leaves behind. */
   const undeliver = (id: OrderId) =>
     database.pool.query(
@@ -814,6 +865,9 @@ const host = async (
     deliverOnWebsite,
     deliverQueued,
     undeliver,
+    reportReceiptArrived,
+    withdrawPack,
+    withdrawals,
     readPayPage,
     expirePayment,
     queuedTasks,
@@ -1109,6 +1163,35 @@ const paidPassTask = (id: OrderId) => ({
   url: `${tasksWorkerOrigin}/api/queues/workspace/paid-fulfillment`,
   message: { orderId: id },
 });
+/** Begins an entry pack on an ordinary host, and returns its price. */
+const beginOrdinaryPack = async (self: Host, id: OrderId) => {
+  const begun = await self.begin(id);
+  if (
+    begun._tag === "Failure" ||
+    begun.success.result.checkout.status !== "ready"
+  )
+    throw new Error(
+      "Cannot begin ordinary purchase " +
+        (begun._tag === "Failure"
+          ? "refused"
+          : begun.success.result.checkout.status)
+    );
+  return begun.success.result.checkout.price.fingerprint;
+};
+/** Sends a begun pack to the test payment page. */
+const payOrdinaryPack = async (
+  self: Host,
+  id: OrderId,
+  fingerprint: string
+) => {
+  const paid = await self.pay(id, fingerprint, "mock", true, "entry-pack");
+  if (
+    paid._tag === "Failure" ||
+    paid.success.result.checkout.status !== "hosted"
+  )
+    throw new Error("Missing mock checkout");
+  return expectHosted(paid.success.result.checkout.redirectUrl, self.origin);
+};
 const postgres = test.skipIf(!process.env.WORKSPACE_TEST_DATABASE_URL);
 postgres(
   "pass checkout setup uses each installed database and session",
@@ -1321,18 +1404,7 @@ postgres(
     withOrdinaryPair(async (returning, discounted) => {
       for (const self of [returning, discounted]) {
         const id = orderIdSchema.make(crypto.randomUUID());
-        const begun = await self.begin(id);
-        if (
-          begun._tag === "Failure" ||
-          begun.success.result.checkout.status !== "ready"
-        )
-          throw new Error(
-            "Cannot begin ordinary purchase " +
-              (begun._tag === "Failure"
-                ? "refused"
-                : begun.success.result.checkout.status)
-          );
-        let fingerprint = begun.success.result.checkout.price.fingerprint;
+        let fingerprint = await beginOrdinaryPack(self, id);
         if (self === discounted) {
           const repriced = await self.reprice(
             id,
@@ -1412,12 +1484,7 @@ postgres(
   () =>
     withOrdinaryPair(async (own, other) => {
       const id = orderIdSchema.make(crypto.randomUUID());
-      const begun = await own.begin(id);
-      if (
-        begun._tag === "Failure" ||
-        begun.success.result.checkout.status !== "ready"
-      )
-        throw new Error("Cannot begin ordinary purchase");
+      const fingerprint = await beginOrdinaryPack(own, id);
       const payPage = (draft: { readonly kind: string }) => ({
         _tag: "Success",
         success: { result: { kind: "entry-pack", draft } },
@@ -1429,22 +1496,7 @@ postgres(
         payPage({ kind: "missing" })
       );
 
-      const paid = await own.pay(
-        id,
-        begun.success.result.checkout.price.fingerprint,
-        "mock",
-        true,
-        "entry-pack"
-      );
-      if (
-        paid._tag === "Failure" ||
-        paid.success.result.checkout.status !== "hosted"
-      )
-        throw new Error("Missing mock checkout");
-      const capability = expectHosted(
-        paid.success.result.checkout.redirectUrl,
-        own.origin
-      );
+      const capability = await payOrdinaryPack(own, id, fingerprint);
       await own.decide(capability, "approved");
       await own.expirePayment(id);
       // The host's own provider can't vouch for a test payment.
@@ -1464,6 +1516,41 @@ postgres(
         confirmations: ["entry_pack_purchase"],
         deliveries: 1,
       });
+    }),
+  45000
+);
+postgres(
+  "an ordinary API queues a withdrawal on its own task queue, and the worker settles it",
+  () =>
+    withOrdinaryPair(async (own) => {
+      const id = orderIdSchema.make(crypto.randomUUID());
+      const capability = await payOrdinaryPack(
+        own,
+        id,
+        await beginOrdinaryPack(own, id)
+      );
+      await own.decide(capability, "approved");
+      await own.status(id, "mock");
+      await own.workerDone();
+
+      await own.reportReceiptArrived(id);
+      expect(await own.withdrawPack(id)).toMatchObject({
+        _tag: "Success",
+        success: { result: { status: "withdrawn", recorded: true } },
+      });
+      await own.workerDone();
+      const [withdrawal, ...others] = await own.withdrawals();
+      expect(others).toEqual([]);
+      expect(withdrawal).toMatchObject({ contract_id: id, settled: true });
+      expect(own.queuedTasks.slice(1)).toEqual([
+        {
+          ...paidPassTask(id),
+          emailsBefore: 1,
+          message: {
+            withdrawal: { id: withdrawal.id, claimedAt: expect.any(String) },
+          },
+        },
+      ]);
     }),
   45000
 );

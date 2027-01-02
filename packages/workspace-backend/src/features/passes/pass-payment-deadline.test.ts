@@ -29,6 +29,7 @@ import {
 } from "../../shared/backend/queue/queue-publisher";
 import { previewExternalProviders } from "../../shared/preview-external-providers";
 import { makePreviewHarness } from "../../shared/preview-external-providers.test-utils";
+import { ordinaryHostStatement } from "../../shared/preview-host-markers.test-utils";
 import {
   bindingFor,
   configured,
@@ -103,7 +104,7 @@ const settings: Settings = {
 };
 
 const ordinaryHost = Layer.merge(
-  workspaceHost("ordinary"),
+  ordinaryHostStatement,
   configured({
     ...settings,
     WORKSPACE_DEPLOYMENT_STAGE: "preview",

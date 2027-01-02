@@ -1,4 +1,5 @@
-import { type Config, Context, Effect, Layer, Option } from "effect";
+import { previewSettingPrefix } from "@deskohub/workspace-cloud-run/preview-environment-proof";
+import { type Config, Context, Data, Effect, Layer, Option } from "effect";
 import {
   PreviewTaskPublication,
   verifyPreviewTaskPublication,
@@ -8,6 +9,7 @@ import {
   configurationSourceError,
   explicitConfiguration,
   inheritedConfiguration,
+  settingNamesStartingWith,
 } from "./env/inherited-configuration";
 import { onPreviewCustomerApi } from "./preview-external-providers";
 import { previewHostConfiguration } from "./preview-host-configuration";
@@ -31,8 +33,43 @@ export class WorkspaceHost extends Context.Service<
   WorkspaceHostKind
 >()("@deskohub-workspace/WorkspaceHost") {}
 
-/** States what a composition root's host is. */
-export const workspaceHost = (kind: WorkspaceHostKind) =>
+/**
+ * An ordinary host was given preview settings. That is a deployment mistake:
+ * the host would start, look healthy and refuse customers' reads.
+ */
+export class OrdinaryHostHasPreviewSettings extends Data.TaggedError(
+  "OrdinaryHostHasPreviewSettings"
+)<{
+  /** Names only, never values. */
+  readonly settings: ReadonlyArray<string>;
+}> {
+  override get message() {
+    return `An ordinary host cannot start with preview settings. Remove ${this.settings.join(", ")}.`;
+  }
+}
+
+/**
+ * States that a composition root's host is ordinary. This is the only way to
+ * say so, and it fails while the host has any setting named as a preview's.
+ */
+export const ordinaryWorkspaceHost: Layer.Layer<
+  WorkspaceHost,
+  OrdinaryHostHasPreviewSettings | Config.ConfigError
+> = Layer.effect(
+  WorkspaceHost,
+  Effect.flatMap(
+    settingNamesStartingWith(previewSettingPrefix),
+    (
+      settings
+    ): Effect.Effect<WorkspaceHostKind, OrdinaryHostHasPreviewSettings> =>
+      settings.length === 0
+        ? Effect.succeed("ordinary")
+        : Effect.fail(new OrdinaryHostHasPreviewSettings({ settings }))
+  )
+);
+
+/** States what any other composition root's host is. */
+export const workspaceHost = (kind: Exclude<WorkspaceHostKind, "ordinary">) =>
   Layer.succeed(WorkspaceHost, kind);
 
 const refusedHost = (message: string) =>

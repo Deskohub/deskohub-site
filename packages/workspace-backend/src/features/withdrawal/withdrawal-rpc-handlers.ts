@@ -15,6 +15,7 @@ import {
 } from "@deskohub/workspace-rpc";
 import { Cause, Effect, Layer, Option, Predicate } from "effect";
 import { answerFailure } from "../../shared/answer-unavailable";
+import { ConfiguredCloudTasksPublisher } from "../../shared/backend/queue/configured-cloud-tasks-publisher";
 import { collectCacheInvalidation } from "../../shared/cache-invalidation";
 import { catchRecoverableCause } from "../../shared/recoverable-cause";
 import { waitWithinRequest } from "../../shared/request-time";
@@ -149,27 +150,34 @@ export const makeWithdrawalRpcHandlers = <
    * The withdrawal is already recorded, so nothing here changes the answer.
    * The scheduled settlement finishes what a failure leaves.
    */
-  const settle = (
-    host: "ordinary" | "installed",
-    withdrawal: ContractWithdrawal,
-    receiptEmail: string
-  ) =>
-    (host === "ordinary"
-      ? handOverRecordedWithdrawal(withdrawal).pipe(
-          Effect.provide(WithdrawalRepository.Default)
-        )
-      : settleInRequest(withdrawal, receiptEmail)
-    ).pipe(
-      catchRecoverableCause((cause) =>
-        Effect.logWarning(
-          "Recorded withdrawal left for the scheduled settlement"
-        ).pipe(Effect.annotateLogs({ failureTag: settlementFailureTag(cause) }))
-      ),
-      Effect.annotateLogs({
-        contractKind: withdrawal.contract.kind,
-        contractId: withdrawal.contract.id,
-      })
-    );
+  const settle = Effect.fnUntraced(
+    function* (
+      host: "ordinary" | "installed",
+      withdrawal: ContractWithdrawal,
+      receiptEmail: string
+    ) {
+      if (host === "installed") {
+        return yield* settleInRequest(withdrawal, receiptEmail);
+      }
+      yield* handOverRecordedWithdrawal(withdrawal).pipe(
+        Effect.provide(WithdrawalRepository.Default)
+      );
+    },
+    (effect, _host, { contract }) =>
+      effect.pipe(
+        catchRecoverableCause((cause) =>
+          Effect.logWarning(
+            "Recorded withdrawal left for the scheduled settlement"
+          ).pipe(
+            Effect.annotateLogs({ failureTag: settlementFailureTag(cause) })
+          )
+        ),
+        Effect.annotateLogs({
+          contractKind: contract.kind,
+          contractId: contract.id,
+        })
+      )
+  );
 
   return WithdrawalRpcs.toLayer(
     WithdrawalRpcs.of({
@@ -245,4 +253,4 @@ export const makeWithdrawalRpcHandlers = <
 export const WithdrawalRpcHandlers = makeWithdrawalRpcHandlers(
   recording,
   containerSettlement
-);
+).pipe(Layer.provide(ConfiguredCloudTasksPublisher));

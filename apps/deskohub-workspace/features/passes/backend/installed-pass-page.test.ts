@@ -15,7 +15,10 @@ import {
   previewExternalProviders,
 } from "@deskohub/workspace-backend/shared/preview-external-providers";
 import { makePreviewHarness } from "@deskohub/workspace-backend/shared/preview-external-providers.test-utils";
-import { installedPreviewStatement } from "@deskohub/workspace-backend/shared/preview-host-markers.test-utils";
+import {
+  installedPreviewStatement,
+  ordinaryHostStatement,
+} from "@deskohub/workspace-backend/shared/preview-host-markers.test-utils";
 import {
   bindingFor,
   configured,
@@ -98,7 +101,7 @@ const sharedPassApi = (
   kind: WorkspaceHostKind,
   stage: "preview" | "production" | "sandbox"
 ): PassApiHost => ({
-  statement: workspaceHost(kind),
+  statement: kind === "ordinary" ? ordinaryHostStatement : workspaceHost(kind),
   settings: withNexiCredentials({
     ...dotyposEnvironment,
     GOOGLE_CALENDAR_SERVICE_ACCOUNT_EMAIL: testEmailAddress("pages-calendar"),
@@ -710,7 +713,7 @@ describe("an installed pass page never falls back to the website", () => {
     ],
     [
       "an ordinary API holding an installation",
-      { ...installedPassApi(), statement: workspaceHost("ordinary") },
+      { ...installedPassApi(), statement: ordinaryHostStatement },
     ],
     ["an API that proves no host", sharedPassApi("unproven", "preview")],
     ...refusedCheckoutProviders().map(
