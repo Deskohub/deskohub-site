@@ -29,16 +29,18 @@ const read = Effect.all([
 ]);
 
 /** Answers what a route reads while it builds and while it serves. */
-const routes = HttpRouter.use((router) =>
-  Effect.flatMap(read, (built) =>
-    router.add(
+const routes = Layer.effectDiscard(
+  Effect.gen(function* () {
+    const router = yield* HttpRouter.HttpRouter;
+    const built = yield* read;
+    yield* router.add(
       "GET",
       "/",
       Effect.map(read, (served) =>
         HttpServerResponse.text([built, served].join(" "))
       )
-    )
-  )
+    );
+  })
 );
 
 const answer = async (served: typeof routes) =>
