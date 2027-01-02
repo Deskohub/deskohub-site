@@ -56,5 +56,6 @@
   "shellBreadcrumbCampaignEmail": "Email",
   "shellBreadcrumbCampaignPreview": "Preview and activate",
   "shellBreadcrumbCampaignRuns": "Run log",
-  "shellBreadcrumbCampaignRun": "Run"
+  "shellBreadcrumbCampaignRun": "Run",
+  "shellUnsavedChangesLeaveConfirm": "You have unsaved changes. Leave this page and discard them?"
 }

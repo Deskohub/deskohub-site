@@ -46,6 +46,7 @@ const endpointMinimums: Partial<Record<string, DhwVersion>> = {
   "campaigns.updateCampaignAudience": repeatVisitMinimum,
   "campaigns.archiveCampaignAudience": repeatVisitMinimum,
   "campaigns.unarchiveCampaignAudience": repeatVisitMinimum,
+  "campaigns.countCampaignAudienceRecipients": repeatVisitMinimum,
   "campaigns.getCampaignSendStatus": repeatVisitMinimum,
   "automations.getAutomation": repeatVisitMinimum,
   "automations.updateAutomationFlow": repeatVisitMinimum,

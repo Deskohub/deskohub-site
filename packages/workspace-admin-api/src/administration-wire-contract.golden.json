@@ -24531,6 +24531,172 @@
           }
         }
       },
+      "countCampaignAudienceRecipients": {
+        "method": "POST",
+        "path": "/api/v1/cli/campaign-audiences/count",
+        "parseOptions": {
+          "headers": null,
+          "params": null,
+          "query": null,
+          "payload": {
+            "application/json": [
+              null
+            ]
+          }
+        },
+        "decodedParameters": {
+          "headers": null,
+          "params": null,
+          "query": null
+        },
+        "middleware": [
+          "@deskohub/workspace-admin-api/AdministrationActionRecord",
+          "@deskohub/workspace-admin-api/AdministrationAuthentication",
+          "@deskohub/workspace-admin-api/CliClientCompatibility"
+        ],
+        "annotations": {
+          "@deskohub/workspace-admin-api/AdministrationOperationBehavior": {
+            "kind": "read",
+            "idempotent": true
+          },
+          "@deskohub/workspace-admin-api/MinimumDhwVersion": {
+            "_tag": "Some",
+            "value": "1.42.0"
+          },
+          "effect/http-api/HttpApi/PayloadParseOptions": {
+            "errors": "all",
+            "onExcessProperty": "error"
+          },
+          "effect/http-api/HttpApi/QueryParseOptions": {
+            "errors": "all",
+            "onExcessProperty": "error"
+          }
+        },
+        "effectiveAnnotations": {
+          "minimumDhwVersion": {
+            "_tag": "Some",
+            "value": "1.42.0"
+          },
+          "outdatedDhwRefusal": "CliInputInvalid"
+        },
+        "operation": {
+          "tags": [
+            "campaigns"
+          ],
+          "operationId": "campaigns.countCampaignAudienceRecipients",
+          "parameters": [],
+          "security": [
+            {
+              "bearer": []
+            }
+          ],
+          "responses": {
+            "200": {
+              "description": "Success",
+              "content": {
+                "application/json": {
+                  "schema": {
+                    "type": "object",
+                    "properties": {
+                      "totalRecipients": {
+                        "type": "integer",
+                        "minimum": 0,
+                        "maximum": 9007199254740991
+                      },
+                      "marketingRecipients": {
+                        "type": "integer",
+                        "minimum": 0,
+                        "maximum": 9007199254740991
+                      }
+                    },
+                    "required": [
+                      "totalRecipients",
+                      "marketingRecipients"
+                    ],
+                    "additionalProperties": false
+                  }
+                }
+              }
+            },
+            "400": {
+              "description": "CliInputInvalid",
+              "content": {
+                "application/json": {
+                  "schema": {
+                    "$ref": "#/components/schemas/CliInputInvalidEncoded"
+                  }
+                }
+              }
+            },
+            "401": {
+              "description": "CliSessionUnauthorized",
+              "content": {
+                "application/json": {
+                  "schema": {
+                    "$ref": "#/components/schemas/CliSessionUnauthorizedEncoded"
+                  }
+                }
+              }
+            },
+            "404": {
+              "description": "CliResourceNotFound",
+              "content": {
+                "application/json": {
+                  "schema": {
+                    "$ref": "#/components/schemas/CliResourceNotFoundEncoded"
+                  }
+                }
+              }
+            },
+            "409": {
+              "description": "CliMutationInProgress | CliMutationRejected",
+              "content": {
+                "application/json": {
+                  "schema": {
+                    "anyOf": [
+                      {
+                        "$ref": "#/components/schemas/CliMutationInProgressEncoded"
+                      },
+                      {
+                        "$ref": "#/components/schemas/CliMutationRejectedEncoded"
+                      }
+                    ]
+                  }
+                }
+              }
+            },
+            "503": {
+              "description": "CliServiceUnavailable",
+              "content": {
+                "application/json": {
+                  "schema": {
+                    "$ref": "#/components/schemas/CliServiceUnavailableEncoded"
+                  }
+                }
+              }
+            }
+          },
+          "requestBody": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "filter": {
+                      "$ref": "#/components/schemas/AudienceFilter"
+                    }
+                  },
+                  "required": [
+                    "filter"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            },
+            "required": true
+          }
+        }
+      },
       "listCampaignTemplates": {
         "method": "GET",
         "path": "/api/v1/cli/campaign-templates",
@@ -28866,6 +29032,78 @@
                           ],
                           "additionalProperties": false
                         }
+                      },
+                      "campaignTitle": {
+                        "anyOf": [
+                          {
+                            "type": "string"
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ]
+                      },
+                      "campaignPurpose": {
+                        "anyOf": [
+                          {
+                            "type": "string",
+                            "enum": [
+                              "marketing",
+                              "operational"
+                            ]
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ]
+                      },
+                      "audienceTitle": {
+                        "anyOf": [
+                          {
+                            "type": "string"
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ]
+                      },
+                      "totalRecipients": {
+                        "anyOf": [
+                          {
+                            "type": "integer",
+                            "minimum": 0,
+                            "maximum": 9007199254740991
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ]
+                      },
+                      "locales": {
+                        "type": "array",
+                        "items": {
+                          "type": "string",
+                          "enum": [
+                            "en-US",
+                            "cs-CZ",
+                            "de-DE",
+                            "uk-UA",
+                            "sk-SK",
+                            "vi-VN",
+                            "hi-IN"
+                          ]
+                        }
+                      },
+                      "previewToken": {
+                        "anyOf": [
+                          {
+                            "type": "string",
+                            "minLength": 1
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ]
                       }
                     },
                     "required": [
@@ -29345,9 +29583,13 @@
             "preview": {
               "_tag": "Read",
               "operations": [
-                "campaigns.getCampaign",
                 "campaigns.previewCampaignRecipients"
-              ]
+              ],
+              "confirmationToken": {
+                "operation": "campaigns.previewCampaignRecipients",
+                "resultField": "previewToken",
+                "inputField": "confirmedPreviewToken"
+              }
             }
           },
           "@deskohub/workspace-admin-api/MinimumDhwVersion": {
@@ -29481,6 +29723,9 @@
                   "type": "object",
                   "properties": {
                     "confirmationCode": {
+                      "type": "string"
+                    },
+                    "confirmedPreviewToken": {
                       "type": "string"
                     }
                   },
@@ -30285,6 +30530,12 @@
                       "activation": {
                         "$ref": "#/components/schemas/AutomationActivation"
                       },
+                      "readinessBlockers": {
+                        "type": "array",
+                        "items": {
+                          "$ref": "#/components/schemas/AutomationReadinessBlocker"
+                        }
+                      },
                       "acceptingSince": {
                         "anyOf": [
                           {
@@ -30654,6 +30905,12 @@
                       },
                       "activation": {
                         "$ref": "#/components/schemas/AutomationActivation"
+                      },
+                      "readinessBlockers": {
+                        "type": "array",
+                        "items": {
+                          "$ref": "#/components/schemas/AutomationReadinessBlocker"
+                        }
                       },
                       "acceptingSince": {
                         "anyOf": [
@@ -32060,6 +32317,12 @@
                       "activation": {
                         "$ref": "#/components/schemas/AutomationActivation"
                       },
+                      "readinessBlockers": {
+                        "type": "array",
+                        "items": {
+                          "$ref": "#/components/schemas/AutomationReadinessBlocker"
+                        }
+                      },
                       "acceptingSince": {
                         "anyOf": [
                           {
@@ -32432,6 +32695,12 @@
                       "activation": {
                         "$ref": "#/components/schemas/AutomationActivation"
                       },
+                      "readinessBlockers": {
+                        "type": "array",
+                        "items": {
+                          "$ref": "#/components/schemas/AutomationReadinessBlocker"
+                        }
+                      },
                       "acceptingSince": {
                         "anyOf": [
                           {
@@ -32803,6 +33072,12 @@
                       },
                       "activation": {
                         "$ref": "#/components/schemas/AutomationActivation"
+                      },
+                      "readinessBlockers": {
+                        "type": "array",
+                        "items": {
+                          "$ref": "#/components/schemas/AutomationReadinessBlocker"
+                        }
                       },
                       "acceptingSince": {
                         "anyOf": [
@@ -37968,6 +38243,32 @@
         "type": "string",
         "minLength": 1,
         "description": "Database-generated identifier of one automation dry run."
+      },
+      "AutomationReadinessBlocker": {
+        "type": "object",
+        "properties": {
+          "code": {
+            "type": "string",
+            "minLength": 1
+          },
+          "section": {
+            "type": "string",
+            "enum": [
+              "flow",
+              "email"
+            ]
+          },
+          "message": {
+            "type": "string",
+            "minLength": 1
+          }
+        },
+        "required": [
+          "code",
+          "section",
+          "message"
+        ],
+        "additionalProperties": false
       },
       "AutomationRunId": {
         "type": "string",

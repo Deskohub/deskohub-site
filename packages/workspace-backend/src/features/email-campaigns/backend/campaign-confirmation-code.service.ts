@@ -21,18 +21,19 @@ import type { EffectDrizzleQueryError } from "drizzle-orm/effect-core";
 import { Context, Effect, Layer, Match, type PlatformError } from "effect";
 import { SecureRandom } from "effect/crypto";
 import type { SqlError } from "effect/sql";
-import { WorkspaceDatabase } from "../../../db/database.service";
+import {
+  WorkspaceDatabase,
+  type WorkspaceTransaction,
+} from "../../../db/database.service";
 import {
   type CampaignRow,
   emailCampaignConfirmationCodes,
   emailCampaigns,
 } from "../../../db/schema";
+import type { CampaignContentHash } from "../body/campaign-content-hash";
+import { resolveCampaignContentHash } from "./campaign-preview-token";
 import {
-  type CampaignContentHash,
-  hashCampaignContent,
-} from "../body/campaign-content-hash";
-import {
-  hashPublishedCampaignEmail,
+  type CampaignEmailPublication,
   lockCampaignEmailPublication,
 } from "./campaign-published-email";
 import { loadCampaignSigningKeys } from "./campaign-signing-keys";
@@ -162,6 +163,24 @@ export interface ICampaignConfirmationCodeService {
     ConfirmedCampaignSend,
     CampaignDraftError | CampaignConfirmationRejected
   >;
+  /**
+   * Prepares the send snapshot inside the campaign-lock transaction, then
+   * confirms the code and freezes that exact snapshot atomically. Any failure
+   * in `prepare` rolls back without consuming the code or counting an attempt.
+   */
+  readonly confirmPrepared: <E, R = never>(input: {
+    readonly campaignId: CampaignId;
+    readonly code: string;
+    readonly prepare: (input: {
+      readonly campaign: CampaignRow;
+      readonly publication: CampaignEmailPublication | undefined;
+      readonly contentHash: CampaignContentHash;
+    }) => Effect.Effect<CampaignSendFreeze, E, R>;
+  }) => Effect.Effect<
+    ConfirmedCampaignSend & { readonly recipientCount: number },
+    CampaignDraftError | CampaignConfirmationRejected | E,
+    Exclude<R, WorkspaceTransaction>
+  >;
 }
 
 export class CampaignConfirmationCodeService extends Context.Service<
@@ -277,6 +296,7 @@ export class CampaignConfirmationCodeService extends Context.Service<
 
       const consumeCode = (input: {
         readonly campaign: CampaignRow;
+        readonly send: CampaignSendFreeze;
         readonly codeHash: string;
         readonly contentHash: CampaignContentHash;
         readonly frozenEmailVersionId: EmailVersionId | null;
@@ -294,6 +314,7 @@ export class CampaignConfirmationCodeService extends Context.Service<
           .pipe(
             Effect.as({
               _tag: "Confirm" as const,
+              send: input.send,
               contentHash: input.contentHash,
               frozenEmailVersionId: input.frozenEmailVersionId,
               now: input.now,
@@ -339,14 +360,17 @@ export class CampaignConfirmationCodeService extends Context.Service<
        * Runs in one transaction under the campaign lock, and returns a
        * rejection instead of failing so a counted attempt commits.
        */
-      const confirmLocked = (input: {
+      const confirmLocked = <E, R>(input: {
         readonly campaignId: CampaignId;
         readonly codeHash: string;
-        readonly send: CampaignSendFreeze;
+        readonly prepare: (input: {
+          readonly campaign: CampaignRow;
+          readonly publication: CampaignEmailPublication | undefined;
+          readonly contentHash: CampaignContentHash;
+        }) => Effect.Effect<CampaignSendFreeze, E, R>;
       }) =>
         OnceCampaignLifecycle.startSending({
           campaignId: input.campaignId,
-          send: input.send,
           check: Effect.fnUntraced(function* (campaign) {
             const publication = campaign.emailId
               ? yield* lockCampaignEmailPublication(campaign.emailId)
@@ -363,16 +387,19 @@ export class CampaignConfirmationCodeService extends Context.Service<
                 reason: "content-changed" as const,
               };
             }
-            const contentHash = publication
-              ? hashPublishedCampaignEmail(publication)
-              : hashCampaignContent({
-                  purpose: campaign.purpose,
-                  templateKey: campaign.templateKey,
-                  locales: campaign.content,
-                });
+            const contentHash = resolveCampaignContentHash(
+              campaign,
+              publication
+            );
+            const send = yield* input.prepare({
+              campaign,
+              publication,
+              contentHash,
+            });
             return yield* Effect.succeed({
               ...input,
               campaign,
+              send,
               contentHash,
               frozenEmailVersionId: publication?.versionId ?? null,
             }).pipe(
@@ -408,6 +435,31 @@ export class CampaignConfirmationCodeService extends Context.Service<
           }),
         });
 
+      const confirmPrepared: ICampaignConfirmationCodeService["confirmPrepared"] =
+        ({ campaignId, code, prepare }) =>
+          transaction(
+            confirmLocked({
+              campaignId,
+              prepare,
+              codeHash: hashCode(
+                campaignId,
+                normalizeCampaignConfirmationCode(code)
+              ),
+            })
+          ).pipe(
+            Effect.flatMap((outcome) =>
+              Match.valueTags(outcome, {
+                Confirmed: ({ campaign, sendId, recipientCount }) =>
+                  Effect.succeed({ campaign, sendId, recipientCount }),
+                Rejected: ({ reason }) =>
+                  Effect.fail(
+                    new CampaignConfirmationRejected({ campaignId, reason })
+                  ),
+              })
+            ),
+            Effect.withSpan("CampaignConfirmationCodeService.confirm")
+          );
+
       return {
         issue: (input) =>
           Effect.succeed(input).pipe(
@@ -428,28 +480,12 @@ export class CampaignConfirmationCodeService extends Context.Service<
             Effect.withSpan("CampaignConfirmationCodeService.issue")
           ),
         confirm: ({ campaignId, code, send }) =>
-          transaction(
-            confirmLocked({
-              campaignId,
-              send,
-              codeHash: hashCode(
-                campaignId,
-                normalizeCampaignConfirmationCode(code)
-              ),
-            })
-          ).pipe(
-            Effect.flatMap((outcome) =>
-              Match.valueTags(outcome, {
-                Confirmed: ({ campaign, sendId }) =>
-                  Effect.succeed({ campaign, sendId }),
-                Rejected: ({ reason }) =>
-                  Effect.fail(
-                    new CampaignConfirmationRejected({ campaignId, reason })
-                  ),
-              })
-            ),
-            Effect.withSpan("CampaignConfirmationCodeService.confirm")
-          ),
+          confirmPrepared({
+            campaignId,
+            code,
+            prepare: () => Effect.succeed(send),
+          }).pipe(Effect.map(({ campaign, sendId }) => ({ campaign, sendId }))),
+        confirmPrepared,
       } satisfies ICampaignConfirmationCodeService;
     })
   );

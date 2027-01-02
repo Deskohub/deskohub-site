@@ -39,6 +39,19 @@ export type AdministrationOperationKind = "read" | "write" | "destructive";
 export type AdministrationOperationReference = `${string}.${string}`;
 
 /**
+ * Binds a destructive tool confirmation to an opaque token returned by one of
+ * its preview operations, so the caller repeats the exact previewed snapshot.
+ */
+export type AdministrationOperationPreviewToken = {
+  /** Preview operation whose JSON result contains the opaque token. */
+  readonly operation: AdministrationOperationReference;
+  /** Field in that preview result carrying the opaque token. */
+  readonly resultField: string;
+  /** Input argument of the destructive operation that submits the token. */
+  readonly inputField: string;
+};
+
+/**
  * How a caller shows what a destructive operation would change before it
  * runs: read operations that show the current state. They take the
  * operation's own arguments, under the names in `arguments` where theirs
@@ -49,6 +62,11 @@ export type AdministrationOperationPreview = {
   readonly operations: Arr.NonEmptyReadonlyArray<AdministrationOperationReference>;
   /** `{ <read operation's argument>: <this operation's argument> }`. */
   readonly arguments?: Readonly<Record<string, string>> | undefined;
+  /**
+   * Optional server-verified confirmation token carried from the preview read
+   * into the repeat input and required when confirming through the agent tool.
+   */
+  readonly confirmationToken?: AdministrationOperationPreviewToken | undefined;
 };
 
 /**

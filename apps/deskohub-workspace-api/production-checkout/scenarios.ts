@@ -5,6 +5,7 @@
  * `production-checkout.test.ts` starts it and holds what to expect.
  */
 import "../src/temporal";
+import { createHash, randomBytes } from "node:crypto";
 import { services, workers } from "./addresses";
 import {
   app,
@@ -34,8 +35,8 @@ const pause = (milliseconds: number) =>
   new Promise((resolve) => setTimeout(resolve, milliseconds));
 
 /** Posts a notification to the webhooks service as Nexi does. */
-const notify = async (notification: unknown) => {
-  const response = await fetch(`${services.webhooks}/webhooks/nexi`, {
+const notify = async (notification: unknown, path = "/webhooks/nexi") => {
+  const response = await fetch(`${services.webhooks}${path}`, {
     method: "POST",
     headers: { "content-type": "application/json" },
     body: JSON.stringify(notification),
@@ -184,6 +185,57 @@ const startBooking = async (surface: Surface) => {
     returns: (outcome: "success" | "cancelled" | "unknown" = "success") =>
       surface.bookingStatus(customer, orderId, outcome),
     records: () => recordsOf(customer, orderId),
+  };
+};
+
+const randomHex = (length: number) =>
+  randomBytes(length).toString("hex").slice(0, length);
+
+/** A card the customer verified at Nexi, which Workspace hasn't heard of yet. */
+const startSavedCard = async (customer: Customer) => {
+  const card = {
+    orderId: `dhcard${randomHex(12)}`,
+    customerReference: `dh${randomHex(25)}`,
+    contractId: `dh${randomHex(12)}`,
+    securityToken: randomHex(32),
+  };
+  await database.query(
+    `insert into customer_card_enrollments
+       (customer_account_id, order_id, provider_customer_id, provider_contract_id, security_token_digest)
+     values ($1, $2, $3, $4, $5)`,
+    [
+      customer.accountId,
+      card.orderId,
+      card.customerReference,
+      card.contractId,
+      createHash("sha256").update(card.securityToken).digest("hex"),
+    ]
+  );
+  const notification = nexi.notification(nexi.verifyCard(card));
+  return {
+    orderId: card.orderId,
+    notification,
+    notify: (body: unknown = notification) =>
+      notify(body, "/webhooks/nexi/cards"),
+    /** The enrollment's state, and the cards the account holds. */
+    saved: async () => {
+      const [enrollments, contracts] = await Promise.all([
+        database.query(
+          "select state from customer_card_enrollments where order_id = $1",
+          [card.orderId]
+        ),
+        database.query(
+          "select state, display_circuit, display_suffix from customer_card_contracts where customer_account_id = $1",
+          [customer.accountId]
+        ),
+      ]);
+      return [
+        ...enrollments.rows.map(({ state }) => String(state)),
+        ...contracts.rows.map((row) =>
+          [row.state, row.display_circuit, row.display_suffix].join(" ")
+        ),
+      ];
+    },
   };
 };
 
@@ -505,6 +557,31 @@ const scenarios: Readonly<Record<string, Scenario>> = {
     return {
       answers: { webhook, returned },
       records: await recordsOf(customer, orderId),
+    };
+  },
+  "saved card, which only Nexi's webhook reports": async () => {
+    const customer = await signedInCustomer();
+    const card = await startSavedCard(customer);
+    const forged = await card.notify({
+      ...card.notification,
+      securityToken: randomHex(32),
+    });
+    nexi.setDown(true);
+    const unconfirmed = await card.notify();
+    nexi.setDown(false);
+    const before = await card.saved();
+    const redelivered = await card.notify();
+    const repeated = await card.notify();
+    return {
+      answers: {
+        forged,
+        unconfirmed,
+        before,
+        redelivered,
+        repeated,
+        saved: await card.saved(),
+      },
+      records: await recordsOf(customer, card.orderId),
     };
   },
 };

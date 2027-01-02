@@ -133,6 +133,19 @@ test("flushes a settlement's analytics once, before the answer", async () => {
   }
 });
 
+test("settles a notification with an extra number too large to be finite", async () => {
+  const response = await post(
+    "/webhooks/nexi",
+    production,
+    '{"eventId":"synthetic-event","extra":1e400}'
+  );
+
+  expect(response.status).toBe(200);
+  expect(settled).toEqual([
+    { eventId: "synthetic-event", extra: Number.POSITIVE_INFINITY },
+  ]);
+});
+
 test("rejects a body that is not JSON without settling it", async () => {
   const response = await post("/webhooks/nexi", production, "{");
 
