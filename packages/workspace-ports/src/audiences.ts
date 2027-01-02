@@ -16,7 +16,7 @@ export interface PublicPort extends Capabilities<typeof publicHandoffs> {
 export interface CustomerPort
   extends Capabilities<typeof accountHandoffs>,
     Capabilities<typeof bookingHandoffs>,
-    Capabilities<ReturnType<typeof passHandoffs>> {
+    Capabilities<typeof passHandoffs> {
   readonly subscriptions: SubscriptionOperation;
 }
 
