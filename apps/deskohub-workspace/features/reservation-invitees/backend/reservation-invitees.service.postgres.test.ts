@@ -1773,59 +1773,121 @@ describe.skipIf(!testDatabase)("ReservationInvitees on Postgres", () => {
     });
   });
 
-  test("looks up the withdrawals of a whole invited list in one query", async () => {
-    const address = invitee("many-invited");
+  /** The invited list of a new account with `address`, over `records`. */
+  const invitedListOf = async (
+    address: InviteeEmail,
+    records: ReservationRecords["Service"]["listByIds"] = () =>
+      Effect.succeed([])
+  ) => {
     const accountId = await Effect.runPromise(fixtures.customerAccount());
-    const list = () =>
-      run(
-        captureDatabaseQueryLogsWithExit(
-          Effect.flatMap(CustomerInvitedReservationsService, (service) =>
-            service.load("en-US")
-          ).pipe(
-            Effect.provide(
-              CustomerInvitedReservationsService.Default.pipe(
-                Layer.provide(
-                  Layer.mergeAll(
-                    WorkspaceReservationRepository.Default,
-                    Layer.mock(CurrentCustomerAccount, {
-                      requireActive: Effect.succeed({
-                        ...testCustomerSession,
-                        accountId,
-                        email: reservationCustomerEmailSchema.make(address),
-                      }),
-                    }),
-                    Layer.mock(CustomerAccountLinkRepository, {
-                      find: () => Effect.succeed(null),
-                    }),
-                    Layer.mock(ReservationRecords, {
-                      listByIds: () => Effect.succeed([]),
-                    }),
-                    Layer.mock(DotyposService, {
-                      getCustomer: () => Effect.succeedNone,
-                    }),
-                    Layer.mock(ReservationAccessService, {})
-                  )
-                )
-              )
+    return Effect.flatMap(CustomerInvitedReservationsService, (service) =>
+      service.load("en-US")
+    ).pipe(
+      Effect.provide(
+        CustomerInvitedReservationsService.Default.pipe(
+          Layer.provide(
+            Layer.mergeAll(
+              WorkspaceReservationRepository.Default,
+              Layer.mock(CurrentCustomerAccount, {
+                requireActive: Effect.succeed({
+                  ...testCustomerSession,
+                  accountId,
+                  email: reservationCustomerEmailSchema.make(address),
+                }),
+              }),
+              Layer.mock(CustomerAccountLinkRepository, {
+                find: () => Effect.succeed(null),
+              }),
+              Layer.mock(ReservationRecords, { listByIds: records }),
+              Layer.mock(DotyposService, {
+                getCustomer: () => Effect.succeedNone,
+              }),
+              Layer.mock(ReservationAccessService, {
+                getAccessWithLiveRecord: () =>
+                  Effect.succeed({ state: "unavailable" }),
+              })
             )
           )
         )
-      );
+      )
+    );
+  };
+
+  const inviteToOffice = async (address: InviteeEmail) => {
+    const id = await insertReservation();
+    const [held] = await Effect.runPromise(
+      testDatabase.db
+        .update(workspaceReservations)
+        .set({
+          reservationContactAttends: false,
+          reservationDetails: { kind: "office", seats: 1, dayCount: 1 },
+        })
+        .where(eq(workspaceReservations.id, id))
+        .returning({ providerId: workspaceReservations.dotyposReservationId })
+    );
+    await record(id, { contactAttends: false, invitees: [address] });
+    if (!held?.providerId) throw new Error("expected an office hold");
+    return { id, providerId: DotyposReservationIdSchema.make(held.providerId) };
+  };
+
+  test("lists invitations of every length by their start", async () => {
+    const address = invitee("overnight-invited");
+    const spans = {
+      severalDays: ["2026-12-28T08:00:00Z", "2027-01-02T09:30:00Z"],
+      overnight: ["2027-01-01T22:00:00Z", "2027-01-02T09:00:00Z"],
+      sameDay: ["2027-01-02T06:00:00Z", "2027-01-02T07:00:00Z"],
+    } as const;
+    const overnight = await inviteToOffice(address);
+    const sameDay = await inviteToOffice(address);
+    const severalDays = await inviteToOffice(address);
+    const spanOf = new Map([
+      [overnight.providerId, spans.overnight],
+      [sameDay.providerId, spans.sameDay],
+      [severalDays.providerId, spans.severalDays],
+    ]);
+    const list = await invitedListOf(address, (ids) =>
+      Effect.succeed(
+        ids.flatMap((id) => {
+          const span = spanOf.get(id);
+          return span === undefined
+            ? []
+            : [
+                {
+                  id,
+                  status: "CONFIRMED",
+                  startDate: span[0],
+                  endDate: span[1],
+                },
+              ];
+        })
+      )
+    );
+    const at = (now: string) =>
+      run(list.pipe(atInstant(Temporal.Instant.from(now))));
+
+    const before = await at("2026-12-20T10:00:00Z");
+    expect(before.past).toEqual([]);
+    expect(before.current.map(({ orderId }) => orderId)).toEqual([
+      severalDays.id,
+      overnight.id,
+      sameDay.id,
+    ]);
+    const after = await at("2027-01-02T10:00:00Z");
+    expect(after.current).toEqual([]);
+    expect(after.past.map(({ orderId }) => orderId)).toEqual([
+      sameDay.id,
+      overnight.id,
+      severalDays.id,
+    ]);
+  });
+
+  test("looks up the withdrawals of a whole invited list in one query", async () => {
+    const address = invitee("many-invited");
+    const loaded = await invitedListOf(address);
+    const list = () => run(captureDatabaseQueryLogsWithExit(loaded));
     const lookups: number[] = [];
     for (const size of [1, 4]) {
-      while (reservationIds.length < size) {
-        const id = await insertReservation();
-        await Effect.runPromise(
-          testDatabase.db
-            .update(workspaceReservations)
-            .set({
-              reservationContactAttends: false,
-              reservationDetails: { kind: "office", seats: 1, dayCount: 1 },
-            })
-            .where(eq(workspaceReservations.id, id))
-        );
-        await record(id, { contactAttends: false, invitees: [address] });
-      }
+      while (reservationIds.length < size) await inviteToOffice(address);
       const { exit, logs } = await list();
       if (Exit.isFailure(exit)) throw new Error("expected the invited list");
       expect([...exit.value.current, ...exit.value.past]).toHaveLength(size);

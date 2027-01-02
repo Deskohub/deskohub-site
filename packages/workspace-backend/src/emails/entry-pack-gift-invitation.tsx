@@ -9,6 +9,7 @@ import { getPassTierName } from "@deskohub/workspace-domain/features/passes/pass
 import { formatPlainDate } from "@deskohub/workspace-domain/shared/utils/date-time-format";
 import type { PlainDate } from "@deskohub/workspace-domain/shared/utils/temporal";
 import { EntryPackEmailCard } from "./_components/entry-pack-email-card";
+import { WorkspaceEmailContactNote } from "./_components/workspace-email-contact-note";
 import {
   WorkspaceEmailBody,
   WorkspaceEmailHeading,
@@ -124,6 +125,7 @@ export function EntryPackGiftInvitationEmail({
           ? m.unlimitedPassGiftMailIgnore
           : m.passGiftMailIgnore)({ email: holderEmail }, options)}
       </WorkspaceEmailNote>
+      <WorkspaceEmailContactNote locale={locale} />
     </WorkspaceEmailLayout>
   );
 }

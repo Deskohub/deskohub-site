@@ -1,9 +1,12 @@
+import { CustomerRateLimited } from "@deskohub/workspace-customer-api";
 import {
   Cause,
   Data,
+  DateTime,
   Duration,
   Effect,
   Exit,
+  identity,
   Option,
   Predicate,
   Ref,
@@ -62,16 +65,19 @@ export interface CustomerReadOptions {
    * budget.
    */
   readonly accountRead: boolean;
+  /** Whether an account read is sent even while the server refuses them. */
+  readonly sentWhileRefused?: boolean;
 }
 
 /**
  * Runs one customer API read the way every screen should: bounded by the
- * request timeout, each attempt counted against the read budget when it is
- * an account read, and re-checking the session on 401. Transient transport
+ * request timeout, and re-checking the session on 401. Each attempt of an
+ * account read counts against the read budget, and while the server refuses
+ * them it isn't sent at all, unless `sentWhileRefused`. Transient transport
  * failures were already retried once by the client.
  */
 export const customerRead =
-  ({ accountRead }: CustomerReadOptions) =>
+  ({ accountRead, sentWhileRefused = false }: CustomerReadOptions) =>
   <A, E, R>(request: Effect.Effect<A, E, R>) =>
     request.pipe(
       Effect.timeoutOrElse({
@@ -82,8 +88,63 @@ export const customerRead =
         CustomerRequestDispatch,
         readDispatch({ accountRead })
       ),
+      refusedOnDeviceClock,
+      accountRead ? remembersRefusal : identity,
+      accountRead && !sentWhileRefused ? heldWhileRefused : identity,
       recheckSessionWhenRequired
     );
+
+// Whatever asked for the read (a screen opening, coming back to it, or the
+// customer), it waits out the time the server gave when it refused any of them.
+const heldWhileRefused = <A, E, R>(request: Effect.Effect<A, E, R>) =>
+  Effect.gen(function* () {
+    const budget = yield* AccountReadBudget;
+    const left = yield* budget.refusalRemaining;
+    if (Option.isSome(left)) return yield* yield* refusalFor(left.value);
+    return yield* request;
+  });
+
+const remembersRefusal = <A, E, R>(request: Effect.Effect<A, E, R>) =>
+  Effect.tapError(request, (error) =>
+    Option.match(refusalDelayOf(error), {
+      onNone: () => Effect.void,
+      onSome: (delay) =>
+        Effect.flatMap(Effect.service(AccountReadBudget), (budget) =>
+          budget.refuseFor(delay)
+        ),
+    })
+  );
+
+// How long the server refuses for, by its own clock. A `retryAt` alone can't
+// tell: the device's clock may be minutes away from the server's.
+const refusalDelayOf = (error: unknown) =>
+  error instanceof CustomerRateLimited && error.retryAfterSeconds !== undefined
+    ? Option.some(Duration.seconds(error.retryAfterSeconds))
+    : Option.none();
+
+// A refusal for `delay` from now, its end in the device's own time.
+const refusalFor = (delay: Duration.Duration) =>
+  Effect.map(
+    DateTime.now,
+    (now) =>
+      new CustomerRateLimited({
+        retryAt: DateTime.formatIso(DateTime.addDuration(now, delay)),
+        retryAfterSeconds: Math.ceil(Duration.toSeconds(delay)),
+      })
+  );
+
+// Screens say when to try again as the customer's own clock will show it.
+const refusedOnDeviceClock = <A, E, R>(request: Effect.Effect<A, E, R>) =>
+  Effect.catch(request, (error) =>
+    Option.match(refusalDelayOf(error), {
+      onNone: () => Effect.fail(error),
+      // The error is a `CustomerRateLimited`, and stays one.
+      onSome: (delay) =>
+        Effect.flatMap(refusalFor(delay), (refusal) =>
+          Effect.fail(refusal as E)
+        ),
+    })
+  );
 
 // Every attempt of an account read spends the budget; others spend none.
 const readDispatch = ({ accountRead }: CustomerReadOptions) =>
@@ -145,6 +206,7 @@ const sendWrite = <A, E, R>({
       orElse: () =>
         unconfirmedOnceSent({ sent, failure: new CustomerRequestTimedOut() }),
     }),
+    refusedOnDeviceClock,
     Effect.catchIf(isUnanswered, (failure) =>
       unconfirmedOnceSent({ sent, failure, cause: failure })
     )

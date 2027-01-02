@@ -4,7 +4,7 @@ import {
   type CustomerSession,
   type WorkspaceCustomerApiWithTeamTable,
 } from "@deskohub/workspace-customer-api";
-import { Duration, Effect, Match } from "effect";
+import { DateTime, Duration, Effect, Match } from "effect";
 import type { HttpApi, HttpApiEndpoint, HttpApiGroup } from "effect/http-api";
 import {
   RequestBudget,
@@ -309,13 +309,29 @@ export const spendCustomerRequestBudgets = Effect.fn(
         Match.value(spend).pipe(
           Match.tagsExhaustive({
             Granted: () => Effect.void,
-            Exhausted: () => Effect.fail(new CustomerRateLimited()),
+            Exhausted: ({ retryAt }) =>
+              Effect.flatMap(DateTime.now, (now) =>
+                Effect.fail(
+                  new CustomerRateLimited({
+                    retryAt: DateTime.formatIso(retryAt),
+                    retryAfterSeconds: secondsUntil(retryAt, now),
+                  })
+                )
+              ),
           })
         )
       )
     )
   );
 });
+
+const secondsUntil = (instant: DateTime.Utc, now: DateTime.Utc) =>
+  Math.max(
+    1,
+    Math.ceil(
+      (DateTime.toEpochMillis(instant) - DateTime.toEpochMillis(now)) / 1000
+    )
+  );
 
 /** The classification by name, for an endpoint the request names at runtime. */
 const budgetClassesByName = new Map(

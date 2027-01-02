@@ -12,6 +12,7 @@ import {
 } from "@deskohub/workspace-domain/shared/utils/date-time-format";
 import type { PlainDate } from "@deskohub/workspace-domain/shared/utils/temporal";
 import { Link, Section } from "react-email";
+import { WorkspaceEmailContactNote } from "./_components/workspace-email-contact-note";
 import {
   WorkspaceEmailBody,
   WorkspaceEmailHeading,
@@ -99,6 +100,7 @@ export function UnlimitedAutoRenewalReminderEmail(
           {m.unlimitedAutoRenewalReminderManageLink({}, { locale })}
         </Link>
       </Section>
+      <WorkspaceEmailContactNote locale={locale} />
     </WorkspaceEmailLayout>
   );
 }

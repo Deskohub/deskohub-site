@@ -1,4 +1,5 @@
 import { describe, expect, mock, spyOn, test } from "bun:test";
+import { CustomerRateLimited } from "@deskohub/workspace-customer-api";
 import { RegistryProvider } from "@effect/atom-react";
 import { DateTime, Option } from "effect";
 import { AsyncResult, Atom } from "effect/reactivity";
@@ -31,6 +32,7 @@ import {
   textOf,
 } from "../../ui/testing/element-tree";
 import { orderStatusAtoms } from "./order-status-state";
+import { reservationProductTitle } from "./reservation-labels";
 import { reservationGroups } from "./reservation-list-model";
 import { reservationsListAtom } from "./reservations-list-state";
 import type { StatusRefreshState } from "./status-refresh";
@@ -356,3 +358,50 @@ test.each([
     );
   }
 );
+
+test("a booking whose status can't be read shows what the list knows, a retry and Contact us", () => {
+  const row = sampleOfficePeopleReservation(new Date());
+  const { orderId } = row;
+  if (orderId === undefined) throw new Error("expected an order");
+  const within = (screen: ReactElement) => (
+    <AppLocaleProvider locale="en-US">
+      <RegistryProvider
+        initialValues={[
+          Atom.initialValue(
+            orderStatusAtoms.status(orderId),
+            AsyncResult.fail(new CustomerRateLimited({}))
+          ),
+          Atom.initialValue(
+            reservationsListAtom,
+            AsyncResult.success({
+              groups: reservationGroups(
+                { current: [row], past: [], unavailable: [] },
+                DateTime.nowUnsafe()
+              ),
+              savedAt: Option.none(),
+            })
+          ),
+        ]}
+      >
+        {screen}
+      </RegistryProvider>
+    </AppLocaleProvider>
+  );
+  const view = withoutNativeWarnings(() =>
+    hostTree(
+      find(
+        elementTree(OrderStatusScreen, { orderId, visit: "normal" }, within),
+        AsyncView
+      ),
+      within
+    )
+  );
+  const texts = findAll(view, "Text").map(textOf);
+
+  for (const text of [
+    reservationProductTitle(row.product, "en-US"),
+    m.account_retry({}, { locale: "en-US" }),
+    m.reservations_contact({}, { locale: "en-US" }),
+  ])
+    expect(texts).toContain(text);
+});

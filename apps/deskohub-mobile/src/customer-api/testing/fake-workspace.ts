@@ -294,6 +294,12 @@ export class FakeWorkspace {
     return new FakeWorkspace(sampleWorkspaceData(kind, now));
   }
 
+  /** How long a `rate-limited` answer says to wait, when it says so. */
+  rateLimitedForSeconds: number | undefined;
+
+  /** How far the Workspace's clock is ahead of the device's. */
+  clockAheadMillis = 0;
+
   /** Answers the endpoint's next `times` requests with `outcome`. */
   fail(endpoint: EndpointName, outcome: FakeRequestOutcome, times = 1) {
     const queued = this.outcomes.get(endpoint) ?? [];
@@ -1430,7 +1436,20 @@ const serverLayer = (workspace: FakeWorkspace) => {
         if (outcome === "session-required" || !workspace.signedIn) {
           return yield* new CustomerSessionRequired();
         }
-        if (outcome === "rate-limited") return yield* new CustomerRateLimited();
+        if (outcome === "rate-limited") {
+          const { rateLimitedForSeconds: seconds, clockAheadMillis } =
+            workspace;
+          return yield* new CustomerRateLimited(
+            seconds === undefined
+              ? {}
+              : {
+                  retryAt: new Date(
+                    Date.now() + clockAheadMillis + seconds * 1000
+                  ).toISOString(),
+                  retryAfterSeconds: seconds,
+                }
+          );
+        }
         if (outcome === "service-unavailable") {
           return yield* new CustomerServiceUnavailable();
         }
