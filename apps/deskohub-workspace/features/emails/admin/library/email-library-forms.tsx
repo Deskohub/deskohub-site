@@ -32,12 +32,18 @@ export function CreateReusableEmailForm() {
   const titleId = useId();
   const router = useRouter();
   const form = useForm({ defaultValues: { title: "" } });
+  const formRef = useRef<HTMLFormElement>(null);
   const { isDirty } = useFormState({ control: form.control });
   const [created, setCreated] = useState(false);
   const [error, setError] = useState<string>();
   useAdminUnsavedChanges({
     dirty: isDirty,
     enabled: !created,
+    formRef,
+    onDiscard: () => {
+      form.reset();
+      setError(undefined);
+    },
   });
   const create = useWorkspaceAction(createReusableEmail, {
     onSuccess: ({ data }) => {
@@ -61,6 +67,7 @@ export function CreateReusableEmailForm() {
   const creationLocked = create.isExecuting || created;
   return (
     <form
+      ref={formRef}
       className="flex max-w-lg flex-wrap items-end gap-3"
       inert={creationLocked}
       onSubmit={form.handleSubmit(({ title }) => {
@@ -114,11 +121,20 @@ export function ReusableEmailForm({
     defaultValues: draft,
     resolver: effectSchemaResolver(EmailDraft, administrationInputParseOptions),
   });
+  const formRef = useRef<HTMLFormElement>(null);
   const { isDirty } = useFormState({ control: form.control });
   const submittedDraft = useRef<EmailDraftFormValues>(draft);
   const [notice, setNotice] = useState<string>();
   const [error, setError] = useState<string>();
-  useAdminUnsavedChanges({ dirty: isDirty });
+  useAdminUnsavedChanges({
+    dirty: isDirty,
+    formRef,
+    onDiscard: () => {
+      form.reset();
+      setNotice(undefined);
+      setError(undefined);
+    },
+  });
   const save = useWorkspaceAction(writeReusableEmail, {
     onSuccess: ({ data }) => {
       if (!data) return;
@@ -152,6 +168,7 @@ export function ReusableEmailForm({
   return (
     <FormProvider {...form}>
       <form
+        ref={formRef}
         className="space-y-6"
         noValidate
         onSubmit={(event) => write(false, event)}

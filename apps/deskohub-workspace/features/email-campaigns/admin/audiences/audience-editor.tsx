@@ -3,7 +3,7 @@
 import { effectSchemaResolver } from "@deskohub/effect-schema-resolver";
 import { Archive, ArchiveRestore, Trash2, Users } from "lucide-react";
 import { useRouter } from "next/navigation";
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { get, useForm, useFormState, useWatch } from "react-hook-form";
 import { AdministrationLink as Link } from "@/features/administration/admin-link";
 import {
@@ -148,11 +148,17 @@ function AudienceForm({
     reValidateMode: "onChange",
     resolver: effectSchemaResolver(createAudienceFormSchema(locale)),
   });
+  const formRef = useRef<HTMLFormElement>(null);
   const filter = useWatch({ control: form.control, name: "filter" });
   const { isDirty } = useFormState({ control: form.control });
   useAdminUnsavedChanges({
     dirty: isDirty,
     enabled: !created && !deleted,
+    formRef,
+    onDiscard: () => {
+      form.reset();
+      setFeedback(null);
+    },
   });
 
   const showSaveFailure = (message: string) =>
@@ -197,6 +203,7 @@ function AudienceForm({
   return (
     <Form {...form}>
       <form
+        ref={formRef}
         noValidate
         className="space-y-6"
         // Creating navigates to the new audience's page, which would drop

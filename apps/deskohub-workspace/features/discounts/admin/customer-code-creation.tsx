@@ -4,7 +4,7 @@ import { effectSchemaResolver } from "@deskohub/effect-schema-resolver";
 import { Option } from "effect";
 import { Plus } from "lucide-react";
 import { useRouter } from "next/navigation";
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { flushSync } from "react-dom";
 import {
   useForm,
@@ -18,7 +18,11 @@ import {
 } from "@/features/administration/administration-href";
 import { m } from "@/features/administration/i18n";
 import { AdministrationAlert } from "@/features/administration/notice";
-import { useAdminUnsavedChanges } from "@/features/administration/use-admin-unsaved-changes";
+import {
+  AdminUnsavedChangesScopeProvider,
+  useAdminUnsavedChanges,
+  useAdminUnsavedChangesScope,
+} from "@/features/administration/use-admin-unsaved-changes";
 import { discountLabelFor } from "@/features/discounts/discount-label";
 import type { DotyposCustomerId } from "@/features/reservation/dotypos-customer";
 import { Button } from "@/shared/components/ui/button";
@@ -101,10 +105,12 @@ export function DiscountCodeCreationForm({
       createDiscountCodeCreationFormSchema(locale)
     ),
   });
+  const formRef = useRef<HTMLFormElement>(null);
   const { isDirty } = useFormState({ control: form.control });
   const { confirmDiscard } = useAdminUnsavedChanges({
     dirty: isDirty,
     enabled: success === null,
+    formRef,
     onDiscard: () => {
       form.reset();
       setError(null);
@@ -120,6 +126,7 @@ export function DiscountCodeCreationForm({
       // `router.back()` sees this form as clean, and if another dirty editor
       // cancels navigation the dialog stays unlocked showing the saved state.
       flushSync(() => {
+        formRef.current?.reset();
         form.reset();
         setSuccess(data.notice);
       });
@@ -159,6 +166,7 @@ export function DiscountCodeCreationForm({
   return (
     <Form {...form}>
       <form
+        ref={formRef}
         aria-label={m.discountsCodeCreateSubmit({}, { locale })}
         inert={isExecuting}
         noValidate
@@ -377,12 +385,22 @@ export function CustomerDiscountCodeCreationForm({
   readonly customerName: string;
   readonly discounts: readonly Pick<AdminDiscount, "id" | "labels">[];
 }) {
-  return (
+  const { scope } = useAdminUnsavedChangesScope();
+  const content = (
     <DiscountCodeCreationForm
       completion={completion}
       customerId={customerId}
       customerName={customerName}
       discounts={discounts}
     />
+  );
+  // Standalone page route has no outer dialog scope; provide one so Cancel
+  // checks and discards both the form and its partial date-time drafts.
+  return completion === "customer" ? (
+    <AdminUnsavedChangesScopeProvider value={scope}>
+      {content}
+    </AdminUnsavedChangesScopeProvider>
+  ) : (
+    content
   );
 }

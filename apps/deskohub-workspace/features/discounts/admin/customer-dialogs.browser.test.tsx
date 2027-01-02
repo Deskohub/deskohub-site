@@ -28,6 +28,7 @@ const moduleStubs: Readonly<Record<string, string>> = {
 const serverActionStubs: Readonly<Record<string, string>> = {
   [import.meta.dir]: `
     export const mutateDiscountAdmin = async () => {
+      globalThis.__mutationCalls = (globalThis.__mutationCalls ?? 0) + 1;
       const delayMs = globalThis.__mutationDelayMs ?? 0;
       if (delayMs > 0) await new Promise((resolve) => setTimeout(resolve, delayMs));
       return globalThis.__mutationResult ?? { data: { notice: "Saved" } };
@@ -139,6 +140,25 @@ const firstTextInput = (page: Page) =>
     .first();
 
 const pathnameOf = (page: Page) => new URL(page.url()).pathname;
+
+const validFromDateInput = (page: Page) =>
+  page
+    .getByRole("dialog")
+    .first()
+    .getByLabel(m.discountsValidFromLabel({}, { locale: "en-US" }), {
+      exact: true,
+    });
+
+const validFromTimeInput = (page: Page) =>
+  page
+    .getByRole("dialog")
+    .first()
+    .getByLabel(m.discountsValidFromTimeLabel({}, { locale: "en-US" }), {
+      exact: true,
+    });
+
+const mutationCallsOf = (page: Page) =>
+  page.evaluate(() => Number(Reflect.get(globalThis, "__mutationCalls") ?? 0));
 
 async function fillValidAndSubmit(
   page: Page,
@@ -441,6 +461,166 @@ for (const route of ["/create-code", "/create-voucher"] as const) {
         await page.keyboard.press("Escape");
         await dialog.waitFor({ state: "hidden" });
         expect(dialogEvents).toEqual(["confirm", "beforeunload", "confirm"]);
+        expect(pathnameOf(page)).toBe("/");
+      } finally {
+        await page.close();
+      }
+    }
+  );
+
+  test.skipIf(!chromiumAvailable)(
+    `${route}: half-entered date clears on discard when a sibling prompt is declined, and the next submit without dates runs once`,
+    async () => {
+      if (!browser) throw new Error("Browser is not ready.");
+      const page = await browser.newPage();
+      try {
+        const dialog = await openInterceptedDialog(page, {
+          route,
+          withOtherEditor: true,
+        });
+        const initialValue = await firstTextInput(page).inputValue();
+        let prompts = 0;
+        page.on("dialog", async (confirmDialog) => {
+          prompts += 1;
+          if (prompts === 1) await confirmDialog.accept();
+          else await confirmDialog.dismiss();
+        });
+
+        await firstTextInput(page).fill("777");
+        const dateInput = validFromDateInput(page);
+        const timeInput = validFromTimeInput(page);
+        await dateInput.fill("06/10/2099");
+        await dateInput.press("Tab");
+        await page.waitForTimeout(100);
+        expect(await dateInput.inputValue()).toBe("6/10/2099");
+        expect(await timeInput.inputValue()).toBe("");
+
+        // Prompt 1 (dialog discard) accepted, Prompt 2 (sibling) declined:
+        // dialog stays open, its native form resets both date and time to empty,
+        // and the sibling editor keeps its unsaved value.
+        await page.keyboard.press("Escape");
+        await page.waitForTimeout(160);
+        expect(prompts).toBe(2);
+        expect(await dialog.isVisible()).toBe(true);
+        expect(await firstTextInput(page).inputValue()).toBe(initialValue);
+        expect(await dateInput.inputValue()).toBe("");
+        expect(await timeInput.inputValue()).toBe("");
+        expect(await page.locator("#other-unsaved-editor").inputValue()).toBe(
+          "Unsaved sibling"
+        );
+
+        // Submitting the next valid form without dates succeeds in one call.
+        await fillValidAndSubmit(page, route);
+        await dialog.getByText("Saved").waitFor({ state: "visible" });
+        expect(await mutationCallsOf(page)).toBe(1);
+      } finally {
+        await page.close();
+      }
+    }
+  );
+
+  test.skipIf(!chromiumAvailable)(
+    `${route}: half-entered date clears on discard when Back removes only a URL fragment, and the next submit without dates runs once`,
+    async () => {
+      if (!browser) throw new Error("Browser is not ready.");
+      const page = await browser.newPage();
+      try {
+        const dialog = await openInterceptedDialog(page, { route });
+        const initialValue = await firstTextInput(page).inputValue();
+        let prompts = 0;
+        page.on("dialog", async (confirmDialog) => {
+          prompts += 1;
+          await confirmDialog.accept();
+        });
+
+        await firstTextInput(page).fill("777");
+        await page.evaluate(() => {
+          window.location.hash = "section";
+        });
+        const dateInput = validFromDateInput(page);
+        const timeInput = validFromTimeInput(page);
+        await dateInput.fill("06/10/2099");
+        await dateInput.press("Tab");
+        await page.waitForTimeout(100);
+        expect(await dateInput.inputValue()).toBe("6/10/2099");
+        expect(await timeInput.inputValue()).toBe("");
+
+        // Escape confirms discard, removes only #section, and clears both
+        // date and time on the dialog's form so the form is clean.
+        await page.keyboard.press("Escape");
+        await page.waitForTimeout(160);
+        expect(prompts).toBe(1);
+        expect(new URL(page.url()).hash).toBe("");
+        expect(await dialog.isVisible()).toBe(true);
+        expect(await firstTextInput(page).inputValue()).toBe(initialValue);
+        expect(await dateInput.inputValue()).toBe("");
+        expect(await timeInput.inputValue()).toBe("");
+        expect(
+          await page.evaluate(
+            () =>
+              !window.dispatchEvent(
+                new Event("beforeunload", { cancelable: true })
+              )
+          )
+        ).toBe(false);
+
+        // Submitting the next valid form without dates succeeds in one call.
+        await fillValidAndSubmit(page, route);
+        await dialog.waitFor({ state: "hidden" });
+        expect(await mutationCallsOf(page)).toBe(1);
+        expect(pathnameOf(page)).toBe("/");
+      } finally {
+        await page.close();
+      }
+    }
+  );
+
+  test.skipIf(!chromiumAvailable)(
+    `${route}: a half-entered date as the only change still guards Escape and clears on discard`,
+    async () => {
+      if (!browser) throw new Error("Browser is not ready.");
+      const page = await browser.newPage();
+      try {
+        const dialog = await openInterceptedDialog(page, { route });
+        await page.evaluate(() => {
+          window.location.hash = "section";
+        });
+        let prompts = 0;
+        let acceptNext = false;
+        page.on("dialog", async (confirmDialog) => {
+          prompts += 1;
+          if (acceptNext) await confirmDialog.accept();
+          else await confirmDialog.dismiss();
+        });
+
+        const dateInput = validFromDateInput(page);
+        const timeInput = validFromTimeInput(page);
+        await dateInput.fill("06/10/2099");
+        await dateInput.press("Tab");
+        await page.waitForTimeout(100);
+
+        // Declining Escape preserves the half-entered date.
+        await page.keyboard.press("Escape");
+        await page.waitForTimeout(140);
+        expect(prompts).toBe(1);
+        expect(await dialog.isVisible()).toBe(true);
+        expect(await dateInput.inputValue()).toBe("6/10/2099");
+
+        // Accepting Escape removes #section and clears both date and time so
+        // the form is clean again.
+        acceptNext = true;
+        await page.keyboard.press("Escape");
+        await page.waitForTimeout(160);
+        expect(prompts).toBe(2);
+        expect(new URL(page.url()).hash).toBe("");
+        expect(await dialog.isVisible()).toBe(true);
+        expect(await dateInput.inputValue()).toBe("");
+        expect(await timeInput.inputValue()).toBe("");
+
+        // A second Escape now closes without prompting because the form is clean.
+        await page.keyboard.press("Escape");
+        await dialog.waitFor({ state: "hidden" });
+        expect(prompts).toBe(2);
         expect(pathnameOf(page)).toBe("/");
       } finally {
         await page.close();

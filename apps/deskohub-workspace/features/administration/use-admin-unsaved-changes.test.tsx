@@ -5,7 +5,7 @@ import {
   fireEvent,
   render,
 } from "@testing-library/react";
-import type { ComponentPropsWithoutRef, Ref } from "react";
+import { type ComponentPropsWithoutRef, type Ref, useRef } from "react";
 import { RouteLocaleProvider } from "@/shared/i18n/route-locale";
 import {
   registerWorkspaceComponentTestEnv,
@@ -42,12 +42,18 @@ function MockNextLink({
 
 mock.module("next/link", () => ({ default: MockNextLink }));
 
+const { Button } = await import("@/shared/components/ui/button");
+const { Input } = await import("@/shared/components/ui/input");
 const { UnsavedChangesProvider } = await import(
   "@/shared/components/unsaved-changes-guard"
 );
 const { AdministrationLink } = await import("./admin-link");
 const { administrationHref } = await import("./administration-href");
-const { useAdminUnsavedChanges } = await import("./use-admin-unsaved-changes");
+const {
+  AdminUnsavedChangesScopeProvider,
+  useAdminUnsavedChanges,
+  useAdminUnsavedChangesScope,
+} = await import("./use-admin-unsaved-changes");
 
 const originalConfirm = window.confirm;
 let confirmMock: ReturnType<typeof mock>;
@@ -143,4 +149,69 @@ test("never asks on AdministrationLink or beforeunload when untouched or after s
   const unloadSaved = new Event("beforeunload", { cancelable: true });
   globalThis.dispatchEvent(unloadSaved);
   expect(unloadSaved.defaultPrevented).toBe(false);
+});
+
+test("confirmDiscard natively resets only the owning form in its scope, leaving sibling forms untouched", () => {
+  let scopedResets = 0;
+  let siblingResets = 0;
+  const onDiscard = mock();
+
+  function ScopedForm({ onReset }: { readonly onReset: () => void }) {
+    const formRef = useRef<HTMLFormElement>(null);
+    useAdminUnsavedChanges({ dirty: true, formRef, onDiscard });
+    return (
+      <form ref={formRef} onReset={onReset}>
+        <Input defaultValue="initial" name="scoped" />
+      </form>
+    );
+  }
+
+  function SiblingForm({ onReset }: { readonly onReset: () => void }) {
+    const formRef = useRef<HTMLFormElement>(null);
+    useAdminUnsavedChanges({ dirty: true, formRef });
+    return (
+      <form ref={formRef} onReset={onReset}>
+        <Input defaultValue="initial" name="sibling" />
+      </form>
+    );
+  }
+
+  function ScopeHarness() {
+    const { scope, confirmDiscard } = useAdminUnsavedChangesScope();
+    return (
+      <>
+        <AdminUnsavedChangesScopeProvider value={scope}>
+          <ScopedForm
+            onReset={() => {
+              scopedResets += 1;
+            }}
+          />
+          <Button onClick={() => confirmDiscard()} type="button">
+            Discard scoped
+          </Button>
+        </AdminUnsavedChangesScopeProvider>
+        <SiblingForm
+          onReset={() => {
+            siblingResets += 1;
+          }}
+        />
+      </>
+    );
+  }
+
+  const view = render(
+    <RouteLocaleProvider locale="en-US">
+      <UnsavedChangesProvider>
+        <ScopeHarness />
+      </UnsavedChangesProvider>
+    </RouteLocaleProvider>
+  );
+
+  confirmMock.mockReturnValue(true);
+  fireEvent.click(view.getByRole("button", { name: "Discard scoped" }));
+
+  expect(confirmMock).toHaveBeenCalledTimes(1);
+  expect(scopedResets).toBe(1);
+  expect(siblingResets).toBe(0);
+  expect(onDiscard).toHaveBeenCalledTimes(1);
 });

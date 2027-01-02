@@ -86,9 +86,11 @@ export function MutationForm<Input extends FieldValues, Values = Input>({
     reValidateMode: "onChange",
     resolver: effectSchemaResolver(schema),
   });
+  const formRef = useRef<HTMLFormElement>(null);
   const { isDirty } = useFormState({ control: form.control });
   useAdminUnsavedChanges({
     dirty: isDirty,
+    formRef,
     onDiscard: () => {
       form.reset();
       setFeedback(null);
@@ -127,6 +129,9 @@ export function MutationForm<Input extends FieldValues, Values = Input>({
       // by `onSuccess` (such as `router.back()`) sees the saved form as clean
       // without needing an unload waiver.
       flushSync(() => {
+        // Clear native draft controls (such as date-time inputs) when a create
+        // form resets back to defaults; edit forms keep in-flight edits.
+        if (resetOnSuccessTo === "initial") formRef.current?.reset();
         // Rebase the defaults onto the submitted snapshot while retaining every
         // current value, so dirty state recomputes against the snapshot and an
         // in-flight edit that reverted a field to its original value survives.
@@ -160,6 +165,7 @@ export function MutationForm<Input extends FieldValues, Values = Input>({
   return (
     <Form {...form}>
       <form
+        ref={formRef}
         className={cn(compact && "grid gap-3")}
         inert={resetOnSuccessTo === "initial" && isExecuting}
         noValidate

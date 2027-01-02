@@ -20,6 +20,7 @@ import { m } from "@/features/administration/i18n";
 import { MoneyInput } from "@/features/administration/money-input";
 import {
   AdminUnsavedChangesScopeProvider,
+  useAdminUnsavedChanges,
   useAdminUnsavedChangesScope,
 } from "@/features/administration/use-admin-unsaved-changes";
 import type { DiscountAdjustment } from "@/features/discounts/contracts";
@@ -1290,6 +1291,14 @@ export function DiscountCodeConfigurationFields({
   const { control, setValue } =
     useFormContext<DiscountCodeConfigurationFormValues>();
   const codeInputId = fieldId("code", code?.id);
+  const [partialDates, setPartialDates] = useState({
+    validFrom: false,
+    validUntil: false,
+  });
+  useAdminUnsavedChanges({
+    dirty: partialDates.validFrom || partialDates.validUntil,
+    onDiscard: () => setPartialDates({ validFrom: false, validUntil: false }),
+  });
 
   return (
     <div className="grid gap-5">
@@ -1372,6 +1381,13 @@ export function DiscountCodeConfigurationFields({
                   {...field}
                   dateLabel={m.discountsValidFromLabel({}, { locale })}
                   displayValue={false}
+                  onPartialDraftChange={(partial) =>
+                    setPartialDates((current) =>
+                      current.validFrom === partial
+                        ? current
+                        : { ...current, validFrom: partial }
+                    )
+                  }
                   timeLabel={m.discountsValidFromTimeLabel({}, { locale })}
                 />
                 <FormMessage />
@@ -1390,6 +1406,13 @@ export function DiscountCodeConfigurationFields({
                   {...field}
                   dateLabel={m.discountsValidUntilLabel({}, { locale })}
                   displayValue={false}
+                  onPartialDraftChange={(partial) =>
+                    setPartialDates((current) =>
+                      current.validUntil === partial
+                        ? current
+                        : { ...current, validUntil: partial }
+                    )
+                  }
                   timeLabel={m.discountsValidUntilTimeLabel({}, { locale })}
                 />
                 <FormMessage />

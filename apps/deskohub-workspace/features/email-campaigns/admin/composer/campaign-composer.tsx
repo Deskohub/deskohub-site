@@ -6,7 +6,7 @@ import type {
   EmailId,
   EmailTriggerEvent,
 } from "@deskohub/workspace-admin-api";
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { useForm, useFormState, useWatch } from "react-hook-form";
 import { m } from "@/features/administration/i18n";
 import { useAdminUnsavedChanges } from "@/features/administration/use-admin-unsaved-changes";
@@ -178,10 +178,13 @@ export function CampaignComposer({
       purposeOf: ownText.purposeOf,
       routeLocale,
     });
+  const formRef = useRef<HTMLFormElement>(null);
   const { isDirty: unsavedChanges } = useFormState({ control: form.control });
   useAdminUnsavedChanges({
     dirty: unsavedChanges,
     enabled: !campaign?.readOnly && !created && !exited,
+    formRef,
+    onDiscard: () => form.reset(),
   });
 
   const saveState = (
@@ -231,6 +234,7 @@ export function CampaignComposer({
       <div className="@container">
         <div className="grid items-start gap-6 @5xl:grid-cols-[minmax(0,7fr)_minmax(0,5fr)]">
           <form
+            ref={formRef}
             className="min-w-0 space-y-6"
             id="campaign-composer"
             // Creating opens the new campaign's page, which would drop edits

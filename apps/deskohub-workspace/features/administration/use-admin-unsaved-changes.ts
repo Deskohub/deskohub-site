@@ -2,6 +2,7 @@
 
 import {
   createContext,
+  type RefObject,
   useContext,
   useEffect,
   useLayoutEffect,
@@ -18,6 +19,7 @@ type ScopedGuardRegistration = {
   readonly enabled: () => boolean;
   readonly isDirty: () => boolean;
   readonly message: () => string;
+  readonly resetForm?: () => void;
 };
 
 type UnsavedChangesScope = {
@@ -43,6 +45,7 @@ function confirmAndDiscardRegistrations(
   if (prompted) {
     flushSync(() => {
       for (const registration of registrations) {
+        registration.resetForm?.();
         registration.discard?.();
       }
     });
@@ -86,12 +89,15 @@ export function useAdminUnsavedChangesScope() {
 export function useAdminUnsavedChanges({
   dirty,
   enabled = true,
+  formRef,
   isDirty,
   message,
   onDiscard,
 }: {
   readonly dirty: boolean;
   readonly enabled?: boolean;
+  /** Owning `<form>` to reset natively on discard so local draft controls clear. */
+  readonly formRef?: RefObject<HTMLFormElement | null>;
   /** Optional live check for forms that compare values against a saved baseline. */
   readonly isDirty?: () => boolean;
   readonly message?: string;
@@ -106,6 +112,7 @@ export function useAdminUnsavedChanges({
   const optionsRef = useRef({
     discard: onDiscard,
     enabled,
+    formRef,
     isDirty: checkDirty,
     message: resolvedMessage,
   });
@@ -114,12 +121,14 @@ export function useAdminUnsavedChanges({
     enabled: () => optionsRef.current.enabled,
     isDirty: () => optionsRef.current.isDirty(),
     message: () => optionsRef.current.message,
+    resetForm: () => optionsRef.current.formRef?.current?.reset(),
   }));
 
   useLayoutEffect(() => {
     optionsRef.current = {
       discard: onDiscard,
       enabled,
+      formRef,
       isDirty: checkDirty,
       message: resolvedMessage,
     };

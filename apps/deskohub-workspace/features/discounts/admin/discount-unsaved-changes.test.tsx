@@ -287,6 +287,78 @@ describe("discount create and edit unsaved-changes guards", () => {
     expect(view.queryByRole("dialog")).toBeNull();
   });
 
+  test("VoucherCreationDialog natively resets its form on successful create and guards a half-entered date alone", async () => {
+    const view = render(
+      <RouteLocaleProvider locale="en-US">
+        <UnsavedChangesProvider>
+          <VoucherCreationDialog />
+        </UnsavedChangesProvider>
+      </RouteLocaleProvider>
+    );
+
+    fireEvent.click(
+      view.getByRole("button", {
+        name: m.discountsVoucherCreateButton({}, { locale: "en-US" }),
+      })
+    );
+    const dialog = view.getByRole("dialog");
+    const form = dialog.querySelector("form");
+    if (!form) throw new Error("Expected voucher form");
+    let nativeResets = 0;
+    form.addEventListener("reset", () => {
+      nativeResets += 1;
+    });
+
+    // A half-entered date as the only edit guards Escape and clears on discard.
+    const validFromDate = within(dialog).getByLabelText(
+      m.discountsValidFromLabel({}, { locale: "en-US" })
+    );
+    fireEvent.change(validFromDate, { target: { value: "06/10/2099" } });
+    fireEvent.blur(validFromDate);
+    await waitFor(() => expect(dispatchBeforeUnload()).toBe(true));
+
+    confirmResult = false;
+    fireEvent.keyDown(dialog, { key: "Escape" });
+    expect(confirmCalls).toBe(1);
+    expect(view.queryByRole("dialog")).not.toBeNull();
+
+    // Filling the time and creating resets the form natively so no local draft survives.
+    const validFromTime = within(dialog).getByLabelText(
+      m.discountsValidFromTimeLabel({}, { locale: "en-US" })
+    );
+    fireEvent.input(validFromTime, { target: { value: "10:00" } });
+    fireEvent.change(
+      within(dialog).getByLabelText(
+        m.discountsVoucherValueLabel({}, { locale: "en-US" })
+      ),
+      { target: { value: "500" } }
+    );
+    fireEvent.change(
+      within(dialog).getByLabelText(
+        m.discountsCodeLabel({}, { locale: "en-US" })
+      ),
+      { target: { value: "VOUCH99" } }
+    );
+    await act(async () => {
+      fireEvent.click(
+        within(dialog).getByRole("button", {
+          name: m.discountsVoucherCreateSubmit({}, { locale: "en-US" }),
+        })
+      );
+    });
+
+    await waitFor(() => expect(nativeResets).toBe(1));
+    await waitFor(() => expect(dispatchBeforeUnload()).toBe(false));
+    if (
+      !(validFromDate instanceof HTMLInputElement) ||
+      !(validFromTime instanceof HTMLInputElement)
+    ) {
+      throw new Error("Expected HTMLInputElement controls for validFrom");
+    }
+    expect(validFromDate.value).toBe("");
+    expect(validFromTime.value).toBe("");
+  });
+
   test("guards expanded discount code editor on beforeunload and collapse when dirty, and clears after saving", async () => {
     const view = render(
       <RouteLocaleProvider locale="en-US">
