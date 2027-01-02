@@ -140,6 +140,20 @@ const subtitleOf = (
 };
 
 /**
+ * The rows that work whichever account is signed in, for an account that
+ * couldn't be read: none of them claims anything about it.
+ */
+export const unreadAccountGroups: ReadonlyArray<AccountGroup> = [
+  {
+    heading: "preferences",
+    rows: [
+      { section: "language", subtitle: { kind: "language" } },
+      { section: "legal" },
+    ],
+  },
+];
+
+/**
  * What the Account tab shows for a GET /account result, grouped into the
  * sections customers look for. The profile is presented as its own card.
  * Which sections show is `accountIndexModel`'s gating for the app's releases.

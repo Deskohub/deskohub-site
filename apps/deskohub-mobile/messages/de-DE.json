@@ -402,6 +402,7 @@
   "account_error_unavailable": "Deskohub ist nicht erreichbar. Prüf deine Verbindung und versuch es noch einmal.",
   "account_error_timeout": "Deskohub antwortet zu langsam. Prüf deine Verbindung und versuch es noch einmal.",
   "account_error_rate_limited": "Zu viele Anfragen in kurzer Zeit. Warte ein paar Minuten und versuch es erneut.",
+  "account_error_rate_limited_until": "Zu viele Anfragen in kurzer Zeit. Ab {time} kannst du es erneut versuchen.",
   "account_error_session": "Wir prüfen deine Anmeldung.",
   "account_error_unexpected": "Etwas lief schief. Versuch es erneut.",
   "account_save_unconfirmed": "Deine Änderung konnte nicht bestätigt werden. So ist es gerade bei Deskohub gespeichert.",

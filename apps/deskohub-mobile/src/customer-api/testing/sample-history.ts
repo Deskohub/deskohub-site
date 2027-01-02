@@ -62,6 +62,7 @@ export const withSampleHistory = (
   const { data } = workspace;
   const [today, ...later] = data.history.current;
   const wholeDay = sampleWholeDayDesk(now);
+  const desk = sampleDeskReservation(now);
   const todayOrder =
     today?.orderId === undefined ? undefined : data.orders.get(today.orderId);
   const current = {
@@ -69,24 +70,19 @@ export const withSampleHistory = (
       today === undefined
         ? []
         : [{ ...today, todayAccess: todayOrder?.access }, ...later],
-    upcoming: () => [
-      sampleDeskReservation(now),
-      sampleLaterMeetingRoom(now),
-      ...later,
-    ],
+    upcoming: () => [desk, sampleLaterMeetingRoom(now)],
     "entry-pack-upcoming": () => [
-      { ...sampleDeskReservation(now), settlement: "entry-pack" },
+      { ...desk, settlement: "entry-pack" },
       { ...sampleLaterMeetingRoom(now), settlement: "entry-pack" },
-      ...later,
     ],
     // The same bookings once withdrawal is no longer possible.
     // The desk withdrawn from: cancelled, so listed under past.
-    withdrawn: () => [sampleLaterMeetingRoom(now), ...later],
+    withdrawn: () => [sampleLaterMeetingRoom(now)],
     "upcoming-closed": () =>
-      [sampleDeskReservation(now), sampleLaterMeetingRoom(now), ...later].map(
+      [desk, sampleLaterMeetingRoom(now)].map(
         ({ withdrawal: _, ...row }) => row
       ),
-    pending: () => [sampleDeskReservation(now, "pending"), ...later],
+    pending: () => [sampleDeskReservation(now, "pending")],
     "nothing-upcoming": () => [],
     empty: () => [],
     offline: () => data.history.current,
