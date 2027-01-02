@@ -1,18 +1,16 @@
 import {
-  type PostHogPersonDeletion,
-  PostHogPersonsConfig,
-  PostHogPersonsService,
   type PostHogPersonsWriteFailure,
   postHogPersonsFailureLogFields,
 } from "@deskohub/analytics-posthog/persons";
 import type { CustomerAccountId } from "@deskohub/workspace-domain/features/account/customer-account";
 import { getPostHogAccountDistinctId } from "@deskohub/workspace-domain/features/account/posthog-account-distinct-id";
-import { Context, Effect, Layer, Match, Option } from "effect";
-import {
-  PostHogPersonPrivacyConfig,
-  postHogPersonDeletionBudget,
-} from "../../../shared/backend/config/posthog-person-privacy.config";
+import { Context, Effect, Layer, Option } from "effect";
+import { postHogPersonDeletionBudget } from "../../../shared/backend/config/posthog-person-privacy.config";
 import { AnalyticsConsentLedger } from "../../legal/backend/analytics-consent-ledger";
+import {
+  configuredPostHogPersons,
+  logPersonDeletion,
+} from "./posthog-person-deletion";
 import { requestAnonymisation } from "./requested-person-anonymisation";
 
 export interface IAnalyticsPersonAnonymisation {
@@ -34,8 +32,10 @@ export interface IAnalyticsPersonAnonymisation {
 }
 
 /**
- * Deletes an account's PostHog person profile and keeps its events. The
- * website implements it; the backend only requests it.
+ * Deletes an account's PostHog person profile and keeps its events, at once
+ * and from the website. The backend's own `PersonAnonymisationWorker` deletes
+ * the same person from its durable record; whichever comes second finds none.
+ * Remove this service once the website ignores `personAnonymisation`.
  */
 export class AnalyticsPersonAnonymisation extends Context.Service<
   AnalyticsPersonAnonymisation,
@@ -67,19 +67,8 @@ export class AnalyticsPersonAnonymisation extends Context.Service<
     Layer.effect(
       this,
       Effect.gen(function* () {
-        const config = yield* PostHogPersonPrivacyConfig;
         const ledger = yield* AnalyticsConsentLedger;
-        const persons = yield* Option.match(config.persons, {
-          onNone: () => Effect.succeedNone,
-          onSome: (personsConfig) =>
-            Effect.map(PostHogPersonsService, Option.some).pipe(
-              Effect.provide(
-                PostHogPersonsService.Default.pipe(
-                  Layer.provide(PostHogPersonsConfig.from(personsConfig))
-                )
-              )
-            ),
-        });
+        const persons = yield* configuredPostHogPersons;
 
         const deletePerson = (
           accountId: CustomerAccountId,
@@ -98,7 +87,7 @@ export class AnalyticsPersonAnonymisation extends Context.Service<
                   proceed,
                 })
                 .pipe(
-                  Effect.flatMap(logDeletion),
+                  Effect.flatMap(logPersonDeletion),
                   Effect.catch(logDeletionFailure)
                 ),
           });
@@ -155,26 +144,6 @@ const withinDeletionBudget = (deletion: Effect.Effect<void>) =>
         ),
     })
   );
-
-const logDeletion = Match.type<PostHogPersonDeletion>().pipe(
-  Match.when("deleted", () =>
-    Effect.logInfo("PostHog person anonymised; its events are kept.", {
-      code: "posthog_person_anonymised",
-    })
-  ),
-  Match.when("absent", () =>
-    Effect.logInfo("PostHog person anonymisation found no person.", {
-      code: "posthog_person_anonymisation_absent",
-    })
-  ),
-  Match.when("skipped", () =>
-    Effect.logInfo(
-      "PostHog person anonymisation skipped: the account no longer withdraws analytics consent.",
-      { code: "posthog_person_anonymisation_skipped" }
-    )
-  ),
-  Match.exhaustive
-);
 
 const logDeletionFailure = (failure: PostHogPersonsWriteFailure) =>
   Effect.logWarning(

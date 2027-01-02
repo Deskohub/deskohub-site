@@ -34,6 +34,7 @@ import {
 } from "./paid-fulfillment-routes";
 import { passPurchasesRoute } from "./pass-purchases-route";
 import { paymentRefundsRoute } from "./payment-refunds-route";
+import { personAnonymisationsRoute } from "./person-anonymisations-route";
 import { postHogEmailDeliveriesRoute } from "./posthog-email-deliveries-route";
 import {
   reservationHoldCleanupRoute,
@@ -200,6 +201,7 @@ export const workspaceRoutes = <E, R>(
               paidFulfillmentReconciliationRoute(),
               reservationHoldsRoute(),
               paymentRefundsRoute(),
+              personAnonymisationsRoute(),
               postHogEmailDeliveriesRoute()
             )
           : Layer.empty,
