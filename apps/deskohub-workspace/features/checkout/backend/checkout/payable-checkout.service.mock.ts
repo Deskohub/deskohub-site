@@ -1,4 +1,3 @@
-import { isPaidBooking } from "@deskohub/workspace-backend/features/reservation/backend/reservation-supersession";
 import { Effect, Layer } from "effect";
 import { SealedStateKeys } from "@/shared/backend/sealed-state-keys.service";
 import type { CheckoutUnavailableError } from "./checkout-unavailable";
@@ -50,7 +49,7 @@ export const PayableCheckoutMock = (
           confirm(state).pipe(
             Effect.map((reservation) => ({
               dotyposReservationId: reservation.dotyposReservationId,
-              isPaid: isPaidBooking(reservation),
+              isPaid: reservation.paymentState === "paid",
             })),
             Effect.catchTag("CheckoutUnavailableError", () => Effect.undefined)
           ),
