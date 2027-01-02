@@ -100,6 +100,12 @@ export const renderClosingStackHeader = (props: NativeStackHeaderProps) => (
   <StackHeader {...props} closes />
 );
 
+/** A stack header whose Back opens `backFallback` with nothing behind the screen. */
+export const stackHeaderWithFallback =
+  (backFallback: Href) => (props: NativeStackHeaderProps) => (
+    <StackHeader {...props} backFallback={backFallback} />
+  );
+
 const stackOptionsByLocale = mapSupportedLocales(
   () =>
     ({

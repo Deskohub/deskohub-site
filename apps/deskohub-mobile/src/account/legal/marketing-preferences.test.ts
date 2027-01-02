@@ -119,7 +119,7 @@ describe("isMarketingPreferenceUnavailable", () => {
 
   test("leaves other failures to the shared wording", () => {
     expect(
-      isMarketingPreferenceUnavailable(CustomerViewError.RateLimited())
+      isMarketingPreferenceUnavailable(CustomerViewError.RateLimited({}))
     ).toBe(false);
     expect(
       isMarketingPreferenceUnavailable(
