@@ -50,6 +50,14 @@ Paths are relative to `apps/deskohub-mobile`.
   `refreshPinAutomaticallyAtom`.
 - `AsyncView` keeps the last content under a failure; give it a
   `fallback` when the app knows something without the answer.
+- A held, unpaid booking can be paid only with its signed checkout, which
+  `heldReviewAtom` (`src/booking/checkout/checkout-flow.ts`) keeps in memory
+  until a payment may have been sent. Never offer payment for a held order
+  without it: a new checkout would make a second order.
+- The door PIN is never stored on the device. Where it can't be read, show
+  `PinOfflineNote`. Open the contact form about a booking with
+  `openBookingContact`: its address carries the booking's reference, never
+  the customer's name or email.
 - A change the server answers unclearly (503, or no readable answer) may have
   applied. Never report it as done or failed from that answer. Settle it in the
   write with `whenUnclear` or `settleChange` (`customer-request.ts`): read what
