@@ -1,4 +1,12 @@
-import { Clock, Context, Duration, Effect, Fiber } from "effect";
+import {
+  Clock,
+  Context,
+  Duration,
+  Effect,
+  Fiber,
+  Option,
+  Schedule,
+} from "effect";
 
 /**
  * How long after a customer's request came in its answer may still wait for
@@ -58,3 +66,32 @@ export const waitWithinRequest = <A, E, R>(
     return yield* Effect.timeoutOption(Fiber.join(running), wait);
     // Outside a request the wait is timed from here, so `work` can see it end.
   }).pipe(startRequestTime);
+
+const readsWhileWaiting = Schedule.min([
+  Schedule.exponential("250 millis", 1.5),
+  Schedule.spaced("1 second"),
+]);
+
+/**
+ * Reads what a worker is doing until `isDone`, and returns that last read.
+ * The result is `None` when the request's time ended first.
+ */
+export const readUntilWithinRequest = <A, E, R>(
+  read: Effect.Effect<A, E, R>,
+  isDone: (current: A) => boolean
+) =>
+  waitWithinRequest(
+    Effect.zip(read, requestTimeLeft).pipe(
+      Effect.repeat({
+        schedule: readsWhileWaiting,
+        // The reads end with the request's time, also once nobody waits.
+        until: ([current, left]) => isDone(current) || Duration.isZero(left),
+      })
+    )
+  ).pipe(
+    Effect.map(
+      Option.flatMap(([last]) =>
+        isDone(last) ? Option.some(last) : Option.none()
+      )
+    )
+  );
