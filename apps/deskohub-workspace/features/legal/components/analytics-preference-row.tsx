@@ -3,14 +3,16 @@
 import { getLegalDocumentPath } from "@deskohub/workspace-domain/features/legal/legal-document-path";
 import Interpolate from "@doist/react-interpolate";
 import { useRef, useState } from "react";
-import { verifiedAccount } from "@/features/account/verified-account";
 import { type Locale, m } from "@/features/i18n";
 import {
   readSignedInAccountAnalyticsPreference,
   saveAccountAnalyticsPreference,
 } from "@/features/legal/actions";
 import type { AnalyticsPreferenceState } from "@/features/legal/analytics-preference";
-import { expectAccountDecision } from "@/features/legal/device-account-decision";
+import {
+  expectAccountDecision,
+  verifiedAccount,
+} from "@/features/legal/device-account-decision";
 import { GuardedLink } from "@/shared/components/guarded-link";
 import { PreferenceRow } from "@/shared/components/ui/preference-row";
 import { Switch } from "@/shared/components/ui/switch";

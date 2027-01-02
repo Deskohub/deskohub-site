@@ -13,6 +13,7 @@ import { reservationOrderIssuanceSchema } from "@deskohub/workspace-domain/featu
 import { asc, eq } from "drizzle-orm";
 import { Effect, Layer, Schema } from "effect";
 import { useAction } from "next-safe-action/hooks";
+import { Activity } from "react";
 import { useForm } from "react-hook-form";
 import { WorkspaceDatabaseAdvisoryLock } from "@/db/postgres-advisory-lock";
 import { workspaceReservations } from "@/db/schema";
@@ -53,7 +54,7 @@ import { dotyposCreatedReservationFixture } from "../backend/workspace-reservati
 const preparePayState = mock(
   (_input: PreparePayStateInput): Promise<object> => Promise.resolve({})
 );
-mockBrowserAccountSession();
+const browserSession = mockBrowserAccountSession();
 mock.module("@/features/reservation/actions/prepare-pay-state", () => ({
   preparePayState,
 }));
@@ -202,6 +203,7 @@ describe.skipIf(!postgresDatabase)(
         .customerAccount()
         .pipe(Effect.runPromise);
       authors.push(author);
+      browserSession.signIn(author);
       const customer = syntheticDotyposCustomerId();
       const records: ReturnType<typeof dotyposCreatedReservationFixture>[] = [];
       const createReservation = mock<
@@ -338,7 +340,12 @@ describe.skipIf(!postgresDatabase)(
     };
 
     const openForm = () => {
-      const view = render(<BookingForm />);
+      const page = (mode: "hidden" | "visible") => (
+        <Activity mode={mode}>
+          <BookingForm />
+        </Activity>
+      );
+      const view = render(page("visible"));
       const element = (selector: string) =>
         view.container.querySelector(selector);
       const click = (selector: string) =>
@@ -360,6 +367,11 @@ describe.skipIf(!postgresDatabase)(
       };
       return {
         asks: () => element("[data-existing-booking]") !== null,
+        opens: () =>
+          element("#reservation-repeated-booking-open")?.getAttribute("href"),
+        /** To another page, which Next keeps this one hidden behind, or back. */
+        show: (mode: "hidden" | "visible") =>
+          act(async () => view.rerender(page(mode))),
         bookAnother: () => send("#reservation-repeated-booking-another"),
         close: view.unmount,
         /** Back from the Pay page, with the whole page restored. */
@@ -425,6 +437,26 @@ describe.skipIf(!postgresDatabase)(
         ["draft", "not_started"],
         ["held", "pending"],
       ]);
+    });
+
+    test("shows the booking after Back only while its customer is signed in", async () => {
+      await signIn();
+      const first = openForm();
+      await first.submit();
+      first.close();
+      const form = openForm();
+      await form.submit();
+      const booking = form.opens();
+      expect(booking).toBeTruthy();
+
+      await form.show("hidden");
+      await form.show("visible");
+      expect(form.opens()).toBe(booking);
+
+      await form.show("hidden");
+      await act(async () => browserSession.changeInAnotherTab(undefined));
+      await form.show("visible");
+      expect(form.opens()).toBeUndefined();
     });
 
     test("asks on a reloaded page, and books another one when told to", async () => {

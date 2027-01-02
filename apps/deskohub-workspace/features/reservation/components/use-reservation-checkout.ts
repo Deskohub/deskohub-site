@@ -12,7 +12,13 @@ import {
   useRef,
   useState,
 } from "react";
-import { useAccountChange } from "@/features/account/verified-account";
+import {
+  afterAccountCheck,
+  type FollowedAccount,
+  followedAccount,
+  isSameAccount,
+  useFollowedAccount,
+} from "@/features/account/followed-account";
 import {
   type CheckoutSessionId,
   createCheckoutAttemptId,
@@ -122,15 +128,18 @@ export function useReservationCheckout({
     createCheckoutAttemptId
   );
   const [submissionError, setSubmissionError] = useState<string>();
-  const [repeatedBooking, setRepeatedBooking] =
-    useState<ReservationExistingBooking>();
-  // The server answers about the account that sent the submission. Once
-  // another one signs in, or this one leaves, its booking isn't shown.
-  const accountChangedRef = useRef(false);
-  useAccountChange(() => {
-    accountChangedRef.current = true;
-    setRepeatedBooking(undefined);
-  });
+  // The server answers about the account that sent the submission, so only
+  // that account sees or follows the answer.
+  const account = useFollowedAccount();
+  const senderRef = useRef<FollowedAccount>(undefined);
+  const [answeredBooking, setAnsweredBooking] = useState<{
+    readonly booking: ReservationExistingBooking;
+    readonly sender: FollowedAccount;
+  }>();
+  const repeatedBooking =
+    answeredBooking && isSameAccount(answeredBooking.sender, account)
+      ? answeredBooking.booking
+      : undefined;
   const analyticsProperties = useMemo(
     () => getReservationAnalyticsProperties(searchParams),
     [searchParams]
@@ -170,45 +179,56 @@ export function useReservationCheckout({
         return;
       }
 
-      const existingBooking = getExistingBooking(data);
-      if (existingBooking && accountChangedRef.current) {
-        setSubmissionError(m.reservationErrorMessage({}, { locale }));
-        return;
-      }
-      if (existingBooking?.choice) {
-        setRepeatedBooking({
-          ...existingBooking.choice,
-          bookingUrl: existingBooking.redirectUrl,
-        });
-        return;
-      }
-      if (existingBooking) {
-        // A new document drops this form, so a booking started from the status
-        // page is a new one.
-        leaveDocument(existingBooking.redirectUrl);
-        return;
-      }
+      const sender = senderRef.current ?? followedAccount();
+      afterAccountCheck(sender, (isUnchanged) => {
+        if (!isUnchanged) {
+          reset();
+          setSubmissionError(m.reservationErrorMessage({}, { locale }));
+          return;
+        }
 
-      const prepared = getPreparedCheckout(data, input.reservation);
-      if (!prepared) {
-        setSubmissionError(m.reservationErrorMessage({}, { locale }));
-        return;
-      }
+        const existingBooking = getExistingBooking(data);
+        if (existingBooking?.choice) {
+          setAnsweredBooking({
+            booking: {
+              ...existingBooking.choice,
+              bookingUrl: existingBooking.redirectUrl,
+            },
+            sender,
+          });
+          if (!isSameAccount(sender, followedAccount())) {
+            setSubmissionError(m.reservationErrorMessage({}, { locale }));
+          }
+          return;
+        }
+        if (existingBooking) {
+          // A new document drops this form, so a booking started from the
+          // status page is a new one.
+          leaveDocument(existingBooking.redirectUrl);
+          return;
+        }
 
-      if (
-        !hasTrackedSuccessfulSubmission.current &&
-        visitorConsent.accepts("analytics")
-      ) {
-        hasTrackedSuccessfulSubmission.current = true;
-        track("workspace_checkout_started", analyticsProperties);
-      }
+        const prepared = getPreparedCheckout(data, input.reservation);
+        if (!prepared) {
+          setSubmissionError(m.reservationErrorMessage({}, { locale }));
+          return;
+        }
 
-      const payStateToken = new URLSearchParams(
-        prepared.redirectUrl.split("?")[1]
-      ).get(payStateTokenQueryParam);
-      if (payStateToken) onHoldPrepared(payStateToken);
+        if (
+          !hasTrackedSuccessfulSubmission.current &&
+          visitorConsent.accepts("analytics")
+        ) {
+          hasTrackedSuccessfulSubmission.current = true;
+          track("workspace_checkout_started", analyticsProperties);
+        }
 
-      router.push(prepared.redirectUrl);
+        const payStateToken = new URLSearchParams(
+          prepared.redirectUrl.split("?")[1]
+        ).get(payStateTokenQueryParam);
+        if (payStateToken) onHoldPrepared(payStateToken);
+
+        router.push(prepared.redirectUrl);
+      });
     },
     onError: ({ error }) => {
       setSubmissionError(
@@ -255,8 +275,9 @@ export function useReservationCheckout({
     if (preparedCheckout) return preparedCheckout;
 
     setSubmissionError(undefined);
-    setRepeatedBooking(undefined);
-    accountChangedRef.current = false;
+    setAnsweredBooking(undefined);
+    const sender = followedAccount();
+    senderRef.current = sender;
     hasTrackedSuccessfulSubmission.current = false;
     window.scrollTo({ top: 0, behavior: "instant" });
 
@@ -293,18 +314,27 @@ export function useReservationCheckout({
     // reports the same outcome to callers such as a site tool.
     return prepareCheckout({ ...details, ...identifiers }).then(
       ({ data, serverError }) =>
-        data?.status === "error"
-          ? failedCheckout(data.message)
-          : (getExistingBooking(data) ??
-            getPreparedCheckout(data, details.reservation) ??
-            failedCheckout(serverError)),
+        new Promise((resolve) =>
+          afterAccountCheck(sender, (isUnchanged) => {
+            if (!isUnchanged) resolve(failedCheckout());
+            else if (data?.status === "error") {
+              resolve(failedCheckout(data.message));
+            } else {
+              resolve(
+                getExistingBooking(data) ??
+                  getPreparedCheckout(data, details.reservation) ??
+                  failedCheckout(serverError)
+              );
+            }
+          })
+        ),
       () => failedCheckout()
     );
   };
 
   return {
     capturePrePaymentOutcome,
-    clearRepeatedBooking: () => setRepeatedBooking(undefined),
+    clearRepeatedBooking: () => setAnsweredBooking(undefined),
     clearSubmissionError: () => setSubmissionError(undefined),
     hasPreparedPayRedirect,
     isPreparingCheckout: isExecuting || hasPreparedPayRedirect,

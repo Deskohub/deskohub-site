@@ -10,6 +10,7 @@ import {
 } from "bun:test";
 import { customerApiClientHeader } from "@deskohub/workspace-customer-api/client-header";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { Activity } from "react";
 import { mockBrowserAccountSession } from "@/features/account/account-session.test-utils";
 import { customerAccountIdSchema } from "@/features/account/customer-account";
 import {
@@ -174,19 +175,23 @@ describe("the account behind the answer", () => {
       })
     );
     const client = new QueryClient();
-    const form = () =>
-      render(
-        <QueryClientProvider client={client}>
+    const page = (mode: "hidden" | "visible") => (
+      <QueryClientProvider client={client}>
+        <Activity mode={mode}>
           <ReservationOwnBooking
             locale="en-US"
             requested={{ kind: "meeting-room", ...at }}
           />
-        </QueryClientProvider>
-      );
+        </Activity>
+      </QueryClientProvider>
+    );
+    const form = () => render(page("visible"));
     const view = form();
     const link = ({ container } = view) => container.querySelector("a");
     await waitFor(() => expect(link()).not.toBeNull());
-    return { client, form, link, view };
+    const showPage = (mode: "hidden" | "visible") =>
+      act(async () => view.rerender(page(mode)));
+    return { client, form, link, showPage, view };
   };
   const answer = (respond: () => Promise<Response>) =>
     read.mockImplementation(
@@ -221,6 +226,20 @@ describe("the account behind the answer", () => {
           .filter(({ state }) => state.data !== undefined)
       ).toEqual([])
     );
+  });
+
+  test.each([
+    ["signed out", undefined],
+    ["switched to somebody else", accounts.b],
+  ])("isn't there after Back once they %s", async (_label, next) => {
+    const { link, showPage } = await openSlot();
+    answer(() => Promise.withResolvers<Response>().promise);
+
+    await showPage("hidden");
+    await act(async () => session.changeInAnotherTab(next));
+    await showPage("visible");
+
+    expect(link()).toBeNull();
   });
 
   test("disappears before another account's answer arrives", async () => {

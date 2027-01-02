@@ -88,6 +88,9 @@ mock.module("@/features/reservation/actions/prepare-pay-state", () => ({
   preparePayState: executeAsync,
 }));
 
+const { subscribeAnalyticsAccountIdentity } = await import(
+  "@/features/account/analytics-identity"
+);
 const { useReservationCheckout } = await import("./use-reservation-checkout");
 
 const reservationFor = (startHour: number) =>
@@ -138,7 +141,9 @@ describe("useReservationCheckout", () => {
 
   afterEach(() => {
     cleanup();
-    executeAsync.mockClear();
+    accountSession.signIn(undefined);
+    executeAsync.mockReset();
+    executeAsync.mockResolvedValue({});
     push.mockClear();
     leaveDocument.mockClear();
     onHoldPrepared.mockClear();
@@ -333,6 +338,7 @@ describe("useReservationCheckout", () => {
     });
 
     test("asks about the customer's booking, and books another one as a checkout of its own", async () => {
+      accountSession.signIn(accounts.a);
       const { result } = await renderPrepared();
       const orderId = workspaceReservationIdSchema.make(
         "01a2d599-7790-7bd2-8eb2-f621aaff7ed6"
@@ -400,7 +406,7 @@ describe("useReservationCheckout", () => {
       } as const;
       const openAsA = async () => {
         accountSession.signIn(accounts.a);
-        const { result } = await renderPrepared();
+        const { rerender, result } = await renderPrepared();
         await act(async () => {
           window.dispatchEvent(
             Object.assign(new Event("pageshow"), { persisted: true })
@@ -408,6 +414,11 @@ describe("useReservationCheckout", () => {
         });
         return {
           result,
+          show: (visible: boolean) =>
+            act(async () => {
+              shown = visible;
+              rerender();
+            }),
           submit: () =>
             act(async () => {
               await result.current.startCheckout({
@@ -455,6 +466,121 @@ describe("useReservationCheckout", () => {
         });
 
         expect(result.current.repeatedBooking?.orderId).toBe(orderId);
+      });
+
+      // The site's layout usually follows the account while a page is hidden.
+      describe.each([
+        ["followed elsewhere", true],
+        ["followed by nobody", false],
+      ])("while the page is hidden and %s", (_label, isFollowed) => {
+        let stop: (() => void) | undefined;
+        beforeEach(() => {
+          if (isFollowed) {
+            stop = subscribeAnalyticsAccountIdentity(() => undefined);
+          }
+        });
+        afterEach(() => {
+          stop?.();
+          stop = undefined;
+        });
+        const change = (next: typeof accounts.a | undefined) =>
+          act(async () => accountSession.changeInAnotherTab(next));
+        const others = [
+          ["a sign-out", undefined],
+          ["a switch to somebody else", accounts.b],
+        ] as const;
+
+        test.each(others)("doesn't return after %s", async (_change, next) => {
+          const { result, show, submit } = await openAsA();
+          executeAsync.mockResolvedValue(answer);
+          await submit();
+
+          await show(false);
+          await change(next);
+          await show(true);
+
+          expect(result.current.repeatedBooking).toBeUndefined();
+        });
+
+        test("returns for the same customer", async () => {
+          const { result, show, submit } = await openAsA();
+          executeAsync.mockResolvedValue(answer);
+          await submit();
+
+          await show(false);
+          await show(true);
+
+          expect(result.current.repeatedBooking?.orderId).toBe(orderId);
+        });
+
+        const answers = [
+          ["their booking", answer],
+          [
+            "their hold",
+            { data: { status: "ready", redirectUrl: payUrl, expiresAt } },
+          ],
+        ] as const;
+        describe.each(answers)("and %s is still on its way", (kind, late) => {
+          const submitLate = async () => {
+            const form = await openAsA();
+            push.mockClear();
+            onHoldPrepared.mockClear();
+            const reply = Promise.withResolvers<object>();
+            executeAsync.mockImplementation(() => reply.promise);
+            act(() => {
+              void form.result.current.startCheckout({
+                advertisedPriceToken: "signed-price",
+                reservation: reservationFor(7),
+              });
+            });
+            return {
+              ...form,
+              arrive: () => act(async () => reply.resolve(late)),
+            };
+          };
+
+          test.each(
+            others.flatMap(([label, next]) => [
+              [label, "before", next] as const,
+              [label, "after", next] as const,
+            ])
+          )(
+            "ignores it after %s when it arrives %s Back",
+            async (_change, when, next) => {
+              const { arrive, result, show } = await submitLate();
+
+              await show(false);
+              await change(next);
+              if (when === "before") await arrive();
+              await show(true);
+              if (when === "after") await arrive();
+
+              expect(result.current.repeatedBooking).toBeUndefined();
+              expect(result.current.preparedCheckout).toBeUndefined();
+              expect(push).not.toHaveBeenCalled();
+              expect(onHoldPrepared).not.toHaveBeenCalled();
+              expect(result.current.isPreparingCheckout).toBe(false);
+            }
+          );
+
+          test.each(["before", "after"])(
+            "follows it for the same customer when it arrives %s Back",
+            async (when) => {
+              const { arrive, result, show } = await submitLate();
+
+              await show(false);
+              if (when === "before") await arrive();
+              await show(true);
+              if (when === "after") await arrive();
+
+              if (kind === "their booking") {
+                expect(result.current.repeatedBooking?.orderId).toBe(orderId);
+              } else {
+                expect(push.mock.calls).toEqual([[payUrl]]);
+              }
+            }
+          );
+        });
       });
     });
 
