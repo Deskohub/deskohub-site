@@ -249,52 +249,76 @@ for (const locale of locales) {
   );
 }
 
-test.skipIf(!chromiumAvailable)(
-  "keeps a sale name without spaces inside its own column",
-  async () => {
-    if (!sharedPage) throw new Error("Browser failed to launch.");
-    const locale = "en-US";
-    const content = getLandingPageSaleBannerContent({
-      bookableProducts: workspaceReservationProductFamilies,
-      locale,
-      reservationKind: "cowork",
-      sale: {
-        adjustment: { basisPoints: 2000, kind: "percentage" },
-        id: Schema.decodeSync(discountIdSchema)("sale-1"),
-        products: [{ kind: "cowork" }],
-        title: "W".repeat(40),
-      },
-    });
-    const { prelude } = await prerender(
-      <LandingPageSaleBanner content={content} />
-    );
-    const html = await new Response(prelude).text();
+const saleBannerViewports = [
+  ...viewports,
+  ...[639, 640, 641].flatMap((width) => [
+    { fontSize: 16, width },
+    { fontSize: 32, width },
+  ]),
+  ...[720, 768, 1024, 1247, 1248, 1440].map((width) => ({
+    fontSize: 32,
+    width,
+  })),
+];
 
-    for (const { fontSize, width } of viewports) {
-      await sharedPage.setViewportSize({ height: 844, width });
-      await sharedPage.setContent(
-        `<!doctype html><html lang="${locale}" style="${localeFontStyle(locale)}"><head><meta charset="utf-8"><style>${appStyles}
-        html { font-size: ${fontSize}px !important; }</style></head><body>${html}</body></html>`
+for (const locale of locales) {
+  test.skipIf(!chromiumAvailable)(
+    `keeps a sale name without spaces readable inside its own column (${locale})`,
+    async () => {
+      if (!sharedPage) throw new Error("Browser failed to launch.");
+      const content = getLandingPageSaleBannerContent({
+        bookableProducts: workspaceReservationProductFamilies,
+        locale,
+        reservationKind: "cowork",
+        sale: {
+          adjustment: { basisPoints: 2000, kind: "percentage" },
+          id: Schema.decodeSync(discountIdSchema)("sale-1"),
+          products: [{ kind: "cowork" }],
+          title: "W".repeat(40),
+        },
+      });
+      const { prelude } = await prerender(
+        <LandingPageSaleBanner content={content} />
       );
-      const overflow = await sharedPage.evaluate(async () => {
+      const html = await new Response(prelude).text();
+      const problems: unknown[] = [];
+
+      await sharedPage.setContent(
+        `<!doctype html><html lang="${locale}" style="${localeFontStyle(locale)}"><head><meta charset="utf-8"><style>${appStyles}</style></head><body>${html}</body></html>`
+      );
+      await sharedPage.evaluate(async () => {
         await document.fonts.ready;
-        const name = document.querySelector("aside p");
-        if (!name) throw new Error("The sale name is missing.");
-        const text = document.createRange();
-        text.selectNodeContents(name);
-        return Math.max(
-          0,
-          ...Array.from(
-            text.getClientRects(),
-            ({ right }) => right - name.getBoundingClientRect().right
-          )
-        );
       });
-      expect({ fontSize, fits: overflow < 1.5, width }).toEqual({
-        fontSize,
-        fits: true,
-        width,
-      });
+
+      for (const { fontSize, width } of saleBannerViewports) {
+        await sharedPage.setViewportSize({ height: 844, width });
+        const { columnEm, overflow } = await sharedPage.evaluate((size) => {
+          document.documentElement.style.setProperty(
+            "font-size",
+            `${size}px`,
+            "important"
+          );
+          const name = document.querySelector("aside p");
+          if (!name) throw new Error("The sale name is missing.");
+          const column = name.getBoundingClientRect();
+          const text = document.createRange();
+          text.selectNodeContents(name);
+          return {
+            columnEm:
+              column.width / Number.parseFloat(getComputedStyle(name).fontSize),
+            overflow: Math.max(
+              ...Array.from(
+                text.getClientRects(),
+                ({ right }) => right - column.right
+              )
+            ),
+          };
+        }, fontSize);
+        if (overflow > 1.5 || columnEm < 6) {
+          problems.push({ columnEm, fontSize, overflow, width });
+        }
+      }
+      expect(problems).toEqual([]);
     }
-  }
-);
+  );
+}
