@@ -21,6 +21,19 @@ const reservation = {
     customerId: "customer-d1",
     status: { label: "Confirmed" },
   },
+  factsVersion: "synthetic-facts",
+  paymentFacts: {
+    funding: "paid",
+    amounts: [
+      {
+        paid: { value: 45_000, exponent: 2, currency: "CZK" },
+        returned: { value: 10_000, exponent: 2, currency: "CZK" },
+        toReturn: { value: 35_000, exponent: 2, currency: "CZK" },
+        dropped: { value: 0, exponent: 2, currency: "CZK" },
+      },
+    ],
+    passEntry: null,
+  },
 } as unknown as AdministrationReservationDetailType;
 
 describe("planInvoiceCancellation", () => {
@@ -65,11 +78,12 @@ describe("planInvoiceCancellation", () => {
         expect(showsReservation).toBe(
           plan.reservation === "cancels_reservation"
         );
-        expect(planned.prompt.includes(reservation.reservation.id)).toBe(
-          showsReservation
-        );
+        for (const fact of [reservation.reservation.id, "450 CZK", "350 CZK"])
+          expect(planned.prompt.includes(fact)).toBe(showsReservation);
         expect(planned.input.reservation).toEqual(
-          showsReservation ? flags : undefined
+          showsReservation
+            ? { ...flags, confirmedFactsVersion: "synthetic-facts" }
+            : undefined
         );
       }
     }

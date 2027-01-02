@@ -5,7 +5,7 @@ import type {
 import { formatMoney } from "./discount-output";
 
 /** The reservation by ID, day, product, customer and status. */
-export const formatReservationReference = (
+const formatReservationReference = (
   summary: AdministrationReservationDetailType["reservation"]
 ) =>
   `${summary.id} (${[
@@ -43,21 +43,29 @@ const formatPaymentFacts = ({
   funding,
   passEntry,
 }: AdministrationReservationPaymentFactsType): readonly string[] => {
-  const restores = amounts !== null && amounts.dropped.value > 0;
+  const total = (field: keyof (typeof amounts)[number]) => {
+    const some = amounts.filter((amount) => amount[field].value > 0);
+    return {
+      any: some.length > 0,
+      // Each currency on its own: a transfer may come in another one.
+      text: (some.length > 0 ? some : amounts.slice(0, 1))
+        .map((amount) => formatMoney(amount[field]))
+        .join(" + "),
+    };
+  };
+  const returned = total("returned");
+  const dropped = total("dropped");
+  const toReturn = total("toReturn");
   return [
     ...fundingLines[funding],
-    ...(amounts
+    ...(amounts.length > 0
       ? [
           [
-            `Paid: ${formatMoney(amounts.paid)}`,
-            ...(amounts.returned.value > 0
-              ? [`already returned: ${formatMoney(amounts.returned)}`]
-              : []),
-            ...(restores
-              ? [`no longer to return: ${formatMoney(amounts.dropped)}`]
-              : []),
-            ...(!restores || amounts.toReturn.value > 0
-              ? [`to return: ${formatMoney(amounts.toReturn)}`]
+            `Paid: ${total("paid").text}`,
+            ...(returned.any ? [`already returned: ${returned.text}`] : []),
+            ...(dropped.any ? [`no longer to return: ${dropped.text}`] : []),
+            ...(!dropped.any || toReturn.any
+              ? [`to return: ${toReturn.text}`]
               : []),
           ].join(" · "),
         ]
@@ -68,19 +76,20 @@ const formatPaymentFacts = ({
 
 /**
  * What the operator reads before confirming a cancellation or restoration,
- * and the payment facts the request confirms, from the same reading. Servers
+ * and the version of it the request confirms, from the same reading. Servers
  * that predate the facts get none.
  */
 export const planReservationChange = ({
+  factsVersion,
   paymentFacts,
   reservation,
 }: Pick<
   AdministrationReservationDetailType,
-  "paymentFacts" | "reservation"
+  "factsVersion" | "paymentFacts" | "reservation"
 >) => ({
   lines: [
     `Reservation ${formatReservationReference(reservation)}`,
     ...(paymentFacts ? formatPaymentFacts(paymentFacts) : []),
   ],
-  input: paymentFacts ? { confirmedPaymentFacts: paymentFacts } : {},
+  input: factsVersion ? { confirmedFactsVersion: factsVersion } : {},
 });

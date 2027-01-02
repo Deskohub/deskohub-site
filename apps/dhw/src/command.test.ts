@@ -747,13 +747,14 @@ describe("dhw mutation commands", () => {
   test.each(["cancel", "restore"] as const)(
     "shows whose reservation it will %s and sends back the amounts it showed",
     async (command) => {
-      const inputs: { readonly confirmedPaymentFacts?: unknown }[] = [];
+      const inputs: { readonly confirmedFactsVersion?: string }[] = [];
       const { errors, layer } = makeCommandLayer({
         getReservation: () =>
           Effect.succeed({
             reservation: reservationSummary,
             invoice: null,
             paymentFacts,
+            factsVersion: "synthetic-facts",
           } as never),
         cancelReservation: (_accessToken, _id, input) =>
           Effect.sync(() => {
@@ -788,10 +789,13 @@ describe("dhw mutation commands", () => {
         "450 CZK",
         "100 CZK",
         "350 CZK",
+        "20 EUR",
       ]) {
         expect(shown).toContain(fact);
       }
-      expect(inputs).toMatchObject([{ confirmedPaymentFacts: paymentFacts }]);
+      expect(inputs).toMatchObject([
+        { confirmedFactsVersion: "synthetic-facts" },
+      ]);
     }
   );
 
@@ -945,6 +949,7 @@ describe("dhw mutation commands", () => {
           Effect.succeed({
             reservation: reservationSummary,
             paymentFacts,
+            factsVersion: "synthetic-facts",
             restoration: null,
             restorationOwed: owed,
           } as never),
@@ -2639,15 +2644,27 @@ const runCommand = <R>(
     Effect.provide(layer)
   );
 
-const money = (value: number) => ({ value, exponent: 2, currency: "CZK" });
+const money = (value: number, currency = "CZK") => ({
+  value,
+  exponent: 2,
+  currency,
+});
 const paymentFacts = {
   funding: "paid",
-  amounts: {
-    paid: money(45_000),
-    returned: money(10_000),
-    toReturn: money(35_000),
-    dropped: money(0),
-  },
+  amounts: [
+    {
+      paid: money(45_000),
+      returned: money(10_000),
+      toReturn: money(35_000),
+      dropped: money(0),
+    },
+    {
+      paid: money(2000, "EUR"),
+      returned: money(0, "EUR"),
+      toReturn: money(2000, "EUR"),
+      dropped: money(0, "EUR"),
+    },
+  ],
   passEntry: null,
 } as const;
 

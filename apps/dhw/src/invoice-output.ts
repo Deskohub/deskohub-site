@@ -16,7 +16,7 @@ import type {
   AdministrationReservationDetailType,
   AdministrationReservationRestorationResultType,
 } from "@deskohub/workspace-admin-api";
-import { formatReservationReference } from "./reservation-change-output";
+import { planReservationChange } from "./reservation-change-output";
 
 const passProductLabels = {
   "entry-pack": "Entry pack",
@@ -69,11 +69,19 @@ export const planInvoiceCancellation = ({
   if (plan.reservation === "cancels_reservation" && reservation !== null)
     consequences.push("reservation_cancellation");
 
+  const change = reservation && planReservationChange(reservation);
+
   const describe = (consequence: InvoiceCancellationConsequence) => {
     if (consequence === "customer_notice")
       return "The invoice was sent to the customer, so they will be emailed a cancellation notice with the credit note.";
     return [
-      `This also cancels reservation ${formatReservationReference(reservation!.reservation)} in Dotypos. Paid online payments will be marked as needing a refund; no refund is issued automatically.`,
+      "This also cancels the invoice's reservation in Dotypos. Paid online payments will be marked as needing a refund; no refund is issued automatically.",
+      ...(change?.lines ?? []),
+      ...(reservation?.paymentFacts?.funding === "paid"
+        ? [
+            "These amounts are what was paid for the reservation, not the invoice's balance.",
+          ]
+        : []),
       flags.sendCancellationEmail
         ? "The customer will be emailed that the reservation was cancelled."
         : "The customer won't be emailed that the reservation was cancelled.",
@@ -88,6 +96,7 @@ export const planInvoiceCancellation = ({
       ...(consequences.includes("reservation_cancellation") && {
         reservation: {
           sendCancellationEmail: flags.sendCancellationEmail,
+          ...change?.input,
         },
       }),
     },

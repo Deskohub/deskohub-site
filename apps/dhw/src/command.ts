@@ -672,7 +672,9 @@ const reservationsRestoreCommand = Command.make(
         );
         const change = planReservationChange(
           // A restore already made has no money left to confirm.
-          detail.restorationOwed ? { ...detail, paymentFacts: null } : detail
+          detail.restorationOwed
+            ? { ...detail, factsVersion: null, paymentFacts: null }
+            : detail
         );
         const confirmed = yield* confirmChangeShowingConsequences(
           "administration.restoreReservation",
