@@ -87,7 +87,11 @@ export function ClientGallery({
           <GalleryImageCard
             key={image.source.public_id}
             image={image}
-            onClick={() => openLightbox(image.source, index)}
+            onClick={
+              enableLightbox
+                ? () => openLightbox(image.source, index)
+                : undefined
+            }
           />
         ))}
       </div>

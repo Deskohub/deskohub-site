@@ -68,6 +68,9 @@ describe("ClientGallery", () => {
       "mt-8",
     ]);
     expect(renderedImageAlts(html)).toEqual(alts);
+    expect(html.match(/<button\b[^>]*type="button"/g)).toHaveLength(
+      images.length
+    );
     expect(html.match(/<p\b[^>]*>[^<]*<\/p>/g)).toEqual([
       expect.stringContaining(">Window table</p>"),
     ]);
@@ -127,6 +130,7 @@ describe("ClientGallery", () => {
     );
 
     expect(renderedImageAlts(html)).toEqual(alts);
+    expect(html).not.toContain("<button");
     expect(lightboxes).toEqual([]);
   });
 

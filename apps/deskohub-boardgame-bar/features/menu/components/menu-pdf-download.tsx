@@ -40,7 +40,7 @@ export function MenuPDFDownload() {
       <Button
         onClick={handleClick}
         disabled={isGenerating}
-        className="bg-green-500 hover:bg-green-600 text-black font-semibold px-8 py-3 text-lg disabled:opacity-50 disabled:cursor-not-allowed"
+        className="h-auto max-w-full whitespace-normal text-center bg-green-500 hover:bg-green-600 text-black font-semibold px-5 sm:px-8 py-3 text-lg disabled:opacity-50 disabled:cursor-not-allowed"
       >
         {isGenerating ? (
           <>

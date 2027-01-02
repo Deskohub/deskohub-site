@@ -45,7 +45,8 @@
     "menu": "MENU",
     "trainingRoom": "TTRPG ROOM",
     "contact": "CONTACT",
-    "openMenu": "Open menu"
+    "openMenu": "Open menu",
+    "closeMenu": "Close menu"
   },
   "buttons": {
     "reservation": "Reservation",
@@ -887,6 +888,7 @@
     },
     "downloadPDF": "Download menu (PDF)",
     "generatingPDF": "Generating PDF...",
+    "categoriesNavigation": "Menu categories",
     "openingHours": {
       "title": "Opening Hours",
       "weekdays": "MON - FRI",
@@ -1119,6 +1121,7 @@
     }
   },
   "gdpr": {
-    "pageTitle": "Privacy Policy"
+    "pageTitle": "Privacy Policy",
+    "pageDescription": "Privacy policy for Deskohub Boardgame Bar – what personal data we process, why, and your rights."
   }
 }
