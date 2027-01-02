@@ -50,7 +50,6 @@ import {
 } from "@/shared/components/ui/form";
 import { Input } from "@/shared/components/ui/input";
 import { StatusBadge } from "@/shared/components/ui/status-badge";
-import { useAllowNextUnload } from "@/shared/components/unsaved-changes-guard";
 import { useRouteLocale } from "@/shared/i18n/route-locale";
 import {
   findWorkspaceCurrencyDefinition,
@@ -447,7 +446,6 @@ export function VoucherEditor({
 }) {
   const router = useRouter();
   const locale = useRouteLocale();
-  const allowNextUnload = useAllowNextUnload();
   return (
     <div>
       <p className="mb-5 break-all font-mono text-xs text-navy-blue/70">
@@ -484,7 +482,6 @@ export function VoucherEditor({
               onDeleted={
                 deleteRedirect
                   ? () => {
-                      allowNextUnload();
                       router.push(
                         localizeAdministrationHref(deleteRedirect, locale)
                       );

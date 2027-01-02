@@ -29,7 +29,6 @@ import {
   FormMessage,
 } from "@/shared/components/ui/form";
 import { Input } from "@/shared/components/ui/input";
-import { useAllowNextUnload } from "@/shared/components/unsaved-changes-guard";
 import { useRouteLocale } from "@/shared/i18n/route-locale";
 import {
   type AudienceFilter,
@@ -154,7 +153,6 @@ function AudienceForm({
   useAdminUnsavedChanges({
     dirty: isDirty,
     enabled: !created && !deleted,
-    isDirty: () => !created && !deleted && form.formState.isDirty,
   });
 
   const showSaveFailure = (message: string) =>
@@ -528,7 +526,6 @@ function DeleteAudienceControl({
 }) {
   const router = useRouter();
   const locale = useRouteLocale();
-  const allowNextUnload = useAllowNextUnload();
   const [open, setOpen] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const { execute, isExecuting } = useCampaignOperation(
@@ -536,7 +533,6 @@ function DeleteAudienceControl({
     {
       failureCopy: audienceDeleteFailureCopy,
       onSuccess: () => {
-        allowNextUnload();
         onDeleted();
         router.push(localizeAdministrationHref(audienceListHref, locale));
       },

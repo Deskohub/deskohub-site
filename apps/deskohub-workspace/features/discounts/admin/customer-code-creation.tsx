@@ -5,6 +5,7 @@ import { Option } from "effect";
 import { Plus } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
+import { flushSync } from "react-dom";
 import {
   useForm,
   useFormContext,
@@ -30,7 +31,6 @@ import {
   FormLabel,
   FormMessage,
 } from "@/shared/components/ui/form";
-import { useAllowNextUnload } from "@/shared/components/unsaved-changes-guard";
 import { useRouteLocale } from "@/shared/i18n/route-locale";
 import { defaultWorkspaceCurrencyCode } from "@/shared/money/currencies";
 import { useWorkspaceAction } from "@/shared/utils/use-workspace-action";
@@ -81,10 +81,8 @@ export function DiscountCodeCreationForm({
 }) {
   const router = useRouter();
   const locale = useRouteLocale();
-  const allowNextUnload = useAllowNextUnload();
   const [error, setError] = useState<string | null>(null);
   const [success, setSuccess] = useState<string | null>(null);
-  const [navigatingAway, setNavigatingAway] = useState(false);
   const customerPath = customerId
     ? administrationHref("/[locale]/admin/customers/[customerId]", {
         customerId,
@@ -106,23 +104,29 @@ export function DiscountCodeCreationForm({
   const { isDirty } = useFormState({ control: form.control });
   const { confirmDiscard } = useAdminUnsavedChanges({
     dirty: isDirty,
-    enabled: success === null && !navigatingAway,
-    isDirty: () =>
-      success === null && !navigatingAway && form.formState.isDirty,
+    enabled: success === null,
+    onDiscard: () => {
+      form.reset();
+      setError(null);
+      setSuccess(null);
+    },
   });
   const checkFormMessage = () =>
     m.discountsCodeCreateFailedCheckForm({}, { locale });
   const { execute, isExecuting } = useWorkspaceAction(mutateDiscountAdmin, {
     onSuccess: ({ data }) => {
       if (!data) return;
-      form.reset();
-      if (!customerPath) {
+      // Flush the reset and saved notice synchronously so closing via
+      // `router.back()` sees this form as clean, and if another dirty editor
+      // cancels navigation the dialog stays unlocked showing the saved state.
+      flushSync(() => {
+        form.reset();
         setSuccess(data.notice);
+      });
+      if (!customerPath) {
         router.refresh();
         return;
       }
-      setNavigatingAway(true);
-      allowNextUnload();
       close();
     },
     onError: ({ error: actionError }) =>
@@ -135,6 +139,7 @@ export function DiscountCodeCreationForm({
     return (
       <DiscountCodeCreatedNotice
         notice={success}
+        onClose={customerPath ? close : undefined}
         onCreateAnother={() => {
           setSuccess(null);
           form.reset();
@@ -155,7 +160,7 @@ export function DiscountCodeCreationForm({
     <Form {...form}>
       <form
         aria-label={m.discountsCodeCreateSubmit({}, { locale })}
-        inert={isExecuting || navigatingAway}
+        inert={isExecuting}
         noValidate
         onSubmit={form.handleSubmit(submit)}
       >
@@ -195,8 +200,7 @@ export function DiscountCodeCreationForm({
         <DiscountCodeCreationActions
           isExecuting={isExecuting}
           onCancel={() => {
-            if (!confirmDiscard({ allowNextTraverse: completion === "back" }))
-              return;
+            if (!confirmDiscard()) return;
             close();
           }}
           showCancel={Boolean(customerId)}
@@ -208,26 +212,30 @@ export function DiscountCodeCreationForm({
 
 function DiscountCodeCreatedNotice({
   notice,
+  onClose,
   onCreateAnother,
 }: {
   readonly notice: string;
+  readonly onClose?: () => void;
   readonly onCreateAnother: () => void;
 }) {
   const locale = useRouteLocale();
   return (
     <output
       aria-live="polite"
-      className="rounded-xl bg-aquamarine-green/12 px-4 py-4 text-aquamarine-ink"
+      className="block rounded-xl bg-aquamarine-green/12 px-4 py-4 text-aquamarine-ink"
     >
       <p className="font-semibold">{notice}</p>
-      <Button
-        className="mt-4"
-        onClick={onCreateAnother}
-        type="button"
-        variant="secondary"
-      >
-        {m.discountsCodeCreateAnother({}, { locale })}
-      </Button>
+      <div className="mt-4 flex flex-wrap gap-3">
+        <Button onClick={onCreateAnother} type="button" variant="secondary">
+          {m.discountsCodeCreateAnother({}, { locale })}
+        </Button>
+        {onClose && (
+          <Button onClick={onClose} type="button" variant="ghost">
+            {m.discountsCancel({}, { locale })}
+          </Button>
+        )}
+      </div>
     </output>
   );
 }

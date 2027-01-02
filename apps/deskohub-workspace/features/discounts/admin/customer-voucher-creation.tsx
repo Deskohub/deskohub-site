@@ -2,12 +2,14 @@
 
 import { useRouter } from "next/navigation";
 import { useState } from "react";
+import { flushSync } from "react-dom";
 import { m } from "@/features/administration/i18n";
 import {
   AdminUnsavedChangesScopeProvider,
   useAdminUnsavedChangesScope,
 } from "@/features/administration/use-admin-unsaved-changes";
 import { getLocalizedPagePath } from "@/features/i18n/routing";
+import { Button } from "@/shared/components/ui/button";
 import {
   Dialog,
   DialogContent,
@@ -15,7 +17,6 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/shared/components/ui/dialog";
-import { useAllowNextUnload } from "@/shared/components/unsaved-changes-guard";
 import { useRouteLocale } from "@/shared/i18n/route-locale";
 import { CreateVoucherForm } from "./admin-tables";
 import { discountDialogFrame } from "./creation-dialogs";
@@ -35,28 +36,47 @@ export function CustomerVoucherCreationForm({
 }) {
   const router = useRouter();
   const locale = useRouteLocale();
-  const allowNextUnload = useAllowNextUnload();
-  const [navigatingAway, setNavigatingAway] = useState(false);
+  const [savedNotice, setSavedNotice] = useState<string | null>(null);
+
+  const close = () => {
+    if (completion === "back") router.back();
+    else
+      router.replace(
+        getLocalizedPagePath(locale, "/[locale]/admin/customers/[customerId]", {
+          customerId: customer.id,
+        })
+      );
+  };
+
+  if (savedNotice) {
+    return (
+      <output
+        aria-live="polite"
+        className="block rounded-xl bg-aquamarine-green/12 px-4 py-4 text-aquamarine-ink"
+      >
+        <p className="font-semibold">{savedNotice}</p>
+        <Button
+          className="mt-4"
+          onClick={close}
+          type="button"
+          variant="secondary"
+        >
+          {m.discountsCancel({}, { locale })}
+        </Button>
+      </output>
+    );
+  }
 
   return (
-    <div inert={navigatingAway}>
-      <CreateVoucherForm
-        customer={customer}
-        onCreated={() => {
-          setNavigatingAway(true);
-          allowNextUnload();
-          if (completion === "back") router.back();
-          else
-            router.replace(
-              getLocalizedPagePath(
-                locale,
-                "/[locale]/admin/customers/[customerId]",
-                { customerId: customer.id }
-              )
-            );
-        }}
-      />
-    </div>
+    <CreateVoucherForm
+      customer={customer}
+      onCreated={(notice) => {
+        // Show the saved state synchronously so if another dirty editor cancels
+        // `router.back()`, this dialog stays unlocked and shows what was saved.
+        flushSync(() => setSavedNotice(notice));
+        close();
+      }}
+    />
   );
 }
 
@@ -74,7 +94,7 @@ export function CustomerVoucherCreationDialog({
       <Dialog
         onOpenChange={(open) => {
           if (!open) {
-            if (!confirmDiscard({ allowNextTraverse: true })) return;
+            if (!confirmDiscard()) return;
             router.back();
           }
         }}

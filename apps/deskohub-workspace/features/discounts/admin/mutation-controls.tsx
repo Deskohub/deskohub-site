@@ -5,6 +5,7 @@ import { Option, type Schema } from "effect";
 import { Trash2 } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { type ReactNode, useRef, useState } from "react";
+import { flushSync } from "react-dom";
 import {
   type DefaultValues,
   type FieldValues,
@@ -88,7 +89,11 @@ export function MutationForm<Input extends FieldValues, Values = Input>({
   const { isDirty } = useFormState({ control: form.control });
   useAdminUnsavedChanges({
     dirty: isDirty,
-    isDirty: () => form.formState.isDirty,
+    onDiscard: () => {
+      form.reset();
+      setFeedback(null);
+      submittedValuesRef.current = null;
+    },
   });
   // `compute` makes useWatch deep-compare the values, so the snapshot keeps
   // its identity until a field value actually changes.
@@ -112,23 +117,28 @@ export function MutationForm<Input extends FieldValues, Values = Input>({
   const { execute, isExecuting } = useWorkspaceAction(mutateDiscountAdmin, {
     onSuccess: ({ data }) => {
       if (!data) return;
-      // Rebase the defaults onto the submitted snapshot while retaining every
-      // current value, so dirty state recomputes against the snapshot and an
-      // in-flight edit that reverted a field to its original value survives.
-      form.reset(
-        resetOnSuccessTo === "submitted"
-          ? (submittedValuesRef.current ?? undefined)
-          : undefined,
-        resetOnSuccessTo === "submitted" ? { keepValues: true } : undefined
-      );
       const message = data.createdDiscountId
         ? m.discountsCreatedDiscountNotice(
             { notice: data.notice, calendarId: data.createdDiscountId },
             { locale }
           )
         : data.notice;
+      // Flush the reset synchronously so any same-document navigation triggered
+      // by `onSuccess` (such as `router.back()`) sees the saved form as clean
+      // without needing an unload waiver.
+      flushSync(() => {
+        // Rebase the defaults onto the submitted snapshot while retaining every
+        // current value, so dirty state recomputes against the snapshot and an
+        // in-flight edit that reverted a field to its original value survives.
+        form.reset(
+          resetOnSuccessTo === "submitted"
+            ? (submittedValuesRef.current ?? undefined)
+            : undefined,
+          resetOnSuccessTo === "submitted" ? { keepValues: true } : undefined
+        );
+        if (!onSuccess) setFeedback({ kind: "success", message });
+      });
       if (onSuccess) onSuccess(message);
-      else setFeedback({ kind: "success", message });
       router.refresh();
     },
     onError: ({ error }) => {

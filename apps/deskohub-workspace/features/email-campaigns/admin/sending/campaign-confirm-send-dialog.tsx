@@ -29,7 +29,6 @@ import {
   FormLabel,
   FormMessage,
 } from "@/shared/components/ui/form";
-import { useAllowNextUnload } from "@/shared/components/unsaved-changes-guard";
 import { useRouteLocale } from "@/shared/i18n/route-locale";
 import type { CampaignId } from "../../campaign-identifiers";
 import { useCampaignOperation } from "../use-campaign-operation";
@@ -92,7 +91,6 @@ export function CampaignConfirmSendDialog({
 }) {
   const router = useRouter();
   const locale = useRouteLocale();
-  const allowNextUnload = useAllowNextUnload();
   const codeFieldSchema = useMemo(
     () => createConfirmationCodeFieldSchema(locale),
     [locale]
@@ -151,7 +149,6 @@ export function CampaignConfirmSendDialog({
   const { execute, isExecuting } = useCampaignOperation("sendCampaign", {
     failureCopy: sendFailureCopy,
     onSuccess: () => {
-      allowNextUnload();
       onSent?.();
       openRef.current = false;
       setOpen(false);

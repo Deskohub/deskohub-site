@@ -26,8 +26,13 @@ const moduleStubs: Readonly<Record<string, string>> = {
 };
 
 const serverActionStubs: Readonly<Record<string, string>> = {
-  [import.meta.dir]:
-    'export const mutateDiscountAdmin = async () => ({ notice: "Saved" });',
+  [import.meta.dir]: `
+    export const mutateDiscountAdmin = async () => {
+      const delayMs = globalThis.__mutationDelayMs ?? 0;
+      if (delayMs > 0) await new Promise((resolve) => setTimeout(resolve, delayMs));
+      return globalThis.__mutationResult ?? { data: { notice: "Saved" } };
+    };
+  `,
   [resolve(appDirectory, "features/administration")]:
     "export const searchAdministrationCustomers = async () => ({});",
 };
@@ -135,9 +140,42 @@ const firstTextInput = (page: Page) =>
 
 const pathnameOf = (page: Page) => new URL(page.url()).pathname;
 
+async function fillValidAndSubmit(
+  page: Page,
+  route: "/create-code" | "/create-voucher"
+) {
+  const dialog = page.getByRole("dialog").first();
+  if (route === "/create-code") {
+    await dialog
+      .getByLabel(m.discountsCodeLabel({}, { locale: "en-US" }), {
+        exact: true,
+      })
+      .fill("SUMMER50");
+    await dialog
+      .getByRole("button", {
+        name: m.discountsCodeCreateSubmit({}, { locale: "en-US" }),
+      })
+      .click();
+    return;
+  }
+  await dialog
+    .getByLabel(m.discountsVoucherValueLabel({}, { locale: "en-US" }), {
+      exact: true,
+    })
+    .fill("1000");
+  await dialog
+    .getByLabel(m.discountsCodeLabel({}, { locale: "en-US" }), { exact: true })
+    .fill("VOUCH50");
+  await dialog
+    .getByRole("button", {
+      name: m.discountsVoucherCreateSubmit({}, { locale: "en-US" }),
+    })
+    .click();
+}
+
 for (const route of ["/create-code", "/create-voucher"] as const) {
   test.skipIf(!chromiumAvailable)(
-    `${route}: Escape and discard asks once and traverses back cleanly`,
+    `${route}: Escape and discard resets the form, asks once, and traverses back cleanly`,
     async () => {
       if (!browser) throw new Error("Browser is not ready.");
       const page = await browser.newPage();
@@ -155,6 +193,85 @@ for (const route of ["/create-code", "/create-voucher"] as const) {
 
         expect(prompts).toBe(1);
         expect(pathnameOf(page)).toBe("/");
+      } finally {
+        await page.close();
+      }
+    }
+  );
+
+  test.skipIf(!chromiumAvailable)(
+    `${route}: quick Escape then Back asks only once because the form was discarded`,
+    async () => {
+      if (!browser) throw new Error("Browser is not ready.");
+      const page = await browser.newPage();
+      try {
+        // Two same-document history steps before the modal so Escape returns to
+        // /customer and an immediate Back reaches / without leaving the origin.
+        const dialog = await openInterceptedDialog(page, { route });
+        await page.evaluate((nextRoute) => {
+          history.replaceState({}, "", "/customer");
+          history.pushState({}, "", nextRoute);
+        }, route);
+        let prompts = 0;
+        page.on("dialog", async (confirmDialog) => {
+          prompts += 1;
+          await confirmDialog.accept();
+        });
+
+        await firstTextInput(page).fill("Synthetic draft");
+        await page.keyboard.press("Escape");
+        await page.evaluate(() => window.history.back());
+        await dialog.waitFor({ state: "hidden" });
+
+        expect(prompts).toBe(1);
+        expect(pathnameOf(page)).toBe("/");
+      } finally {
+        await page.close();
+      }
+    }
+  );
+
+  test.skipIf(!chromiumAvailable)(
+    `${route}: after Escape removes only a URL fragment, new typing is still guarded on Back`,
+    async () => {
+      if (!browser) throw new Error("Browser is not ready.");
+      const page = await browser.newPage();
+      try {
+        const dialog = await openInterceptedDialog(page, { route });
+        const initialValue = await firstTextInput(page).inputValue();
+        let prompts = 0;
+        page.on("dialog", async (confirmDialog) => {
+          prompts += 1;
+          if (prompts === 1) await confirmDialog.accept();
+          else await confirmDialog.dismiss();
+        });
+
+        await firstTextInput(page).fill("Synthetic");
+        await page.evaluate(() => {
+          window.location.hash = "section";
+        });
+        await page.waitForTimeout(100);
+
+        // Escape confirms discarding "Synthetic", resets the form, and Back
+        // removes only #section, leaving the dialog open and clean.
+        await page.keyboard.press("Escape");
+        await page.waitForTimeout(100);
+        expect(prompts).toBe(1);
+        expect(await dialog.isVisible()).toBe(true);
+        expect(new URL(page.url()).hash).toBe("");
+        expect(await firstTextInput(page).inputValue()).toBe(initialValue);
+
+        // Typing a new draft immediately makes the form dirty again and Back
+        // must ask about it (and declining preserves the new draft).
+        await firstTextInput(page).fill("x");
+        expect(await firstTextInput(page).inputValue()).toBe("x");
+        await page.evaluate(() => window.history.back());
+        await page.waitForTimeout(200);
+
+        expect(prompts).toBe(2);
+        expect(pathnameOf(page)).toBe(route);
+        expect(await dialog.isVisible()).toBe(true);
+        expect(await firstTextInput(page).inputValue()).toBe("x");
       } finally {
         await page.close();
       }
@@ -234,6 +351,7 @@ for (const route of ["/create-code", "/create-voucher"] as const) {
           route,
           withOtherEditor: true,
         });
+        const initialValue = await firstTextInput(page).inputValue();
         await firstTextInput(page).fill("Synthetic draft");
 
         const outcomes: boolean[] = [true, false, false];
@@ -245,19 +363,85 @@ for (const route of ["/create-code", "/create-voucher"] as const) {
           else await confirmDialog.dismiss();
         });
 
-        // Prompt 1 (Escape on dialog) accepted; Prompt 2 (sibling editor on Back)
-        // declined -> navigation cancelled and both remain open & protected.
+        // Prompt 1 (Escape on dialog) accepted and form reset; Prompt 2
+        // (sibling editor on Back) declined -> stays on route with sibling
+        // still protected.
         await page.keyboard.press("Escape");
         await page.waitForTimeout(200);
         expect(prompts).toBe(2);
         expect(pathnameOf(page)).toBe(route);
         expect(await dialog.isVisible()).toBe(true);
+        expect(await firstTextInput(page).inputValue()).toBe(initialValue);
 
-        // A later direct browser Back still prompts (approval was one-shot).
+        // A later direct browser Back still prompts for the sibling editor.
         await page.evaluate(() => window.history.back());
         await page.waitForTimeout(150);
         expect(prompts).toBe(3);
         expect(pathnameOf(page)).toBe(route);
+      } finally {
+        await page.close();
+      }
+    }
+  );
+
+  test.skipIf(!chromiumAvailable)(
+    `${route}: saving with a second unsaved editor keeps reload protected and leaves the saved dialog unlocked`,
+    async () => {
+      if (!browser) throw new Error("Browser is not ready.");
+      const page = await browser.newPage();
+      try {
+        const dialog = await openInterceptedDialog(page, {
+          route,
+          withOtherEditor: true,
+        });
+        await page.evaluate(() => {
+          Object.assign(globalThis, {
+            __mutationDelayMs: 120,
+            __mutationResult: { data: { notice: "Saved" } },
+          });
+        });
+
+        const dialogEvents: string[] = [];
+        let acceptNext = false;
+        page.on("dialog", async (confirmDialog) => {
+          dialogEvents.push(confirmDialog.type());
+          if (acceptNext) await confirmDialog.accept();
+          else await confirmDialog.dismiss();
+        });
+
+        await fillValidAndSubmit(page, route);
+        await dialog.getByText("Saved").waitFor({ state: "visible" });
+        await page.waitForTimeout(150);
+
+        // Prompt 1: sibling editor on router.back(), declined.
+        expect(dialogEvents).toEqual(["confirm"]);
+        expect(pathnameOf(page)).toBe(route);
+        expect(await dialog.isVisible()).toBe(true);
+        // Saved dialog must NOT remain inert/locked.
+        expect(
+          await page.evaluate(() => document.querySelector("[inert]") !== null)
+        ).toBe(false);
+
+        // Reloading must still warn for the dirty sibling editor (no unload waiver).
+        expect(
+          await page.evaluate(
+            () =>
+              !window.dispatchEvent(
+                new Event("beforeunload", { cancelable: true })
+              )
+          )
+        ).toBe(true);
+        await page.reload({ timeout: 1500 }).catch(() => {});
+        expect(dialogEvents).toEqual(["confirm", "beforeunload"]);
+        expect(await dialog.isVisible()).toBe(true);
+
+        // Closing the saved dialog works cleanly: only the sibling editor asks,
+        // and accepting closes the dialog and returns to /.
+        acceptNext = true;
+        await page.keyboard.press("Escape");
+        await dialog.waitFor({ state: "hidden" });
+        expect(dialogEvents).toEqual(["confirm", "beforeunload", "confirm"]);
+        expect(pathnameOf(page)).toBe("/");
       } finally {
         await page.close();
       }

@@ -7,7 +7,6 @@ import { ConfirmDialog } from "@/features/administration/confirm-dialog";
 import { m } from "@/features/administration/i18n";
 import { getLocalizedPagePath } from "@/features/i18n/routing";
 import { Button } from "@/shared/components/ui/button";
-import { useAllowNextUnload } from "@/shared/components/unsaved-changes-guard";
 import { useRouteLocale } from "@/shared/i18n/route-locale";
 import type { CampaignId } from "../../campaign-identifiers";
 import type { CampaignOperationFailureCopy } from "../campaign-operation-failure";
@@ -30,13 +29,11 @@ export function DeleteCampaignDraftControl({
 }) {
   const router = useRouter();
   const locale = useRouteLocale();
-  const allowNextUnload = useAllowNextUnload();
   const [open, setOpen] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const { execute, isExecuting } = useCampaignOperation("deleteCampaign", {
     failureCopy: draftDeleteFailureCopy,
     onSuccess: () => {
-      allowNextUnload();
       onDeleted?.();
       router.push(
         getLocalizedPagePath(locale, "/[locale]/admin/email-campaigns")
