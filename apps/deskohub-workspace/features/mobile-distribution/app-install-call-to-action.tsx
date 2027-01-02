@@ -60,14 +60,14 @@ export function AppInstallOffer({
       {
         {
           "open-android-app": (
-            <Button asChild>
+            <Button asChild wrap>
               <a href={androidAppIntentUrl}>
                 {m.appInstallOpenAndroidApp({}, { locale })}
               </a>
             </Button>
           ),
           "download-android": (
-            <Button asChild>
+            <Button asChild wrap>
               <Link href={`/${locale}/android`}>
                 {m.appInstallDownloadAndroid({}, { locale })}
               </Link>
@@ -91,7 +91,7 @@ export function AppInstallOffer({
             </p>
           ),
           "install-web-app": (
-            <Button type="button" onClick={onInstallWebApp}>
+            <Button type="button" wrap onClick={onInstallWebApp}>
               {m.appInstallWebApp({}, { locale })}
             </Button>
           ),

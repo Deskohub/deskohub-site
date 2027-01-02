@@ -59,7 +59,7 @@
 }
 
 :root {
-  --site-header-height: 6rem;
+  --site-header-height: min(6rem, 112px);
   --anchor-scroll-offset: var(--site-header-height);
 }
 

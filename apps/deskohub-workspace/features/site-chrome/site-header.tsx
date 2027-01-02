@@ -252,7 +252,7 @@ export function SiteHeader({
   const closeMenu = () => setMobileMenuOpen(false);
 
   return (
-    <header className="fixed inset-x-0 top-0 z-50 h-(--site-header-height) border-b border-white/10 bg-navy-blue/92 text-white backdrop-blur-md">
+    <header className="@container fixed inset-x-0 top-0 z-50 h-(--site-header-height) border-b border-white/10 bg-navy-blue/92 text-white backdrop-blur-md">
       <div className="mx-auto flex size-full max-w-9xl items-center justify-between gap-3 px-3 sm:gap-4 sm:px-6 lg:px-8 xl:gap-2 xl:px-4 2xl:gap-3 2xl:px-6 min-[1728px]:gap-6 min-[1728px]:px-8">
         <Link
           href={`/${currentLocale}`}
@@ -291,7 +291,7 @@ export function SiteHeader({
             tone="inverse"
             size="sm"
             caps
-            className="shrink-0 max-[359px]:hidden"
+            className="hidden shrink-0 @[22.5rem]:inline-flex"
           >
             <Link href={contactHref} onClick={closeMenu}>
               {contactLabel}
@@ -351,15 +351,16 @@ export function SiteHeader({
         )}
       >
         <div className="mx-auto flex max-w-7xl flex-col gap-4 px-4 py-5 sm:px-6 lg:px-8">
-          {/* The narrowest phones have no room for it in the bar. */}
+          {/* Narrow viewports and large text move the booking button into the menu. */}
           <Button
             asChild
             variant="secondary"
             tone="inverse"
             size="sm"
             caps
+            wrap
             fullWidth
-            className="min-[360px]:hidden"
+            className="@[22.5rem]:hidden"
           >
             <Link href={contactHref} onClick={closeMenu}>
               {contactLabel}
@@ -371,7 +372,10 @@ export function SiteHeader({
               onNavigate={closeMenu}
             />
           )}
-          <nav aria-label={mobilePrimaryNavigationLabel} className="grid gap-2">
+          <nav
+            aria-label={mobilePrimaryNavigationLabel}
+            className="grid grid-cols-1 gap-2"
+          >
             {account !== undefined && (
               <AccountEntryLink entry={account} mobile onClick={closeMenu} />
             )}

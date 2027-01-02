@@ -34,12 +34,12 @@ export async function PublicSiteFooter({
   return (
     <footer className="border-t border-white/12 bg-navy-blue text-white">
       <Container className="py-10 sm:py-14">
-        <div className="grid gap-10 lg:grid-cols-[1.4fr_1fr_1fr]">
-          <div className="space-y-4">
+        <div className="grid grid-cols-1 gap-10 lg:grid-cols-[1.4fr_1fr_1fr]">
+          <div className="min-w-0 space-y-4">
             <p className="text-xs font-semibold uppercase tracking-[0.18em] text-sunset-yellow">
               {m.footerCompanyLabel({}, { locale })}
             </p>
-            <div className="space-y-2 text-sm leading-7 text-white/78 sm:text-base">
+            <div className="space-y-2 break-words text-sm leading-7 text-white/78 sm:text-base">
               <p className="text-xl text-white">
                 {workspaceSiteConstants.brand.legalName}
               </p>
@@ -63,13 +63,13 @@ export async function PublicSiteFooter({
             </div>
           </div>
 
-          <div className="space-y-4">
+          <div className="min-w-0 space-y-4">
             <p className="text-xs font-semibold uppercase tracking-[0.18em] text-sunset-yellow">
               {m.footerLegalLabel({}, { locale })}
             </p>
             <nav
               aria-label={m.footerLegalLabel({}, { locale })}
-              className="grid gap-3 text-sm leading-6 text-white/78"
+              className="grid grid-cols-1 gap-3 break-words text-sm leading-6 text-white/78"
             >
               <Link
                 href={`${localePath}/privacy-policy`}
@@ -125,13 +125,13 @@ export async function PublicSiteFooter({
             </nav>
           </div>
 
-          <div className="space-y-4">
+          <div className="min-w-0 space-y-4">
             <p className="text-xs font-semibold uppercase tracking-[0.18em] text-sunset-yellow">
               {m.footerWorkspaceLabel({}, { locale })}
             </p>
             <nav
               aria-label={m.footerWorkspaceLabel({}, { locale })}
-              className="grid gap-3 text-sm leading-6 text-white/78"
+              className="grid grid-cols-1 gap-3 break-words text-sm leading-6 text-white/78"
             >
               <Link
                 href={`${localePath}`}

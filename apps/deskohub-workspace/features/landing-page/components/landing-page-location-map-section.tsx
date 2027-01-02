@@ -73,7 +73,7 @@ export function LandingPageLocationMapSection({
                   ].map((step, index) => (
                     <li
                       key={step}
-                      className="grid grid-cols-[1.75rem_1fr] gap-2"
+                      className="grid grid-cols-[1.75rem_minmax(0,1fr)] gap-2"
                     >
                       <span
                         aria-hidden="true"
@@ -85,7 +85,7 @@ export function LandingPageLocationMapSection({
                     </li>
                   ))}
                 </ol>
-                <Button asChild size="lg" caps className="mt-7">
+                <Button asChild size="lg" caps wrap className="mt-7">
                   <a
                     href={workspaceGoogleDirectionsUrl}
                     rel="noopener noreferrer"

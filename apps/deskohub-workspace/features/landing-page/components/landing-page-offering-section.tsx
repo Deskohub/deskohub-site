@@ -43,8 +43,8 @@ export async function LandingPageOfferingSection({
       aria-labelledby="landing-offering-heading"
       className="bg-page-warm text-navy-blue"
     >
-      <Container className="grid gap-12 py-20 sm:py-28 lg:grid-cols-[minmax(0,0.75fr)_minmax(0,1.25fr)] lg:gap-20">
-        <div>
+      <Container className="grid grid-cols-1 gap-12 py-20 sm:py-28 lg:grid-cols-[minmax(0,0.75fr)_minmax(0,1.25fr)] lg:gap-20">
+        <div className="min-w-0">
           <h2
             id="landing-offering-heading"
             className="text-4xl leading-tight text-balance sm:text-5xl"
@@ -65,7 +65,7 @@ export async function LandingPageOfferingSection({
           </p>
         </div>
 
-        <div>
+        <div className="min-w-0">
           <ul className="border-t border-navy-blue/18">
             <OfferingRow title={m.landingOfferingCoworkTitle({}, { locale })}>
               <p>
@@ -81,7 +81,7 @@ export async function LandingPageOfferingSection({
                 {m.landingOfferingReservedDeskText({}, { locale })}
               </p>
               <OfferingActions>
-                <Button asChild size="lg" caps>
+                <Button asChild size="lg" caps wrap>
                   <Link href={getCoworkReservationPath(locale)}>
                     {m.coworkReservationLink({}, { locale })}
                   </Link>
@@ -116,7 +116,7 @@ export async function LandingPageOfferingSection({
               >
                 <p>{m.landingOfferingTeamTableText({}, { locale })}</p>
                 <OfferingActions>
-                  <Button asChild size="lg" caps>
+                  <Button asChild size="lg" caps wrap>
                     <Link href={getReservationStartPath(locale, "table")}>
                       {m.landingOfferingTeamTableBookingLink({}, { locale })}
                     </Link>
@@ -128,7 +128,7 @@ export async function LandingPageOfferingSection({
             <OfferingRow title={getWorkspaceMeetingRoomProductTitle(locale)}>
               <p>{m.landingOfferingMeetingRoomText({}, { locale })}</p>
               <OfferingActions>
-                <Button asChild size="lg" caps>
+                <Button asChild size="lg" caps wrap>
                   <Link href={getMeetingRoomReservationPath(locale)}>
                     {m.meetingRoomReservationLink({}, { locale })}
                   </Link>
@@ -183,11 +183,13 @@ function OfferingRow({
   children: ReactNode;
 }) {
   return (
-    <li className="grid gap-4 border-b border-navy-blue/18 py-8 sm:grid-cols-[minmax(9rem,0.6fr)_minmax(0,1.4fr)] sm:gap-8">
+    <li className="grid grid-cols-1 gap-4 border-b border-navy-blue/18 py-8 sm:grid-cols-[minmax(9rem,0.6fr)_minmax(0,1.4fr)] sm:gap-8">
       <h3 className="text-2xl leading-tight tracking-[-0.02em] sm:text-3xl">
         {title}
       </h3>
-      <div className="space-y-3 leading-7 text-navy-blue/74">{children}</div>
+      <div className="min-w-0 space-y-3 leading-7 text-navy-blue/74">
+        {children}
+      </div>
     </li>
   );
 }

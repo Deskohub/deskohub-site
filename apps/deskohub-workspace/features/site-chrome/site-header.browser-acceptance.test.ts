@@ -194,6 +194,7 @@ type SiteHeaderPageOptions = {
   // marks the account link as the current page.
   readonly session?: AccountSession;
   readonly teamTableEnabled?: boolean;
+  readonly textScale?: 100 | 200;
   readonly variant?: HeaderVariant;
 };
 
@@ -205,6 +206,7 @@ const openSiteHeader = async (
     scrollbar = false,
     session = "signed-out",
     teamTableEnabled = true,
+    textScale = 100,
     variant = "full",
   }: SiteHeaderPageOptions = {}
 ) => {
@@ -224,6 +226,11 @@ const openSiteHeader = async (
   await page.addStyleTag({ content: appStyles });
   if (scrollbar) {
     await page.addStyleTag({ content: "html { overflow-y: scroll; }" });
+  }
+  if (textScale !== 100) {
+    await page.addStyleTag({
+      content: `html { font-size: ${textScale}% !important; }`,
+    });
   }
   await page.addScriptTag({ path: browserBundlePath });
   await page.getByRole("banner").waitFor();
@@ -820,6 +827,97 @@ for (const locale of locales) {
               { locale }
             ),
           });
+        } finally {
+          await page.close();
+        }
+      }
+    );
+  }
+
+  for (const { administrator, name, session, variant } of [
+    {
+      administrator: false,
+      name: "full header signed out",
+      session: "signed-out",
+      variant: "full",
+    },
+    {
+      administrator: false,
+      name: "full header signed in",
+      session: "signed-in",
+      variant: "full",
+    },
+    {
+      administrator: true,
+      name: "full header for an administrator",
+      session: "signed-in",
+      variant: "full",
+    },
+    {
+      administrator: false,
+      name: "minimal header",
+      session: "signed-out",
+      variant: "minimal",
+    },
+  ] as const) {
+    test.skipIf(!chromiumAvailable)(
+      `keeps the ${name} inside 360px and at most 112px tall at 200% text (${locale})`,
+      async () => {
+        const page = await openSiteHeader(
+          locale,
+          { height: 740, width: 360 },
+          { administrator, session, textScale: 200, variant }
+        );
+        try {
+          const heights = await readHeaderHeights(page);
+          expect(heights.header).toBeLessThanOrEqual(112);
+          expect(heights.variable).toBe(heights.header);
+
+          expect(await languageMenuTrigger(page).isVisible()).toBe(true);
+          await expectNoHorizontalOverflow(page);
+
+          if (variant === "full") {
+            expect(await readVisibleContactLinks(page, locale)).toEqual([]);
+
+            const menuButton = page.getByRole("button", {
+              exact: true,
+              name: m.openNavigationMenuLabel({}, { locale }),
+            });
+            await menuButton.click();
+            await page
+              .getByRole("button", {
+                exact: true,
+                name: m.closeNavigationMenuLabel({}, { locale }),
+              })
+              .waitFor();
+
+            const contactLinks = await readVisibleContactLinks(page, locale);
+            expect(contactLinks.map(({ inMenu }) => inMenu)).toEqual([true]);
+            for (const { left, right } of contactLinks) {
+              expect(left).toBeGreaterThanOrEqual(0);
+              expect(right).toBeLessThanOrEqual(360);
+            }
+            await expectNoHorizontalOverflow(page);
+
+            await page
+              .getByRole("button", {
+                exact: true,
+                name: m.closeNavigationMenuLabel({}, { locale }),
+              })
+              .click();
+          }
+
+          await languageMenuTrigger(page).click();
+          const languageMenu = page.locator("[data-locale-switcher]");
+          await languageMenu.waitFor();
+          const languageMenuBox = await languageMenu.boundingBox();
+          if (!languageMenuBox) {
+            throw new Error("The language menu popup is missing.");
+          }
+          expect(languageMenuBox.x).toBeGreaterThanOrEqual(0);
+          expect(languageMenuBox.x + languageMenuBox.width).toBeLessThanOrEqual(
+            360.5
+          );
         } finally {
           await page.close();
         }
