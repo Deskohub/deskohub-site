@@ -28645,6 +28645,30 @@
                           "additionalProperties": false
                         }
                       },
+                      "campaignTitle": {
+                        "anyOf": [
+                          {
+                            "type": "string"
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ]
+                      },
+                      "campaignPurpose": {
+                        "anyOf": [
+                          {
+                            "type": "string",
+                            "enum": [
+                              "marketing",
+                              "operational"
+                            ]
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ]
+                      },
                       "audienceTitle": {
                         "anyOf": [
                           {
@@ -29171,9 +29195,13 @@
             "preview": {
               "_tag": "Read",
               "operations": [
-                "campaigns.getCampaign",
                 "campaigns.previewCampaignRecipients"
-              ]
+              ],
+              "confirmationToken": {
+                "operation": "campaigns.previewCampaignRecipients",
+                "resultField": "previewToken",
+                "inputField": "confirmedPreviewToken"
+              }
             }
           },
           "@deskohub/workspace-admin-api/MinimumDhwVersion": {

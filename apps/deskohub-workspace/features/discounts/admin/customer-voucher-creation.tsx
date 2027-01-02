@@ -2,6 +2,10 @@
 
 import { useRouter } from "next/navigation";
 import { m } from "@/features/administration/i18n";
+import {
+  AdminUnsavedChangesScopeProvider,
+  useAdminUnsavedChangesScope,
+} from "@/features/administration/use-admin-unsaved-changes";
 import { getLocalizedPagePath } from "@/features/i18n/routing";
 import {
   Dialog,
@@ -10,6 +14,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/shared/components/ui/dialog";
+import { useAllowNextUnload } from "@/shared/components/unsaved-changes-guard";
 import { useRouteLocale } from "@/shared/i18n/route-locale";
 import { CreateVoucherForm } from "./admin-tables";
 import { discountDialogFrame } from "./creation-dialogs";
@@ -29,11 +34,13 @@ export function CustomerVoucherCreationForm({
 }) {
   const router = useRouter();
   const locale = useRouteLocale();
+  const allowNextUnload = useAllowNextUnload();
 
   return (
     <CreateVoucherForm
       customer={customer}
       onCreated={() => {
+        allowNextUnload();
         if (completion === "back") router.back();
         else
           router.replace(
@@ -55,30 +62,39 @@ export function CustomerVoucherCreationDialog({
 }) {
   const router = useRouter();
   const locale = useRouteLocale();
+  const { scope, confirmDiscard } = useAdminUnsavedChangesScope();
 
   return (
-    <Dialog
-      onOpenChange={(open) => {
-        if (!open) router.back();
-      }}
-      open
-    >
-      <DialogContent {...discountDialogFrame} locale={locale}>
-        <DialogHeader>
-          <DialogTitle>
-            {m.discountsCustomerVoucherCreateTitle(
-              { customerName: customer.displayName },
-              { locale }
-            )}
-          </DialogTitle>
-          <DialogDescription>
-            {m.discountsCustomerVoucherCreateDescription({}, { locale })}
-          </DialogDescription>
-        </DialogHeader>
-        <div className="mt-5">
-          <CustomerVoucherCreationForm completion="back" customer={customer} />
-        </div>
-      </DialogContent>
-    </Dialog>
+    <AdminUnsavedChangesScopeProvider value={scope}>
+      <Dialog
+        onOpenChange={(open) => {
+          if (!open) {
+            if (!confirmDiscard()) return;
+            router.back();
+          }
+        }}
+        open
+      >
+        <DialogContent {...discountDialogFrame} locale={locale}>
+          <DialogHeader>
+            <DialogTitle>
+              {m.discountsCustomerVoucherCreateTitle(
+                { customerName: customer.displayName },
+                { locale }
+              )}
+            </DialogTitle>
+            <DialogDescription>
+              {m.discountsCustomerVoucherCreateDescription({}, { locale })}
+            </DialogDescription>
+          </DialogHeader>
+          <div className="mt-5">
+            <CustomerVoucherCreationForm
+              completion="back"
+              customer={customer}
+            />
+          </div>
+        </DialogContent>
+      </Dialog>
+    </AdminUnsavedChangesScopeProvider>
   );
 }

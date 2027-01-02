@@ -247,10 +247,14 @@ const campaignEndpoints = administrationOperationGroupCheckingDhwFirst(
       servesOperation(emailCampaignOperations.sendCampaign, {
         behavior: destructiveOperation({
           idempotent: true,
-          preview: readPreview(
-            "campaigns.getCampaign",
-            "campaigns.previewCampaignRecipients"
-          ),
+          preview: {
+            ...readPreview("campaigns.previewCampaignRecipients"),
+            confirmationToken: {
+              operation: "campaigns.previewCampaignRecipients",
+              resultField: "previewToken",
+              inputField: "confirmedPreviewToken",
+            },
+          },
         }),
       })
     ),

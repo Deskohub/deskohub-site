@@ -495,7 +495,7 @@ describe("campaign admin API", () => {
       }
     );
 
-    expect(resolutions).toEqual([
+    expect(resolutions).toMatchObject([
       { purpose: "marketing", filter: audienceRow().filter },
     ]);
     expect(preview).toEqual({
@@ -508,6 +508,8 @@ describe("campaign admin API", () => {
       ],
       exclusions: [{ customerId: otherCustomerId, reason: "missing-email" }],
       duplicates: [],
+      campaignTitle: "October news",
+      campaignPurpose: "marketing",
       audienceTitle: "Czech customers",
       totalRecipients: 1,
       locales: [],

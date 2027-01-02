@@ -35,43 +35,13 @@ const { CampaignConfirmSendDialog } = await import(
 );
 
 const campaignId = campaignIdSchema.make("synthetic-campaign");
-const audienceId = "synthetic-audience";
 const operations = captureCampaignOperations();
-
-const campaignFixture = (
-  overrides: Partial<{
-    readonly title: string;
-    readonly purpose: "marketing" | "operational";
-    readonly audienceId: string | null;
-    readonly locales: readonly string[];
-  }> = {}
-) => ({
-  id: campaignId,
-  title: "Spring hours",
-  purpose: "marketing" as const,
-  templateKey: "workspace" as const,
-  delivery: "once" as const,
-  status: "draft" as const,
-  audienceId,
-  locales: ["cs-CZ", "en-US"],
-  createdAt: "2026-10-01T08:00:00.000Z",
-  updatedAt: "2026-10-01T08:00:00.000Z",
-  content: {},
-  ...overrides,
-});
-
-const audienceFixture = (title = "Regular visitors") => ({
-  id: audienceId,
-  title,
-  filter: { _tag: "Group", operator: "and", filters: [] },
-  archivedAt: null,
-  createdAt: "2026-10-01T08:00:00.000Z",
-  updatedAt: "2026-10-01T08:00:00.000Z",
-});
 
 const recipientsFixture = (
   count: number,
   overrides: Partial<{
+    readonly campaignTitle: string | null;
+    readonly campaignPurpose: "marketing" | "operational" | null;
     readonly audienceTitle: string | null;
     readonly totalRecipients: number | null;
     readonly locales: readonly string[];
@@ -85,6 +55,8 @@ const recipientsFixture = (
   })),
   exclusions: [],
   duplicates: [],
+  campaignTitle: "Spring hours",
+  campaignPurpose: "marketing" as const,
   audienceTitle: "Regular visitors",
   totalRecipients: count,
   locales: ["cs-CZ", "en-US"],
@@ -141,31 +113,34 @@ describe("CampaignConfirmSendDialog", () => {
     expect(view.getByRole("button", { name: "Zavřít" })).toBeTruthy();
   });
 
-  test("loads fresh campaign, audience, languages, and recipient count on open and disables submit while loading", async () => {
+  test("loads campaign summary and recipient count from one preview read and disables submit while loading", async () => {
     const view = await openDialog("en-US");
     const dialog = view.getByRole("dialog");
 
-    expect(operations.requests("getCampaign")).toHaveLength(1);
+    expect(operations.requests("getCampaign")).toHaveLength(0);
+    expect(operations.requests("getCampaignAudience")).toHaveLength(0);
     expect(operations.requests("previewCampaignRecipients")).toHaveLength(1);
     expect(dialogSubmitButton(dialog).hasAttribute("disabled")).toBe(true);
 
-    operations.respond("getCampaign", {
-      _tag: "Success",
-      output: campaignFixture(),
-    });
-    expect(operations.requests("getCampaignAudience")).toHaveLength(1);
-    expect(dialogSubmitButton(dialog).hasAttribute("disabled")).toBe(true);
-
-    operations.respond("getCampaignAudience", {
-      _tag: "Success",
-      output: audienceFixture("Regular visitors"),
-    });
     operations.respond("previewCampaignRecipients", {
       _tag: "Success",
-      output: recipientsFixture(3),
+      output: recipientsFixture(3, {
+        campaignTitle: "Operational notice",
+        campaignPurpose: "operational",
+      }),
     });
 
-    expect(within(dialog).getByText("Spring hours")).toBeTruthy();
+    expect(within(dialog).getByText("Operational notice")).toBeTruthy();
+    expect(
+      within(dialog).getByText(
+        m.emailCampaignsComposerPurposeOperational({}, { locale: "en-US" })
+      )
+    ).toBeTruthy();
+    expect(
+      within(dialog).queryByText(
+        m.emailCampaignsComposerPurposeMarketing({}, { locale: "en-US" })
+      )
+    ).toBeNull();
     expect(within(dialog).getByText("Regular visitors")).toBeTruthy();
     expect(within(dialog).getByText("Čeština, English")).toBeTruthy();
     expect(
@@ -187,18 +162,10 @@ describe("CampaignConfirmSendDialog", () => {
     );
   });
 
-  test("disables submit when recipient count is 0", async () => {
+  test("disables submit when recipient count is 0 or no languages are written", async () => {
     const view = await openDialog("en-US");
     const dialog = view.getByRole("dialog");
 
-    operations.respond("getCampaign", {
-      _tag: "Success",
-      output: campaignFixture(),
-    });
-    operations.respond("getCampaignAudience", {
-      _tag: "Success",
-      output: audienceFixture("Empty segment"),
-    });
     operations.respond("previewCampaignRecipients", {
       _tag: "Success",
       output: recipientsFixture(0, { audienceTitle: "Empty segment" }),
@@ -215,23 +182,34 @@ describe("CampaignConfirmSendDialog", () => {
       )
     ).toBeTruthy();
     expect(dialogSubmitButton(dialog).hasAttribute("disabled")).toBe(true);
+
+    cleanup();
+    const noLanguagesView = await openDialog("en-US");
+    const noLanguagesDialog = noLanguagesView.getByRole("dialog");
+    operations.respond("previewCampaignRecipients", {
+      _tag: "Success",
+      output: recipientsFixture(2, { locales: [] }),
+    });
+    expect(
+      within(noLanguagesDialog).getByText(
+        m.emailCampaignsSendConfirmNoLanguages({}, { locale: "en-US" })
+      )
+    ).toBeTruthy();
+    expect(dialogSubmitButton(noLanguagesDialog).hasAttribute("disabled")).toBe(
+      true
+    );
   });
 
   test("shows a no-audience state and disables submit when the campaign has no audience", async () => {
     const view = await openDialog("en-US");
     const dialog = view.getByRole("dialog");
 
-    operations.respond("getCampaign", {
-      _tag: "Success",
-      output: campaignFixture({ audienceId: null }),
-    });
     operations.respond("previewCampaignRecipients", {
       _tag: "Failure",
       code: "campaign-audience-missing",
       message: "No audience",
     });
 
-    expect(within(dialog).getByText("Spring hours")).toBeTruthy();
     expect(
       within(dialog).getByText(
         m.emailCampaignsSendConfirmNoAudience({}, { locale: "en-US" })
@@ -244,14 +222,6 @@ describe("CampaignConfirmSendDialog", () => {
     const view = await openDialog("en-US");
     const dialog = view.getByRole("dialog");
 
-    operations.respond("getCampaign", {
-      _tag: "Success",
-      output: campaignFixture(),
-    });
-    operations.respond("getCampaignAudience", {
-      _tag: "Success",
-      output: audienceFixture(),
-    });
     operations.respond("previewCampaignRecipients", {
       _tag: "Failure",
       code: "recipient-resolution-unavailable",
@@ -270,14 +240,6 @@ describe("CampaignConfirmSendDialog", () => {
 
   test("reloads fresh when closed and reopened", async () => {
     const view = await openDialog("en-US");
-    operations.respond("getCampaign", {
-      _tag: "Success",
-      output: campaignFixture(),
-    });
-    operations.respond("getCampaignAudience", {
-      _tag: "Success",
-      output: audienceFixture(),
-    });
     operations.respond("previewCampaignRecipients", {
       _tag: "Success",
       output: recipientsFixture(2),
@@ -298,7 +260,7 @@ describe("CampaignConfirmSendDialog", () => {
       );
     });
 
-    expect(operations.requests("getCampaign")).toHaveLength(2);
+    expect(operations.requests("getCampaign")).toHaveLength(0);
     expect(operations.requests("previewCampaignRecipients")).toHaveLength(2);
   });
 
@@ -306,14 +268,6 @@ describe("CampaignConfirmSendDialog", () => {
     const view = await openDialog("en-US");
     const dialog = view.getByRole("dialog");
 
-    operations.respond("getCampaign", {
-      _tag: "Success",
-      output: campaignFixture(),
-    });
-    operations.respond("getCampaignAudience", {
-      _tag: "Success",
-      output: audienceFixture("Regular visitors"),
-    });
     operations.respond("previewCampaignRecipients", {
       _tag: "Success",
       output: recipientsFixture(3, { previewToken: "token-v1" }),
@@ -353,14 +307,6 @@ describe("CampaignConfirmSendDialog", () => {
     ).toBeTruthy();
     expect(operations.requests("previewCampaignRecipients")).toHaveLength(2);
 
-    operations.respond("getCampaign", {
-      _tag: "Success",
-      output: campaignFixture(),
-    });
-    operations.respond("getCampaignAudience", {
-      _tag: "Success",
-      output: audienceFixture("Regular visitors"),
-    });
     operations.respond("previewCampaignRecipients", {
       _tag: "Success",
       output: recipientsFixture(2, { previewToken: "token-v2" }),

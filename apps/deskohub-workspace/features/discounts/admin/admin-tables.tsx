@@ -18,6 +18,10 @@ import {
 } from "@/features/administration/data-table";
 import { m } from "@/features/administration/i18n";
 import { MoneyInput } from "@/features/administration/money-input";
+import {
+  AdminUnsavedChangesScopeProvider,
+  useAdminUnsavedChangesScope,
+} from "@/features/administration/use-admin-unsaved-changes";
 import type { DiscountAdjustment } from "@/features/discounts/contracts";
 import {
   type DiscountLabels,
@@ -46,6 +50,7 @@ import {
 } from "@/shared/components/ui/form";
 import { Input } from "@/shared/components/ui/input";
 import { StatusBadge } from "@/shared/components/ui/status-badge";
+import { useAllowNextUnload } from "@/shared/components/unsaved-changes-guard";
 import { useRouteLocale } from "@/shared/i18n/route-locale";
 import {
   findWorkspaceCurrencyDefinition,
@@ -166,6 +171,14 @@ export function DiscountCodesAdminTable({
 }) {
   const locale = useRouteLocale();
   const [expandedId, setExpandedId] = useState<DiscountCodeId | null>(null);
+  const { scope, confirmDiscard } = useAdminUnsavedChangesScope();
+  const toggleExpanded = (codeId: DiscountCodeId, expanded: boolean) => {
+    const nextId = expanded ? null : codeId;
+    if (expandedId !== null && expandedId !== nextId && !confirmDiscard()) {
+      return;
+    }
+    setExpandedId(nextId);
+  };
   const discountLabels = useMemo(
     () =>
       new Map(
@@ -271,9 +284,7 @@ export function DiscountCodesAdminTable({
       data={codes}
       expandedId={expandedId}
       getRowId={(code) => code.id}
-      onRowActivate={(code, expanded) =>
-        setExpandedId(expanded ? null : code.id)
-      }
+      onRowActivate={(code, expanded) => toggleExpanded(code.id, expanded)}
       renderActions={(code, expanded) => (
         <RowActions
           confirmation={m.discountsCodeDeleteConfirmation(
@@ -288,23 +299,25 @@ export function DiscountCodesAdminTable({
           expanded={expanded}
           keepDeleteVisible
           deletion={{ kind: "delete-code", id: code.id }}
-          onEdit={() => setExpandedId(expanded ? null : code.id)}
+          onEdit={() => toggleExpanded(code.id, expanded)}
         />
       )}
       renderExpanded={(code) => (
-        <div className="grid gap-7">
-          <CodeAndDiscountEditor
-            code={code}
-            discount={discounts.find(({ id }) => id === code.discountId)}
-            discounts={discounts}
-            onDeleted={() => setExpandedId(null)}
-          />
-          <PromotionCustomersPanel
-            audienceCustomerIds={code.audienceCustomerIds}
-            code={code.code}
-            promotion={{ kind: "discount-code", id: code.id }}
-          />
-        </div>
+        <AdminUnsavedChangesScopeProvider value={scope}>
+          <div className="grid gap-7">
+            <CodeAndDiscountEditor
+              code={code}
+              discount={discounts.find(({ id }) => id === code.discountId)}
+              discounts={discounts}
+              onDeleted={() => setExpandedId(null)}
+            />
+            <PromotionCustomersPanel
+              audienceCustomerIds={code.audienceCustomerIds}
+              code={code.code}
+              promotion={{ kind: "discount-code", id: code.id }}
+            />
+          </div>
+        </AdminUnsavedChangesScopeProvider>
       )}
     />
   );
@@ -317,6 +330,14 @@ export function VouchersAdminTable({
 }) {
   const locale = useRouteLocale();
   const [expandedId, setExpandedId] = useState<VoucherId | null>(null);
+  const { scope, confirmDiscard } = useAdminUnsavedChangesScope();
+  const toggleExpanded = (voucherId: VoucherId, expanded: boolean) => {
+    const nextId = expanded ? null : voucherId;
+    if (expandedId !== null && expandedId !== nextId && !confirmDiscard()) {
+      return;
+    }
+    setExpandedId(nextId);
+  };
   const columns = useMemo<AdministrationDataTableColumn<VoucherTableItem>[]>(
     () => [
       {
@@ -377,7 +398,7 @@ export function VouchersAdminTable({
       expandedId={expandedId}
       getRowId={(voucher) => voucher.id}
       onRowActivate={(voucher, expanded) =>
-        setExpandedId(expanded ? null : voucher.id)
+        toggleExpanded(voucher.id, expanded)
       }
       renderActions={(voucher, expanded) => (
         <RowActions
@@ -396,18 +417,20 @@ export function VouchersAdminTable({
           expanded={expanded}
           keepDeleteVisible
           deletion={{ kind: "delete-voucher", id: voucher.id }}
-          onEdit={() => setExpandedId(expanded ? null : voucher.id)}
+          onEdit={() => toggleExpanded(voucher.id, expanded)}
         />
       )}
       renderExpanded={(voucher) => (
-        <div className="grid gap-7">
-          <VoucherEditor voucher={voucher} />
-          <PromotionCustomersPanel
-            audienceCustomerIds={voucher.audienceCustomerIds}
-            code={voucher.code}
-            promotion={{ kind: "voucher", id: voucher.id }}
-          />
-        </div>
+        <AdminUnsavedChangesScopeProvider value={scope}>
+          <div className="grid gap-7">
+            <VoucherEditor voucher={voucher} />
+            <PromotionCustomersPanel
+              audienceCustomerIds={voucher.audienceCustomerIds}
+              code={voucher.code}
+              promotion={{ kind: "voucher", id: voucher.id }}
+            />
+          </div>
+        </AdminUnsavedChangesScopeProvider>
       )}
     />
   );
@@ -424,6 +447,7 @@ export function VoucherEditor({
 }) {
   const router = useRouter();
   const locale = useRouteLocale();
+  const allowNextUnload = useAllowNextUnload();
   return (
     <div>
       <p className="mb-5 break-all font-mono text-xs text-navy-blue/70">
@@ -459,10 +483,12 @@ export function VoucherEditor({
               mutation={{ kind: "delete-voucher", id: voucher.id }}
               onDeleted={
                 deleteRedirect
-                  ? () =>
+                  ? () => {
+                      allowNextUnload();
                       router.push(
                         localizeAdministrationHref(deleteRedirect, locale)
-                      )
+                      );
+                    }
                   : undefined
               }
             />
@@ -529,6 +555,18 @@ export function CalendarSalesAdminTable({
   const [expandedReference, setExpandedReference] = useState<string | null>(
     null
   );
+  const { scope, confirmDiscard } = useAdminUnsavedChangesScope();
+  const toggleExpanded = (reference: string, expanded: boolean) => {
+    const nextReference = expanded ? null : reference;
+    if (
+      expandedReference !== null &&
+      expandedReference !== nextReference &&
+      !confirmDiscard()
+    ) {
+      return;
+    }
+    setExpandedReference(nextReference);
+  };
   const discountsById = useMemo(
     () => new Map(discounts.map((discount) => [discount.id, discount])),
     [discounts]
@@ -615,9 +653,7 @@ export function CalendarSalesAdminTable({
       expandedId={expandedReference}
       getRowId={getRowReference}
       onRowActivate={(event, expanded) =>
-        setExpandedReference(
-          expanded ? null : getRowReference(event, events.indexOf(event))
-        )
+        toggleExpanded(getRowReference(event, events.indexOf(event)), expanded)
       }
       renderActions={(event, expanded) => {
         const discount = getDiscount(event);
@@ -644,10 +680,9 @@ export function CalendarSalesAdminTable({
                 )}
                 expanded={expanded}
                 onClick={() =>
-                  setExpandedReference(
+                  toggleExpanded(
+                    getRowReference(event, events.indexOf(event)),
                     expanded
-                      ? null
-                      : getRowReference(event, events.indexOf(event))
                   )
                 }
                 size="icon"
@@ -663,11 +698,13 @@ export function CalendarSalesAdminTable({
       renderExpanded={(event) => {
         const discount = getDiscount(event);
         return discount ? (
-          <DiscountEditor
-            deletable={false}
-            discount={discount}
-            onDeleted={() => setExpandedReference(null)}
-          />
+          <AdminUnsavedChangesScopeProvider value={scope}>
+            <DiscountEditor
+              deletable={false}
+              discount={discount}
+              onDeleted={() => setExpandedReference(null)}
+            />
+          </AdminUnsavedChangesScopeProvider>
         ) : null;
       }}
       tableClassName="min-w-[760px]"

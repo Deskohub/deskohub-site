@@ -921,12 +921,21 @@ describe.skipIf(!testDatabase)(
       await testSend(campaign.id);
       const code = mailedCode();
 
-      const tokenFor = async (emails: readonly string[]) =>
+      const tokenFor = async (
+        emails: readonly string[],
+        overrides: Partial<{
+          readonly campaignTitle: string;
+          readonly audienceTitle: string;
+        }> = {}
+      ) =>
         Effect.runPromise(
           signCampaignRecipientPreviewToken({
             campaignId: campaign.id,
+            campaignTitle: overrides.campaignTitle ?? campaign.title,
+            campaignPurpose: campaign.purpose,
             contentHash: resolveCampaignContentHash(campaign, undefined),
             audienceId,
+            audienceTitle: overrides.audienceTitle ?? "Everyone",
             audienceFilter: everyoneFilter,
             recipients: emails.map((_, index) => ({
               dotyposCustomerId: customerId(`recipient-${index}`),
@@ -936,6 +945,15 @@ describe.skipIf(!testDatabase)(
         );
 
       const initialToken = await tokenFor(resolvedEmails);
+      // A renamed campaign title must also fail comparison without freezing.
+      const renamedTitleToken = await tokenFor(resolvedEmails, {
+        campaignTitle: "Old title",
+      });
+      const renamedRefused = await send(campaign.id, code, renamedTitleToken);
+      expect(failure(renamedRefused)).toBeInstanceOf(CampaignRecipientsChanged);
+      expect(await storedStatus(campaign.id)).toBe("draft");
+      expect(await sendCount(campaign.id)).toBe(0);
+
       // One eligible recipient drops before confirming send.
       resolvedEmails = [testEmailAddress("ada")];
 

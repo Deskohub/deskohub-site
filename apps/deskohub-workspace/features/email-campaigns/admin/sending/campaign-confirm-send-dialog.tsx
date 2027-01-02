@@ -1,7 +1,7 @@
 "use client";
 
 import { effectSchemaResolver } from "@deskohub/effect-schema-resolver";
-import type { AdministrationCampaignDetailType } from "@deskohub/workspace-admin-api";
+import type { AdministrationCampaignPurposeType } from "@deskohub/workspace-admin-api";
 import { Loader2, RotateCw, Send } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useMemo, useRef, useState } from "react";
@@ -64,44 +64,22 @@ const purposeLabels = {
   operational: m.emailCampaignsComposerPurposeOperational,
 } as const;
 
-type CampaignSlot =
-  | { readonly status: "loading" }
-  | {
-      readonly status: "loaded";
-      readonly value: AdministrationCampaignDetailType;
-    }
-  | { readonly status: "error"; readonly message: string };
-
-type AudienceSlot =
-  | { readonly status: "idle" }
-  | { readonly status: "loading" }
-  | { readonly status: "none" }
-  | { readonly status: "loaded"; readonly title: string }
-  | { readonly status: "error"; readonly message: string };
-
-type RecipientsSlot =
-  | { readonly status: "loading" }
-  | { readonly status: "no-audience" }
-  | {
-      readonly status: "loaded";
-      readonly count: number;
-      readonly previewToken: string | null;
-      readonly audienceTitle: string | null;
-      readonly locales: readonly Locale[];
-    }
-  | { readonly status: "error"; readonly message: string };
-
-type SummaryState = {
-  readonly campaign: CampaignSlot;
-  readonly audience: AudienceSlot;
-  readonly recipients: RecipientsSlot;
+type PreviewSummary = {
+  readonly campaignTitle: string | null;
+  readonly campaignPurpose: AdministrationCampaignPurposeType | null;
+  readonly audienceTitle: string | null;
+  readonly locales: readonly Locale[];
+  readonly count: number;
+  readonly previewToken: string | null;
 };
 
-const initialSummaryState = (): SummaryState => ({
-  campaign: { status: "loading" },
-  audience: { status: "idle" },
-  recipients: { status: "loading" },
-});
+type SummaryState =
+  | { readonly status: "loading" }
+  | { readonly status: "no-audience" }
+  | { readonly status: "loaded"; readonly value: PreviewSummary }
+  | { readonly status: "error"; readonly message: string };
+
+const initialSummaryState = (): SummaryState => ({ status: "loading" });
 
 export function CampaignConfirmSendDialog({
   campaignId,
@@ -135,74 +113,22 @@ export function CampaignConfirmSendDialog({
     resolver: effectSchemaResolver(codeFieldSchema),
   });
 
-  const loadAudience = useCampaignOperation("getCampaignAudience", {
-    failureCopy: previewLoadFailureCopy,
-    onSuccess: (audience) => {
-      if (!openRef.current) return;
-      setSummary((current) => ({
-        ...current,
-        audience: { status: "loaded", title: audience.title },
-      }));
-    },
-    onFailure: (message, failure) => {
-      if (!openRef.current) return;
-      if (failure?.code === "audience-not-found") {
-        setSummary((current) => ({
-          ...current,
-          audience: { status: "none" },
-        }));
-        return;
-      }
-      setSummary((current) => ({
-        ...current,
-        audience: { status: "error", message },
-      }));
-    },
-  });
-
-  const loadCampaign = useCampaignOperation("getCampaign", {
-    failureCopy: previewLoadFailureCopy,
-    onSuccess: (campaign) => {
-      if (!openRef.current) return;
-      if (campaign.audienceId === null) {
-        setSummary((current) => ({
-          ...current,
-          campaign: { status: "loaded", value: campaign },
-          audience: { status: "none" },
-        }));
-        return;
-      }
-      setSummary((current) => ({
-        ...current,
-        campaign: { status: "loaded", value: campaign },
-        audience: { status: "loading" },
-      }));
-      loadAudience.execute({ audienceId: campaign.audienceId });
-    },
-    onFailure: (message) => {
-      if (!openRef.current) return;
-      setSummary((current) => ({
-        ...current,
-        campaign: { status: "error", message },
-      }));
-    },
-  });
-
   const loadRecipients = useCampaignOperation("previewCampaignRecipients", {
     failureCopy: previewLoadFailureCopy,
     onSuccess: (preview) => {
       if (!openRef.current) return;
-      // Keep only summary metadata and opaque previewToken; never retain recipient addresses in dialog state.
-      setSummary((current) => ({
-        ...current,
-        recipients: {
-          status: "loaded",
-          count: preview.totalRecipients ?? preview.recipients.length,
-          previewToken: preview.previewToken ?? null,
+      // Keep only summary metadata and opaque previewToken from the single server answer; never retain recipient addresses.
+      setSummary({
+        status: "loaded",
+        value: {
+          campaignTitle: preview.campaignTitle ?? null,
+          campaignPurpose: preview.campaignPurpose ?? null,
           audienceTitle: preview.audienceTitle ?? null,
           locales: preview.locales ?? [],
+          count: preview.totalRecipients ?? preview.recipients.length,
+          previewToken: preview.previewToken ?? null,
         },
-      }));
+      });
     },
     onFailure: (message, failure) => {
       if (!openRef.current) return;
@@ -210,22 +136,15 @@ export function CampaignConfirmSendDialog({
         failure?.code === "campaign-audience-missing" ||
         failure?.code === "audience-not-found"
       ) {
-        setSummary((current) => ({
-          ...current,
-          recipients: { status: "no-audience" },
-        }));
+        setSummary({ status: "no-audience" });
         return;
       }
-      setSummary((current) => ({
-        ...current,
-        recipients: { status: "error", message },
-      }));
+      setSummary({ status: "error", message });
     },
   });
 
   const loadFreshSummary = () => {
     setSummary(initialSummaryState());
-    loadCampaign.execute({ campaignId });
     loadRecipients.execute({ campaignId });
   };
 
@@ -249,68 +168,39 @@ export function CampaignConfirmSendDialog({
     },
   });
 
-  const loadError =
-    (summary.campaign.status === "error" && summary.campaign.message) ||
-    (summary.audience.status === "error" && summary.audience.message) ||
-    (summary.recipients.status === "error" && summary.recipients.message) ||
-    null;
-
-  const isLoading =
-    loadError === null &&
-    (summary.campaign.status === "loading" ||
-      summary.audience.status === "idle" ||
-      summary.audience.status === "loading" ||
-      summary.recipients.status === "loading");
-
-  const campaign =
-    summary.campaign.status === "loaded" ? summary.campaign.value : null;
-  const loadedRecipients =
-    summary.recipients.status === "loaded" ? summary.recipients : null;
-  const audienceTitle =
-    loadedRecipients?.audienceTitle ??
-    (summary.audience.status === "loaded" ? summary.audience.title : null);
-  const locales =
-    loadedRecipients && loadedRecipients.locales.length > 0
-      ? loadedRecipients.locales
-      : (campaign?.locales ?? []);
-  const previewToken = loadedRecipients?.previewToken ?? null;
-  const noAudience =
-    !isLoading &&
-    loadError === null &&
-    (summary.audience.status === "none" ||
-      summary.recipients.status === "no-audience");
-  const recipientCount = loadedRecipients?.count ?? null;
-  const noLanguages =
-    !isLoading &&
-    loadError === null &&
-    campaign !== null &&
-    locales.length === 0;
-  const zeroRecipients =
-    !isLoading && loadError === null && !noAudience && recipientCount === 0;
+  const loadError = summary.status === "error" ? summary.message : null;
+  const isLoading = summary.status === "loading";
+  const loadedSummary = summary.status === "loaded" ? summary.value : null;
+  const previewToken = loadedSummary?.previewToken ?? null;
+  const noAudience = summary.status === "no-audience";
+  const locales = loadedSummary?.locales ?? [];
+  const noLanguages = loadedSummary !== null && locales.length === 0;
+  const zeroRecipients = loadedSummary !== null && loadedSummary.count === 0;
 
   const canSubmit =
     !unsavedChanges &&
     !isExecuting &&
-    !isLoading &&
-    loadError === null &&
+    loadedSummary !== null &&
+    loadedSummary.campaignTitle !== null &&
+    loadedSummary.campaignPurpose !== null &&
+    previewToken !== null &&
     !noAudience &&
     !noLanguages &&
-    recipientCount !== null &&
-    recipientCount > 0;
+    loadedSummary.count > 0;
 
   let submitLabel = m.emailCampaignsSendConfirmSubmit({}, { locale });
   if (isExecuting) {
     submitLabel = m.emailCampaignsSendConfirmSubmitting({}, { locale });
   } else if (
-    !isLoading &&
-    loadError === null &&
-    !noAudience &&
+    loadedSummary !== null &&
+    loadedSummary.campaignTitle !== null &&
+    loadedSummary.campaignPurpose !== null &&
+    previewToken !== null &&
     !noLanguages &&
-    recipientCount !== null &&
-    recipientCount > 0
+    loadedSummary.count > 0
   ) {
     submitLabel = m.emailCampaignsSendConfirmSubmitWithCount(
-      { count: recipientCount },
+      { count: loadedSummary.count },
       { locale }
     );
   }
@@ -350,14 +240,11 @@ export function CampaignConfirmSendDialog({
           </AdministrationAlert>
         )}
         <SendConfirmSummary
-          audienceTitle={audienceTitle}
-          campaign={campaign}
           isLoading={isLoading}
           loadError={loadError}
           locale={locale}
-          locales={locales}
           onRetry={loadFreshSummary}
-          recipientCount={recipientCount}
+          summary={loadedSummary}
         />
         {unsavedChanges && (
           <AdministrationAlert className="mt-4" status="warning">
@@ -459,23 +346,17 @@ export function CampaignConfirmSendDialog({
 }
 
 function SendConfirmSummary({
-  audienceTitle,
-  campaign,
   isLoading,
   loadError,
   locale,
-  locales,
   onRetry,
-  recipientCount,
+  summary,
 }: {
-  readonly audienceTitle: string | null;
-  readonly campaign: AdministrationCampaignDetailType | null;
   readonly isLoading: boolean;
   readonly loadError: string | null;
   readonly locale: Locale;
-  readonly locales: readonly Locale[];
   readonly onRetry: () => void;
-  readonly recipientCount: number | null;
+  readonly summary: PreviewSummary | null;
 }) {
   if (isLoading) {
     return (
@@ -511,7 +392,7 @@ function SendConfirmSummary({
     );
   }
 
-  if (campaign === null) return null;
+  if (summary === null) return null;
 
   const none = m.emailCampaignsSendConfirmSummaryNone({}, { locale });
   return (
@@ -520,36 +401,38 @@ function SendConfirmSummary({
         {m.emailCampaignsSendConfirmSummaryCampaign({}, { locale })}
       </dt>
       <dd className="mb-1.5 min-w-0 break-words font-semibold text-navy-blue sm:mb-0">
-        {campaign.title}
+        {summary.campaignTitle ?? none}
       </dd>
       <dt className="text-navy-blue/60">
         {m.emailCampaignsSendConfirmSummaryPurpose({}, { locale })}
       </dt>
       <dd className="mb-1.5 min-w-0 break-words text-navy-blue sm:mb-0">
-        {purposeLabels[campaign.purpose]({}, { locale })}
+        {summary.campaignPurpose !== null
+          ? purposeLabels[summary.campaignPurpose]({}, { locale })
+          : none}
       </dd>
       <dt className="text-navy-blue/60">
         {m.emailCampaignsSendConfirmSummaryAudience({}, { locale })}
       </dt>
       <dd className="mb-1.5 min-w-0 break-words text-navy-blue sm:mb-0">
-        {audienceTitle ?? none}
+        {summary.audienceTitle ?? none}
       </dd>
       <dt className="text-navy-blue/60">
         {m.emailCampaignsSendConfirmSummaryLanguages({}, { locale })}
       </dt>
       <dd className="mb-1.5 min-w-0 break-words text-navy-blue sm:mb-0">
-        {locales.length > 0 ? describeCampaignLocales(locales) : none}
+        {summary.locales.length > 0
+          ? describeCampaignLocales(summary.locales)
+          : none}
       </dd>
       <dt className="text-navy-blue/60">
         {m.emailCampaignsSendConfirmSummaryRecipients({}, { locale })}
       </dt>
       <dd className="min-w-0 font-semibold text-navy-blue">
-        {recipientCount !== null
-          ? m.emailCampaignsSendConfirmRecipientCount(
-              { count: recipientCount },
-              { locale }
-            )
-          : none}
+        {m.emailCampaignsSendConfirmRecipientCount(
+          { count: summary.count },
+          { locale }
+        )}
       </dd>
     </dl>
   );

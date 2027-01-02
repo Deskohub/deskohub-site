@@ -5,13 +5,19 @@ import { Option } from "effect";
 import { Plus } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
-import { useForm, useFormContext, useWatch } from "react-hook-form";
+import {
+  useForm,
+  useFormContext,
+  useFormState,
+  useWatch,
+} from "react-hook-form";
 import {
   administrationHref,
   localizeAdministrationHref,
 } from "@/features/administration/administration-href";
 import { m } from "@/features/administration/i18n";
 import { AdministrationAlert } from "@/features/administration/notice";
+import { useAdminUnsavedChanges } from "@/features/administration/use-admin-unsaved-changes";
 import { discountLabelFor } from "@/features/discounts/discount-label";
 import type { DotyposCustomerId } from "@/features/reservation/dotypos-customer";
 import { Button } from "@/shared/components/ui/button";
@@ -24,6 +30,10 @@ import {
   FormLabel,
   FormMessage,
 } from "@/shared/components/ui/form";
+import {
+  useAllowNextUnload,
+  useConfirmDiscardChanges,
+} from "@/shared/components/unsaved-changes-guard";
 import { useRouteLocale } from "@/shared/i18n/route-locale";
 import { defaultWorkspaceCurrencyCode } from "@/shared/money/currencies";
 import { useWorkspaceAction } from "@/shared/utils/use-workspace-action";
@@ -74,6 +84,8 @@ export function DiscountCodeCreationForm({
 }) {
   const router = useRouter();
   const locale = useRouteLocale();
+  const allowNextUnload = useAllowNextUnload();
+  const confirmDiscardChanges = useConfirmDiscardChanges();
   const [error, setError] = useState<string | null>(null);
   const [success, setSuccess] = useState<string | null>(null);
   const customerPath = customerId
@@ -94,16 +106,24 @@ export function DiscountCodeCreationForm({
       createDiscountCodeCreationFormSchema(locale)
     ),
   });
+  const { isDirty } = useFormState({ control: form.control });
+  useAdminUnsavedChanges({
+    dirty: isDirty,
+    enabled: success === null,
+    isDirty: () => success === null && form.formState.isDirty,
+  });
   const checkFormMessage = () =>
     m.discountsCodeCreateFailedCheckForm({}, { locale });
   const { execute, isExecuting } = useWorkspaceAction(mutateDiscountAdmin, {
     onSuccess: ({ data }) => {
       if (!data) return;
+      form.reset();
       if (!customerPath) {
         setSuccess(data.notice);
         router.refresh();
         return;
       }
+      allowNextUnload();
       close();
     },
     onError: ({ error: actionError }) =>
@@ -174,7 +194,10 @@ export function DiscountCodeCreationForm({
 
         <DiscountCodeCreationActions
           isExecuting={isExecuting}
-          onCancel={close}
+          onCancel={() => {
+            if (!confirmDiscardChanges()) return;
+            close();
+          }}
           showCancel={Boolean(customerId)}
         />
       </form>

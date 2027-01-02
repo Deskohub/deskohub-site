@@ -70,7 +70,10 @@ import {
   resolveCampaignContentHash,
   signCampaignRecipientPreviewToken,
 } from "./campaign-preview-token";
-import { sampleCampaignEmailContent } from "./campaign-published-email";
+import {
+  isOnceCampaignLanguageEligible,
+  sampleCampaignEmailContent,
+} from "./campaign-published-email";
 import { CampaignRecipientService } from "./campaign-recipient.service";
 import { CampaignSendService } from "./campaign-send.service";
 import { CampaignSendStatusService } from "./campaign-send-status.service";
@@ -312,16 +315,24 @@ const makeCampaignOperationHandlers = Effect.gen(function* () {
     const resolution = yield* recipients.resolve({
       purpose: campaign.purpose,
       filter: audience.filter,
+      eligibleLocale: (locale) =>
+        isOnceCampaignLanguageEligible(linked, locale),
     });
+    const eligibleRecipients = resolution.recipients.filter(({ locale }) =>
+      isOnceCampaignLanguageEligible(linked, locale)
+    );
     const previewToken = yield* signCampaignRecipientPreviewToken({
       campaignId: campaign.id,
+      campaignTitle: campaign.title,
+      campaignPurpose: campaign.purpose,
       contentHash: resolveCampaignContentHash(campaign, linked),
       audienceId: audience.id,
+      audienceTitle: audience.title,
       audienceFilter: audience.filter,
-      recipients: resolution.recipients,
+      recipients: eligibleRecipients,
     });
     return {
-      recipients: resolution.recipients.map(
+      recipients: eligibleRecipients.map(
         ({ dotyposCustomerId, locale, email }) => ({
           customerId: dotyposCustomerId,
           locale,
@@ -335,8 +346,10 @@ const makeCampaignOperationHandlers = Effect.gen(function* () {
         })
       ),
       duplicates: resolution.duplicates,
+      campaignTitle: campaign.title,
+      campaignPurpose: campaign.purpose,
       audienceTitle: audience.title,
-      totalRecipients: resolution.recipients.length,
+      totalRecipients: eligibleRecipients.length,
       locales,
       previewToken,
     };

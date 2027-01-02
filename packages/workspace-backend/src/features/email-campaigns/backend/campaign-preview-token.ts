@@ -2,6 +2,7 @@ import { createHmac, timingSafeEqual } from "node:crypto";
 import type { DotyposCustomerId } from "@deskohub/dotypos";
 import type { Locale } from "@deskohub/i18n/paraglide/runtime";
 import type { AudienceFilter } from "@deskohub/workspace-domain/features/email-campaigns/audience-filter";
+import type { CampaignPurpose } from "@deskohub/workspace-domain/features/email-campaigns/campaign-content";
 import type {
   CampaignAudienceId,
   CampaignId,
@@ -43,8 +44,11 @@ export const resolveCampaignContentHash = (
 
 export type CampaignRecipientPreviewSnapshot = {
   readonly campaignId: CampaignId;
+  readonly campaignTitle: string;
+  readonly campaignPurpose: CampaignPurpose;
   readonly contentHash: CampaignContentHash;
   readonly audienceId: CampaignAudienceId;
+  readonly audienceTitle: string;
   readonly audienceFilter: AudienceFilter;
   readonly recipients: readonly {
     readonly dotyposCustomerId: DotyposCustomerId;
@@ -55,8 +59,11 @@ export type CampaignRecipientPreviewSnapshot = {
 const canonicalPreviewPayload = (snapshot: CampaignRecipientPreviewSnapshot) =>
   canonicalJson({
     campaignId: snapshot.campaignId,
+    campaignTitle: snapshot.campaignTitle,
+    campaignPurpose: snapshot.campaignPurpose,
     contentHash: snapshot.contentHash,
     audienceId: snapshot.audienceId,
+    audienceTitle: snapshot.audienceTitle,
     audienceFilter: snapshot.audienceFilter,
     recipients: snapshot.recipients
       .map(

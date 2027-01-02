@@ -9,10 +9,12 @@ import {
   type DefaultValues,
   type FieldValues,
   useForm,
+  useFormState,
   useWatch,
 } from "react-hook-form";
 import { m } from "@/features/administration/i18n";
 import { AdministrationAlert } from "@/features/administration/notice";
+import { useAdminUnsavedChanges } from "@/features/administration/use-admin-unsaved-changes";
 import { Button } from "@/shared/components/ui/button";
 import { Form } from "@/shared/components/ui/form";
 import { useRouteLocale } from "@/shared/i18n/route-locale";
@@ -83,7 +85,11 @@ export function MutationForm<Input extends FieldValues, Values = Input>({
     reValidateMode: "onChange",
     resolver: effectSchemaResolver(schema),
   });
-  const { isDirty } = form.formState;
+  const { isDirty } = useFormState({ control: form.control });
+  useAdminUnsavedChanges({
+    dirty: isDirty,
+    isDirty: () => form.formState.isDirty,
+  });
   // `compute` makes useWatch deep-compare the values, so the snapshot keeps
   // its identity until a field value actually changes.
   const formValues = useWatch({

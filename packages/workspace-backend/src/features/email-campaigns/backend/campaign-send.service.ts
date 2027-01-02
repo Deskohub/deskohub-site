@@ -78,6 +78,7 @@ import {
 import {
   type CampaignEmailPublication,
   getCampaignEmailPublication,
+  isOnceCampaignLanguageEligible,
   sampleCampaignEmailContent,
   writtenCampaignContent,
 } from "./campaign-published-email";
@@ -453,14 +454,21 @@ export class CampaignSendService extends Context.Service<
       const resolveLiveSendRecipients = (input: {
         readonly campaign: CampaignRow;
         readonly audience: CampaignAudienceRow;
+        readonly publication: Publication;
       }) =>
         recipientResolution
           .resolve({
             purpose: input.campaign.purpose,
             filter: input.audience.filter,
+            eligibleLocale: (locale) =>
+              isOnceCampaignLanguageEligible(input.publication, locale),
           })
           .pipe(
-            Effect.map(({ recipients }) => recipients),
+            Effect.map(({ recipients }) =>
+              recipients.filter(({ locale }) =>
+                isOnceCampaignLanguageEligible(input.publication, locale)
+              )
+            ),
             Effect.tap((recipients) =>
               recipients.length > 0
                 ? ensureRecipientsAllowed(
@@ -568,13 +576,17 @@ export class CampaignSendService extends Context.Service<
                   const recipients = yield* resolveLiveSendRecipients({
                     campaign,
                     audience,
+                    publication,
                   });
                   if (input.confirmedPreviewToken !== undefined) {
                     const matches = yield* verifyCampaignRecipientPreviewToken(
                       {
                         campaignId: campaign.id,
+                        campaignTitle: campaign.title,
+                        campaignPurpose: campaign.purpose,
                         contentHash,
                         audienceId: audience.id,
+                        audienceTitle: audience.title,
                         audienceFilter: audience.filter,
                         recipients,
                       },

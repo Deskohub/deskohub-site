@@ -114,6 +114,8 @@ const recipientPreview = Schema.decodeUnknownSync(
       duplicateCustomerIds: ["103"],
     },
   ],
+  campaignTitle: "Autumn news",
+  campaignPurpose: "operational",
   audienceTitle: "Czech members",
   totalRecipients: 1,
   locales: ["cs-CZ", "en-US"],
@@ -803,6 +805,7 @@ describe("dhw campaigns inspection", () => {
     );
     expect(human.output.join("\n")).toBe(
       [
+        "Campaign: Autumn news (operational)",
         "Audience: Czech members",
         "Languages: cs-CZ, en-US",
         "Recipients: 1",
@@ -939,8 +942,36 @@ describe("dhw campaigns sending", () => {
     );
 
     expect(error).toMatchObject({ _tag: "ConfirmationRequiredError" });
-    expect(calls.map(([name]) => name)).toContain("previewCampaignRecipients");
-    expect(calls.map(([name]) => name)).not.toContain("sendCampaign");
+    expect(calls.map(([name]) => name)).toEqual(["previewCampaignRecipients"]);
+  });
+
+  test("refuses a mismatched --preview-token before prompting in interactive mode", async () => {
+    const { calls, layer } = makeCampaignLayer({
+      previewCampaignRecipients: () =>
+        Effect.succeed({
+          ...recipientPreview,
+          previewToken: "preview-token-current",
+        }),
+    });
+
+    const error = await runFailure(
+      [
+        "campaigns",
+        "send",
+        "campaign-1",
+        "--code",
+        "ABC123",
+        "--preview-token",
+        "preview-token-stale",
+      ],
+      layer
+    );
+
+    expect(error).toMatchObject({
+      _tag: "InvalidMutationInputError",
+      message: expect.stringContaining("--preview-token does not match"),
+    });
+    expect(calls).toEqual([]);
   });
 
   test("refuses to confirm a send when the audience currently reaches 0 recipients", async () => {
@@ -950,6 +981,8 @@ describe("dhw campaigns sending", () => {
           recipients: [],
           exclusions: [],
           duplicates: [],
+          campaignTitle: "Autumn news",
+          campaignPurpose: "operational",
           audienceTitle: "Czech members",
           totalRecipients: 0,
           locales: ["cs-CZ", "en-US"],
@@ -966,10 +999,10 @@ describe("dhw campaigns sending", () => {
       _tag: "InvalidMutationInputError",
       message: expect.stringContaining("0 recipients"),
     });
-    expect(calls.map(([name]) => name)).not.toContain("sendCampaign");
+    expect(calls).toEqual([]);
   });
 
-  test("sends with the trimmed confirmation code and optional preview token", async () => {
+  test("sends with the trimmed confirmation code and optional preview token, disclosing --yes without token", async () => {
     const { calls, layer, output } = makeCampaignLayer();
 
     await run(
@@ -982,6 +1015,7 @@ describe("dhw campaigns sending", () => {
     ]);
     expect(output).toEqual([
       [
+        "Note: sent with --yes and without --preview-token; recipient changes since preview were not compared.",
         "Sending campaign campaign-1 to 3 recipients (send send-1).",
         "Follow progress with: dhw campaigns status campaign-1",
       ].join("\n"),
@@ -1008,6 +1042,12 @@ describe("dhw campaigns sending", () => {
         "campaign-1",
         { confirmationCode: "ABC123", confirmedPreviewToken: "token-abc" },
       ],
+    ]);
+    expect(withToken.output).toEqual([
+      [
+        "Sending campaign campaign-1 to 3 recipients (send send-1).",
+        "Follow progress with: dhw campaigns status campaign-1",
+      ].join("\n"),
     ]);
   });
 

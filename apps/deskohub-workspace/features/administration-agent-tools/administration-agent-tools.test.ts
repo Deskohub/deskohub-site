@@ -449,10 +449,12 @@ describe("administration agent tool derivation", () => {
       kind: "destructive",
       preview: {
         _tag: "Read",
-        operations: [
-          "campaigns.getCampaign",
-          "campaigns.previewCampaignRecipients",
-        ],
+        operations: ["campaigns.previewCampaignRecipients"],
+        confirmationToken: {
+          operation: "campaigns.previewCampaignRecipients",
+          resultField: "previewToken",
+          inputField: "confirmedPreviewToken",
+        },
       },
     });
     const previewOutput = JSON.stringify(
@@ -461,6 +463,8 @@ describe("administration agent tool derivation", () => {
       })
     );
     for (const field of [
+      "campaignTitle",
+      "campaignPurpose",
       "audienceTitle",
       "totalRecipients",
       "locales",

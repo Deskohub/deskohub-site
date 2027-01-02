@@ -420,6 +420,10 @@ export const AdministrationCampaignRecipientPreview = Schema.Struct({
       duplicateCustomerIds: Schema.Array(AdministrationDotyposCustomerId),
     })
   ),
+  /** The campaign's title from the same read `previewToken` covers; null on servers predating this field. */
+  campaignTitle: nullableField(Schema.String),
+  /** The campaign's purpose from the same read `previewToken` covers; null on servers predating this field. */
+  campaignPurpose: nullableField(AdministrationCampaignPurpose),
   /** The assigned audience's title; null on servers predating this field. */
   audienceTitle: nullableField(Schema.String),
   /** Reachable recipient count; null on servers predating this field. */

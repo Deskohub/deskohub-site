@@ -75,6 +75,12 @@ type CampaignRecipientQuery = {
   readonly scope?: AudienceScope;
   readonly context?: AudienceEvaluationContext;
   readonly facts?: AudienceFactSource;
+  /**
+   * Optional per-recipient language gate applied before profile lookup and
+   * mailbox deduplication (for personalized marketing publications that skip
+   * recipients whose language was not published).
+   */
+  readonly eligibleLocale?: (locale: Locale) => boolean;
 };
 
 export type CampaignRecipientPurposeCounts = {
@@ -129,6 +135,7 @@ export class CampaignRecipientService extends Context.Service<
           scope = AudienceScope.All(),
           context,
           facts,
+          eligibleLocale,
         }: CampaignRecipientQuery) =>
           Effect.Do.pipe(
             Effect.bind("candidates", () =>
@@ -161,7 +168,13 @@ export class CampaignRecipientService extends Context.Service<
               })
             ),
             Effect.let("localMatches", ({ candidates, context, facts }) =>
-              selectLocalMatches({ candidates, filter, context, facts })
+              selectLocalMatches({
+                candidates,
+                filter,
+                context,
+                facts,
+                eligibleLocale,
+              })
             ),
             Effect.bind("profiles", ({ localMatches }) =>
               audienceFacts.profiles({
@@ -263,15 +276,20 @@ type Evaluation = {
   readonly facts: AudienceFacts;
 };
 
-/** Drops candidates the local conditions already rule out. */
+/** Drops candidates the local conditions or language gate already rule out. */
 const selectLocalMatches = ({
   candidates,
   filter,
   context,
   facts,
-}: Evaluation & { readonly candidates: readonly CampaignCandidateFacts[] }) =>
+  eligibleLocale,
+}: Evaluation & {
+  readonly candidates: readonly CampaignCandidateFacts[];
+  readonly eligibleLocale?: ((locale: Locale) => boolean) | undefined;
+}) =>
   candidates.map(toCandidate).filter(
     (candidate) =>
+      (eligibleLocale === undefined || eligibleLocale(candidate.locale)) &&
       evaluateAudienceFilter({
         filter,
         context,
