@@ -1123,6 +1123,7 @@
   "booking_review_change_booking": "Змінити бронювання",
   "booking_review_pay_reason_accept_price": "Щоб оплатити, прийміть нову ціну",
   "booking_review_pay_reason_agreement": "Щоб оплатити, позначте згоду",
+  "booking_review_hold_checking": "Перевіряємо, чи місце ще тримається для вас.",
   "booking_review_last_minute_title": "На оплату лишилося менше хвилини",
   "booking_review_last_minute_body": "Якщо час мине, ми звільнимо місце, але ваш вибір збережемо.",
   "invoices_row_product_seats": "{product}, кількість місць: {count}",

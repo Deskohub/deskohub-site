@@ -112,22 +112,36 @@ describe("booking an order again", () => {
     endsAt: "2026-11-30T13:30:00Z",
   } as const;
 
-  test.each(["created", "payment_failed", "cancelled", "expired"] as const)(
-    "a payment that ended unpaid (%s) keeps the chosen date and time",
-    (status) => {
-      expect(opened(orderRebookingHref({ status }, booked.room))).toEqual(
+  test.each([
+    { status: "payment_failed", paymentStatus: "failed" },
+    { status: "cancelled", paymentStatus: "cancelled" },
+    { status: "expired", paymentStatus: "expired" },
+    // Its hold ran out before a payment started, which released the space.
+    {
+      status: "cancelled",
+      paymentStatus: "not_started",
+      reservationCancelled: true,
+    },
+  ] as const)(
+    "an order that ended unpaid ($status, $paymentStatus) keeps the chosen date and time",
+    (order) => {
+      expect(opened(orderRebookingHref(order, booked.room))).toEqual(
         booked.room
       );
-      expect(orderRebookingHref({ status }, table)).toBe(
+      expect(orderRebookingHref(order, table)).toBe(
         "/book/table?date=2026-11-30&seats=4&startTime=13%3A00&endTime=14%3A30"
       );
     }
   );
 
   test.each([
-    { status: "cancelled", reservationCancelled: true },
-    { status: "late_payment_refund" },
-    { status: "fulfilled" },
+    {
+      status: "cancelled",
+      paymentStatus: "paid",
+      reservationCancelled: true,
+    },
+    { status: "late_payment_refund", paymentStatus: "paid" },
+    { status: "fulfilled", paymentStatus: "paid" },
   ] as const)("$status after booking keeps only the choices", (order) => {
     expect(opened(orderRebookingHref(order, booked.room)).selection).toEqual({
       family: "meeting-room",
@@ -137,6 +151,11 @@ describe("booking an order again", () => {
   });
 
   test("an order that says nothing of its booking opens the choice of spaces", () => {
-    expect(orderRebookingHref({ status: "expired" }, undefined)).toBe("/book");
+    expect(
+      orderRebookingHref(
+        { status: "expired", paymentStatus: "expired" },
+        undefined
+      )
+    ).toBe("/book");
   });
 });

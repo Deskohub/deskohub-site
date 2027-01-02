@@ -1123,6 +1123,7 @@
   "booking_review_change_booking": "Zmeniť rezerváciu",
   "booking_review_pay_reason_accept_price": "Na zaplatenie prijmi novú cenu",
   "booking_review_pay_reason_agreement": "Na zaplatenie zaškrtni súhlas",
+  "booking_review_hold_checking": "Overujeme, či ti miesto ešte držíme.",
   "booking_review_last_minute_title": "Na zaplatenie zostáva menej ako minúta",
   "booking_review_last_minute_body": "Keď čas vyprší, miesto uvoľníme, ale tvoj výber ti zostane.",
   "invoices_row_product_seats": "{product}, počet miest: {count}",

@@ -25,6 +25,7 @@ import {
 import { fakeCustomerApiLayer } from "../../customer-api/testing/fake-customer-data";
 import { FakeWorkspace } from "../../customer-api/testing/fake-workspace";
 import { sampleDeskOrderId } from "../../customer-api/testing/sample-fixtures";
+import { WorkspaceClock } from "../../customer-api/workspace-clock";
 import { orderStatusAtoms } from "./order-status-state";
 import {
   bookedSelectionOf,
@@ -72,6 +73,7 @@ const harness = (result: PaymentBrowserResult = "returned") => {
   const opened: Array<readonly [string, string]> = [];
   const layer = Layer.mergeAll(
     fakeCustomerApiLayer(workspace),
+    WorkspaceClock.Default,
     Layer.succeed(CustomerSessionCheck, { recheck: Effect.void }),
     PaymentBrowser.fromAuthSession((url, redirectUrl) => {
       opened.push([url, redirectUrl]);

@@ -299,12 +299,8 @@ export interface ReviewView {
   /** A write runs: every other review action holds still. */
   readonly busy: boolean;
   readonly submitting: boolean;
-  /**
-   * When the hold ends (ISO instant), from the server's latest answer, for
-   * the app bar's hold timer chip. Only an answer that moves it moves the
-   * chip; entering or clearing a code keeps it.
-   */
-  readonly holdExpiresAt: string;
+  /** The countdown reached zero and the server is asked about the hold. */
+  readonly checkingHold: boolean;
 }
 
 const withEarlySetup = ({ flow }: ReviewState): boolean => {
@@ -381,6 +377,6 @@ export const reviewView = (
     payBlock: payBlock(Option.isSome(priceChange), consented),
     busy: !idle,
     submitting: pending("SubmitCheckout"),
-    holdExpiresAt: checkout.holdExpiresAt,
+    checkingHold: review.holdCheck !== undefined,
   };
 };

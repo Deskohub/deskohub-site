@@ -240,6 +240,7 @@ const expectedReadyCheckout = {
   payStateToken: readyToken,
   expiresAt: expect.any(String),
   holdExpiresAt: syntheticHoldExpiresAt,
+  holdRemainingSeconds: expect.any(Number),
   summary: expect.objectContaining({
     sections: expect.any(Array),
     vatStatus: workspaceSiteConstants.company.vatStatus,
@@ -1070,6 +1071,7 @@ describe("applyCheckoutDiscountCode", () => {
       });
 
       expect(body).toHaveProperty("holdExpiresAt", syntheticHoldExpiresAt);
+      expect(body).toHaveProperty("holdRemainingSeconds", expect.any(Number));
       expect(body).not.toHaveProperty("expiresAt", signedEarlierExpiresAt);
     });
 

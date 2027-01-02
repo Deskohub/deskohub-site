@@ -8,13 +8,11 @@ import type {
 } from "@deskohub/workspace-customer-api";
 import { useAtomSet, useAtomValue } from "@effect/atom-react";
 import {
-  Clock,
   Data,
   Duration,
   Effect,
   FiberSet,
   type Layer,
-  Match,
   Option,
   Queue,
   Ref,
@@ -27,6 +25,7 @@ import {
   type CustomerDataServices,
   customerDataRuntime,
 } from "../../customer-api/customer-data-runtime";
+import { WorkspaceClock } from "../../customer-api/workspace-clock";
 import { heldPassesAtom } from "../../passes/pass-reads";
 import { BookingIds } from "../booking-ids.service";
 import {
@@ -55,10 +54,16 @@ import {
   CheckoutCommand,
   type CheckoutDetails,
   CheckoutEvent,
-  type CheckoutState,
+  CheckoutState,
   type OpenPaymentCommand,
   type ReviewState,
 } from "./checkout-state";
+import {
+  markSent,
+  markUnsent,
+  orderSentElsewhere,
+  sentCheckoutsAtom,
+} from "./sent-checkouts";
 
 /**
  * What the checkout screen starts from: a new booking a family screen
@@ -180,6 +185,12 @@ export const heldReviewAtom = Atom.keepAlive(
   Atom.make<Option.Option<HeldReview>>(Option.none())
 );
 
+/** `held` once the order's payment may be under way. */
+const withoutOrder =
+  (orderId: string | undefined) =>
+  (held: Option.Option<HeldReview>): Option.Option<HeldReview> =>
+    Option.filter(held, ({ review }) => review.checkout.orderId !== orderId);
+
 /** `held` after the flow of `request` reached `state`. */
 export const heldReviewAfter =
   (request: CheckoutRequest, state: CheckoutState) =>
@@ -191,12 +202,14 @@ export const heldReviewAfter =
         ? held
         : Option.some({ request, review: state });
     }
-    const orderId = heldOrderOf(state);
-    return Option.filter(
-      held,
-      ({ review }) => review.checkout.orderId !== orderId
-    );
+    return withoutOrder(heldOrderOf(state))(held);
   };
+
+/** The order a request goes on with; a new booking has none yet. */
+const orderOfRequest = (request: CheckoutRequest): string | undefined =>
+  request._tag === "PaymentRetry"
+    ? request.checkout.orderId
+    : request.resume?.checkout.orderId;
 
 const heldOrderOf = (state: CheckoutState): string | undefined => {
   switch (state._tag) {
@@ -231,8 +244,8 @@ export type CheckoutIntent = Extract<
 
 /**
  * - `Starting`: reading the remembered referral code and the flow's ids.
- * - `Running`: the machine's state, and the hold clock's latest tick (epoch
- *   milliseconds) for the countdown.
+ * - `Running`: the machine's state, and the Workspace's time as it reached
+ *   it (epoch milliseconds), for the countdown.
  */
 export type CheckoutFlowView =
   | { readonly _tag: "Starting" }
@@ -308,7 +321,7 @@ export const CheckoutFlowInput = Data.taggedEnum<CheckoutFlowInput>();
 /** A started flow: the machine's latest state, the clock, and its input. */
 export interface RunningCheckout {
   readonly state: CheckoutState;
-  /** The hold clock's latest tick, in epoch milliseconds. */
+  /** The Workspace's time as the flow reached it, in epoch milliseconds. */
   readonly now: number;
   readonly send: (input: CheckoutFlowInput) => void;
 }
@@ -332,6 +345,16 @@ export const checkoutFlowAtom = (
   customerDataRuntime.atom((get) => {
     // Mounted for the flow's lifetime, so its current value is the screen's.
     get.mount(focused);
+    get.mount(sentCheckoutsAtom);
+    const id = Symbol("checkout flow");
+    const sentElsewhere = (state: CheckoutState | undefined) =>
+      Effect.sync(() =>
+        orderSentElsewhere(get.registry.get(sentCheckoutsAtom), {
+          id,
+          request,
+          orderId: state ? heldOrderOf(state) : orderOfRequest(request),
+        })
+      );
     return checkoutFlow(
       request,
       get(bookingServicesLayer),
@@ -354,9 +377,23 @@ export const checkoutFlowAtom = (
         }
       }).pipe(Effect.catchDefect(() => Effect.void)),
       (state) =>
-        Effect.sync(() =>
-          get.registry.update(heldReviewAtom, heldReviewAfter(request, state))
-        ).pipe(Effect.catchDefect(() => Effect.void))
+        Effect.sync(() => {
+          const { registry } = get;
+          const orderId = heldOrderOf(state);
+          if (orderId !== undefined) {
+            registry.update(
+              sentCheckoutsAtom,
+              mayHaveSent(state)
+                ? markSent({ orderId, request, sentBy: id })
+                : markUnsent(orderId)
+            );
+          }
+          registry.update(heldReviewAtom, heldReviewAfter(request, state));
+        }).pipe(Effect.catchDefect(() => Effect.void)),
+      {
+        orderOf: sentElsewhere,
+        changes: get.stream(sentCheckoutsAtom, { withoutInitialValue: true }),
+      }
     );
   });
 
@@ -397,8 +434,23 @@ interface Refocused {
 }
 const refocused: Refocused = { _tag: "Refocused" };
 
-/** Everything the flow steps on: the screen's input and its focus. */
-type FlowInput = CheckoutFlowInput | Refocused;
+/** A checkout was sent, maybe this flow's order by another flow. */
+interface SentSomewhere {
+  readonly _tag: "SentSomewhere";
+}
+const sentSomewhere: SentSomewhere = { _tag: "SentSomewhere" };
+
+/** The orders other flows sent for payment (`sentCheckoutsAtom`). */
+interface SentElsewhere {
+  /** The order `state` (or the request itself) is for, once another flow sent it. */
+  readonly orderOf: (
+    state: CheckoutState | undefined
+  ) => Effect.Effect<string | undefined>;
+  readonly changes: Stream.Stream<unknown>;
+}
+
+/** Everything the flow steps on: the screen's input, its focus and other flows. */
+type FlowInput = CheckoutFlowInput | Refocused | SentSomewhere;
 
 /**
  * The flow as a stream of states. Its inputs (the screen's, its refocus, the
@@ -410,6 +462,8 @@ type FlowInput = CheckoutFlowInput | Refocused;
  * Each held booking runs `refreshReservations` once, so the
  * Reservations list shows it: on reaching `Done`, or as the flow ends if it
  * was left unpaid at its review or the payment page (see `awaitsPayment`).
+ * An order another flow sent for payment is `Done` here: this flow starts,
+ * or stops, at its status instead of a second Pay.
  */
 const checkoutFlow = (
   request: CheckoutRequest,
@@ -417,12 +471,20 @@ const checkoutFlow = (
   focus: ScreenFocus,
   refreshReservations: Effect.Effect<void>,
   /** Told each state before the commands it starts run. */
-  reached: (state: CheckoutState) => Effect.Effect<void>
+  reached: (state: CheckoutState) => Effect.Effect<void>,
+  elsewhere: SentElsewhere
 ) =>
   Stream.unwrap(
     Effect.Do.pipe(
       Effect.bind("started", () =>
-        startFlow(request).pipe(Effect.provide(bookingLayer))
+        elsewhere.orderOf(undefined).pipe(
+          Effect.flatMap((orderId) =>
+            orderId === undefined
+              ? startFlow(request)
+              : Effect.map(workspaceNow, (now) => alreadySent(orderId, now))
+          ),
+          Effect.provide(bookingLayer)
+        )
       ),
       Effect.bind("inputs", () => Queue.unbounded<FlowInput>()),
       Effect.bind("commands", () => FiberSet.make<void>()),
@@ -438,6 +500,12 @@ const checkoutFlow = (
       ),
       Effect.tap(({ inputs }) => tickHoldClock(inputs)),
       Effect.tap(({ inputs }) => followRefocus(inputs, focus.regained)),
+      Effect.tap(({ inputs }) =>
+        elsewhere.changes.pipe(
+          Stream.runForEach(() => Queue.offer(inputs, sentSomewhere)),
+          Effect.forkScoped
+        )
+      ),
       Effect.flatMap(({ started, inputs, commands, held, owed }) => {
         const send = (input: CheckoutFlowInput) =>
           void Queue.offerUnsafe(inputs, input);
@@ -491,6 +559,29 @@ const checkoutFlow = (
         // Done reads the list now; once a submit awaits payment, the list is
         // owed a read until then, which the flow's end pays if Done never
         // comes.
+        // Checked as the input is taken, so of two flows that pay the same
+        // order only the first sends it.
+        const nextOf = (
+          view: FlowView,
+          input: CheckoutFlowInput | SentSomewhere
+        ) =>
+          Effect.flatMap(elsewhere.orderOf(view.state), (orderId) => {
+            if (orderId !== undefined && view.state._tag !== "Done") {
+              return Effect.map(workspaceNow, (now) =>
+                alreadySent(orderId, now)
+              );
+            }
+            return input._tag === "SentSomewhere"
+              ? Effect.succeed({ view, commands: [] })
+              : Effect.Do.pipe(
+                  Effect.bind("event", () => eventOf(input)),
+                  Effect.bind("now", () => workspaceNow),
+                  Effect.map(({ event, now }) => {
+                    const { state, commands } = step(view.state, event);
+                    return { view: { state, now }, commands };
+                  })
+                );
+          });
         const followBooking = (before: CheckoutState, after: CheckoutState) =>
           finishesBooking(before, after)
             ? Ref.set(owed, false).pipe(Effect.andThen(refreshReservations))
@@ -503,9 +594,8 @@ const checkoutFlow = (
             (view, input) =>
               input._tag === "Refocused"
                 ? release(view).pipe(Effect.as([view, []] as const))
-                : eventOf(input).pipe(
+                : nextOf(view, input).pipe(
                     Effect.provide(bookingLayer),
-                    Effect.map((event) => advance(view, event)),
                     Effect.tap(({ view: next }) => reached(next.state)),
                     Effect.tap(({ commands: next }) =>
                       Effect.forEach(inLaunchOrder(next), launch, {
@@ -549,6 +639,30 @@ const leavesScreen = CheckoutCommand.$is("OpenPayment");
  */
 const finishesBooking = (before: CheckoutState, after: CheckoutState) =>
   before._tag !== "Done" && after._tag === "Done";
+
+/** Whether the server may have `state`'s submission, or its payment. */
+const mayHaveSent = (state: CheckoutState): boolean => {
+  switch (state._tag) {
+    case "Review":
+      return Option.exists(
+        state.pending,
+        CheckoutCommand.$is("SubmitCheckout")
+      );
+    case "Uncertain":
+      return mayHaveSent(state.resume);
+    case "Paying":
+    case "Done":
+      return true;
+    default:
+      return false;
+  }
+};
+
+/** Another flow sent the order: its status screen shows what became of it. */
+const alreadySent = (orderId: string, now: number): StartedFlow => ({
+  view: { state: CheckoutState.Done({ orderId }), now },
+  commands: [],
+});
 
 /**
  * Whether `state` holds a booking awaiting payment, which the customer may
@@ -612,7 +726,7 @@ const startFlow = (request: CheckoutRequest) =>
         (remembered) => remembered.get
       )
     ),
-    Effect.bind("now", () => Clock.currentTimeMillis),
+    Effect.bind("now", () => workspaceNow),
     Effect.map(
       ({ checkoutSessionId, rememberedReferralCode, now }): StartedFlow => {
         const input = {
@@ -656,16 +770,6 @@ const eventOf = (input: CheckoutFlowInput) =>
       ),
   });
 
-/** Steps the machine; a clock tick also moves the view's clock. */
-const advance = (view: FlowView, event: CheckoutEvent) => {
-  const { state, commands } = step(view.state, event);
-  const now = Match.value(event).pipe(
-    Match.tag("HoldTimerElapsed", (tick) => tick.now),
-    Match.orElse(() => view.now)
-  );
-  return { view: { state, now }, commands };
-};
-
 /** A step's commands with its side effects first (see `isSideEffect`). */
 const inLaunchOrder = (commands: ReadonlyArray<CheckoutCommand>) => [
   ...commands.filter(isSideEffect),
@@ -682,10 +786,15 @@ const followRefocus = (
     Effect.forkScoped
   );
 
+const workspaceNow = Effect.flatMap(
+  Effect.service(WorkspaceClock),
+  (clock) => clock.now
+);
+
 /** Ticks the hold clock into the flow's inputs for the flow's lifetime. */
 const tickHoldClock = (inputs: Queue.Queue<FlowInput>) =>
   Stream.tick(holdClockInterval).pipe(
-    Stream.mapEffect(() => Clock.currentTimeMillis),
+    Stream.mapEffect(() => workspaceNow),
     Stream.runForEach((now) =>
       Queue.offer(
         inputs,

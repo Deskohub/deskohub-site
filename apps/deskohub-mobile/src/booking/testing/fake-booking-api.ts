@@ -53,6 +53,7 @@ import {
   type FakeRequestOutcome,
   type FakeWorkspace,
   fakeWorkspaceOrigin,
+  secondsBetween,
 } from "../../customer-api/testing/fake-workspace";
 import {
   type SampleOrder,
@@ -209,11 +210,19 @@ export class FakeBookingApi {
   private readonly quotes = new Map<string, string>();
   private sequence = 0;
 
+  /** The Workspace's clock, for the booking calendar and checkout expiry. */
+  get now(): () => Date {
+    return this.workspace.holdNow;
+  }
+  set now(now: () => Date) {
+    this.workspace.holdNow = now;
+  }
+
   constructor(
     private readonly workspace: FakeWorkspace,
-    /** The clock for the booking calendar and checkout expiry. */
-    public now: () => Date = () => new Date()
+    now?: () => Date
   ) {
+    if (now !== undefined) this.now = now;
     const today = this.today();
     this.unavailableDates = [addDays(today, 3), addDays(today, 10)];
     this.workstationRequiredDates = [addDays(today, 5)];
@@ -1492,6 +1501,7 @@ const checkoutOf = (
     payStateToken,
     expiresAt: tokenExpiresAt(booking, payStateToken),
     holdExpiresAt: checkout.holdExpiresAt.toISOString(),
+    holdRemainingSeconds: secondsBetween(booking.now(), checkout.holdExpiresAt),
     summary: summaryOf(checkout),
     ...Option.match(enteredCode(checkout), {
       onNone: () => ({}),

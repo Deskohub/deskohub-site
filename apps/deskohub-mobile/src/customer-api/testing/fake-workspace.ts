@@ -177,6 +177,10 @@ export const sampleRequestOutcomes = (
       : [];
   });
 
+/** Whole seconds from one instant to a later one, rounded up. */
+export const secondsBetween = (from: Date, to: Date) =>
+  Math.ceil((to.getTime() - from.getTime()) / 1000);
+
 /**
  * An in-memory Workspace serving the real customer API and Better Auth
  * contracts, so the app's real clients, transports and error decoding run
@@ -299,6 +303,23 @@ export class FakeWorkspace {
 
   /** How far the Workspace's clock is ahead of the device's. */
   clockAheadMillis = 0;
+
+  /** The clock holds run on. */
+  holdNow = () => new Date(Date.now() + this.clockAheadMillis);
+
+  /** An order's state as a status read answers it now. */
+  orderState<State extends { readonly holdExpiresAt?: string | undefined }>(
+    state: State
+  ): State {
+    if (state.holdExpiresAt === undefined) return state;
+    return {
+      ...state,
+      holdRemainingSeconds: secondsBetween(
+        this.holdNow(),
+        new Date(state.holdExpiresAt)
+      ),
+    };
+  }
 
   /** Answers the endpoint's next `times` requests with `outcome`. */
   fail(endpoint: EndpointName, outcome: FakeRequestOutcome, times = 1) {
@@ -995,7 +1016,7 @@ const serverLayer = (workspace: FakeWorkspace) => {
         .handle("getReservationStatus", ({ params }) =>
           Effect.flatMap(order(params.orderId), (found) =>
             found.teamTable === undefined
-              ? Effect.succeed(found.state)
+              ? Effect.succeed(workspace.orderState(found.state))
               : Effect.fail(new CustomerReservationNotFound())
           )
         )

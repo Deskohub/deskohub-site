@@ -1107,6 +1107,7 @@
   "booking_review_change_booking": "Change booking",
   "booking_review_pay_reason_accept_price": "Accept the new price to pay",
   "booking_review_pay_reason_agreement": "Tick the agreement to pay",
+  "booking_review_hold_checking": "We're checking whether we still hold your spot.",
   "booking_review_last_minute_title": "Less than a minute left to pay",
   "booking_review_last_minute_body": "If time runs out we release the spot, but keep your choices.",
   "invoices_row_product_seats": "{product}, seats: {count}",

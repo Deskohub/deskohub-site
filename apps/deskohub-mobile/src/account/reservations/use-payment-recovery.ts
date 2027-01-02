@@ -1,16 +1,10 @@
 import { useAtom, useAtomSet, useAtomValue } from "@effect/atom-react";
 import { Cause, Exit, Option } from "effect";
 import { useFocusEffect, useNavigation, useRouter } from "expo-router";
-import {
-  useCallback,
-  useEffect,
-  useEffectEvent,
-  useLayoutEffect,
-  useRef,
-  useState,
-} from "react";
+import { useCallback, useLayoutEffect, useRef, useState } from "react";
 import { bookCheckoutHref } from "../../booking/booking-routes";
 import {
+  type CheckoutRequest,
   checkoutRequestAtom,
   heldReviewAtom,
 } from "../../booking/checkout/checkout-flow";
@@ -18,6 +12,7 @@ import { retryMessage } from "../../booking/checkout-screen/checkout-copy";
 import type { BookingSelection } from "../../booking/selection/booking-selection";
 import { useAppLocale } from "../../i18n/locale-context";
 import type { PaymentRecovery } from "./booking-ticket-model";
+import { useHoldCount } from "./hold-count";
 import {
   PaymentPageOutcome,
   type PaymentRecoveryFailed,
@@ -27,28 +22,6 @@ import {
 } from "./payment-recovery";
 import { paymentRetryRefusalMessage } from "./payment-recovery-copy";
 import type { ReservationOrder } from "./status-refresh";
-
-/** Whether a hold has run out; reads the order again once as it does. */
-const useHoldEnded = (
-  expiresAt: string | undefined,
-  onEnded: () => void
-): boolean => {
-  const endsAt =
-    expiresAt === undefined ? Number.POSITIVE_INFINITY : Date.parse(expiresAt);
-  const [ended, setEnded] = useState(() => Date.now() >= endsAt);
-  const readAgain = useEffectEvent(onEnded);
-  useEffect(() => {
-    const left = endsAt - Date.now();
-    setEnded(left <= 0);
-    if (left <= 0 || !Number.isFinite(left)) return;
-    const timer = setTimeout(() => {
-      setEnded(true);
-      readAgain();
-    }, left);
-    return () => clearTimeout(timer);
-  }, [endsAt]);
-  return ended;
-};
 
 /**
  * The booking ticket's ways to still pay an unpaid order: open its payment
@@ -108,6 +81,12 @@ export const usePaymentRecovery = (
       routeOwner.current === owner &&
       latestAttempt.current === attempt &&
       navigation.isFocused();
+  };
+  // Another press before the checkout covers this screen would open it twice.
+  const openCheckout = (request: CheckoutRequest) => {
+    routeOwner.current = undefined;
+    setCheckoutRequest(Option.some(request));
+    router.push(bookCheckoutHref);
   };
   const setCheckoutRequest = useAtomSet(checkoutRequestAtom);
   const [reopened, runReopen] = useAtom(reopenPaymentPageAtom, {
@@ -171,20 +150,17 @@ export const usePaymentRecovery = (
       onSuccess: (outcome) =>
         PaymentRetryOutcome.$match(outcome, {
           Checkout: ({ checkout, details }) => {
-            setCheckoutRequest(
-              Option.some({
-                _tag: "PaymentRetry",
-                locale,
-                selection: booked.selection,
-                ...(booked.earlySetup === undefined
-                  ? {}
-                  : { earlySetup: booked.earlySetup }),
-                checkout,
-                details,
-                previousTotal: order.total ?? checkout.summary.total,
-              })
-            );
-            router.push(bookCheckoutHref);
+            openCheckout({
+              _tag: "PaymentRetry",
+              locale,
+              selection: booked.selection,
+              ...(booked.earlySetup === undefined
+                ? {}
+                : { earlySetup: booked.earlySetup }),
+              checkout,
+              details,
+              previousTotal: order.total ?? checkout.summary.total,
+            });
           },
           CheckLater: ({ reason }) => {
             setNotice(paymentRetryRefusalMessage(reason, locale));
@@ -207,10 +183,9 @@ export const usePaymentRecovery = (
   const resume = () =>
     Option.map(held, ({ request, review }) => {
       if (startAttempt() === undefined) return;
-      setCheckoutRequest(Option.some({ ...request, resume: review }));
-      router.push(bookCheckoutHref);
+      openCheckout({ ...request, resume: review });
     });
-  const holdEnded = useHoldEnded(order.holdExpiresAt, onCheckAgain);
+  const hold = useHoldCount(order, onCheckAgain);
 
   const offer: PaymentRecovery = {
     pageReopenable:
@@ -219,7 +194,7 @@ export const usePaymentRecovery = (
     // is the way on.
     retryRefused: retryRefused || booked === undefined,
     checkoutKept: Option.isSome(held),
-    holdEnded,
+    ...(hold && { hold }),
   };
   return {
     offer,

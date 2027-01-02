@@ -21,6 +21,7 @@ import {
 } from "./customer-api.service";
 import { customerRead } from "./customer-request";
 import type { DeviceCapabilities } from "./device-capabilities";
+import type { WorkspaceClock } from "./workspace-clock";
 
 /** Everything account screens' Effects may require. */
 export type CustomerDataServices =
@@ -31,6 +32,7 @@ export type CustomerDataServices =
   | CustomerAccountScope
   | CustomerSessionCheck
   | AccountReadBudget
+  | WorkspaceClock
   | DeviceCapabilities;
 
 const notProvided: Layer.Layer<CustomerDataServices> = Layer.effectContext(

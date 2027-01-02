@@ -54,19 +54,26 @@ export const repeatBookingHref = ({
 
 type BookedTable = Parameters<typeof teamTableRebookingHref>[0];
 
+type EndedOrder = Pick<
+  CustomerOrderState,
+  "status" | "paymentStatus" | "reservationCancelled"
+>;
+
 /**
- * Whether the order's payment ended unpaid, so its customer never had the
- * date they chose. A booking cancelled after it was made is not one of these.
+ * Whether the order ended unpaid, its payment never started included, so its
+ * customer never had the date they chose. A booking cancelled after it was
+ * made is not one of these.
  */
 const endedUnpaid = ({
   status,
+  paymentStatus,
   reservationCancelled,
-}: Pick<CustomerOrderState, "status" | "reservationCancelled">) =>
-  !reservationCancelled &&
-  (status === "created" ||
-    status === "payment_failed" ||
-    status === "cancelled" ||
-    status === "expired");
+}: EndedOrder) =>
+  reservationCancelled
+    ? paymentStatus === "not_started"
+    : status === "payment_failed" ||
+      status === "cancelled" ||
+      status === "expired";
 
 /**
  * Where an order's Book again leads. After a payment that ended unpaid it
@@ -75,7 +82,7 @@ const endedUnpaid = ({
  * `booked` is what the order booked, when it is known.
  */
 export const orderRebookingHref = (
-  order: Pick<CustomerOrderState, "status" | "reservationCancelled">,
+  order: EndedOrder,
   booked: CustomerBookedSelection | BookedTable | undefined
 ) => {
   if (booked === undefined) return bookHref;

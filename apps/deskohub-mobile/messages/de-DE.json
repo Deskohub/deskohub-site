@@ -1107,6 +1107,7 @@
   "booking_review_change_booking": "Buchung ändern",
   "booking_review_pay_reason_accept_price": "Akzeptiere den neuen Preis, um zu bezahlen",
   "booking_review_pay_reason_agreement": "Hake die Zustimmung an, um zu bezahlen",
+  "booking_review_hold_checking": "Wir prüfen, ob wir den Platz noch für dich halten.",
   "booking_review_last_minute_title": "Weniger als eine Minute zum Bezahlen",
   "booking_review_last_minute_body": "Wenn die Zeit abläuft, geben wir den Platz frei, aber deine Auswahl bleibt erhalten.",
   "invoices_row_product_seats": "{product}, Plätze: {count}",

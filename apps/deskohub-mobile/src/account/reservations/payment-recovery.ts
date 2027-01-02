@@ -14,6 +14,10 @@ import {
   checkoutReturnTarget,
 } from "../../booking/checkout/checkout-commands";
 import { retryKind } from "../../booking/checkout/checkout-machine";
+import {
+  markUnsent,
+  sentCheckoutsAtom,
+} from "../../booking/checkout/sent-checkouts";
 import { paymentBrowserLayer } from "../../booking/payment-browser";
 import {
   appPaymentReturnUrl,
@@ -23,6 +27,7 @@ import {
 import { CustomerApi } from "../../customer-api/customer-api.service";
 import { customerDataRuntime } from "../../customer-api/customer-data-runtime";
 import { customerWrite } from "../../customer-api/customer-request";
+import { learnsWorkspaceTime } from "../../customer-api/workspace-clock";
 import type { AppLocale } from "../../i18n/app-locale";
 import { orderChanged, orderStatusAtoms } from "./order-status-state";
 
@@ -147,7 +152,7 @@ export const retryPayment = (
     Effect.flatMap((reservations) =>
       reservations
         .retryPayment({ params: { orderId }, payload: { locale } })
-        .pipe(customerWrite)
+        .pipe(customerWrite, learnsWorkspaceTime)
     ),
     Effect.map(({ details, ...checkout }) =>
       PaymentRetryOutcome.Checkout({ checkout, details })
@@ -187,11 +192,13 @@ export const retryPaymentAtom = customerDataRuntime.fn(
   ) =>
     retryPayment(orderId, locale).pipe(
       // The order holds its space again, which the checkout it goes on to
-      // may be left without paying for.
+      // may be left without paying for. Its last payment ended unpaid, so
+      // that checkout may send a new one.
       Effect.tap((outcome) =>
-        Effect.sync(() =>
-          get.registry.update(orderStatusAtoms.focus(orderId), orderChanged)
-        ).pipe(
+        Effect.sync(() => {
+          get.registry.update(orderStatusAtoms.focus(orderId), orderChanged);
+          get.registry.update(sentCheckoutsAtom, markUnsent(orderId));
+        }).pipe(
           Effect.when(
             Effect.succeed(PaymentRetryOutcome.$is("Checkout")(outcome))
           )

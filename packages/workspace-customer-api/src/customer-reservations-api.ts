@@ -14,6 +14,7 @@ import {
 import {
   CustomerCheckout,
   CustomerCheckoutReturnTarget,
+  HoldRemainingSeconds,
 } from "./customer-booking-checkout-api";
 import {
   CustomerCoworkStay,
@@ -468,6 +469,7 @@ export const CustomerOrderState = Schema.Struct({
    * on its own and costs nothing.
    */
   holdExpiresAt: Schema.optional(isoInstant),
+  holdRemainingSeconds: Schema.optional(HoldRemainingSeconds),
   /**
    * Marks a pending order whose payment page can be opened again
    * (`reopenPaymentPage`): the payment provider's order still shows no

@@ -1107,6 +1107,7 @@
   "booking_review_change_booking": "बुकिंग बदलें",
   "booking_review_pay_reason_accept_price": "भुगतान के लिए नई कीमत स्वीकार करें",
   "booking_review_pay_reason_agreement": "भुगतान के लिए सहमति पर टिक करें",
+  "booking_review_hold_checking": "हम देख रहे हैं कि जगह अब भी आपके लिए रोकी गई है या नहीं।",
   "booking_review_last_minute_title": "भुगतान के लिए एक मिनट से कम बचा है",
   "booking_review_last_minute_body": "समय खत्म होने पर हम जगह छोड़ देंगे, लेकिन आपके चुनाव बने रहेंगे।",
   "invoices_row_product_seats": "{product}, सीटों की संख्या: {count}",

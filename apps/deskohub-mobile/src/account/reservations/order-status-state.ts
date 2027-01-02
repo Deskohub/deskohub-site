@@ -9,6 +9,7 @@ import { CustomerApi } from "../../customer-api/customer-api.service";
 import { customerDataRuntime } from "../../customer-api/customer-data-runtime";
 import { customerRead } from "../../customer-api/customer-request";
 import type { CustomerRequestFailure } from "../../customer-api/customer-view-error";
+import { learnsWorkspaceTime } from "../../customer-api/workspace-clock";
 import { appForegroundAtom } from "../../platform/app-foreground";
 import { reservationOfOrderAtom } from "./order-ticket-view";
 import { isTeamTableProduct } from "./reservation-labels";
@@ -40,7 +41,8 @@ export const readOrderStatus = (
           )
         : legacy;
     }),
-    customerRead({ accountRead: true })
+    customerRead({ accountRead: true }),
+    learnsWorkspaceTime
   );
 
 // The order ended without a booking.

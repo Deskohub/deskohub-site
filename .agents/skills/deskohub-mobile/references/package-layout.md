@@ -54,6 +54,14 @@ Paths are relative to `apps/deskohub-mobile`.
   `heldReviewAtom` (`src/booking/checkout/checkout-flow.ts`) keeps in memory
   until a payment may have been sent. Never offer payment for a held order
   without it: a new checkout would make a second order.
+- Once a submission may have reached the server, `sentCheckoutsAtom`
+  (`src/booking/checkout/sent-checkouts.ts`) keeps every screen of that order
+  from paying it, until the server says that nothing was taken. It lives in
+  memory, like the signed checkout; after a restart there is nothing to pay
+  from, and the server answers a repeated submit with the existing payment.
+- Count a hold down by `WorkspaceClock` (`src/customer-api/workspace-clock.ts`),
+  which learns the server's time from `holdRemainingSeconds`. At zero read the
+  order: only the server's status ends a hold or offers to book again.
 - The door PIN is never stored on the device. Where it can't be read, show
   `PinOfflineNote`. Open the contact form about a booking with
   `openBookingContact`: its address carries the booking's reference, never

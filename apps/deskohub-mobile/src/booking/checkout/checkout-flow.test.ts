@@ -3,6 +3,7 @@ import { testEmailAddress } from "@deskohub/test-email";
 import {
   CustomerCheckoutDetailsInvalid,
   type CustomerOffering,
+  type CustomerOrderStatus,
   CustomerReservationOrderId,
 } from "@deskohub/workspace-customer-api";
 import { Clock, Deferred, Effect, Exit, Option } from "effect";
@@ -110,6 +111,20 @@ const toReview = async (flow: Flow) => {
   return flow.until(
     ({ state }) => state._tag === "Review" && state.legal._tag === "Loaded"
   );
+};
+
+/** Runs the held order's time out on both clocks; the server then has it as `status`. */
+const runOutHold = async (flow: Flow, status: CustomerOrderStatus) => {
+  const { booking, workspace } = flow.checkout;
+  const { state } = await flow.until(({ state }) => state._tag === "Review");
+  if (state._tag !== "Review") throw new Error("expected a review");
+  const endedAt = new Date(booking.now().getTime() + fakeHoldDuration);
+  booking.now = () => endedAt;
+  workspace.setOrderStatus(
+    CustomerReservationOrderId.make(state.checkout.orderId),
+    status
+  );
+  await flow.checkout.adjust(fakeHoldDuration);
 };
 
 /** Ticks the checkbox and pays. */
@@ -455,19 +470,56 @@ describe("useCheckoutFlow's flow", () => {
     );
   });
 
-  test("the hold clock ticks every second and ends the hold at its expiry", async () => {
+  test("the hold clock ticks every second and has the server end the hold", async () => {
     const flow = await startFlow();
     const review = await toReview(flow);
     const startedAt = review.now;
 
     await flow.checkout.adjust(holdClockInterval);
     const ticked = await flow.until(({ now }) => now > startedAt);
-    await flow.checkout.adjust(fakeHoldDuration);
+    await runOutHold(flow, "cancelled");
     const ended = await flow.untilState("Restart");
 
     expect(ticked.now).toBe(startedAt + 1000);
     expect(ended.reason).toBe("hold_expired");
   });
+
+  test("an order that turns out paid at its hold's end shows its status", async () => {
+    const flow = await startFlow();
+    await toReview(flow);
+    await runOutHold(flow, "fulfilled");
+    await flow.untilState("Done");
+  });
+
+  test.each([
+    ["slow", -20],
+    ["fast", 20],
+  ] as const)(
+    "a phone clock that is 20 minutes %s neither ends nor stretches the hold",
+    async (_, minutes) => {
+      const flow = await startFlow(async ({ booking, inRuntime }) => {
+        const device = await inRuntime(Clock.currentTimeMillis);
+        const now = new Date(device - minutes * 60_000);
+        booking.now = () => now;
+      });
+      const review = await toReview(flow);
+      await flow.checkout.adjust(fakeHoldDuration - 2000);
+      await flow.until(
+        ({ now }) => now >= review.now + fakeHoldDuration - 2000
+      );
+      await pay(flow);
+      await flow.untilState("Done");
+
+      const late = await startFlow(async ({ booking, inRuntime }) => {
+        const device = await inRuntime(Clock.currentTimeMillis);
+        const now = new Date(device - minutes * 60_000);
+        booking.now = () => now;
+      });
+      await toReview(late);
+      await runOutHold(late, "cancelled");
+      await late.untilState("Restart");
+    }
+  );
 
   test("unmounting interrupts the running command; its answer never arrives", async () => {
     const flow = await startFlow();
@@ -706,6 +758,117 @@ describe("a booking left unpaid at its review", () => {
   });
 });
 
+describe("a checkout sent for payment", () => {
+  const submits = ({ booking }: FakeCheckout) =>
+    booking.endpoints.filter((endpoint) => endpoint === "submitCheckout")
+      .length;
+
+  /** Opens the checkout of `request` once more, as a new screen would. */
+  const openAgain = (checkout: FakeCheckout, request: CheckoutRequest) => {
+    const atom = checkoutFlowAtom(request);
+    const unmount = checkout.registry.mount(atom);
+    cleanups.push(unmount);
+    return {
+      checkout,
+      atom,
+      unmount,
+      controller: () => checkoutController(checkout.registry.get(atom)),
+      until: (matches: (flow: RunningCheckout) => boolean) =>
+        waitForValue(checkout.registry, atom, matches),
+    };
+  };
+
+  const start = async () => {
+    let request: CheckoutRequest | undefined;
+    const flow = await startFlow(undefined, (checkout) => {
+      request = checkout.request();
+      return request;
+    });
+    if (request === undefined) throw new Error("expected a request");
+    const { registry } = flow.checkout;
+    cleanups.push(registry.mount(heldReviewAtom));
+    return { flow, request };
+  };
+
+  test.each([
+    ["before its answer arrived", false],
+    ["after its answer was lost", true],
+  ] as const)(
+    "is never paid again from another screen: left %s",
+    async (_, lost) => {
+      const { flow, request } = await start();
+      await toReview(flow);
+      const left = Option.getOrThrow(
+        flow.checkout.registry.get(heldReviewAtom)
+      );
+      flow.checkout.booking.fail("submitCheckout", "transport-failure");
+      await pay(flow);
+      await flow.until(({ state }) =>
+        lost
+          ? state._tag === "Uncertain"
+          : state._tag === "Review" && Option.isSome(state.pending)
+      );
+      flow.unmount();
+
+      for (const again of [request, { ...left.request, resume: left.review }]) {
+        const { state } = await openAgain(flow.checkout, again).until(
+          () => true
+        );
+        expect(state).toMatchObject({
+          _tag: "Done",
+          orderId: left.review.checkout.orderId,
+        });
+      }
+      expect(submits(flow.checkout)).toBeLessThanOrEqual(1);
+    }
+  );
+
+  test("is sent once when two screens hold the same order", async () => {
+    const { flow } = await start();
+    await toReview(flow);
+    const { request, review } = Option.getOrThrow(
+      flow.checkout.registry.get(heldReviewAtom)
+    );
+    flow.unmount();
+    const screens = [0, 1].map(() =>
+      openAgain(flow.checkout, { ...request, resume: review })
+    );
+    for (const screen of screens) {
+      await screen.until(
+        ({ state }) => state._tag === "Review" && state.legal._tag === "Loaded"
+      );
+      screen.controller().send(CheckoutEvent.ToggleConsent({ accepted: true }));
+      await screen.until(
+        ({ state }) => state._tag === "Review" && Option.isSome(state.consent)
+      );
+    }
+    for (const screen of screens) screen.controller().send(CheckoutEvent.Pay());
+    for (const screen of screens) {
+      await screen.until(({ state }) => state._tag === "Done");
+    }
+    expect(submits(flow.checkout)).toBe(1);
+  });
+
+  test("can be paid again once the server says that nothing was taken", async () => {
+    const { flow } = await start();
+    await toReview(flow);
+    flow.checkout.booking.fail("submitCheckout", "service-unavailable");
+    await pay(flow);
+    await flow.until(
+      ({ state }) => state._tag === "Review" && Option.isNone(state.pending)
+    );
+    const { request, review } = Option.getOrThrow(
+      flow.checkout.registry.get(heldReviewAtom)
+    );
+    flow.unmount();
+    const { state } = await openAgain(flow.checkout, {
+      ...request,
+      resume: review,
+    }).until(() => true);
+    expect(state._tag).toBe("Review");
+  });
+});
+
 describe("a finished booking", () => {
   /** Ends the hold-and-pay path one way; the flow then reaches `Done`. */
   const finishes: ReadonlyArray<
@@ -832,7 +995,7 @@ describe("a finished booking", () => {
     const reads = await showReservations(flow.checkout);
 
     await toReview(flow);
-    await flow.checkout.adjust(fakeHoldDuration);
+    await runOutHold(flow, "cancelled");
     await flow.untilState("Restart");
     await settle();
 

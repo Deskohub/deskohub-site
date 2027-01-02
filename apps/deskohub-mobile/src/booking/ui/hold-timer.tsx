@@ -1,6 +1,3 @@
-import { useAtomValue } from "@effect/atom-react";
-import { Clock, Stream } from "effect";
-import { AsyncResult, Atom } from "effect/reactivity";
 import Timer from "lucide-react-native/icons/timer";
 import TriangleAlert from "lucide-react-native/icons/triangle-alert";
 import { StyleSheet, View } from "react-native";
@@ -49,24 +46,6 @@ export const holdCountdown = (
 const holdClockText = (secondsLeft: number): string =>
   `${Math.floor(secondsLeft / 60)}:${String(secondsLeft % 60).padStart(2, "0")}`;
 
-/** The current time in milliseconds, read again every second while a screen reads it. */
-const holdClockTicksAtom = Atom.make(
-  Stream.tick("1 second").pipe(Stream.mapEffect(() => Clock.currentTimeMillis))
-);
-
-const holdClockAtom = Atom.map(holdClockTicksAtom, (ticks) =>
-  AsyncResult.getOrElse(ticks, () => Date.now())
-);
-
-/**
- * The hold that expires at `expiresAt`, live: a one-second clock re-renders
- * it while mounted. The time is read as it renders, as well as from the
- * clock, so a chip that mounts while the clock already runs, such as on the
- * next step, doesn't start from the clock's previous tick.
- */
-export const useHoldCountdown = (expiresAt: string): HoldStatus =>
-  holdCountdown(expiresAt, Math.max(useAtomValue(holdClockAtom), Date.now()));
-
 const phaseLook = {
   held: { chip: undefined, ink: color.navy, icon: Timer },
   ending: { chip: "ending", ink: color.warningInk, icon: Timer },
@@ -76,7 +55,7 @@ const phaseLook = {
 /**
  * The hold timer chip for a given `status`: a sunken pill with a timer icon
  * and the time left; amber in the last minute, red with an alert icon at
- * 0:00. `HoldChip` keeps it live.
+ * 0:00. It only shows the time: the server alone ends a hold.
  */
 export function HoldStatusChip({
   status,
@@ -99,22 +78,6 @@ export function HoldStatusChip({
         {time}
       </Text>
     </View>
-  );
-}
-
-/**
- * The app bar's countdown of the checkout hold that expires at `expiresAt`.
- * It only shows the time: the checkout flow owns the hold and expires it.
- */
-export function HoldChip({
-  expiresAt,
-  locale,
-}: {
-  readonly expiresAt: string;
-  readonly locale: AppLocale;
-}) {
-  return (
-    <HoldStatusChip status={useHoldCountdown(expiresAt)} locale={locale} />
   );
 }
 

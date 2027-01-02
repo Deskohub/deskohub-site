@@ -3,6 +3,19 @@ import type { PayStateCheckoutView } from "../checkout/backend/checkout/pay-stat
 import { toCustomerCheckoutSummary } from "./customer-checkout-summary";
 
 /**
+ * A hold's end as customer answers carry it: the instant, and the time left
+ * until it, rounded up.
+ */
+export const customerHoldEnd = (holdExpiresAt: string) => ({
+  holdExpiresAt,
+  holdRemainingSeconds: Math.ceil(
+    Temporal.Now.instant()
+      .until(Temporal.Instant.from(holdExpiresAt))
+      .total("seconds")
+  ),
+});
+
+/**
  * The checkout a Pay state's view describes, with its token and what the
  * request changed about the client's referral code.
  */
@@ -18,7 +31,7 @@ export const toCustomerCheckout = (
   orderId: view.orderId,
   payStateToken,
   expiresAt: view.expiresAt,
-  holdExpiresAt: view.holdExpiresAt,
+  ...customerHoldEnd(view.holdExpiresAt),
   summary: toCustomerCheckoutSummary(view.summary),
   ...(view.appliedDiscountCode !== undefined && {
     appliedDiscountCode: view.appliedDiscountCode,

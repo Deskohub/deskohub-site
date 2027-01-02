@@ -94,7 +94,7 @@ import {
   type CustomerApiFailure,
   type PossibleFailureAnswer,
 } from "./customer-api-failure";
-import { toCustomerCheckout } from "./customer-checkout-view";
+import { customerHoldEnd, toCustomerCheckout } from "./customer-checkout-view";
 import { answerFileDownload } from "./customer-file-download";
 import { CustomerInvitedReservationsService } from "./customer-invited-reservations.service";
 import {
@@ -778,7 +778,7 @@ const customerOrderStateFields = (
     reservationCancelled: true,
   }),
   ...(reviewSandbox && { reviewSandbox }),
-  ...(holdExpiresAt && { holdExpiresAt }),
+  ...(holdExpiresAt && customerHoldEnd(holdExpiresAt)),
   ...(paymentPageReopenable && { paymentPageReopenable }),
   ...(paymentRetryUnavailable && { paymentRetryUnavailable }),
   ...(paymentUnfinishedAtBankStep && { paymentUnfinishedAtBankStep }),

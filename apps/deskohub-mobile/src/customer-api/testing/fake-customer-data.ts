@@ -27,6 +27,7 @@ import {
   nativeCustomerApiTransport,
   webCustomerApiTransport,
 } from "../platform-transports";
+import { WorkspaceClock } from "../workspace-clock";
 import {
   type FakeWorkspace,
   fakeWorkspaceHttpClient,
@@ -211,6 +212,7 @@ export const fakeCustomerDataLayer = ({
       ...(transport === undefined ? {} : { transport }),
     }),
     AccountReadBudget.Default,
+    WorkspaceClock.Default,
     Layer.succeed(CustomerSessionCheck, {
       recheck: Effect.sync(() => {
         device.sessionChecks += 1;

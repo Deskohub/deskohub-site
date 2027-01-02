@@ -1099,6 +1099,7 @@
   "booking_review_change_booking": "Thay đổi đặt chỗ",
   "booking_review_pay_reason_accept_price": "Chấp nhận giá mới để thanh toán",
   "booking_review_pay_reason_agreement": "Đánh dấu đồng ý để thanh toán",
+  "booking_review_hold_checking": "Chúng tôi đang kiểm tra xem chỗ của bạn còn được giữ không.",
   "booking_review_last_minute_title": "Còn chưa đến một phút để thanh toán",
   "booking_review_last_minute_body": "Nếu hết thời gian, chúng tôi sẽ ngừng giữ chỗ nhưng vẫn giữ lựa chọn của bạn.",
   "invoices_row_product_seats": "{product}, số chỗ: {count}",
