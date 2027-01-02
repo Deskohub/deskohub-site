@@ -15,6 +15,7 @@ import {
 import { customerApiTransportLayer } from "./customer-api-transport";
 import type { CustomerDataServices } from "./customer-data-runtime";
 import { deviceCapabilitiesLayer } from "./device-capabilities-layer";
+import { WorkspaceClock } from "./workspace-clock";
 
 /**
  * The production data layer for one signed-in account. A 401 asks the
@@ -68,6 +69,7 @@ export const liveCustomerDataLayer = ({
       Layer.provide(customerApiTransportLayer)
     ),
     AccountReadBudget.Default,
+    WorkspaceClock.Default,
     Layer.succeed(CustomerSessionCheck, {
       recheck: Effect.sync(() => authClient.$store.notify("$sessionSignal")),
     }),

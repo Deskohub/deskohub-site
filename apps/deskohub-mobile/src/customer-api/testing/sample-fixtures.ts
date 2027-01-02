@@ -290,6 +290,9 @@ const sampleDeskOrders = (now: Date): ReadonlyArray<[string, SampleOrder]> => {
           startsAt,
           endsAt,
           total: { value: 25880, exponent: 2, currency: "CZK" },
+          ...(status === "created" && {
+            holdExpiresAt: new Date(now.getTime() + 10 * 60_000).toISOString(),
+          }),
           bookedSelection: {
             selection: {
               family: "cowork",

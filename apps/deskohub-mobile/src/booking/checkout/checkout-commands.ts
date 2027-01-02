@@ -2,6 +2,7 @@ import {
   type CustomerCheckoutReturnTarget,
   type CustomerRateLimited,
   type CustomerRequestRejected,
+  CustomerReservationOrderId,
   type CustomerSessionRequired,
   customerReferralCodeHeader,
   type ReferralCode,
@@ -9,7 +10,12 @@ import {
 import { Effect, Match, Option, type Schema } from "effect";
 import type { HttpClientError } from "effect/http";
 import { Platform, type PlatformOSType } from "react-native";
+import {
+  readOrderStatus,
+  remainingReadBudget,
+} from "../../account/reservations/order-status-state";
 import { trackBookingSubmitted } from "../../analytics/events";
+import { allowsAutomaticRefresh } from "../../customer-api/account-read-budget";
 import { CustomerApi } from "../../customer-api/customer-api.service";
 import type { CustomerDataServices } from "../../customer-api/customer-data-runtime";
 import {
@@ -18,6 +24,7 @@ import {
   customerRead,
   customerWrite,
 } from "../../customer-api/customer-request";
+import { learnsWorkspaceTime } from "../../customer-api/workspace-clock";
 import type { BookingServices } from "../data/booking-services-layer";
 import { PaymentBrowser } from "../payment-browser.service";
 import { RememberedReferralCode } from "../remembered-referral.service";
@@ -31,6 +38,7 @@ import {
 import {
   type AcceptPriceChangeCommand,
   type ApplyDiscountCodeCommand,
+  type CheckHoldCommand,
   CheckoutCommand,
   CheckoutEvent,
   type CheckoutOperationId,
@@ -74,6 +82,7 @@ export const runCheckoutCommand = (
     AcceptPriceChange: acceptPriceChange,
     SubmitCheckout: submitCheckout,
     OpenPayment: openPayment,
+    CheckHold: checkHold,
     UpdateRememberedReferral: ({ update }) =>
       Effect.flatMap(Effect.service(RememberedReferralCode), (remembered) =>
         remembered.apply(update)
@@ -135,6 +144,7 @@ const createCheckout = ({
     });
   }).pipe(
     customerWrite,
+    learnsWorkspaceTime,
     Effect.map((start) =>
       CheckoutEvent.CheckoutCreated({ operationId, start })
     ),
@@ -154,6 +164,7 @@ const applyDiscountCode = ({
       })
     ),
     customerWrite,
+    learnsWorkspaceTime,
     Effect.map((result) => CheckoutEvent.CodeApplied({ operationId, result })),
     answerOf(operationId)
   );
@@ -167,6 +178,7 @@ const clearDiscountCode = ({
       booking.clearCheckoutDiscountCode({ payload: request })
     ),
     customerWrite,
+    learnsWorkspaceTime,
     Effect.map((checkout) =>
       CheckoutEvent.CodeCleared({ operationId, checkout })
     ),
@@ -182,6 +194,7 @@ const acceptPriceChange = ({
       booking.acceptCheckoutPriceChange({ payload: request })
     ),
     customerWrite,
+    learnsWorkspaceTime,
     Effect.map((checkout) =>
       CheckoutEvent.PriceAccepted({ operationId, checkout })
     ),
@@ -206,7 +219,7 @@ const submitCheckout = ({
     Effect.bind("submission", ({ booking, payload }) =>
       booking
         .submitCheckout({ payload, headers: referralHeaders(referralCode) })
-        .pipe(customerWrite)
+        .pipe(customerWrite, learnsWorkspaceTime)
     ),
     Effect.map(({ submission }) =>
       CheckoutEvent.Submitted({ operationId, submission })
@@ -223,6 +236,22 @@ const openPayment = ({
     browser.open(paymentUrl, returnUrl)
   ).pipe(
     Effect.map((result) => CheckoutEvent.PaymentEnded({ operationId, result })),
+    answerOf(operationId)
+  );
+
+// The app asks on its own, so not with the reads kept for the customer; the
+// machine then asks again later.
+const checkHold = ({ operationId, orderId }: CheckHoldCommand) =>
+  remainingReadBudget.pipe(
+    Effect.filterOrFail(allowsAutomaticRefresh, () =>
+      CustomerRequestFailure.RequestUnavailable()
+    ),
+    Effect.andThen(readOrderStatus(CustomerReservationOrderId.make(orderId))),
+    Effect.map((order) => CheckoutEvent.HoldChecked({ operationId, order })),
+    // An order the account can't see says nothing of the hold.
+    Effect.catchTag("CustomerReservationNotFound", () =>
+      Effect.fail(CustomerRequestFailure.RequestUnavailable())
+    ),
     answerOf(operationId)
   );
 

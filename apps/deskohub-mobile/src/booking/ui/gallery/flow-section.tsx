@@ -16,7 +16,6 @@ import { color, space } from "../../../ui/tokens";
 import type { PragueDate } from "../../selection/prague-date";
 import { type BookingStep, BookingSteps } from "../booking-steps";
 import {
-  HoldChip,
   HoldEndedDialog,
   type HoldStatus,
   HoldStatusChip,
@@ -28,6 +27,7 @@ import {
   officeRange,
   galleryToday as today,
 } from "./gallery-fixtures";
+import { useLiveHold } from "./live-hold";
 
 const held: HoldStatus = { secondsLeft: 597, phase: "held" };
 const ending: HoldStatus = { secondsLeft: 58, phase: "ending" };
@@ -48,6 +48,7 @@ export function FlowGallerySection() {
   const [chosen, setChosen] = useState<PragueDate>("2026-11-26");
   const [focused, setFocused] = useState<PragueDate>();
   const [liveExpiry, setLiveExpiry] = useState(() => expiryIn(liveSeconds));
+  const liveHold = useLiveHold(liveExpiry);
   const [dialogOpen, setDialogOpen] = useState(false);
   const closeDialog = () => setDialogOpen(false);
   const fullDayInfo = sample(
@@ -132,7 +133,7 @@ export function FlowGallerySection() {
           <AppBar
             title="Review and pay"
             onBack={() => undefined}
-            actions={<HoldChip expiresAt={liveExpiry} locale={locale} />}
+            actions={<HoldStatusChip status={liveHold} locale={locale} />}
           />
           <Button
             label="Restart from 1:05"

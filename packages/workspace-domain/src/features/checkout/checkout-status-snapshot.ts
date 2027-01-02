@@ -1,6 +1,9 @@
 import { Schema } from "effect";
 import { moneyCodec } from "../../shared/money/money";
-import { instantFromIsoStringSchema } from "../../shared/utils/temporal";
+import {
+  instantFromIsoStringSchema,
+  instantStringSchema,
+} from "../../shared/utils/temporal";
 import {
   orderFulfillmentStates,
   reservationPaymentStates,
@@ -102,6 +105,7 @@ const reservationFields = {
     })
   ),
   retrySelectionSource: Schema.optional(bookedSelectionSourceSchema),
+  holdExpiresAt: Schema.optional(instantStringSchema),
   paymentPageReopenable: Schema.optional(Schema.Literal(true)),
   paymentRetryUnavailable: Schema.optional(Schema.Literal(true)),
   paymentUnfinishedAtBankStep: Schema.optional(Schema.Literal(true)),

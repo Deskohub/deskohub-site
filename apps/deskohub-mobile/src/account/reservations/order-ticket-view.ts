@@ -3,30 +3,22 @@ import type {
   CustomerReservationOrderId,
   CustomerTeamTableStatus,
 } from "@deskohub/workspace-customer-api";
-import { Array as Arr, DateTime, Option } from "effect";
+import { Array as Arr, type DateTime, Option } from "effect";
 import { AsyncResult, Atom } from "effect/reactivity";
 import Armchair from "lucide-react-native/icons/armchair";
 import Clock from "lucide-react-native/icons/clock";
 import MapPin from "lucide-react-native/icons/map-pin";
 import Monitor from "lucide-react-native/icons/monitor";
 import Receipt from "lucide-react-native/icons/receipt";
-import {
-  pragueMidnight,
-  pragueToday,
-} from "../../booking/selection/prague-date";
 import { monitorOptionName } from "../../booking/ui/price-line-description";
 import type { AppLocale } from "../../i18n/app-locale";
 import { formatInstant, parseInstant } from "../../i18n/date-time-format";
 import { m } from "../../i18n/messages";
 import { formatMoney } from "../../i18n/money-format";
+import { accessPinHint } from "./access-pin-hint";
 import type { TicketLead, TicketMetaLine } from "./booking-ticket";
 import type { BookingTicketModel } from "./booking-ticket-model";
-import {
-  bookingTimeLine,
-  priceText,
-  shortDate,
-  ticketLead,
-} from "./booking-ticket-text";
+import { bookingTimeLine, priceText, ticketLead } from "./booking-ticket-text";
 import {
   bookingCountdown,
   type DateTileParts,
@@ -185,28 +177,6 @@ const extras = (
   ];
 };
 
-/**
- * From when the PIN works, or, before the Prague day that access starts on,
- * from when the server shows it.
- */
-const pinHint = (
-  worksFrom: DateTime.Utc,
-  now: DateTime.DateTime,
-  locale: AppLocale
-): string => {
-  const shownFrom = DateTime.fromDateUnsafe(
-    pragueMidnight(pragueToday(DateTime.toDateUtc(worksFrom)))
-  );
-  const timeOf = (at: DateTime.Utc) =>
-    m.reservations_date_time(
-      { date: shortDate(at, locale), time: formatInstant(at, locale, "time") },
-      { locale }
-    );
-  return DateTime.isLessThan(now, shownFrom)
-    ? m.reservations_pin_shown_from({ time: timeOf(shownFrom) }, { locale })
-    : m.reservations_pin_works_from({ time: timeOf(worksFrom) }, { locale });
-};
-
 export const orderTicketView = ({
   order,
   model,
@@ -292,7 +262,7 @@ export const orderTicketView = ({
     accessHint: reservationEnded
       ? undefined
       : Option.getOrUndefined(
-          Option.map(accessStartsAt, (from) => pinHint(from, now, locale))
+          Option.map(accessStartsAt, (from) => accessPinHint(from, now, locale))
         ),
   };
 };

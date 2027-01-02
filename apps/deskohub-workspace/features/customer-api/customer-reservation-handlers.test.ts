@@ -825,6 +825,39 @@ describe("getReservationStatus", () => {
     );
   });
 
+  test.each([
+    ["still held", 90],
+    ["past its end, not released yet", -90],
+  ])(
+    "says until when an unpaid order is held, by its own clock (%s)",
+    async (_, seconds) => {
+      const holdExpiresAt = instantStringSchema.make(
+        Temporal.Now.instant().add({ seconds }).toString()
+      );
+      const api = makeCustomerApiTestServer({
+        reservations: statusServices(() =>
+          Effect.succeed({
+            orderId,
+            returnOutcome: "unknown",
+            kind: "cowork",
+            status: "created",
+            paymentStatus: "not_started",
+            fulfillmentStatus: "not_started",
+            holdExpiresAt,
+          })
+        ),
+      });
+      const response = await api.handle(
+        customerApiRequest(getReservationStatus)
+      );
+      expect(response.status).toBe(200);
+      const body = await response.json();
+      expect(body).toMatchObject({ status: "created", holdExpiresAt });
+      expect(body.holdRemainingSeconds).toBeLessThanOrEqual(seconds);
+      expect(body.holdRemainingSeconds).toBeGreaterThan(seconds - 30);
+    }
+  );
+
   test("marks an order released at an unfinished bank step", async () => {
     const api = makeCustomerApiTestServer({
       reservations: statusServices(() =>

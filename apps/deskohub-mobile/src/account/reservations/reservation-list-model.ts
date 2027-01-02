@@ -6,10 +6,12 @@ import {
   orderReservationLists,
 } from "@deskohub/workspace-customer-api";
 import { Array as Arr, DateTime, Option } from "effect";
+import type { OpenOrders } from "../../booking/checkout/open-orders";
 import type { AppLocale } from "../../i18n/app-locale";
 import { formatInstant, parseInstant } from "../../i18n/date-time-format";
 import { m } from "../../i18n/messages";
 import { offersAccessCode, opensReservationStatus } from "../account-gating";
+import { accessPinHint } from "./access-pin-hint";
 import type { TicketBadgeKind } from "./booking-ticket-model";
 import {
   bookingDateRange,
@@ -23,6 +25,7 @@ import {
   type DateTileParts,
   dateTileParts,
 } from "./booking-time";
+import { knownReservations } from "./open-order-row";
 import {
   isTeamTableProduct,
   reservationProductTitle,
@@ -44,6 +47,8 @@ export type ReservationListRow = SavedReservation & {
   readonly withdrawal?: CustomerReservationSummary["withdrawal"];
   /** The other party, on a fresh row only. */
   readonly party?: CustomerReservationParty;
+  /** Sent for payment from this app, and the server doesn't know more yet. */
+  readonly confirming?: boolean;
 };
 
 /** The list's groups, as the site's account page shows them. */
@@ -62,43 +67,60 @@ export interface ReservationGroups {
 const instantOf = (iso: string | null | undefined) =>
   Option.flatMap(Option.fromNullishOr(iso), parseInstant);
 
-const hasEndedBy =
-  (now: DateTime.DateTime) =>
-  ({ endsAt }: ReservationListRow) =>
-    Option.exists(instantOf(endsAt), (end) =>
-      DateTime.isLessThanOrEqualTo(end, now)
-    );
+const hasEnded = ({ endsAt }: ReservationListRow, now: DateTime.DateTime) =>
+  Option.exists(instantOf(endsAt), (end) =>
+    DateTime.isLessThanOrEqualTo(end, now)
+  );
+
+/** The list's rows, in the server's groups. */
+export type ReservationHistoryRows = {
+  readonly [Group in keyof SavedReservationHistory]: ReadonlyArray<ReservationListRow>;
+};
+
+/** A reservation and the group the server listed it in. */
+export interface ListedReservation {
+  readonly row: ReservationListRow;
+  readonly listedIn: keyof ReservationHistoryRows;
+}
+
+const sectionOf = (
+  { row, listedIn }: ListedReservation,
+  now: DateTime.DateTime
+): ListedReservation["listedIn"] =>
+  listedIn === "current" && (row.status === "cancelled" || hasEnded(row, now))
+    ? "past"
+    : listedIn;
 
 /**
- * Groups a history at `now`. A current reservation stays current until it
- * ends; one that has ended since the history was read (a saved history read
- * later) moves to the past ones. Both are put in the server's order again:
- * an ended one belongs among the past ones, and a history an earlier version
- * saved has its current ones in another order.
+ * Groups a history and the `orders` the app knows at `now`. A current
+ * reservation stays current until it ends or is cancelled; one that has ended
+ * since the history was read moves to the past ones. All are put in the
+ * server's order again: an ended one belongs among the past ones, and a
+ * history an earlier version saved has its current ones in another order.
  */
 export const reservationGroups = (
-  history: {
-    readonly [Group in keyof SavedReservationHistory]: ReadonlyArray<ReservationListRow>;
-  },
-  now: DateTime.DateTime
+  history: ReservationHistoryRows,
+  now: DateTime.DateTime,
+  orders: OpenOrders = new Map()
 ): ReservationGroups => {
-  const ended = history.current.filter(hasEndedBy(now));
+  const listed = (["current", "past", "unavailable"] as const).flatMap(
+    (listedIn) => history[listedIn].map((row) => ({ row, listedIn }))
+  );
+  const reservations = knownReservations(listed, orders);
+  const rowsIn = (section: ListedReservation["listedIn"]) =>
+    reservations
+      .filter((reservation) => sectionOf(reservation, now) === section)
+      .map(({ row }) => row);
   const { current, past } = orderReservationLists(
-    {
-      current: history.current.filter((row) => !ended.includes(row)),
-      past: [...ended, ...history.past],
-    },
+    { current: rowsIn("current"), past: rowsIn("past") },
     (row) => row
   );
   return {
     featured: Arr.head(current),
     moreCurrent: current.slice(1),
     past,
-    undated: history.unavailable,
-    empty:
-      current.length === 0 &&
-      past.length === 0 &&
-      history.unavailable.length === 0,
+    undated: rowsIn("unavailable"),
+    empty: reservations.length === 0,
   };
 };
 
@@ -129,7 +151,10 @@ export interface ReservationRowView {
    * that it was cancelled. Always shown, the badge beside it.
    */
   readonly detail: string;
-  /** The status badge of an upcoming one not confirmed yet. */
+  /**
+   * The status badge of an upcoming one not confirmed yet, or of a past one
+   * whose payment result isn't known.
+   */
   readonly badge: Option.Option<TicketBadgeKind>;
 }
 
@@ -175,7 +200,8 @@ export const reservationRowView = (
             ),
           ].join(" · "),
     badge:
-      place === "later" && (badge === "pending" || badge === "attention")
+      row.confirming ||
+      (place === "later" && (badge === "pending" || badge === "attention"))
         ? Option.some(badge)
         : Option.none(),
   };
@@ -185,10 +211,12 @@ export const reservationRowView = (
 export type NextAccess =
   /** A status-only booking, or saved data without access eligibility. */
   | { readonly _tag: "Unavailable" }
+  /** Confirmed, but the server can't be reached for its PIN. */
+  | { readonly _tag: "Offline" }
   /** Today's PIN, shown on the ticket. */
   | { readonly _tag: "Pin"; readonly code: string; readonly until: string }
   /** The PIN waits on its screen. */
-  | { readonly _tag: "Ready"; readonly from: Option.Option<string> }
+  | { readonly _tag: "Ready"; readonly hint: string | undefined }
   /** The booking isn't confirmed yet: the PIN follows payment. */
   | { readonly _tag: "AfterPayment" };
 
@@ -207,7 +235,14 @@ export const nextReservationView = (
   row: ReservationListRow,
   now: DateTime.DateTime,
   locale: AppLocale,
-  { fresh }: { readonly fresh: boolean }
+  {
+    fresh,
+    unreachable = false,
+  }: {
+    readonly fresh: boolean;
+    /** The saved list shows because the server didn't answer. */
+    readonly unreachable?: boolean;
+  }
 ): NextReservationView => {
   const start = instantOf(row.startsAt);
   const end = instantOf(row.endsAt);
@@ -225,6 +260,7 @@ export const nextReservationView = (
     );
   const access = (): NextAccess => {
     if (badge !== "confirmed") return { _tag: "AfterPayment" };
+    if (!fresh && unreachable) return { _tag: "Offline" };
     // Saved summaries omit the other party and sandbox marker.
     if (!fresh || !offersAccessCode(row) || row.party?.kind === "booked-for")
       return { _tag: "Unavailable" };
@@ -237,13 +273,9 @@ export const nextReservationView = (
     }
     return {
       _tag: "Ready",
-      from: Option.map(instantOf(row.accessStartsAt), (from) =>
-        m.reservations_date_time(
-          {
-            date: shortDate(from, locale),
-            time: formatInstant(from, locale, "time"),
-          },
-          { locale }
+      hint: Option.getOrUndefined(
+        Option.map(instantOf(row.accessStartsAt), (from) =>
+          accessPinHint(from, now, locale)
         )
       ),
     };

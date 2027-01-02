@@ -11,6 +11,7 @@ import {
   resolveSampleFeatureFlags,
   type SampleAccountKind,
 } from "../sample-data-mode";
+import { WorkspaceClock } from "../workspace-clock";
 import { fakeCustomerApiLayer } from "./fake-customer-data";
 import {
   FakeWorkspace,
@@ -59,6 +60,7 @@ export const sampleCustomerDataLayer = (
   return Layer.mergeAll(
     fakeCustomerApiLayer(workspace),
     AccountReadBudget.Default,
+    WorkspaceClock.Default,
     Layer.succeed(CustomerSessionCheck, { recheck: Effect.void }),
     accountDeviceLayer(deviceCapabilitiesLayer).pipe(
       Layer.provideMerge(

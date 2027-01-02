@@ -226,7 +226,8 @@ const withdrawalViewOf = (
 test("the PIN hint names when the PIN shows until its day, then when it works", () => {
   const time = (date: string, clock: string) =>
     m.reservations_date_time({ date, time: clock }, { locale: "en-US" });
-  const hintAt = (now: string) => withdrawalViewOf(order, now).accessHint;
+  const hintAt = (now: string) =>
+    withdrawalViewOf(order, now).accessHint?.split("\n")[0];
 
   expect(hintAt("2026-11-19T22:59:59Z")).toBe(
     m.reservations_pin_shown_from(

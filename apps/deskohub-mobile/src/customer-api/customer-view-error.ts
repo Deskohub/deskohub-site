@@ -89,6 +89,10 @@ export type CustomerViewError = Data.TaggedEnum<{
 
 export const CustomerViewError = Data.taggedEnum<CustomerViewError>();
 
+/** The server gave no answer, as without a connection. */
+export const isUnreachableViewError = (error: CustomerViewError): boolean =>
+  error._tag === "Unavailable" || error._tag === "TimedOut";
+
 const fromHttpClientError = (error: HttpClientError.HttpClientError) =>
   Match.value(error.reason).pipe(
     Match.tagsExhaustive({

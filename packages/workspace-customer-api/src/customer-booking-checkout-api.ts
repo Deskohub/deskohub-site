@@ -147,6 +147,16 @@ export const CustomerCheckoutChangedKeys = Schema.Struct({
 }).annotate({ identifier: "CustomerCheckoutChangedKeys" });
 
 /**
+ * The time until `holdExpiresAt` by the Workspace's clock, for a client to
+ * measure on its own: the device's clock may differ. At zero the client asks
+ * for the order's status, which alone says whether the hold ended.
+ */
+export const HoldRemainingSeconds = Schema.Int.annotate({
+  description:
+    "Seconds from this answer until `holdExpiresAt`; zero or less once it has passed.",
+});
+
+/**
  * A held order ready to pay, as its signed checkout state describes it.
  * `price_review`: the price changed; show `summary` and `priceReview`, and
  * call `acceptCheckoutPriceChange` before submitting.
@@ -166,6 +176,7 @@ export const CustomerCheckout = Schema.Struct({
    * clearing a code and accepting a price never move it.
    */
   holdExpiresAt: isoInstant,
+  holdRemainingSeconds: Schema.optional(HoldRemainingSeconds),
   summary: CustomerCheckoutSummary,
   /**
    * The entered discount code the price includes. Its line is the summary

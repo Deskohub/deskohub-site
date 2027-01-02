@@ -34,6 +34,7 @@ import {
   type CustomerRequestFailure,
   CustomerViewError,
   isPassingViewError,
+  isUnreachableViewError,
 } from "../../customer-api/customer-view-error";
 import { sharedViewErrorMessage } from "../../customer-api/customer-view-error-message";
 import {
@@ -41,6 +42,7 @@ import {
   downloadShareFailureOf,
 } from "../../customer-api/share-downloaded-file";
 import type { AppLocale } from "../../i18n/app-locale";
+import { formatInstant, parseInstant } from "../../i18n/date-time-format";
 import { useAppLocale } from "../../i18n/locale-context";
 import { m } from "../../i18n/messages";
 import { formatMoney } from "../../i18n/money-format";
@@ -78,6 +80,7 @@ import {
 import { type BookingEvent, calendarShareAtom } from "./calendar-event";
 import { establishmentAtom } from "./establishment";
 import { invoiceShareAtom } from "./invoice-share";
+import { openBookingContact } from "./open-booking-contact";
 import { OrderPeopleSection } from "./order-people-section";
 import { offersAccessLink, offersInvoice } from "./order-status-kind";
 import {
@@ -94,6 +97,7 @@ import {
   teamTableSeatsOf,
 } from "./order-ticket-view";
 import { bookedSelectionOf } from "./payment-recovery";
+import { PinOfflineNote } from "./pin-offline-note";
 import { PostOrderInvoiceAction } from "./post-order-invoice-action";
 import { orderRebookingHref } from "./rebooking";
 import { useRefreshBookingOnReturn } from "./refresh-on-return";
@@ -176,8 +180,18 @@ function MoreActions({
   const failure = AsyncResult.isFailure(invoice)
     ? downloadShareFailureOf(invoice.cause)
     : undefined;
+  const over =
+    withdrawn ||
+    order.reservationCancelled === true ||
+    (event !== undefined &&
+      DateTime.isLessThan(event.end, DateTime.nowUnsafe()));
   return (
     <>
+      {!over && (
+        <Text variant="bodySmall">
+          {m.reservations_change_note({}, { locale })}
+        </Text>
+      )}
       <ReservationActions>
         {{
           calendar: event !== undefined && (
@@ -211,7 +225,7 @@ function MoreActions({
               trailing={
                 <Icon icon={ChevronRight} size={20} color={color.ink3} />
               }
-              onPress={() => openContactPage()}
+              onPress={() => openBookingContact(order.orderId, locale)}
             />
           ),
           withdraw: !withdrawn && !order.reservationCancelled && (
@@ -259,17 +273,27 @@ function MoreActions({
 }
 
 /** A quiet Contact us under a ticket whose booking needs help or ended. */
-function ContactLink() {
+function ContactLink({
+  orderId,
+}: {
+  readonly orderId: CustomerReservationOrderId;
+}) {
   const locale = useAppLocale();
   return (
     <Button
       variant="quiet"
       icon={Mail}
       label={m.reservations_contact({}, { locale })}
-      onPress={() => openContactPage()}
+      onPress={() => openBookingContact(orderId, locale)}
     />
   );
 }
+
+const holdEndText = (until: string, locale: AppLocale) =>
+  Option.match(parseInstant(until), {
+    onNone: () => "",
+    onSome: (at) => formatInstant(at, locale, "time"),
+  });
 
 /** What stands under the perforation for the ticket's state. */
 function TicketStub({
@@ -282,6 +306,7 @@ function TicketStub({
   onCheckAgain,
   paymentPageAction,
   retryPaymentAction,
+  continuePaymentAction,
 }: {
   readonly model: BookingTicketModel;
   readonly order: ReservationOrder;
@@ -296,6 +321,8 @@ function TicketStub({
   readonly paymentPageAction: ReactNode;
   /** Pays the order again, its details kept. */
   readonly retryPaymentAction: ReactNode;
+  /** Goes on to pay the held order in the checkout it was left at. */
+  readonly continuePaymentAction: ReactNode;
 }) {
   const locale = useAppLocale();
   const router = useRouter();
@@ -329,6 +356,27 @@ function TicketStub({
       );
     case "RetryPayment":
       return retryPaymentAction;
+    case "Held":
+      return (
+        <>
+          <Text variant="bodyStrong">
+            {m.reservations_hold_until(
+              { time: holdEndText(stub.until, locale) },
+              { locale }
+            )}
+          </Text>
+          <Text variant="bodySmall" tone="default">
+            {m.reservations_hold_ends({}, { locale })}
+          </Text>
+          {stub.payable ? (
+            continuePaymentAction
+          ) : (
+            <Text variant="bodySmall" tone="default">
+              {m.reservations_hold_elsewhere({}, { locale })}
+            </Text>
+          )}
+        </>
+      );
     case "Withdrawn":
       return (
         <Text variant="bodySmall" tone="default">
@@ -358,7 +406,7 @@ function TicketStub({
                   <Button
                     icon={Mail}
                     label={m.reservations_contact({}, { locale })}
-                    onPress={() => openContactPage()}
+                    onPress={() => openBookingContact(order.orderId, locale)}
                   />
                 ),
                 "payment-page": paymentPageAction,
@@ -503,6 +551,12 @@ function OrderTicket({
               onPress={recovery.retry}
             />
           }
+          continuePaymentAction={
+            <Button
+              label={m.reservations_hold_continue({}, { locale })}
+              onPress={recovery.resume}
+            />
+          }
         />
       </BookingTicket>
       {order.people !== undefined && (
@@ -522,7 +576,7 @@ function OrderTicket({
           announce={announce}
         />
       )}
-      {model.followUp === "contact" && <ContactLink />}
+      {model.followUp === "contact" && <ContactLink orderId={order.orderId} />}
     </View>
   );
 }
@@ -534,8 +588,11 @@ function OrderTicket({
  */
 function ListedBooking({
   orderId,
+  unreachable,
 }: {
   readonly orderId: CustomerReservationOrderId;
+  /** The server didn't answer, rather than refused. */
+  readonly unreachable: boolean;
 }) {
   const locale = useAppLocale();
   const row = Option.getOrUndefined(
@@ -544,6 +601,7 @@ function ListedBooking({
   if (row === undefined) return null;
   const view = nextReservationView(row, DateTime.nowUnsafe(), locale, {
     fresh: false,
+    unreachable,
   });
   return (
     <View style={styles.stack}>
@@ -559,8 +617,10 @@ function ListedBooking({
         dateTone={row.status === "cancelled" ? "dim" : "strong"}
         lines={[view.when]}
         badge={ticketBadge(view.badge, locale)}
-      />
-      <ContactLink />
+      >
+        {view.access._tag === "Offline" ? <PinOfflineNote /> : undefined}
+      </BookingTicket>
+      <ContactLink orderId={orderId} />
     </View>
   );
 }
@@ -747,7 +807,15 @@ export function OrderStatusScreen({
           <AsyncView
             result={shown}
             onRetry={retryRead}
-            fallback={<ListedBooking orderId={orderId} />}
+            fallback={
+              <ListedBooking
+                orderId={orderId}
+                unreachable={
+                  AsyncResult.isFailure(result) &&
+                  isUnreachableViewError(viewErrorOf(result.cause))
+                }
+              />
+            }
             loading={
               <BookingTicketSkeleton
                 label={m.account_loading({}, { locale })}

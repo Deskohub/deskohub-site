@@ -1,13 +1,16 @@
-import { useAtom, useAtomSet } from "@effect/atom-react";
+import { useAtom, useAtomSet, useAtomValue } from "@effect/atom-react";
 import { Cause, Exit, Option } from "effect";
 import { useFocusEffect, useNavigation, useRouter } from "expo-router";
 import { useCallback, useLayoutEffect, useRef, useState } from "react";
 import { bookCheckoutHref } from "../../booking/booking-routes";
-import { checkoutRequestAtom } from "../../booking/checkout/checkout-flow";
+import type { CheckoutRequest } from "../../booking/checkout/checkout-flow";
+import { checkoutRequestAtom } from "../../booking/checkout/checkout-request";
+import { OpenOrder, openOrdersAtom } from "../../booking/checkout/open-orders";
 import { retryMessage } from "../../booking/checkout-screen/checkout-copy";
 import type { BookingSelection } from "../../booking/selection/booking-selection";
 import { useAppLocale } from "../../i18n/locale-context";
 import type { PaymentRecovery } from "./booking-ticket-model";
+import { useHoldCount } from "./hold-count";
 import {
   PaymentPageOutcome,
   type PaymentRecoveryFailed,
@@ -77,6 +80,12 @@ export const usePaymentRecovery = (
       latestAttempt.current === attempt &&
       navigation.isFocused();
   };
+  // Another press before the checkout covers this screen would open it twice.
+  const openCheckout = (request: CheckoutRequest) => {
+    routeOwner.current = undefined;
+    setCheckoutRequest(Option.some(request));
+    router.push(bookCheckoutHref);
+  };
   const setCheckoutRequest = useAtomSet(checkoutRequestAtom);
   const [reopened, runReopen] = useAtom(reopenPaymentPageAtom, {
     mode: "promiseExit",
@@ -139,20 +148,17 @@ export const usePaymentRecovery = (
       onSuccess: (outcome) =>
         PaymentRetryOutcome.$match(outcome, {
           Checkout: ({ checkout, details }) => {
-            setCheckoutRequest(
-              Option.some({
-                _tag: "PaymentRetry",
-                locale,
-                selection: booked.selection,
-                ...(booked.earlySetup === undefined
-                  ? {}
-                  : { earlySetup: booked.earlySetup }),
-                checkout,
-                details,
-                previousTotal: order.total ?? checkout.summary.total,
-              })
-            );
-            router.push(bookCheckoutHref);
+            openCheckout({
+              _tag: "PaymentRetry",
+              locale,
+              selection: booked.selection,
+              ...(booked.earlySetup === undefined
+                ? {}
+                : { earlySetup: booked.earlySetup }),
+              checkout,
+              details,
+              previousTotal: order.total ?? checkout.summary.total,
+            });
           },
           CheckLater: ({ reason }) => {
             setNotice(paymentRetryRefusalMessage(reason, locale));
@@ -168,18 +174,36 @@ export const usePaymentRecovery = (
     });
   };
 
+  const held = Option.fromUndefinedOr(
+    useAtomValue(openOrdersAtom).get(order.orderId)
+  ).pipe(
+    Option.filter(OpenOrder.$is("Held")),
+    Option.flatMap(({ request, review }) =>
+      Option.map(review, (review) => ({ request, review }))
+    )
+  );
+  const resume = () =>
+    Option.map(held, ({ request, review }) => {
+      if (startAttempt() === undefined) return;
+      openCheckout({ ...request, resume: review });
+    });
+  const hold = useHoldCount(order, onCheckAgain);
+
   const offer: PaymentRecovery = {
     pageReopenable:
       order.paymentPageReopenable === true && pageClosedOn !== order,
     // Without what the order books, its review can't be shown; booking again
     // is the way on.
     retryRefused: retryRefused || booked === undefined,
+    checkoutKept: Option.isSome(held),
+    ...(hold && { hold }),
   };
   return {
     offer,
     notice,
     reopen: () => void reopen(),
     retry: () => void retry(),
+    resume: () => void resume(),
     reopening: reopened.waiting,
     retrying: retried.waiting,
     busy: reopened.waiting || retried.waiting,

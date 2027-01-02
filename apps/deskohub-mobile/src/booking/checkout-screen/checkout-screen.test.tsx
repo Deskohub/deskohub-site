@@ -1,7 +1,8 @@
 import { expect, mock, spyOn, test } from "bun:test";
 import { testEmailAddress } from "@deskohub/test-email";
+import { CustomerReservationOrderId } from "@deskohub/workspace-customer-api";
 import { RegistryContext } from "@effect/atom-react";
-import { Option } from "effect";
+import { Effect, Option } from "effect";
 import type { Href } from "expo-router";
 import { act, createContext, createElement, useContext } from "react";
 import type {
@@ -17,7 +18,8 @@ import { clientRoot } from "../../testing/client-root";
 import { expoRouterStandIn } from "../../testing/expo-router-stand-in";
 import { emailWithBreak } from "../../ui/email-with-break";
 import { teamTableBookAgainHref } from "../booking-preselection";
-import { checkoutRequestAtom } from "../checkout/checkout-flow";
+import { checkoutRequestAtom } from "../checkout/checkout-request";
+import { openOrdersAtom } from "../checkout/open-orders";
 import { teamTableCalendarAtom } from "../data/booking-queries";
 import { fakeHoldDuration } from "../testing/fake-booking-api";
 import { makeFakeCheckout } from "../testing/fake-checkout";
@@ -219,6 +221,93 @@ test("a payable mobile reservation can use an account's saved card", async () =>
     warnings.mockRestore();
   }
 });
+
+test.each([
+  ["the answer was lost", "transport-failure"],
+  ["the payment page opened", undefined],
+] as const)(
+  "a payment sent once is never sent from the checkout again, however it is opened: %s",
+  async (_, outcome) => {
+    const checkout = await makeFakeCheckout();
+    checkout.browser.answerWith(Effect.never);
+    checkout.registry.set(checkoutRequestAtom, Option.some(checkout.request()));
+    const warnings = silenceNativeWarnings();
+    const show = (shown: boolean) =>
+      root.render(
+        <RegistryContext.Provider value={checkout.registry}>
+          <AppLocaleProvider locale={language.locale}>
+            <ToastProvider>
+              <RouteContext.Provider value={{ focused: shown, search: "" }}>
+                {shown && <Checkout />}
+              </RouteContext.Provider>
+            </ToastProvider>
+          </AppLocaleProvider>
+        </RegistryContext.Provider>
+      );
+    const payButton = () =>
+      Array.from(
+        root.container().querySelectorAll<HTMLButtonElement>("button")
+      ).find(({ textContent }) => textContent?.startsWith("Order and pay"));
+    const submissions = () =>
+      checkout.booking.endpoints.filter((name) => name === "submitCheckout")
+        .length;
+    const turns = () =>
+      act(() => new Promise((resolve) => setTimeout(resolve, 20)));
+    try {
+      await show(true);
+      await press(m.booking_details_continue({}, language));
+      const agreement = await waitFor(
+        () =>
+          root
+            .container()
+            .querySelector<HTMLButtonElement>(
+              '[role="checkbox"]:not(:disabled)'
+            ),
+        "checkout agreement"
+      );
+      await act(async () => agreement.click());
+      if (outcome) checkout.booking.fail("submitCheckout", outcome);
+      const pay = await waitFor(payButton, "pay action");
+      await act(async () => {
+        pay.click();
+        pay.click();
+      });
+      await waitFor(() => submissions() > 0 || undefined, "the submission");
+      await turns();
+      expect(submissions()).toBe(1);
+
+      // Back and Forward, twice; then the same request opened once more.
+      for (const round of [1, 2, 3]) {
+        await show(false);
+        if (round === 3) {
+          checkout.registry.set(
+            checkoutRequestAtom,
+            Option.map(
+              checkout.registry.get(checkoutRequestAtom),
+              (sent) => sent
+            )
+          );
+        }
+        router.navigate.mockClear();
+        router.dismissTo.mockClear();
+        await show(true);
+        await turns();
+        expect(payButton()).toBeUndefined();
+        expect(
+          router.navigate.mock.calls.length + router.dismissTo.mock.calls.length
+        ).toBeGreaterThan(0);
+      }
+      expect(submissions()).toBe(1);
+      expect(
+        checkout.booking.endpoints.filter((name) => name === "createCheckout")
+      ).toHaveLength(1);
+    } finally {
+      await root.render(null);
+      checkout.dispose();
+      warnings.mockRestore();
+    }
+  }
+);
 
 const guestEmail = (number: number) =>
   `${m.booking_team_table_guest_label({ number }, language)} — ${m.booking_office_person_email_label({}, language)}`;
@@ -459,11 +548,27 @@ test("an expired hold keeps the review visible and offers the selection or Book"
     expect(dialog()).toBeNull();
     const departures = router.dismissTo.mock.calls.length;
     const pushes = router.push.mock.calls.length;
+    const [orderId] = checkout.registry.get(openOrdersAtom).keys();
+    if (orderId === undefined) throw new Error("expected a held order");
     const endedAt = new Date(
       checkout.booking.now().getTime() + fakeHoldDuration
     );
     checkout.booking.now = () => endedAt;
     await act(() => checkout.adjust(fakeHoldDuration));
+    // At zero the review waits for the server, which still has the order.
+    await waitFor(
+      () =>
+        checkoutContent()?.textContent?.includes(
+          m.booking_review_hold_checking({}, language)
+        ) || undefined,
+      "the hold being checked"
+    );
+    expect(dialog()).toBeNull();
+    checkout.workspace.setOrderStatus(
+      CustomerReservationOrderId.make(orderId),
+      "cancelled"
+    );
+    await act(() => checkout.adjust("10 seconds"));
     const overReview = await waitFor(dialog, "hold-ended dialog");
     expect(router.dismissTo).toHaveBeenCalledTimes(departures);
     expect(router.push).toHaveBeenCalledTimes(pushes);

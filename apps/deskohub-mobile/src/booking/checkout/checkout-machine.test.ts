@@ -10,6 +10,7 @@ import { RememberedReferralUpdate } from "../remembered-referral";
 import { BookingProblem } from "./booking-problem";
 import {
   canPay,
+  resumeReview,
   startCheckout,
   startPaymentRetry,
   step,
@@ -17,7 +18,7 @@ import {
 import {
   type CheckoutCommand,
   CheckoutEvent,
-  type CheckoutState,
+  CheckoutState,
   type CheckoutStep,
   CodeStatus,
   LegalDocuments,
@@ -87,9 +88,37 @@ const priceReview = {
 
 const holdExpiresAtMillis = Date.parse("2026-11-20T09:10:00.000Z");
 
-/** Whether the hold clock's tick at `now` restarts the booking. */
-const restartsAt = (state: CheckoutState, now: number) =>
-  step(state, CheckoutEvent.HoldTimerElapsed({ now })).state._tag === "Restart";
+/** Whether the hold clock's tick at `now` has the server asked about the hold. */
+const asksHoldAt = (state: CheckoutState, now: number) =>
+  tags(step(state, CheckoutEvent.HoldTimerElapsed({ now }))).includes(
+    "CheckHold"
+  );
+
+type HoldAnswer = Extract<
+  CheckoutEvent,
+  { readonly _tag: "HoldChecked" }
+>["order"];
+
+/** An order whose hold the server released before a payment started. */
+const released: HoldAnswer = {
+  status: "cancelled",
+  paymentStatus: "not_started",
+};
+
+/** Counts `state`'s hold down to zero and answers the server's read of it. */
+const holdAnswered = (state: CheckoutState, order: HoldAnswer) => {
+  const asking = run(
+    state,
+    CheckoutEvent.HoldTimerElapsed({ now: holdExpiresAtMillis })
+  );
+  return run(
+    asking.state,
+    CheckoutEvent.HoldChecked({
+      operationId: lastOperation(asking, "CheckHold"),
+      order,
+    })
+  );
+};
 
 const documents: ReadonlyArray<CustomerLegalDocument> = [
   {
@@ -985,8 +1014,8 @@ describe("codes", () => {
       }),
       earlyPerformanceConsent: { required: true },
     });
-    expect(restartsAt(state, holdExpiresAtMillis - 1)).toBe(false);
-    expect(restartsAt(state, holdExpiresAtMillis)).toBe(true);
+    expect(asksHoldAt(state, holdExpiresAtMillis - 1)).toBe(false);
+    expect(asksHoldAt(state, holdExpiresAtMillis)).toBe(true);
     // The tick didn't ask to start early, which this booking now needs.
     expect(state.consent).toEqual(Option.none());
     expect(canPay(state)).toBe(false);
@@ -1089,8 +1118,8 @@ describe("codes", () => {
       summary: summary(35000),
     });
     expect(canPay(state)).toBe(true);
-    expect(restartsAt(state, holdExpiresAtMillis - 1)).toBe(false);
-    expect(restartsAt(state, holdExpiresAtMillis)).toBe(true);
+    expect(asksHoldAt(state, holdExpiresAtMillis - 1)).toBe(false);
+    expect(asksHoldAt(state, holdExpiresAtMillis)).toBe(true);
   });
 
   test("a rejected code without a replacement keeps the current token", () => {
@@ -1209,15 +1238,15 @@ describe("codes", () => {
         CheckoutEvent.HoldTimerElapsed({ now: holdExpiresAtMillis - 1 })
       ).state
     ).toEqual(lost.state);
-    expect(
-      step(
-        lost.state,
-        CheckoutEvent.HoldTimerElapsed({ now: holdExpiresAtMillis })
-      ).state
-    ).toMatchObject({
-      _tag: "Restart",
-      reason: "hold_expired",
-    });
+    const asking = run(
+      lost.state,
+      CheckoutEvent.HoldTimerElapsed({ now: holdExpiresAtMillis })
+    );
+    // The lost answer can't have moved the hold, so the review asks for it.
+    expect(tags(asking)).toEqual(["CheckHold"]);
+    expect(review(asking).pending).toEqual(Option.none());
+    expect(canPay(review(asking))).toBe(false);
+    expect(holdAnswered(lost.state, released).state._tag).toBe("Restart");
   });
 });
 
@@ -1286,7 +1315,7 @@ describe("clearing a code", () => {
     expect(Option.isSome(state.consent)).toBe(true);
     expect(canPay(state)).toBe(false);
     expect(step(state, CheckoutEvent.Pay()).commands).toEqual([]);
-    expect(restartsAt(state, holdExpiresAtMillis)).toBe(true);
+    expect(asksHoldAt(state, holdExpiresAtMillis)).toBe(true);
 
     const accepting = run(state, CheckoutEvent.AcceptPrice());
     expect(
@@ -1415,7 +1444,7 @@ describe("clearing a code", () => {
   });
 
   test("the hold runs out while a clear runs", () => {
-    expect(restartsAt(clearing().state, holdExpiresAtMillis)).toBe(true);
+    expect(asksHoldAt(clearing().state, holdExpiresAtMillis)).toBe(true);
   });
 
   test("an answer to another operation is dropped", () => {
@@ -2004,60 +2033,155 @@ describe("unconfirmed submit", () => {
 });
 
 describe("hold expiry", () => {
-  test("restarts at the hold's end even when the token is still valid", () => {
+  const tickAt = (now: number) => CheckoutEvent.HoldTimerElapsed({ now });
+  const stillHeld: HoldAnswer = {
+    ...released,
+    status: "created",
+    holdExpiresAt: new Date(holdExpiresAtMillis).toISOString(),
+  };
+
+  test("asks the server at the count's end, even when the token is still valid", () => {
     const state = consented().state;
-    expect(
-      step(
-        state,
-        CheckoutEvent.HoldTimerElapsed({ now: holdExpiresAtMillis - 1 })
-      ).state
-    ).toEqual(state);
-    expect(
-      step(state, CheckoutEvent.HoldTimerElapsed({ now: holdExpiresAtMillis }))
-        .state
-    ).toMatchObject({
+    expect(step(state, tickAt(holdExpiresAtMillis - 1)).state).toEqual(state);
+
+    const asking = run(state, tickAt(holdExpiresAtMillis));
+    expect(tags(asking)).toEqual(["CheckHold"]);
+    expect(commandOf(asking, "CheckHold").orderId).toBe("order-1");
+    // Nothing ended yet, but nothing may be paid while it is in question.
+    expect(canPay(review(asking))).toBe(false);
+    expect(step(asking.state, CheckoutEvent.Pay()).commands).toEqual([]);
+  });
+
+  test.each([
+    ["released unpaid", released],
+    [
+      "expired unpaid",
+      { ...released, status: "expired", paymentStatus: "expired" },
+    ],
+  ] as const)("offers the date again once the server says: %s", (_, order) => {
+    expect(holdAnswered(consented().state, order).state).toMatchObject({
       _tag: "Restart",
       reason: "hold_expired",
     });
   });
 
   test.each([
+    ["pending", "pending"],
+    ["paid_waiting_fulfillment", "paid"],
+    ["fulfilled", "paid"],
+    ["payment_failed", "failed"],
+    ["cancelled", "paid"],
+    ["late_payment_review", "paid"],
+  ] as const)(
+    "an order the server has as %s (payment %s) shows its status, never a new booking",
+    (status, paymentStatus) => {
+      expect(
+        holdAnswered(consented().state, {
+          ...released,
+          status,
+          paymentStatus,
+        }).state
+      ).toEqual(CheckoutState.Done({ orderId: "order-1" }));
+    }
+  );
+
+  test("goes on counting when the server still holds the order for longer", () => {
+    const later = holdExpiresAtMillis + 120_000;
+    const counting = holdAnswered(consented().state, {
+      ...stillHeld,
+      holdExpiresAt: new Date(later).toISOString(),
+    });
+    const settled = run(counting.state, tickAt(holdExpiresAtMillis + 1000));
+    expect(settled.commands).toEqual([]);
+    expect(canPay(review(settled))).toBe(true);
+    expect(asksHoldAt(settled.state, later)).toBe(true);
+  });
+
+  test.each([
+    ["still holds the order", () => holdAnswered(consented().state, stillHeld)],
+    [
+      "can't be reached",
+      () => {
+        const asking = run(consented().state, tickAt(holdExpiresAtMillis));
+        return run(
+          asking.state,
+          failed(
+            lastOperation(asking, "CheckHold"),
+            BookingProblem.Retryable({ kind: "connection" })
+          )
+        );
+      },
+    ],
+  ] as const)("a server that %s is asked again, ever more rarely", (_, ask) => {
+    let { state } = ask();
+    const askedAt: number[] = [];
+    for (let second = 1; second <= 1800; second += 1) {
+      const ticked = run(state, tickAt(holdExpiresAtMillis + second * 1000));
+      state = ticked.state;
+      expect(canPay(review(ticked))).toBe(false);
+      if (!tags(ticked).includes("CheckHold")) continue;
+      askedAt.push(second);
+      state = run(
+        state,
+        CheckoutEvent.HoldChecked({
+          operationId: lastOperation(ticked, "CheckHold"),
+          order: stillHeld,
+        })
+      ).state;
+    }
+    expect(askedAt).toEqual([10, 30, 70, 370, 670, 970, 1270, 1570]);
+  });
+
+  test("asks once at a time, and drops an answer it no longer waits for", () => {
+    const asking = run(consented().state, tickAt(holdExpiresAtMillis));
+    const later = run(asking.state, tickAt(holdExpiresAtMillis + 600_000));
+    expect(later).toEqual({ state: asking.state, commands: [] });
+    const stale = CheckoutEvent.HoldChecked({
+      operationId: lastOperation(asking, "CheckHold") + 1,
+      order: released,
+    });
+    expect(step(asking.state, stale)).toEqual({
+      state: asking.state,
+      commands: [],
+    });
+  });
+
+  test("a payment paid again goes back to its order, which reads the hold", () => {
+    const retry = startPaymentRetry(startInput, checkout(), details);
+    expect(step(retry.state, tickAt(holdExpiresAtMillis))).toMatchObject({
+      state: { _tag: "Restart", reason: "hold_expired" },
+      commands: [],
+    });
+  });
+
+  test("a review left while the hold was in question asks anew", () => {
+    const asking = run(consented().state, tickAt(holdExpiresAtMillis));
+    const resumed = resumeReview(review(asking));
+    expect(asksHoldAt(resumed.state, holdExpiresAtMillis + 1)).toBe(true);
+  });
+
+  test.each([
     [
       "applying a code",
-      (state: CheckoutState) =>
+      () =>
         run(
-          state,
+          consented().state,
           CheckoutEvent.CodeChanged({ input: "SAVE10" }),
           CheckoutEvent.ApplyCode()
         ),
     ],
-  ] as const)("restarts while %s", (_name, act) => {
-    const result = act(consented().state);
-    expect(
-      step(
-        result.state,
-        CheckoutEvent.HoldTimerElapsed({ now: holdExpiresAtMillis })
-      ).state
-    ).toMatchObject({
-      _tag: "Restart",
-      reason: "hold_expired",
-    });
-  });
-
-  test("restarts while accepting a price", () => {
-    const result = run(
-      consented(checkout({ status: "price_review", ...priceReview })).state,
-      CheckoutEvent.AcceptPrice()
-    );
-    expect(
-      step(
-        result.state,
-        CheckoutEvent.HoldTimerElapsed({ now: holdExpiresAtMillis })
-      ).state
-    ).toMatchObject({
-      _tag: "Restart",
-      reason: "hold_expired",
-    });
+    [
+      "accepting a price",
+      () =>
+        run(
+          consented(checkout({ status: "price_review", ...priceReview })).state,
+          CheckoutEvent.AcceptPrice()
+        ),
+    ],
+  ] as const)("asks the server while %s", (_name, act) => {
+    const { state } = act();
+    expect(asksHoldAt(state, holdExpiresAtMillis)).toBe(true);
+    expect(holdAnswered(state, released).state._tag).toBe("Restart");
   });
 
   test("waits for a running submit, which may have executed", () => {
@@ -2073,10 +2197,7 @@ describe("hold expiry", () => {
         BookingProblem.Retryable({ kind: "connection" })
       )
     );
-    expect(step(notApplied.state, tick).state).toMatchObject({
-      _tag: "Restart",
-      reason: "hold_expired",
-    });
+    expect(tags(step(notApplied.state, tick))).toEqual(["CheckHold"]);
   });
 });
 
@@ -2087,10 +2208,7 @@ describe("terminal states and superseded answers", () => {
       CheckoutEvent.CodeChanged({ input: "SAVE10" }),
       CheckoutEvent.ApplyCode()
     );
-    const restarted = step(
-      sent.state,
-      CheckoutEvent.HoldTimerElapsed({ now: holdExpiresAtMillis })
-    );
+    const restarted = holdAnswered(sent.state, released);
     const late = step(
       restarted.state,
       CheckoutEvent.CodeApplied({

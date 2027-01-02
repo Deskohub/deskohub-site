@@ -1,5 +1,6 @@
 import { Duration, Effect, Option } from "effect";
 import { Atom } from "effect/reactivity";
+import { reservationGroups } from "../account/reservations/reservation-list-model";
 import {
   type ReservationsList,
   savedReservationsAtom,
@@ -20,7 +21,9 @@ export const startTabHref = {
  * Today when a reservation is coming up or under way, otherwise
  * Book. A cancelled booking isn't coming up.
  */
-export const startTabOf = (list: Option.Option<ReservationsList>): StartTab =>
+export const startTabOf = (
+  list: Option.Option<Pick<ReservationsList, "groups">>
+): StartTab =>
   Option.exists(list, ({ groups }) =>
     [...Option.toArray(groups.featured), ...groups.moreCurrent].some(
       (reservation) => reservation.status !== "cancelled"
@@ -42,7 +45,11 @@ export const startTabReadBudget = Duration.millis(500);
  * changes nothing).
  */
 export const decideStartTab = <E, R>(
-  savedRead: Effect.Effect<Option.Option<ReservationsList>, E, R>
+  savedRead: Effect.Effect<
+    Option.Option<Pick<ReservationsList, "groups">>,
+    E,
+    R
+  >
 ): Effect.Effect<StartTab, E, R> =>
   savedRead.pipe(
     Effect.map(startTabOf),
@@ -60,5 +67,14 @@ export const decideStartTab = <E, R>(
  * back navigates to.
  */
 export const startTabAtom = customerDataRuntime
-  .atom((get) => decideStartTab(get.resultOnce(savedReservationsAtom)))
+  .atom((get) =>
+    decideStartTab(
+      Effect.map(
+        get.resultOnce(savedReservationsAtom),
+        Option.map(({ history, readAt }) => ({
+          groups: reservationGroups(history, readAt),
+        }))
+      )
+    )
+  )
   .pipe(Atom.keepAlive);

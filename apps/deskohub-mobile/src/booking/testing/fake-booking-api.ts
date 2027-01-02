@@ -53,6 +53,7 @@ import {
   type FakeRequestOutcome,
   type FakeWorkspace,
   fakeWorkspaceOrigin,
+  secondsBetween,
 } from "../../customer-api/testing/fake-workspace";
 import {
   type SampleOrder,
@@ -209,11 +210,19 @@ export class FakeBookingApi {
   private readonly quotes = new Map<string, string>();
   private sequence = 0;
 
+  /** The Workspace's clock, for the booking calendar and checkout expiry. */
+  get now(): () => Date {
+    return this.workspace.holdNow;
+  }
+  set now(now: () => Date) {
+    this.workspace.holdNow = now;
+  }
+
   constructor(
     private readonly workspace: FakeWorkspace,
-    /** The clock for the booking calendar and checkout expiry. */
-    public now: () => Date = () => new Date()
+    now?: () => Date
   ) {
+    if (now !== undefined) this.now = now;
     const today = this.today();
     this.unavailableDates = [addDays(today, 3), addDays(today, 10)];
     this.workstationRequiredDates = [addDays(today, 5)];
@@ -338,6 +347,7 @@ export class FakeBookingApi {
    */
   hold(checkout: FakeBookingCheckout) {
     this.checkouts.set(checkout.orderId, checkout);
+    this.book(checkout, summaryOf(checkout).total, "held");
     const token = `ps1.${fnv1a(checkout.orderId)}.${fnv1a(this.nextId("pay-state"))}`;
     this.tokens.set(token, {
       checkout,
@@ -1247,10 +1257,15 @@ const submission = (
   };
 };
 
-/** How a submitted order stands in the Workspace's reservations. */
-type BookedStatus = "pending" | "fulfilled";
+/** How a held or submitted order stands in the Workspace's reservations. */
+type BookedStatus = "held" | "pending" | "fulfilled";
 
 const bookedStates = {
+  held: {
+    status: "created",
+    paymentStatus: "not_started",
+    fulfillmentStatus: "not_started",
+  },
   pending: {
     status: "pending",
     paymentStatus: "pending",
@@ -1264,6 +1279,7 @@ const bookedStates = {
 } as const;
 
 const bookedRowStatuses = {
+  held: "pending",
   pending: "pending",
   fulfilled: "confirmed",
 } as const;
@@ -1295,7 +1311,16 @@ const bookedReservation = (
           durationMinutes: sampleTeamTableDuration(selection),
         }
       : undefined;
-  const timing = { orderId, ...bookedStates[status], startsAt, endsAt, total };
+  const timing = {
+    orderId,
+    ...bookedStates[status],
+    startsAt,
+    endsAt,
+    total,
+    ...(status === "held" && {
+      holdExpiresAt: checkout.holdExpiresAt.toISOString(),
+    }),
+  };
   const tableName = "Sample table";
   let product: CustomerReservationSummary["product"];
   if (selection.family === "table") {
@@ -1476,6 +1501,7 @@ const checkoutOf = (
     payStateToken,
     expiresAt: tokenExpiresAt(booking, payStateToken),
     holdExpiresAt: checkout.holdExpiresAt.toISOString(),
+    holdRemainingSeconds: secondsBetween(booking.now(), checkout.holdExpiresAt),
     summary: summaryOf(checkout),
     ...Option.match(enteredCode(checkout), {
       onNone: () => ({}),

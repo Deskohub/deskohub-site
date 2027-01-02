@@ -588,31 +588,16 @@ describe("reviewView", () => {
     });
   });
 
-  test("the hold deadline is the server's: the same holdExpiresAt keeps it, a new one moves it", () => {
+  test("a count at zero says that the hold is being checked", () => {
     const loaded = reviewWith(held());
-    const deadline = viewOf(loaded).holdExpiresAt;
-    const answer = (holdExpiresAt: string) => {
-      const { applying, operationId } = applyCode(loaded, "SAVE10");
-      return viewOf(
-        run(
-          applying.state,
-          CheckoutEvent.CodeApplied({
-            operationId,
-            result: {
-              // A code renews the token, with a later expiry of its own.
-              ...held({
-                payStateToken: "token-2",
-                expiresAt: "2026-11-20T09:30:00.000Z",
-                holdExpiresAt,
-              }),
-              discountCode: "applied",
-            },
-          })
-        )
-      ).holdExpiresAt;
-    };
-    expect(answer(deadline)).toBe(deadline);
-    expect(answer("2026-11-20T09:25:00.000Z")).toBe("2026-11-20T09:25:00.000Z");
+    expect(viewOf(loaded).checkingHold).toBe(false);
+    const asking = run(
+      loaded.state,
+      CheckoutEvent.HoldTimerElapsed({
+        now: Date.parse(held().holdExpiresAt),
+      })
+    );
+    expect(viewOf(asking).checkingHold).toBe(true);
   });
 
   test("Pay opens once the agreement is ticked, and holds still while submitting", () => {

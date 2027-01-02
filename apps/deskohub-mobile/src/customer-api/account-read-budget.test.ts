@@ -74,13 +74,16 @@ describe("AccountReadBudget", () => {
 });
 
 // Opening the app reads the account and both lists; a booking the history, the
-// order ten times, then the history; coming back to My bookings both lists.
-test("a day with two bookings and three looks at each door code fits, every payment check included", () => {
+// order ten times, then the history; coming back to My bookings both lists. A
+// review left unpaid reads nothing. The customer also checks one booking and
+// refreshes both lists.
+test("a day with two bookings, a ticket check, a refresh and three looks at each door code fits, every payment check included", () => {
   const opening = 3;
   const bookingWithoutChecks = 3;
   const checks = 9;
   const lists = 2;
   const looks = 3;
+  const ticketCheck = 1;
   let spent = opening;
   for (let booking = 0; booking < 2; booking += 1) {
     spent += bookingWithoutChecks;
@@ -92,7 +95,9 @@ test("a day with two bookings and three looks at each door code fits, every paym
     }
     spent += lists + looks;
   }
-  expect(spent).toBeLessThanOrEqual(accountReadAllowance.reads);
+  expect(spent + ticketCheck + lists).toBeLessThanOrEqual(
+    accountReadAllowance.reads
+  );
 });
 
 describe("the account read allowance", () => {

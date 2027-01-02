@@ -14,6 +14,7 @@ import {
 import {
   CustomerCheckout,
   CustomerCheckoutReturnTarget,
+  HoldRemainingSeconds,
 } from "./customer-booking-checkout-api";
 import {
   CustomerCoworkStay,
@@ -462,6 +463,13 @@ export const CustomerOrderState = Schema.Struct({
   reservationCancelled: Schema.optional(Schema.Literal(true)),
   /** Marks a review account's sample or simulated hold. */
   reviewSandbox: Schema.optional(Schema.Literal(true)),
+  /**
+   * When an order whose payment was never started (`created`) stops being
+   * held. Until then its checkout can still be paid; after it the order ends
+   * on its own and costs nothing.
+   */
+  holdExpiresAt: Schema.optional(isoInstant),
+  holdRemainingSeconds: Schema.optional(HoldRemainingSeconds),
   /**
    * Marks a pending order whose payment page can be opened again
    * (`reopenPaymentPage`): the payment provider's order still shows no

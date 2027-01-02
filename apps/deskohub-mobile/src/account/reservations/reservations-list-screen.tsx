@@ -51,7 +51,10 @@ import {
 import { MonthCalendarSkeleton } from "../../booking/ui/month-calendar";
 import { AsyncView, viewErrorOf } from "../../customer-api/async-view";
 import { accountAtom } from "../../customer-api/customer-data-runtime";
-import type { CustomerRequestFailure } from "../../customer-api/customer-view-error";
+import {
+  type CustomerRequestFailure,
+  isUnreachableViewError,
+} from "../../customer-api/customer-view-error";
 import { sharedViewErrorMessage } from "../../customer-api/customer-view-error-message";
 import type { AppLocale } from "../../i18n/app-locale";
 import { formatInstant } from "../../i18n/date-time-format";
@@ -106,6 +109,7 @@ import {
   ReservationPaneHeading,
 } from "./order-status-screen";
 import { PastSavingsFooter } from "./past-savings-footer";
+import { PinOfflineNote } from "./pin-offline-note";
 import { useRefreshReservationsOnReturn } from "./refresh-on-return";
 import {
   type NextAccess,
@@ -485,6 +489,9 @@ function ReservationsListView<E extends CustomerRequestFailure>({
     Option.isSome(savedAt) && AsyncResult.isFailure(list)
       ? sharedViewErrorMessage(viewErrorOf(list.cause), locale)
       : undefined;
+  const unreachable =
+    AsyncResult.isFailure(list) &&
+    isUnreachableViewError(viewErrorOf(list.cause));
   const shown = Option.match(value, {
     onSome: (value) =>
       Option.isSome(value.savedAt) && AsyncResult.isFailure(list)
@@ -520,6 +527,8 @@ function ReservationsListView<E extends CustomerRequestFailure>({
                 passes={passReads}
                 filter={filter}
                 fresh={Option.isNone(savedAt)}
+                unreachable={unreachable}
+                onCheckAgain={refreshAll}
                 // The list from the device, with when it was saved.
                 savedNotice={
                   <Notice
@@ -703,17 +712,23 @@ export function useReservationPasses(enabled: boolean) {
 
 export function ReservationGroupsView({
   groups,
+  onCheckAgain,
   savedNotice,
   passes,
   filter,
   fresh,
+  unreachable,
 }: {
   readonly groups: ReservationGroups;
+  /** Reads the list again, for a booking still being confirmed. */
+  readonly onCheckAgain: () => void;
   readonly savedNotice: ReactNode;
   readonly passes: ReturnType<typeof useReservationPasses>;
   readonly filter: ReservationFilter;
   /** Whether the Workspace's list shows, not the one saved on this device. */
   readonly fresh: boolean;
+  /** The server didn't answer, so the saved list shows. */
+  readonly unreachable: boolean;
 }) {
   const locale = useAppLocale();
   const selection = useContext(SelectionContext);
@@ -738,10 +753,35 @@ export function ReservationGroupsView({
       />
     </View>
   );
+  const later = [...groups.moreCurrent, ...groups.undated];
+  const shownRows =
+    filter === "history"
+      ? groups.past
+      : [...Option.toArray(groups.featured), ...later];
+  const confirming = shownRows.some((row) => row.confirming);
+  const confirmingNotice = (
+    <Notice
+      tone="info"
+      message={
+        confirming
+          ? m.reservations_payment_confirming({}, { locale })
+          : undefined
+      }
+      action={
+        confirming
+          ? {
+              label: m.reservations_check_again({}, { locale }),
+              onPress: onCheckAgain,
+            }
+          : undefined
+      }
+    />
+  );
   if (filter === "history") {
     return (
       <View style={styles.stack}>
         {passNotice}
+        {confirmingNotice}
         {groups.past.length === 0 && ended.length === 0 ? (
           <Card>
             <EmptyState
@@ -785,17 +825,21 @@ export function ReservationGroupsView({
       </View>
     );
   }
-  const later = [...groups.moreCurrent, ...groups.undated];
   return (
     <View style={styles.stack}>
       {passNotice}
+      {confirmingNotice}
       {unlimited.map((pass) => (
         <UnlimitedPeriodItem key={pass.passId} pass={pass} />
       ))}
       {Option.match(groups.featured, {
         onSome: (row) =>
           selection === undefined ? (
-            <NextReservation row={row} fresh={fresh} />
+            <NextReservation
+              row={row}
+              fresh={fresh}
+              unreachable={unreachable}
+            />
           ) : (
             <View style={styles.group}>
               <ReservationRow row={row} place="later" featured />
@@ -1167,7 +1211,11 @@ function ReservationRow({
         >
           <Text
             variant="bodyStrong"
-            style={[styles.rowTitle, past ? styles.pastTitle : undefined]}
+            style={[
+              styles.rowTitle,
+              Option.isSome(badge) && !stackedBadge && styles.rowTitleBeside,
+              past ? styles.pastTitle : undefined,
+            ]}
           >
             {view.title}
           </Text>
@@ -1242,15 +1290,18 @@ function ReservationRow({
 function NextReservation({
   row,
   fresh,
+  unreachable,
 }: {
   readonly row: ReservationListRow;
   readonly fresh: boolean;
+  readonly unreachable: boolean;
 }) {
   const locale = useAppLocale();
   const open = useOpenReservation();
   const establishment = AsyncResult.value(useAtomValue(establishmentAtom));
   const view = nextReservationView(row, DateTime.nowUnsafe(), locale, {
     fresh,
+    unreachable,
   });
   const target = reservationStatusTarget(row);
   const packPaid = isPackPaid(row);
@@ -1335,6 +1386,8 @@ function NextAccessLine({
   switch (access._tag) {
     case "Unavailable":
       return withdrawalLink;
+    case "Offline":
+      return <PinOfflineNote />;
     case "Pin":
       return orderId === undefined ? null : (
         <>
@@ -1349,6 +1402,11 @@ function NextAccessLine({
         <View style={styles.stubActions}>
           {withdrawalLink}
           <AccessPinButton orderId={orderId} />
+          {access.hint !== undefined && (
+            <Text variant="hint" style={styles.stubHint}>
+              {access.hint}
+            </Text>
+          )}
         </View>
       );
     case "AfterPayment":
@@ -1468,18 +1526,26 @@ const styles = StyleSheet.create({
   selectedRow: { backgroundColor: color.actionTint },
   // A row's chevron, centred in the row or in the space below its badge.
   rowChevron: { alignSelf: "stretch", justifyContent: "center" },
-  // Line 1: the title, then the status badge reaching over the chevron.
+  // Line 1: the title, then the status badge reaching over the chevron, or
+  // under the title when large text leaves it less than half the line.
   rowTitleLine: {
     alignItems: "flex-start",
     flexDirection: "row",
+    flexWrap: "wrap",
     gap: space.sm,
     justifyContent: "space-between",
   },
-  stackedBadge: { flexDirection: "column", gap: space.xxs },
+  stackedBadge: {
+    flexDirection: "column",
+    flexWrap: "nowrap",
+    gap: space.xxs,
+  },
   rowTitle: { flexShrink: 1 },
+  rowTitleBeside: { flexBasis: "50%", flexGrow: 1 },
   rowBadge: { marginRight: -rowChevronColumn },
   rowWithdrawal: { alignSelf: "flex-start", marginTop: 2 },
   stubActions: { gap: space.sm, width: "100%" },
+  stubHint: { textAlign: "center" },
   stubWithdrawal: { alignSelf: "center" },
   pressed: { opacity: 0.7 },
   group: {

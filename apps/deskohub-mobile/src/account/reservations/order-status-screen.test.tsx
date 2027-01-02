@@ -1,5 +1,8 @@
 import { describe, expect, mock, spyOn, test } from "bun:test";
-import { CustomerRateLimited } from "@deskohub/workspace-customer-api";
+import {
+  CustomerRateLimited,
+  CustomerServiceUnavailable,
+} from "@deskohub/workspace-customer-api";
 import { RegistryProvider } from "@effect/atom-react";
 import { DateTime, Option } from "effect";
 import { AsyncResult, Atom } from "effect/reactivity";
@@ -45,12 +48,21 @@ mock.module("expo-router", () => expoRouterStandIn());
 mock.module("../../auth/auth-client", () => ({
   apiOrigin: "https://workspace.test",
 }));
+const openedPages: string[] = [];
+mock.module("../../routing/open-site-page", () => ({
+  appBrowserTabColors: {},
+  openSitePage: async (url: string) => {
+    openedPages.push(url);
+    return { type: "opened" };
+  },
+}));
 
 const { OrderStatusScreen } = await import("./order-status-screen");
 const { BookingTicketSkeleton } = await import("./booking-ticket");
 const { OrderPeopleSection } = await import("./order-people-section");
 const { ScrollScreen } = await import("../../ui/scroll-screen");
 const { ToastProvider } = await import("../../ui/toast");
+const { withdrawalEmailAddress } = await import("./withdrawal-email");
 
 /**
  * The screen's first paint, before its first status read has answered: the
@@ -359,7 +371,9 @@ test.each([
   }
 );
 
-test("a booking whose status can't be read shows what the list knows, a retry and Contact us", () => {
+const unreadable = (
+  failure: CustomerRateLimited | CustomerServiceUnavailable
+) => {
   const row = sampleOfficePeopleReservation(new Date());
   const { orderId } = row;
   if (orderId === undefined) throw new Error("expected an order");
@@ -369,7 +383,7 @@ test("a booking whose status can't be read shows what the list knows, a retry an
         initialValues={[
           Atom.initialValue(
             orderStatusAtoms.status(orderId),
-            AsyncResult.fail(new CustomerRateLimited({}))
+            AsyncResult.fail(failure)
           ),
           Atom.initialValue(
             reservationsListAtom,
@@ -383,7 +397,7 @@ test("a booking whose status can't be read shows what the list knows, a retry an
           ),
         ]}
       >
-        {screen}
+        <ToastProvider>{screen}</ToastProvider>
       </RegistryProvider>
     </AppLocaleProvider>
   );
@@ -396,12 +410,39 @@ test("a booking whose status can't be read shows what the list knows, a retry an
       within
     )
   );
-  const texts = findAll(view, "Text").map(textOf);
+  return { row, orderId, view, texts: findAll(view, "Text").map(textOf) };
+};
 
+test("a booking whose status can't be read shows what the list knows, a retry and Contact us", () => {
+  const { row, texts } = unreadable(new CustomerRateLimited({}));
   for (const text of [
     reservationProductTitle(row.product, "en-US"),
     m.account_retry({}, { locale: "en-US" }),
     m.reservations_contact({}, { locale: "en-US" }),
   ])
     expect(texts).toContain(text);
+});
+
+test("says how to get the PIN without a connection, not when a read was refused", () => {
+  const namesEmail = (texts: ReadonlyArray<string>) =>
+    texts.some((text) => text.includes(withdrawalEmailAddress));
+  expect(namesEmail(unreadable(new CustomerServiceUnavailable({})).texts)).toBe(
+    true
+  );
+  expect(namesEmail(unreadable(new CustomerRateLimited({})).texts)).toBe(false);
+});
+
+test("Contact us names the booking and nothing about the customer in the address", () => {
+  const { orderId, view } = unreadable(new CustomerRateLimited({}));
+  openedPages.length = 0;
+  const contact = findAll(view, "Pressable").find((button) =>
+    findAll(button, "Text")
+      .map(textOf)
+      .includes(m.reservations_contact({}, { locale: "en-US" }))
+  );
+  (contact?.props.onPress as (() => void) | undefined)?.();
+
+  const [page] = openedPages.map((url) => new URL(url));
+  expect([...(page?.searchParams.keys() ?? [])]).toEqual(["message"]);
+  expect(page?.searchParams.get("message")).toContain(orderId);
 });

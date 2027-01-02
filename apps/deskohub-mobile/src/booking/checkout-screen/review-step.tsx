@@ -63,7 +63,7 @@ import { BookingBar, type BookingBarAction } from "../ui/booking-bar";
 import { BookingSectionHeading } from "../ui/booking-section-heading";
 import { BookingSteps } from "../ui/booking-steps";
 import { bookingSummaryParts } from "../ui/booking-summary";
-import { useHoldCountdown } from "../ui/hold-timer";
+import type { HoldStatus } from "../ui/hold-timer";
 import { describePriceLine } from "../ui/price-line-description";
 import { PriceLines } from "../ui/price-lines";
 import { productLabel, retryMessage } from "./checkout-copy";
@@ -92,6 +92,7 @@ type Locale = { readonly locale: AppLocale };
  */
 export function ReviewStep({
   review,
+  hold,
   selection,
   dayHours,
   overnightStay,
@@ -104,6 +105,8 @@ export function ReviewStep({
   locale,
 }: Locale & {
   readonly review: ReviewState;
+  /** How the hold's countdown stands. */
+  readonly hold: HoldStatus;
   readonly selection: BookingSelection;
   /** Structured cowork day hours from the catalog. */
   readonly dayHours?: CoworkDayHours | undefined;
@@ -121,7 +124,6 @@ export function ReviewStep({
   readonly keyboardOffset?: number;
 }) {
   const view = reviewView(review, quotedTotal, bookerName);
-  const hold = useHoldCountdown(view.holdExpiresAt);
   // The payment page's tab comes up sooner when Pay is pressed.
   usePaymentBrowserWarmUp();
   const keyboardShown = useKeyboardShown();
@@ -144,6 +146,14 @@ export function ReviewStep({
         locale={locale}
         contentWidth={contentWidth}
       />
+      {view.checkingHold && (
+        <View style={[styles.banner, isWide && column]}>
+          <Notice
+            tone="info"
+            message={m.booking_review_hold_checking({}, { locale })}
+          />
+        </View>
+      )}
       {hold.phase === "ending" && (
         <View style={[styles.banner, isWide && column]}>
           <Notice

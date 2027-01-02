@@ -4,6 +4,7 @@ import type {
   CustomerCheckoutStart,
   CustomerCheckoutSubmission,
   CustomerLegalDocument,
+  CustomerOrderState,
   CustomerPaymentRetryDetails,
 } from "@deskohub/workspace-customer-api";
 import { Match, Option } from "effect";
@@ -59,6 +60,8 @@ import {
  * - Every checkout answer replaces the token, summary, hold end, applied
  *   code, price review and early-performance requirement together. A code
  *   or a price acceptance renews the token but never moves the hold's end.
+ * - A countdown at zero ends nothing: Pay waits while the order's status is
+ *   read, and only an order the server ended offers the date again.
  * - Consent is bound to the loaded documents' versions and cleared whenever
  *   they change.
  * - A write whose answer was lost waits in `Uncertain` for an identical
@@ -99,6 +102,28 @@ export const startPaymentRetry = (
     checkout
   );
 
+/**
+ * A review the customer left and comes back to: the same held order and
+ * signed checkout, so paying it can never start a second order. The terms
+ * are loaded and accepted again.
+ */
+export const resumeReview = ({
+  holdCheck: _asked,
+  ...review
+}: ReviewState): CheckoutStep => {
+  const [operationId, flow] = takeOperation(review.flow);
+  return to(
+    CheckoutState.Review({
+      ...review,
+      flow,
+      legal: LegalDocuments.Loading({ operationId }),
+      consent: Option.none(),
+      notice: Option.none(),
+    }),
+    Command.LoadLegalDocuments({ operationId, locale: flow.locale })
+  );
+};
+
 export const step = (
   state: CheckoutState,
   event: CheckoutEvent
@@ -115,10 +140,12 @@ export const step = (
   });
 
 /**
- * Whether Pay is enabled: no write runs, no changed price waits for
- * acceptance, and the checkbox accepted the loaded documents.
+ * Whether Pay is enabled: the hold isn't in question, no write runs, no
+ * changed price waits for acceptance, and the checkbox accepted the loaded
+ * documents.
  */
 export const canPay = (review: ReviewState): boolean =>
+  review.holdCheck === undefined &&
   Option.isNone(review.pending) &&
   Option.isNone(review.checkout.priceReview) &&
   LegalDocuments.$is("Loaded")(review.legal) &&
@@ -160,6 +187,7 @@ const onDetails = (details: DetailsState, event: CheckoutEvent) =>
     Pay: () => stay(details),
     ReloadLegalDocuments: () => stay(details),
     HoldTimerElapsed: () => stay(details),
+    HoldChecked: () => stay(details),
     CheckoutCreated: () => stay(details),
     LegalDocumentsLoaded: () => stay(details),
     CodeApplied: () => stay(details),
@@ -230,6 +258,7 @@ const onCreating = (creating: CreatingState, event: CheckoutEvent) =>
     Retry: () => stay(creating),
     ReloadLegalDocuments: () => stay(creating),
     HoldTimerElapsed: () => stay(creating),
+    HoldChecked: () => stay(creating),
     LegalDocumentsLoaded: () => stay(creating),
     CodeApplied: () => stay(creating),
     CodeCleared: () => stay(creating),
@@ -401,9 +430,9 @@ const onReview = (review: ReviewState, event: CheckoutEvent) =>
         : stay(review),
     // A running submit may have executed; its answer decides.
     HoldTimerElapsed: ({ now }) =>
-      submitting(review)
-        ? stay(review)
-        : expireHold(review, review.checkout, now),
+      submitting(review) ? stay(review) : followHold(review, now),
+    HoldChecked: ({ operationId, order }) =>
+      asksHold(review, operationId) ? holdChecked(review, order) : stay(review),
     LegalDocumentsLoaded: ({ operationId, documents }) =>
       legalLoadAnswered(review, operationId)
         ? stay(
@@ -447,15 +476,19 @@ const onReview = (review: ReviewState, event: CheckoutEvent) =>
         Option.filter((pending) => pending.operationId === operationId),
         Option.match({
           onSome: (pending) => reviewFailed(review, pending, problem),
-          onNone: () =>
-            legalLoadAnswered(review, operationId)
+          onNone: () => {
+            if (asksHold(review, operationId)) {
+              return stay(holdUnsettled(review));
+            }
+            return legalLoadAnswered(review, operationId)
               ? stay(
                   CheckoutState.Review({
                     ...review,
                     legal: LegalDocuments.Failed(),
                   })
                 )
-              : stay(review),
+              : stay(review);
+          },
         })
       ),
     Continue: () => stay(review),
@@ -890,9 +923,10 @@ const onUncertain = (
         Creating: () => stay(uncertain),
         Review: (review) =>
           holdExpiredAt(review.checkout, now)
-            ? expiredUnsettled(review)
+            ? expiredUnsettled(review, now)
             : stay(uncertain),
       }),
+    HoldChecked: () => stay(uncertain),
     CommandFailed: ({ operationId, problem }) =>
       answersResend(uncertain, operationId)
         ? resendFailed(uncertain, problem)
@@ -931,9 +965,25 @@ const onUncertain = (
     PaymentEnded: () => stay(uncertain),
   });
 
-/** A submit that may have executed never restarts the booking. */
-const expiredUnsettled = (review: ReviewState) =>
-  submitting(review) ? showStatus(review) : restartExpired();
+/**
+ * A submit that may have executed is the status screen's to follow. A code
+ * or price answer that never came changed nothing but a token, so the hold
+ * is asked about from the review.
+ */
+const expiredUnsettled = (
+  { holdCheck: _asked, ...review }: ReviewState,
+  now: number
+) =>
+  submitting(review)
+    ? showStatus(review)
+    : followHold(
+        CheckoutState.Review({
+          ...review,
+          pending: Option.none(),
+          code: { ...review.code, status: CodeStatus.Idle() },
+        }),
+        now
+      );
 
 const resend = (uncertain: UncertainState): CheckoutStep => {
   const [resume, command] = Match.valueTags(uncertain.resume, {
@@ -1094,6 +1144,7 @@ const onPaying = (paying: PayingState, event: CheckoutEvent) =>
     ReloadLegalDocuments: () => stay(paying),
     // The submit went through; the hold is the gateway's now.
     HoldTimerElapsed: () => stay(paying),
+    HoldChecked: () => stay(paying),
     CheckoutCreated: () => stay(paying),
     LegalDocumentsLoaded: () => stay(paying),
     CodeApplied: () => stay(paying),
@@ -1165,13 +1216,96 @@ const answers = (
   operationId: CheckoutOperationId
 ) => command.operationId === operationId;
 
-/** Restarts once the hold's token stops working, else stays in `state`. */
-const expireHold = (
-  state: CheckoutState,
-  checkout: HeldCheckout,
-  now: number
-): CheckoutStep =>
-  holdExpiredAt(checkout, now) ? restartExpired() : stay(state);
+/**
+ * How long after each read of a hold the next one waits. The server usually
+ * settles the hold within the first few; after those, a hold it can't settle
+ * mustn't use up the account's reads, which the whole app shares.
+ */
+const holdAskSpacingMillis = (asks: number) =>
+  asks < 4 ? 10_000 * 2 ** (asks - 1) : 300_000;
+
+/**
+ * Follows the countdown. At zero the server is asked, again and again until
+ * it settles the hold; the device never ends one by itself. A payment retry
+ * goes back to its order's ticket instead, which reads the order.
+ */
+const followHold = (review: ReviewState, now: number): CheckoutStep => {
+  const { holdCheck, ...rest } = review;
+  if (!holdExpiredAt(review.checkout, now)) {
+    return stay(
+      holdCheck === undefined || Option.isSome(holdCheck.asking)
+        ? review
+        : CheckoutState.Review(rest)
+    );
+  }
+  if (ReviewKind.$is("PaymentRetry")(review.kind)) return restartExpired();
+  const asks = holdCheck?.asks ?? 0;
+  if (
+    holdCheck !== undefined &&
+    (Option.isSome(holdCheck.asking) ||
+      now - holdCheck.askedAt < holdAskSpacingMillis(asks))
+  ) {
+    return stay(review);
+  }
+  const [operationId, flow] = takeOperation(review.flow);
+  return to(
+    CheckoutState.Review({
+      ...review,
+      flow,
+      holdCheck: {
+        asking: Option.some(operationId),
+        askedAt: now,
+        asks: asks + 1,
+      },
+    }),
+    Command.CheckHold({ operationId, orderId: review.checkout.orderId })
+  );
+};
+
+const asksHold = (review: ReviewState, operationId: CheckoutOperationId) =>
+  review.holdCheck !== undefined &&
+  Option.contains(review.holdCheck.asking, operationId);
+
+/** The read ended without settling the hold; a later tick asks again. */
+const holdUnsettled = (review: ReviewState): ReviewState =>
+  review.holdCheck === undefined
+    ? review
+    : CheckoutState.Review({
+        ...review,
+        holdCheck: { ...review.holdCheck, asking: Option.none() },
+      });
+
+/**
+ * What the server says of a hold whose count reached zero: still held, and
+ * the count goes on or the release is awaited; ended without a payment, and
+ * the date is offered again; or anything else, which the status screen shows.
+ */
+const holdChecked = (
+  review: ReviewState,
+  order: Extract<CheckoutEvent, { readonly _tag: "HoldChecked" }>["order"]
+): CheckoutStep => {
+  if (order.status === "created") {
+    return stay(
+      holdUnsettled(
+        CheckoutState.Review({
+          ...review,
+          checkout: {
+            ...review.checkout,
+            holdExpiresAt: order.holdExpiresAt ?? review.checkout.holdExpiresAt,
+          },
+        })
+      )
+    );
+  }
+  return endedWithoutPayment(order) ? restartExpired() : showStatus(review);
+};
+
+const endedWithoutPayment = ({
+  status,
+  paymentStatus,
+}: Pick<CustomerOrderState, "status" | "paymentStatus">) =>
+  (status === "cancelled" || status === "expired") &&
+  (paymentStatus === "not_started" || paymentStatus === "expired");
 
 const holdExpiredAt = (checkout: HeldCheckout, now: number) =>
   Date.parse(checkout.holdExpiresAt) <= now;

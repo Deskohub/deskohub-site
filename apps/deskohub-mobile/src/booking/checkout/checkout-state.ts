@@ -11,6 +11,7 @@ import type {
   CustomerDiscountCodeRejected,
   CustomerLegalDocument,
   CustomerLocale,
+  CustomerOrderState,
   CustomerPaymentRetryDetails,
   ReferralCode,
   SubmitCustomerCheckout,
@@ -156,6 +157,11 @@ export type CheckoutCommand = Data.TaggedEnum<{
     readonly paymentUrl: string;
     readonly returnUrl: string;
   };
+  /** Reads the order, whose status says whether its hold ended. */
+  CheckHold: {
+    readonly operationId: CheckoutOperationId;
+    readonly orderId: string;
+  };
   UpdateRememberedReferral: { readonly update: RememberedReferralUpdate };
   TrackBookingSubmitted: {
     readonly family: BookingFamily;
@@ -173,6 +179,7 @@ export type ClearDiscountCodeCommand = Command<"ClearDiscountCode">;
 export type AcceptPriceChangeCommand = Command<"AcceptPriceChange">;
 export type SubmitCheckoutCommand = Command<"SubmitCheckout">;
 export type OpenPaymentCommand = Command<"OpenPayment">;
+export type CheckHoldCommand = Command<"CheckHold">;
 
 /** The one write a held checkout runs at a time. */
 export type ReviewMutation =
@@ -217,10 +224,25 @@ export type ReviewKind = Data.TaggedEnum<{
 }>;
 export const ReviewKind = Data.taggedEnum<ReviewKind>();
 
+/**
+ * The countdown reached zero, which ends nothing: the order's status says
+ * whether the hold did. Until then Pay waits.
+ */
+export interface HoldCheck {
+  /** The read under way. */
+  readonly asking: Option.Option<CheckoutOperationId>;
+  /** When the last read was asked for, by the hold clock. */
+  readonly askedAt: number;
+  /** The reads asked for so far, which space out the next ones. */
+  readonly asks: number;
+}
+
 interface ReviewFields {
   readonly flow: CheckoutFlow;
   readonly kind: ReviewKind;
   readonly checkout: HeldCheckout;
+  /** Set once the countdown reached zero, until the server says how the hold stands. */
+  readonly holdCheck?: HoldCheck;
   /** Selected Nexi contract ID, kept through the held checkout's mutations. */
   readonly savedCardId?: string;
   /**
@@ -324,10 +346,18 @@ export type CheckoutEvent = Data.TaggedEnum<{
   Retry: Record<never, never>;
   ReloadLegalDocuments: Record<never, never>;
   /**
-   * The hold countdown's tick, in epoch milliseconds. It keeps ticking, so
-   * a tick `step` ignores while a submit runs comes again.
+   * The hold countdown's tick: the Workspace's time, in epoch milliseconds
+   * (`WorkspaceClock`). It keeps ticking, so a tick `step` ignores while a
+   * submit runs comes again.
    */
   HoldTimerElapsed: { readonly now: number };
+  HoldChecked: {
+    readonly operationId: CheckoutOperationId;
+    readonly order: Pick<
+      CustomerOrderState,
+      "status" | "paymentStatus" | "holdExpiresAt"
+    >;
+  };
   CheckoutCreated: {
     readonly operationId: CheckoutOperationId;
     readonly start: CustomerCheckoutStart;

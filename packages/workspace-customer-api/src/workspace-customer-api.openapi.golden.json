@@ -6781,6 +6781,30 @@
               }
             ]
           },
+          "holdExpiresAt": {
+            "anyOf": [
+              {
+                "type": "string",
+                "description": "ISO 8601 instant."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "holdRemainingSeconds": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "minimum": -9007199254740991,
+                "maximum": 9007199254740991,
+                "description": "Seconds from this answer until `holdExpiresAt`; zero or less once it has passed."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "paymentPageReopenable": {
             "anyOf": [
               {
@@ -7214,6 +7238,19 @@
           "holdExpiresAt": {
             "type": "string",
             "description": "ISO 8601 instant."
+          },
+          "holdRemainingSeconds": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "minimum": -9007199254740991,
+                "maximum": 9007199254740991,
+                "description": "Seconds from this answer until `holdExpiresAt`; zero or less once it has passed."
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "summary": {
             "$ref": "#/components/schemas/CustomerCheckoutSummary"
@@ -9748,6 +9785,19 @@
             "type": "string",
             "description": "ISO 8601 instant."
           },
+          "holdRemainingSeconds": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "minimum": -9007199254740991,
+                "maximum": 9007199254740991,
+                "description": "Seconds from this answer until `holdExpiresAt`; zero or less once it has passed."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "summary": {
             "$ref": "#/components/schemas/CustomerCheckoutSummary"
           },
@@ -10881,6 +10931,19 @@
             "type": "string",
             "description": "ISO 8601 instant."
           },
+          "holdRemainingSeconds": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "minimum": -9007199254740991,
+                "maximum": 9007199254740991,
+                "description": "Seconds from this answer until `holdExpiresAt`; zero or less once it has passed."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "summary": {
             "$ref": "#/components/schemas/CustomerCheckoutSummary"
           },
@@ -11126,6 +11189,30 @@
               {
                 "type": "boolean",
                 "enum": [true]
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "holdExpiresAt": {
+            "anyOf": [
+              {
+                "type": "string",
+                "description": "ISO 8601 instant."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "holdRemainingSeconds": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "minimum": -9007199254740991,
+                "maximum": 9007199254740991,
+                "description": "Seconds from this answer until `holdExpiresAt`; zero or less once it has passed."
               },
               {
                 "type": "null"

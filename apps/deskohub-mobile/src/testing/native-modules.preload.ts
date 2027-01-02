@@ -1,6 +1,7 @@
 import { mock } from "bun:test";
 import { createHash, randomBytes, randomUUID } from "node:crypto";
 import { dirname } from "node:path";
+import { Layer } from "effect";
 import { Component, createContext, useContext } from "react";
 import { postHogStandIn } from "./posthog-stand-in";
 import { TestWindowDimensions } from "./window-dimensions";
@@ -289,3 +290,9 @@ mock.module("@react-native-async-storage/async-storage", () => ({
 // Most tests use the stand-in. The flag transport tests load the installed
 // SDK separately so they exercise its automatic reloads.
 mock.module("posthog-react-native", postHogStandIn);
+
+// The clipboard, files and share sheet are Expo's native modules. A screen
+// that only links to them imports nothing; a test that uses them gives its own.
+mock.module("../customer-api/device-capabilities-layer", () => ({
+  deviceCapabilitiesLayer: Layer.empty,
+}));

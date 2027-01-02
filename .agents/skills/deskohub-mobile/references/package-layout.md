@@ -50,6 +50,36 @@ Paths are relative to `apps/deskohub-mobile`.
   `refreshPinAutomaticallyAtom`.
 - `AsyncView` keeps the last content under a failure; give it a
   `fallback` when the app knows something without the answer.
+- `openOrdersAtom` (`src/booking/checkout/open-orders.ts`) keeps every order
+  this app holds or has sent until the server settles it, in the account's
+  memory. `reservationGroups` first makes one set of rows from the list's
+  rows and these orders, each with its newest outcome (`knownReservations`),
+  then groups, sorts and features them by the time now. My bookings and Today
+  share it: never add an order to groups already made, or read the account
+  again only to show an order the app knows. A checkout refreshes the reservations after a payment
+  may have been taken, not after an unpaid review is left.
+- Only `ordersAfterAnswer` removes an open order on a read. Run every new read
+  that names orders through it. A row missing from the list
+  proves no end, unless the list had an outcome for the order before. An
+  order's `attempt` changes only when it is paid again. A read asked before the
+  attempt began says nothing of it; one asked during it always ends the order
+  when it says cancelled, and nothing asked earlier brings it back. Show a
+  new list in the same update that settles its orders, before saving it.
+- A held, unpaid booking can be paid only with its signed checkout, which its
+  `Held` entry carries. Never offer payment for a held order without it: a new
+  checkout would make a second order.
+- Once a submission may have reached the server, the order is `Sent`: every
+  screen of it shows its status instead of Pay, until the server says that
+  nothing was taken. After a restart there is nothing to pay from, and the
+  server answers a repeated submit with the existing payment.
+- Count a hold down by `WorkspaceClock` (`src/customer-api/workspace-clock.ts`),
+  which learns the server's time from `holdRemainingSeconds`, but show the
+  server's own `holdExpiresAt`, unshifted, in Prague time. At zero read the
+  order: only the server's status ends a hold or offers to book again.
+- The door PIN is never stored on the device. Where it can't be read, show
+  `PinOfflineNote`. Open the contact form about a booking with
+  `openBookingContact`: its address carries the booking's reference, never
+  the customer's name or email.
 - A change the server answers unclearly (503, or no readable answer) may have
   applied. Never report it as done or failed from that answer. Settle it in the
   write with `whenUnclear` or `settleChange` (`customer-request.ts`): read what

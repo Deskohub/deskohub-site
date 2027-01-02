@@ -1,8 +1,6 @@
 import { describe, expect, mock, test } from "bun:test";
-import { act, type ReactElement, type ReactNode } from "react";
-import { AppLocaleProvider } from "../../i18n/locale-context";
+import type { ReactElement, ReactNode } from "react";
 import { m } from "../../i18n/messages";
-import { clientRoot } from "../../testing/client-root";
 import { Icon } from "../../ui/icon";
 import {
   elementTree,
@@ -15,12 +13,10 @@ import {
 import { Text } from "../../ui/text";
 import { color } from "../../ui/tokens";
 import {
-  HoldChip,
   HoldEndedDialog,
   type HoldStatus,
   HoldStatusChip,
   holdCountdown,
-  useHoldCountdown,
 } from "./hold-timer";
 
 const expiresAt = "2026-11-15T12:10:00.000Z";
@@ -185,105 +181,5 @@ describe("HoldEndedDialog", () => {
     pressLeave();
     expect(onCheckDate).toHaveBeenCalledTimes(1);
     expect(onLeave).toHaveBeenCalledTimes(1);
-  });
-});
-
-describe("useHoldCountdown", () => {
-  const { render } = clientRoot();
-  // Real time passes inside act, so the clock's re-renders land in it.
-  const pass = (millis: number) =>
-    act(() => new Promise((resolve) => setTimeout(resolve, millis)));
-
-  test("is right on the first render and counts down each second", async () => {
-    const seen: Array<HoldStatus> = [];
-    const expiresAt = new Date(Date.now() + 65_000).toISOString();
-    function Probe() {
-      seen.push(useHoldCountdown(expiresAt));
-      return null;
-    }
-    await render(
-      <AppLocaleProvider locale="en-US">
-        <Probe />
-      </AppLocaleProvider>
-    );
-    expect(seen[0]?.phase).toBe("held");
-    expect(seen[0]?.secondsLeft).toBeOneOf([65, 64]);
-
-    // At least two ticks, however slowly a loaded machine runs timers.
-    const deadline = Date.now() + 10_000;
-    while ((seen.at(-1)?.secondsLeft ?? 65) > 63 && Date.now() < deadline) {
-      await pass(100);
-    }
-    const last = seen.at(-1);
-    expect(last?.secondsLeft).toBeLessThanOrEqual(63);
-    // Never behind the time: the last render shows at least what's left now.
-    expect(last?.secondsLeft).toBeGreaterThanOrEqual(
-      holdCountdown(expiresAt, Date.now()).secondsLeft
-    );
-    await render(null);
-  });
-
-  test("a countdown mounted while the clock already runs starts from now", async () => {
-    const expiresAt = new Date(Date.now() + 600_000).toISOString();
-    function Running() {
-      useHoldCountdown(expiresAt);
-      return null;
-    }
-    let first: HoldStatus | undefined;
-    let fresh = "";
-    function Mounted() {
-      const status = useHoldCountdown(fresh);
-      first ??= status;
-      return null;
-    }
-    await render(<Running />);
-    // Between the running clock's ticks, a new hold of exactly 30 seconds.
-    await pass(1_500);
-    fresh = new Date(Date.now() + 30_000).toISOString();
-    await render(
-      <>
-        <Running />
-        <Mounted />
-      </>
-    );
-    expect(first?.secondsLeft).toBeLessThanOrEqual(30);
-    expect(first?.secondsLeft).toBeGreaterThanOrEqual(29);
-    await render(null);
-  });
-
-  test("a hold that has just expired mounts as ended", async () => {
-    const expiresAt = new Date(Date.now() - 1).toISOString();
-    let first: HoldStatus | undefined;
-    function Mounted() {
-      const status = useHoldCountdown(expiresAt);
-      first ??= status;
-      return null;
-    }
-    await render(<Mounted />);
-    expect(first).toEqual({ secondsLeft: 0, phase: "ended" });
-    await render(null);
-  });
-
-  test("HoldChip shows and warns about the remaining time in the last minute", async () => {
-    let drawn: ReactNode = null;
-    const expiresAt = new Date(Date.now() + 30_000).toISOString();
-    function Probe() {
-      drawn = HoldChip({ expiresAt, locale: "en-US" });
-      return null;
-    }
-    await render(<Probe />);
-    const timer = find(hostTree(drawn), "View");
-    const time = find(timer, "Text");
-    if (time === undefined)
-      throw new Error("The hold timer has no visible time");
-    expect(timer?.props.role).toBe("timer");
-    expect(textOf(time)).toBeOneOf(["0:30", "0:29"]);
-    expect(timer?.props["aria-label"]).toBe(
-      m.booking_hold_chip_label({ time: textOf(time) }, { locale: "en-US" })
-    );
-    const look = flatStyle(timer?.props.style);
-    expect(look.backgroundColor).toBe(color.warningTint);
-    expect(String(look.boxShadow)).toContain(color.warning);
-    await render(null);
   });
 });

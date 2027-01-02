@@ -31,12 +31,13 @@ import {
   czk,
   sampleLegalDocuments,
 } from "../../testing/sample-booking-catalog";
-import { HoldChip, HoldEndedDialog } from "../hold-timer";
+import { HoldEndedDialog, HoldStatusChip } from "../hold-timer";
 import {
   openSpaceWithCoffee,
   reservedDeskWithWorkstation,
 } from "../testing/price-fixtures";
 import type { BoardFrame } from "./board-frames";
+import { useLiveHold } from "./live-hold";
 
 // Boards 32, 32b, 33 and 33b: the review step itself over synthetic review
 // states, with the app bar's live hold chip. The hold's end is set when the
@@ -249,6 +250,7 @@ function ReviewFrame({
   const [holdExpiresAt] = useState(() =>
     new Date(Date.now() + frame.secondsLeft * 1000).toISOString()
   );
+  const hold = useLiveHold(holdExpiresAt);
   const review = reviewOf(sample, holdExpiresAt, frame);
   return (
     <SafeAreaView edges={["top"]} style={styles.screen}>
@@ -259,12 +261,13 @@ function ReviewFrame({
         // A payment retry shows no hold timer, as the checkout screen does.
         actions={
           frame.retry ? undefined : (
-            <HoldChip expiresAt={holdExpiresAt} locale={locale} />
+            <HoldStatusChip status={hold} locale={locale} />
           )
         }
       />
       <ReviewStep
         review={review}
+        hold={hold}
         selection={frame.overnight ? overnightSelection : selection}
         overnightStay={frame.overnight ? noonToNoon : undefined}
         quotedTotal={

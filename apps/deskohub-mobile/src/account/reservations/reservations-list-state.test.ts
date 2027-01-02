@@ -43,6 +43,7 @@ import {
   type sampleAccountId,
   sampleWorkspaceData,
 } from "../../customer-api/testing/sample-fixtures";
+import { eventually, quietly } from "../../testing/eventually";
 import { reservationsCacheName, SavedReservations } from "./reservations-cache";
 import {
   type ReservationsList,
@@ -182,7 +183,7 @@ describe("reservationsListAtom", () => {
     expect(shownIds(list)).toEqual(
       [...fresh.current, ...fresh.past, ...fresh.unavailable].map((r) => r.id)
     );
-    expect(device.storage.has(cacheKey)).toBe(true);
+    await run(eventually(() => device.storage.has(cacheKey)));
     expect(workspace.calls).toEqual(["listReservations"]);
   });
 
@@ -247,6 +248,8 @@ describe("reservationsListAtom", () => {
     await context.release();
     await settle(context.registry, reservationHistoryAtom);
     unmount();
+    // The save would run on its own after the read.
+    await run(quietly);
 
     expect(context.workspace.calls).toEqual(["listReservations"]);
     expect(context.device.storage.has(context.cacheKey)).toBe(false);
@@ -352,7 +355,7 @@ describe("reservationsListAtom", () => {
   test("another account on the device never sees this account's saved list", async () => {
     const first = await setup();
     await settle(first.registry, reservationsListAtom);
-    expect(first.device.storage.has(first.cacheKey)).toBe(true);
+    await run(eventually(() => first.device.storage.has(first.cacheKey)));
 
     const other = new FakeWorkspace({
       ...sampleWorkspaceData("linked"),

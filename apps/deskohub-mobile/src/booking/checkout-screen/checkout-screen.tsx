@@ -41,9 +41,9 @@ import {
   type CheckoutRequest,
   checkoutDayHours,
   checkoutOvernightStay,
-  checkoutRequestAtom,
   useCheckoutFlow,
 } from "../checkout/checkout-flow";
+import { checkoutRequestAtom } from "../checkout/checkout-request";
 import {
   CheckoutEvent,
   type CheckoutState,
@@ -53,7 +53,12 @@ import {
 import { bookingOfferingsAtom } from "../data/booking-queries";
 import { isEntryPassBooking } from "../selection/booking-selection";
 import { quotedBarSummary } from "../ui/booking-summary";
-import { HoldChip, HoldEndedDialog } from "../ui/hold-timer";
+import {
+  HoldEndedDialog,
+  type HoldStatus,
+  HoldStatusChip,
+  holdCountdown,
+} from "../ui/hold-timer";
 import { retryMessage } from "./checkout-copy";
 import { useCheckoutLayout } from "./checkout-layout";
 import {
@@ -146,6 +151,9 @@ function CheckoutFlowScreen({
     state?._tag === "Review"
       ? Option.some(state)
       : Option.orElse(opening, () => ended);
+  const now = flow.view._tag === "Running" ? flow.view.now : 0;
+  const holdOf = ({ checkout }: ReviewState) =>
+    holdCountdown(checkout.holdExpiresAt, now);
   // Set on every state: options a screen sets outlive the element.
   const title = (
     <Stack.Screen
@@ -166,10 +174,7 @@ function CheckoutFlowScreen({
           {
             onNone: () => undefined,
             onSome: (shown) => () => (
-              <HoldChip
-                expiresAt={shown.checkout.holdExpiresAt}
-                locale={locale}
-              />
+              <HoldStatusChip status={holdOf(shown)} locale={locale} />
             ),
           }
         ),
@@ -182,6 +187,7 @@ function CheckoutFlowScreen({
         {title}
         <ReviewForAccount
           review={review.value}
+          hold={holdOf(review.value)}
           ended={Option.isSome(ended)}
           opening={Option.isSome(opening)}
           flow={flow}
@@ -308,6 +314,7 @@ const checkoutTitle = (
  */
 function ReviewForAccount({
   review,
+  hold,
   ended,
   opening,
   flow,
@@ -315,6 +322,7 @@ function ReviewForAccount({
   locale,
 }: {
   readonly review: ReviewState;
+  readonly hold: HoldStatus;
   readonly ended: boolean;
   /** The payment page is opening over this review. */
   readonly opening: boolean;
@@ -348,6 +356,7 @@ function ReviewForAccount({
     <>
       <ReviewStep
         review={review}
+        hold={hold}
         selection={request.selection}
         dayHours={dayHours}
         overnightStay={overnightStay}

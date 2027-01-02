@@ -1568,6 +1568,26 @@ describe("CheckoutStatusService", () => {
       );
     });
 
+    test("says until when an order is held while its payment hasn't started", async () => {
+      const unstarted = {
+        reservationState: "held" as const,
+        reservationConfirmedAt: null,
+        paymentState: "not_started" as const,
+        paidAt: null,
+        fulfillmentState: "not_started" as const,
+        activePaymentAttemptId: null,
+        reservationHoldExpiresAt: paidAt.add({ minutes: 10 }),
+      };
+      expect(await getPaidStatus(paidAt, unstarted)).toMatchObject({
+        status: "created",
+        holdExpiresAt: "2026-06-01T10:10:00.000Z",
+      });
+      // Once paying, the provider's window decides, not the hold.
+      expect(
+        await getPaidStatus(paidAt, { ...unstarted, ...pendingPayment })
+      ).not.toHaveProperty("holdExpiresAt");
+    });
+
     test("never offers legacy card reopening at the shared cutoff even when the card page has no activity", async () => {
       const provider = observePaymentPagesAs("no_activity");
       const cutoff = paidAt.add({ minutes: 4 });
