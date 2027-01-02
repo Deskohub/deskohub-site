@@ -13,12 +13,15 @@ const decodeOfferings = Schema.decodeUnknownEffect(
  * answer, also from a Workspace that doesn't sell packs, it sends the buyer
  * to the page for them.
  */
-export const readEntryPackTerms = usePublicApi((client, signal) =>
-  callPublicTool(
-    client,
-    { name: discoveryTools.offerings, arguments: {} },
-    signal
-  )
+export const readEntryPackTerms = usePublicApi(
+  "entry-pack-terms",
+  (client, signal) =>
+    callPublicTool(
+      client,
+      { name: discoveryTools.offerings, arguments: {} },
+      signal,
+      "entry-pack-terms"
+    )
 ).pipe(
   Effect.flatMap(({ structuredContent }) => decodeOfferings(structuredContent)),
   Effect.map(({ entry_pack_terms }) => entry_pack_terms),

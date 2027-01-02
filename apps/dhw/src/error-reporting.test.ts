@@ -1,14 +1,17 @@
 import { describe, expect, test } from "bun:test";
-import { CliMutationRejected } from "@deskohub/workspace-admin-api";
+import {
+  CliMutationRejected,
+  CliMutationUncertain,
+} from "@deskohub/workspace-admin-api";
 import {
   Cause,
   Console,
-  Data,
   Effect,
   Exit,
   Layer,
   Logger,
   References,
+  Schema,
 } from "effect";
 import { CliError } from "effect/cli";
 import {
@@ -17,19 +20,22 @@ import {
   HttpClientResponse,
 } from "effect/http";
 import {
+  AuthenticationRequiredError,
+  ConfirmationRequiredError,
+  InvalidMutationInputError,
+} from "./command-runtime";
+import {
   formatDebugCause,
-  formatFailureLine,
-  redactSecrets,
+  formatFailureLines,
+  readSafeServerReason,
+  rememberProcessSecret,
+  rememberSentText,
+  rememberSentValue,
   reportFailureCause,
 } from "./error-reporting";
 import { PublicApiToolError } from "./public-api";
 
-class SampleTaggedError extends Data.TaggedError("SampleTaggedError")<{
-  readonly message: string;
-  readonly cause?: unknown;
-}> {}
-
-const causeOf = (effect: Effect.Effect<never, unknown>) => {
+const causeOf = (effect: Effect.Effect<unknown, unknown>) => {
   const exit = Effect.runSyncExit(effect);
   if (Exit.isSuccess(exit)) {
     throw new Error("Expected failure exit");
@@ -38,61 +44,191 @@ const causeOf = (effect: Effect.Effect<never, unknown>) => {
 };
 
 describe("error reporting", () => {
-  test("formats expected tagged errors as one readable line without timestamp or stack", () => {
-    const cause = causeOf(
+  test("prints allowlisted dhw typed errors as one readable line and falls back for foreign errors", () => {
+    const ownedCause = causeOf(
       Effect.fail(
-        new SampleTaggedError({
+        new InvalidMutationInputError({
           message: "First line\nSecond line",
         })
       )
     );
-    const line = formatFailureLine(cause);
+    expect(formatFailureLines(ownedCause)).toEqual(["First line Second line"]);
 
-    expect(line).toBe("First line Second line");
-    expect(line).not.toContain("\n");
-    expect(line).not.toMatch(/\bat\s+\S+/);
+    const foreignMarker = "FOREIGN_EXCEPTION_SECRET_111";
+    const foreignCause = Cause.fail(
+      new Error(`foreign ${foreignMarker}`, {
+        cause: new Error(`https://example.invalid/login?code=${foreignMarker}`),
+      })
+    );
+    expect(formatFailureLines(foreignCause)).toEqual(["Command failed."]);
+    expect(formatDebugCause(foreignCause)).toBe("Failure: Error cause=Error");
+    expect(formatDebugCause(foreignCause)).not.toContain(foreignMarker);
+
+    const schemaCause = causeOf(
+      Schema.decodeUnknownEffect(Schema.Struct({ id: Schema.Finite }), {
+        reportInput: true,
+      })({ id: foreignMarker })
+    );
+    expect(formatFailureLines(schemaCause)).toEqual([
+      "The command input or server response was invalid.",
+    ]);
+    expect(formatDebugCause(schemaCause)).not.toContain(foreignMarker);
   });
 
-  test("rejects control characters and blank text from server-originating errors", () => {
-    const controlCause = causeOf(
-      Effect.fail(
-        new CliMutationRejected({
-          message: "bad\u001b[2K\rline\u009b2K",
-        })
+  test("allows real server reasons and rejects URLs, auth headers, overlong text, control chars, held secrets, and sent text", () => {
+    const realReasons = [
+      "The family value is missing or invalid.",
+      "Choose a date from 2027-01-02 to 2027-07-02.",
+      "Cowork has 2 seats left on 2027-01-10.",
+      "Die Zahlung für diese Reservierung wird noch verarbeitet, und der Zahlungslink ist bereits abgelaufen. Prüf den Status der Reservierung, statt sie neu zu erstellen.",
+      'The standalone access-code creation outcome is ambiguous. Do not retry automatically; inspect the access code "Guest" (attempt 01980000-0000-7000-8000-000000000001) in the Igloohome app over Bluetooth, or verify it is absent, then rerun with --provider-credential-removed 01980000-0000-7000-8000-000000000001 to reconcile.',
+    ];
+    for (const reason of realReasons) {
+      expect(readSafeServerReason(reason)).toBe(reason);
+    }
+
+    const secretToken = "tok_process_held_secret_987";
+    const grantCode = "grant_code_secret_654";
+    const approvalLink =
+      "https://workspace.example.test/admin/cli/authenticate?code=approval_secret_321";
+    const sentMemo = "UNIQUE_SENT_MEMO_VALUE_777";
+    rememberProcessSecret(`Bearer ${secretToken}`);
+    rememberProcessSecret(grantCode);
+    rememberProcessSecret(approvalLink);
+    rememberSentText(JSON.stringify({ entries: [{ memo: sentMemo }] }));
+    rememberSentValue({ entries: [{ memo: sentMemo }] });
+
+    const blockedReasons = [
+      "   ",
+      "bad\u001b[2K\rline\u009b2K",
+      "Visit https://example.invalid/admin/cli/approve?code=MARKER_URL",
+      "Open /admin/cli/authenticate?code=MARKER_PATH",
+      "Authorization: Basic MARKER_BASIC_AUTH",
+      `Session rejected for ${secretToken}`,
+      `Grant ${grantCode} failed`,
+      `Reflected ${sentMemo} in error`,
+      "a".repeat(351),
+    ];
+    for (const reason of blockedReasons) {
+      expect(readSafeServerReason(reason)).toBeUndefined();
+    }
+
+    expect(
+      formatFailureLines(
+        causeOf(
+          Effect.fail(
+            new CliMutationRejected({ message: `Leaked ${secretToken}` })
+          )
+        )
+      )
+    ).toEqual(["The server rejected the request."]);
+    expect(
+      formatFailureLines(
+        causeOf(
+          Effect.fail(
+            new PublicApiToolError({ message: `Reflected ${sentMemo}` })
+          )
+        )
+      )
+    ).toEqual(["The public request failed."]);
+    expect(
+      formatFailureLines(
+        causeOf(
+          Effect.fail(new CliMutationUncertain({ message: realReasons[4]! }))
+        )
+      )
+    ).toEqual([realReasons[4]!]);
+  });
+
+  test("reports defects with class name only and strips the message line from debug stacks", () => {
+    const marker = "DEFECT_SECRET_MESSAGE_222";
+    const cause = causeOf(Effect.die(new TypeError(`cannot read ${marker}`)));
+
+    const lines = formatFailureLines(cause);
+    expect(lines).toEqual([
+      "dhw hit an internal error (TypeError). Re-run with --log-level debug for details.",
+    ]);
+    expect(lines[0]).not.toContain(marker);
+
+    const debug = formatDebugCause(cause);
+    expect(debug).toContain("Defect: TypeError");
+    expect(debug).toMatch(/\bat\s+/);
+    expect(debug).not.toContain(marker);
+  });
+
+  test("summarizes expected failure plus cleanup defect promoted by Effect, listing every distinct cause in debug", async () => {
+    const secretClose = "SECRET_CLOSE_MESSAGE_333";
+    const promotedExit = await Effect.runPromiseExit(
+      Effect.acquireUseRelease(
+        Effect.succeed("resource"),
+        () =>
+          Effect.fail(
+            new PublicApiToolError({
+              message: "Choose a valid date.",
+              operation: "quote",
+            })
+          ),
+        () =>
+          Effect.promise(async () => {
+            throw new TypeError(secretClose);
+          })
       )
     );
-    const blankCause = causeOf(
-      Effect.fail(new PublicApiToolError({ message: "   " }))
+    expect(Exit.isFailure(promotedExit)).toBe(true);
+    if (Exit.isSuccess(promotedExit)) return;
+
+    const promotedLines = formatFailureLines(promotedExit.cause);
+    expect(promotedLines).toEqual([
+      "Choose a valid date.",
+      "dhw also hit an internal error (TypeError). Re-run with --log-level debug for details.",
+    ]);
+    expect(promotedLines[0]?.toLowerCase()).not.toContain("unexpected");
+
+    const promotedDebug = formatDebugCause(promotedExit.cause);
+    expect(promotedDebug).toContain(
+      "Failure: PublicApiToolError operation=quote"
     );
+    expect(promotedDebug).toContain("Defect: TypeError");
+    expect(promotedDebug).toMatch(/\bat\s+/);
+    expect(promotedDebug).not.toContain(secretClose);
+    expect(promotedDebug).not.toContain("Choose a valid date.");
 
-    const controlLine = formatFailureLine(controlCause);
-    expect(controlLine).not.toContain("\u001b");
-    expect(controlLine).not.toContain("\u009b");
-    expect(controlLine).not.toContain("bad");
-    expect(formatFailureLine(blankCause).length).toBeGreaterThan(0);
+    const combinedCause = Cause.combine(
+      Cause.fail(
+        new PublicApiToolError({
+          message: "First reason.",
+          operation: "quote",
+        })
+      ),
+      Cause.combine(
+        Cause.fail(
+          new ConfirmationRequiredError({
+            message: "Second reason.",
+            operation: "administration.cancelReservation",
+          })
+        ),
+        Cause.die(new RangeError("SECRET_COMBINED_DEFECT"))
+      )
+    );
+    expect(formatFailureLines(combinedCause)).toEqual([
+      "First reason.",
+      "dhw also hit an internal error (RangeError). Re-run with --log-level debug for details.",
+    ]);
+    const combinedDebug = formatDebugCause(combinedCause);
+    expect(combinedDebug).toContain(
+      "Failure: PublicApiToolError operation=quote"
+    );
+    expect(combinedDebug).toContain(
+      "Failure: ConfirmationRequiredError operation=administration.cancelReservation"
+    );
+    expect(combinedDebug).toContain("Defect: RangeError");
+    expect(combinedDebug).not.toContain("SECRET_COMBINED_DEFECT");
   });
 
-  test("reports unexpected defects instead of hiding them", () => {
-    const cause = causeOf(Effect.die(new TypeError("cannot read property x")));
-    const line = formatFailureLine(cause);
-
-    expect(line).toContain("cannot read property x");
-    expect(line).not.toContain("\n");
-    expect(line).not.toContain("at <anonymous>");
-  });
-
-  test("redacts tokens, authorization headers, sign-in links, and HTTP request secrets", () => {
-    const secretToken = "tok_super_secret_987654321";
+  test("logs only safe HTTP metadata without tokens, headers, query strings, or bodies", () => {
+    const secretToken = "tok_http_secret_987654321";
     const secretHeader = "bypass_secret_value_555";
     const secretBody = "secret_request_body_payload";
-    const signInLink =
-      "https://workspace.example.test/admin/cli/authenticate?code=secret-code-123";
-
-    const redacted = redactSecrets(
-      `Authorization: Bearer ${secretToken} link ${signInLink}`
-    );
-    expect(redacted).not.toContain(secretToken);
-    expect(redacted).not.toContain("secret-code-123");
 
     const request = HttpClientRequest.post(
       "https://workspace.example.test/api/v1/cli/overview?code=secret-query"
@@ -113,22 +249,23 @@ describe("error reporting", () => {
     });
     const cause = causeOf(Effect.fail(httpError));
 
-    const line = formatFailureLine(cause);
+    const lines = formatFailureLines(cause);
     const debug = formatDebugCause(cause);
 
-    for (const output of [line, debug]) {
+    expect(lines).toEqual(["The CLI API request failed with HTTP 502."]);
+    expect(debug).toBe(
+      "Failure: HttpClientError(StatusCodeError) POST https://workspace.example.test/api/v1/cli/overview status=502"
+    );
+    for (const output of [...lines, debug]) {
       expect(output).not.toContain(secretToken);
       expect(output).not.toContain(secretHeader);
       expect(output).not.toContain(secretBody);
       expect(output).not.toContain("secret-query");
       expect(output).not.toContain("internal failure details");
     }
-    expect(line).toContain("502");
-    expect(debug).toContain("StatusCodeError");
-    expect(debug).toContain("status=502");
   });
 
-  test("writes only one stderr line at default level and adds debug cause at Debug level", async () => {
+  test("writes exact lines at Info level, adds allowlisted debug metadata at Debug level, and skips ShowHelp/interrupts", async () => {
     const runReport = async (
       cause: Cause.Cause<unknown>,
       level: "Info" | "Debug"
@@ -157,22 +294,26 @@ describe("error reporting", () => {
 
     const failCause = causeOf(
       Effect.fail(
-        new SampleTaggedError({
-          message: "Session expired.",
-          cause: new Error("token missing"),
+        new AuthenticationRequiredError({
+          message: "Run dhw auth before using administration commands.",
         })
       )
     );
 
     const normal = await runReport(failCause, "Info");
     expect(normal.stdout).toEqual([]);
-    expect(normal.stderr).toEqual(["Session expired."]);
+    expect(normal.stderr).toEqual([
+      "Run dhw auth before using administration commands.",
+    ]);
 
     const debug = await runReport(failCause, "Debug");
     expect(debug.stdout).toEqual([]);
-    expect(debug.stderr[0]).toBe("Session expired.");
-    expect(debug.stderr.slice(1).join("\n")).toContain("SampleTaggedError");
-    expect(debug.stderr.slice(1).join("\n")).toContain("token missing");
+    expect(debug.stderr[0]).toBe(
+      "Run dhw auth before using administration commands."
+    );
+    expect(debug.stderr.slice(1).join("\n")).toContain(
+      "Failure: AuthenticationRequiredError"
+    );
 
     const showHelp = await runReport(
       causeOf(

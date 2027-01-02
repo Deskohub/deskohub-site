@@ -10,12 +10,6 @@ const unsafeTerminalChar =
 const safeTerminalTextPattern =
   /^[^\p{Cc}\p{Cf}\p{Cs}\p{Co}\p{Cn}\p{Default_Ignorable_Code_Point}\u2028\u2029]+$/u;
 
-// Non-ANSI unsafe controls (everything unsafe except C0 \u0000-\u001f and DEL
-// \u007f, which Effect's CLI formatter already escapes before adding ANSI color
-// sequences).
-const unsafeNonAnsiChar =
-  /[\u0080-\u009f\p{Cf}\p{Cs}\p{Co}\p{Cn}\p{Default_Ignorable_Code_Point}\u2028\u2029]/gu;
-
 /**
  * Plain English/Latin text, punctuation and currency signs safe to print in a
  * terminal from an untrusted server, with no invisible, cursor-moving or
@@ -62,15 +56,3 @@ export const sanitizeTerminalLine = (text: string): string =>
     .replace(unsafeTerminalChar, "")
     .replace(/ {2,}/g, " ")
     .trim();
-
-/**
- * Escapes non-ANSI unsafe characters (C1 controls, bidi overrides, invisible
- * code points) while preserving ANSI SGR color sequences emitted by the CLI
- * formatter.
- */
-export const escapeNonAnsiControls = (text: string): string =>
-  text.replace(
-    unsafeNonAnsiChar,
-    (character) =>
-      `\\u{${(character.codePointAt(0) ?? 0).toString(16).padStart(4, "0")}}`
-  );

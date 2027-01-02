@@ -1,9 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import {
-  escapeNonAnsiControls,
-  readSafeServerText,
-  sanitizeTerminalLine,
-} from "./terminal-text";
+import { readSafeServerText, sanitizeTerminalLine } from "./terminal-text";
 
 describe("readSafeServerText", () => {
   test.each([
@@ -44,15 +40,5 @@ describe("sanitizeTerminalLine", () => {
         "Line one\n\tLine two\r\nLine\u001b\u009b\u202ethree"
       )
     ).toBe("Line one Line two Linethree");
-  });
-});
-
-describe("escapeNonAnsiControls", () => {
-  test("preserves ANSI color codes while escaping C1 and bidi controls", () => {
-    const colored = "\u001b[31mERROR\u001b[0m bad\u009b2K \u202e05";
-    const escaped = escapeNonAnsiControls(colored);
-    expect(escaped).toContain("\u001b[31mERROR\u001b[0m");
-    expect(escaped).not.toContain("\u009b");
-    expect(escaped).not.toContain("\u202e");
   });
 });

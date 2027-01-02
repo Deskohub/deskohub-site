@@ -1,9 +1,28 @@
-import { Cause, Console, Effect, Runtime } from "effect";
+import { Cause, Console, Effect, Runtime, Schema } from "effect";
 import { CliError } from "effect/cli";
 import { HttpClientError } from "effect/http";
 import { readSafeServerText, sanitizeTerminalLine } from "./terminal-text";
 
-const serverOriginatingTags = new Set([
+const dhwOwnedTags = new Set([
+  "AccessCodeAttemptReservationError",
+  "AuthenticationFlowError",
+  "AuthenticationRequiredError",
+  "AutomationDryRunTimeoutError",
+  "AutomationFlowMissingError",
+  "ConfirmationRequiredError",
+  "CredentialStoreError",
+  "DhwConfigError",
+  "ExecutableInstallerError",
+  "GithubReleaseError",
+  "InvalidMutationInputError",
+  "InvoiceFiltersUnsupportedError",
+  "PublicApiRequestError",
+  "PublicApiTimeoutError",
+  "UpdateError",
+]);
+
+const serverTags = new Set([
+  "CliApiRequestError",
   "CliAuthenticationRateLimited",
   "CliGrantRejected",
   "CliInputInvalid",
@@ -18,59 +37,101 @@ const serverOriginatingTags = new Set([
   "PublicApiToolError",
 ]);
 
-/**
- * Removes bearer tokens, authorization headers, and CLI sign-in links before
- * writing any error or debug line.
- */
-export const redactSecrets = (text: string): string =>
-  text
-    .replace(/\bBearer\s+\S+/gi, "Bearer [redacted]")
-    .replace(
-      /\bauthorization\s*[:=]\s*(?:Bearer\s+)?[^\s,;]+/gi,
-      "authorization=[redacted]"
-    )
-    .replace(
-      /https?:\/\/\S*\/admin\/cli\/authenticate\S*/gi,
-      "[redacted sign-in link]"
-    )
-    .replace(/\/admin\/cli\/authenticate\?\S+/gi, "[redacted sign-in link]");
+const serverFallbacks: Record<string, string> = {
+  PublicApiToolError: "The public request failed.",
+  CliApiRequestError: "The CLI API request could not be completed.",
+};
 
-const safeUrlOriginAndPath = (rawUrl: string): string => {
-  try {
-    const parsed = new URL(rawUrl);
-    return `${parsed.origin}${parsed.pathname}`;
-  } catch {
-    return "[invalid-url]";
+const safeClassName = /^[A-Za-z_$][A-Za-z0-9_$]*$/;
+const safeIdentifier = /^[A-Za-z0-9._-]+$/;
+const uuidPattern =
+  /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const blockedServerText =
+  /\b[a-z][a-z0-9+.-]*:\/\/|\/admin\/cli\/(?:authenticate|approve)\b|\bauthorization\s*:/i;
+
+const heldSecrets = new Set<string>();
+const sentTexts = new Set<string>();
+
+export const rememberProcessSecret = (value: string): void => {
+  const trimmed = value.trim();
+  if (trimmed.length < 4) return;
+  heldSecrets.add(trimmed.toLowerCase());
+  const space = trimmed.indexOf(" ");
+  if (space > 0 && trimmed.length - space - 1 >= 4) {
+    heldSecrets.add(
+      trimmed
+        .slice(space + 1)
+        .trim()
+        .toLowerCase()
+    );
   }
 };
 
-const readTag = (value: unknown): string | undefined =>
-  typeof value === "object" &&
-  value !== null &&
-  "_tag" in value &&
-  typeof value._tag === "string"
-    ? value._tag
+export const rememberSentText = (value: string): void => {
+  const trimmed = value.trim();
+  if (trimmed.length >= 12 && !uuidPattern.test(trimmed)) {
+    sentTexts.add(trimmed);
+  }
+};
+
+export const rememberSentValue = (value: unknown, depth = 0): void => {
+  if (depth > 8 || value === null || value === undefined) return;
+  if (typeof value === "string") {
+    rememberSentText(value);
+    return;
+  }
+  if (Array.isArray(value)) {
+    for (const item of value) rememberSentValue(item, depth + 1);
+  } else if (typeof value === "object") {
+    for (const item of Object.values(value)) rememberSentValue(item, depth + 1);
+  }
+};
+
+const containsSensitiveValue = (text: string): boolean => {
+  const lower = text.toLowerCase();
+  for (const secret of heldSecrets) if (lower.includes(secret)) return true;
+  for (const sent of sentTexts) if (text.includes(sent)) return true;
+  return false;
+};
+
+/** Allows a single printable server reason without URLs, held secrets, or sent text. */
+export const readSafeServerReason = (value: unknown): string | undefined => {
+  const safe = readSafeServerText(value);
+  return safe !== undefined &&
+    safe.length <= 350 &&
+    !blockedServerText.test(safe) &&
+    !containsSensitiveValue(safe)
+    ? safe
+    : undefined;
+};
+
+const readField = (value: unknown, key: string): unknown =>
+  typeof value === "object" && value !== null && key in value
+    ? Reflect.get(value, key)
     : undefined;
 
-const readStringProperty = (
-  value: unknown,
-  key: string
-): string | undefined => {
-  if (typeof value !== "object" || value === null || !(key in value)) {
-    return undefined;
-  }
-  const field: unknown = Reflect.get(value, key);
-  return typeof field === "string" ? field : undefined;
+const readTag = (value: unknown): string | undefined => {
+  const tag = readField(value, "_tag");
+  return typeof tag === "string" ? tag : undefined;
 };
 
-const formatServerErrorMessage = (tag: string, rawMessage: string): string => {
-  const safe = readSafeServerText(rawMessage);
-  if (safe !== undefined) {
-    return sanitizeTerminalLine(redactSecrets(safe));
+const classNameOf = (value: unknown): string =>
+  value instanceof Error && safeClassName.test(value.name)
+    ? value.name
+    : "Error";
+
+const isKnownExpected = (value: unknown): boolean => {
+  if (HttpClientError.isHttpClientError(value) || Schema.isSchemaError(value)) {
+    return true;
   }
-  return tag === "PublicApiToolError"
-    ? "The public request failed."
-    : "The server rejected the request.";
+  const tag = readTag(value);
+  return (
+    tag !== undefined &&
+    (dhwOwnedTags.has(tag) ||
+      serverTags.has(tag) ||
+      tag === "ConfigError" ||
+      tag === "QuitError")
+  );
 };
 
 const formatExpectedError = (error: unknown): string => {
@@ -79,140 +140,133 @@ const formatExpectedError = (error: unknown): string => {
       ? `The CLI API request failed with HTTP ${error.response.status}.`
       : "The CLI API request could not be completed.";
   }
-
+  if (Schema.isSchemaError(error)) {
+    return "The command input or server response was invalid.";
+  }
   const tag = readTag(error);
-  const message =
-    error instanceof Error
-      ? error.message
-      : readStringProperty(error, "message");
-
-  if (tag !== undefined && serverOriginatingTags.has(tag)) {
-    return message !== undefined
-      ? formatServerErrorMessage(tag, message)
-      : "The server rejected the request.";
+  if (tag === "ConfigError") return "The dhw configuration is invalid.";
+  if (tag === "QuitError") return "Cancelled.";
+  const rawMessage =
+    error instanceof Error ? error.message : readField(error, "message");
+  if (tag !== undefined && serverTags.has(tag)) {
+    return (
+      readSafeServerReason(rawMessage) ??
+      serverFallbacks[tag] ??
+      "The server rejected the request."
+    );
   }
-
-  if (message !== undefined) {
-    const clean = sanitizeTerminalLine(redactSecrets(message));
-    if (clean.length > 0) return clean;
-  }
-
-  return "Command failed.";
-};
-
-const readDefectMessage = (defect: unknown): string | undefined => {
-  if (defect instanceof Error) return defect.message;
-  if (typeof defect === "string") return defect;
-  return undefined;
-};
-
-const formatUnexpectedDefect = (defect: unknown): string => {
-  const rawMessage = readDefectMessage(defect);
-  if (rawMessage !== undefined) {
-    const clean = sanitizeTerminalLine(redactSecrets(rawMessage));
-    if (clean.length > 0) return `Unexpected error: ${clean}`;
-  }
-  return "Unexpected error.";
-};
-
-/**
- * Turns any failure cause into one readable, terminal-safe line without
- * timestamps, stack frames, or secrets.
- */
-export const formatFailureLine = (cause: Cause.Cause<unknown>): string => {
-  const fail = cause.reasons.find(Cause.isFailReason);
-  if (fail !== undefined) {
-    return formatExpectedError(fail.error);
-  }
-  const die = cause.reasons.find(Cause.isDieReason);
-  if (die !== undefined) {
-    return formatUnexpectedDefect(die.defect);
+  if (
+    tag !== undefined &&
+    dhwOwnedTags.has(tag) &&
+    typeof rawMessage === "string"
+  ) {
+    const clean = sanitizeTerminalLine(rawMessage);
+    if (clean.length > 0 && !containsSensitiveValue(clean)) return clean;
   }
   return "Command failed.";
 };
 
-const summarizeUnknownForDebug = (value: unknown, depth = 0): string => {
-  if (depth > 2) return "[cause]";
+const partitionReasons = (cause: Cause.Cause<unknown>) => {
+  const expected: Array<unknown> = [];
+  const defects: Array<unknown> = [];
+  for (const reason of cause.reasons) {
+    if (Cause.isInterruptReason(reason)) continue;
+    const value = Cause.isFailReason(reason) ? reason.error : reason.defect;
+    if (CliError.isCliError(value) && value._tag === "ShowHelp") continue;
+    if (!Runtime.getErrorReported(value)) continue;
+    // Effect promotes an operation's failure to a defect if cleanup also fails.
+    if (Cause.isFailReason(reason) || isKnownExpected(value)) {
+      expected.push(value);
+    } else {
+      defects.push(value);
+    }
+  }
+  return { expected, defects };
+};
+
+export const formatFailureLines = (
+  cause: Cause.Cause<unknown>
+): ReadonlyArray<string> => {
+  const { expected, defects } = partitionReasons(cause);
+  const defectLine = (also: boolean) =>
+    `dhw ${also ? "also " : ""}hit an internal error (${classNameOf(defects[0])}). Re-run with --log-level debug for details.`;
+  if (expected.length > 0) {
+    return defects.length > 0
+      ? [formatExpectedError(expected[0]), defectLine(true)]
+      : [formatExpectedError(expected[0])];
+  }
+  return defects.length > 0 ? [defectLine(false)] : [];
+};
+
+const safeUrlOriginAndPath = (rawUrl: string): string => {
+  try {
+    const { origin, pathname } = new URL(rawUrl);
+    return `${origin}${pathname}`;
+  } catch {
+    return "[invalid-url]";
+  }
+};
+
+const formatMetadata = (value: unknown, depth = 0): string => {
   if (HttpClientError.isHttpClientError(value)) {
     const status =
       value.response !== undefined ? ` status=${value.response.status}` : "";
     return `HttpClientError(${value.reason._tag}) ${value.request.method} ${safeUrlOriginAndPath(value.request.url)}${status}`;
   }
-  if (typeof value === "string") {
-    return sanitizeTerminalLine(redactSecrets(value));
-  }
-  if (typeof value !== "object" || value === null) {
-    return String(value);
-  }
   const tag = readTag(value);
-  const name = tag ?? (value instanceof Error ? value.name : "Error");
-  const code = readStringProperty(value, "code");
-  const detail = readStringProperty(value, "detail");
-  const operation = readStringProperty(value, "operation");
-  const message =
-    value instanceof Error
-      ? value.message
-      : readStringProperty(value, "message");
-  const parts = [name];
-  if (code) parts.push(`code=${sanitizeTerminalLine(redactSecrets(code))}`);
-  if (operation) {
-    parts.push(`operation=${sanitizeTerminalLine(redactSecrets(operation))}`);
+  const parts = [
+    tag !== undefined && safeIdentifier.test(tag) ? tag : classNameOf(value),
+  ];
+  const status = readField(value, "status");
+  if (typeof status === "number" && Number.isInteger(status)) {
+    parts.push(`status=${status}`);
   }
-  if (detail) {
-    parts.push(`detail=${sanitizeTerminalLine(redactSecrets(detail))}`);
+  const operation = readField(value, "operation");
+  if (
+    typeof operation === "string" &&
+    safeIdentifier.test(operation) &&
+    tag !== undefined &&
+    (dhwOwnedTags.has(tag) || tag === "PublicApiToolError")
+  ) {
+    parts.push(`operation=${operation}`);
   }
-  if (message) {
-    const safeMsg =
-      tag !== undefined && serverOriginatingTags.has(tag)
-        ? formatServerErrorMessage(tag, message)
-        : sanitizeTerminalLine(redactSecrets(message));
-    if (safeMsg.length > 0) parts.push(`message=${safeMsg}`);
-  }
-  if ("cause" in value && value.cause !== undefined && value.cause !== null) {
-    parts.push(`cause=${summarizeUnknownForDebug(value.cause, depth + 1)}`);
+  const nested = depth < 2 ? readField(value, "cause") : undefined;
+  if (typeof nested === "object" && nested !== null) {
+    parts.push(`cause=${formatMetadata(nested, depth + 1)}`);
   }
   return parts.join(" ");
 };
 
-/**
- * Formats a failure cause for `--log-level debug` on stderr, omitting headers,
- * tokens, sign-in links, and request bodies.
- */
-export const formatDebugCause = (cause: Cause.Cause<unknown>): string => {
-  const fail = cause.reasons.find(Cause.isFailReason);
-  if (fail !== undefined) {
-    return `Failure: ${summarizeUnknownForDebug(fail.error)}`;
-  }
-  const die = cause.reasons.find(Cause.isDieReason);
-  if (die !== undefined) {
-    const defect = die.defect;
-    const summary = summarizeUnknownForDebug(defect);
-    const stack =
-      defect instanceof Error && typeof defect.stack === "string"
-        ? `\n${redactSecrets(defect.stack)}`
-        : "";
-    return `Defect: ${summary}${stack}`;
-  }
-  return "Failure: unknown cause";
+const formatStackFrames = (defect: unknown): string => {
+  if (!(defect instanceof Error) || typeof defect.stack !== "string") return "";
+  const frames = defect.stack
+    .split(/\r?\n/)
+    .slice(1)
+    .filter((line) => /^\s+at\s+/.test(line))
+    .map((line) => `  ${sanitizeTerminalLine(line)}`)
+    .filter((line) => line.length > 2 && !containsSensitiveValue(line));
+  return frames.length > 0 ? `\n${frames.join("\n")}` : "";
 };
 
-/**
- * Reports an unhandled command failure to stderr as one clean line, plus a
- * sanitized cause log when `--log-level debug` is enabled. Skips interrupts
- * and errors already presented by `effect/cli` (such as `ShowHelp`).
- */
+export const formatDebugCause = (cause: Cause.Cause<unknown>): string => {
+  const { expected, defects } = partitionReasons(cause);
+  const entries = new Set<string>();
+  for (const error of expected)
+    entries.add(`Failure: ${formatMetadata(error)}`);
+  for (const defect of defects) {
+    entries.add(
+      `Defect: ${formatMetadata(defect)}${formatStackFrames(defect)}`
+    );
+  }
+  return entries.size > 0 ? [...entries].join("\n") : "Failure: unknown cause";
+};
+
 export const reportFailureCause = (
   cause: Cause.Cause<unknown>
 ): Effect.Effect<void> => {
-  if (Cause.hasInterruptsOnly(cause)) return Effect.void;
-  const squashed = Cause.squash(cause);
-  if (CliError.isCliError(squashed) && squashed._tag === "ShowHelp") {
-    return Effect.void;
-  }
-  if (!Runtime.getErrorReported(squashed)) {
-    return Effect.void;
-  }
-  return Console.error(formatFailureLine(cause)).pipe(
-    Effect.andThen(Effect.logDebug(formatDebugCause(cause)))
-  );
+  const lines = formatFailureLines(cause);
+  if (lines.length === 0) return Effect.void;
+  return Effect.forEach(lines, (line) => Console.error(line), {
+    discard: true,
+  }).pipe(Effect.andThen(Effect.logDebug(formatDebugCause(cause))));
 };
