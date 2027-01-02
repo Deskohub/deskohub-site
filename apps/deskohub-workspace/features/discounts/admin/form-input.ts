@@ -1,6 +1,7 @@
-import { Option } from "effect";
+import { readMoneyEntry } from "@deskohub/workspace-domain/shared/money/money-entry";
+import { Option, Result } from "effect";
 import { unitOf } from "@/shared/money/currencies";
-import { type Money, moneyWithValue } from "@/shared/money/money";
+import { type Money, moneyFromBigDecimal } from "@/shared/money/money";
 import {
   localDateTimeToTemporalInstantString,
   workspaceSiteConstants,
@@ -21,7 +22,7 @@ import type {
 } from "./form-schemas";
 import { toDiscountProductTargets } from "./product-target-options";
 
-/** None when there is no known target or a fixed currency is outside the catalog. */
+/** None when there is no known target or the fixed amount is no catalog money. */
 export const toCreateDiscountInput = (
   values: DiscountDefinitionFormValues
 ): Option.Option<CreateDiscountAdminInput> => {
@@ -110,7 +111,7 @@ const toPromotionConfigurationInput = (
   validUntil: toOptionalLocalDateTimeInstant(values.validUntil),
 });
 
-/** None when the voucher currency is outside the catalog. */
+/** None when the voucher value is no money in a catalog currency. */
 export const toVoucherCreditInput = (
   values: Pick<VoucherFormValues, "voucherValue" | "voucherCurrency">
 ): Option.Option<CreateVoucherAdminInput["credit"]> =>
@@ -134,11 +135,14 @@ const toOptionalCount = (value: string) =>
 
 const toOptionalValue = (value: string) => (value.length === 0 ? null : value);
 
-/** Entered minor units in the selected catalog currency. */
+/** The amount typed in whole units of the selected catalog currency. */
 const toCatalogMoney = (
-  minorUnits: string,
+  entry: string,
   currencyCode: string
 ): Option.Option<Money> =>
-  Option.map(unitOf(currencyCode.toUpperCase()), (unit) =>
-    moneyWithValue(Number(minorUnits), unit)
+  Option.flatMap(unitOf(currencyCode.toUpperCase()), (unit) =>
+    Option.flatMap(
+      Result.getSuccess(readMoneyEntry(entry, { exponent: unit.exponent })),
+      (amount) => moneyFromBigDecimal(amount, unit)
+    )
   );
