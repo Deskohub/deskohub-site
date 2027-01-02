@@ -411,6 +411,11 @@ test("empty history shows a pass catalog outage and retry restores the Unlimited
                     value: 0,
                     exponent: 2,
                   },
+                  entryPackCoffeePrice: {
+                    currency: "CZK",
+                    value: 0,
+                    exponent: 2,
+                  },
                 })
               : respond({ _tag: "CustomerServiceUnavailable" }, 503);
           case "/api/customer/passes":

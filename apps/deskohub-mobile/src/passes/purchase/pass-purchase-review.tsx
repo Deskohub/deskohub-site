@@ -15,6 +15,7 @@ import { Card } from "../../ui/card";
 import { Icon } from "../../ui/icon";
 import { Text } from "../../ui/text";
 import { color, space } from "../../ui/tokens";
+import { EntryPackBookingRule } from "../entry-pack-booking-rule";
 import { PassPurchaseAgreement } from "./pass-purchase-agreement";
 import { PassPurchaseCode } from "./pass-purchase-code";
 import type { PurchaseKind } from "./pass-purchase-selection";
@@ -188,6 +189,7 @@ export function PassPurchaseReview({
         onUpdate={onCode}
         locale={locale}
       />
+      {entryPack && <EntryPackBookingRule locale={locale} />}
       <PassPurchaseAgreement
         disclosure={disclosure}
         showEarlyStart={showEarlyStart}

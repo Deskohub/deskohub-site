@@ -29,6 +29,7 @@ import {
   openEntryPackDraft,
   packCoversDraft,
 } from "../../passes/entry-pack-booking";
+import { EntryPackBookingRule } from "../../passes/entry-pack-booking-rule";
 import { PassOfferCards } from "../../passes/pass-offer-cards";
 import {
   coworkPassOfferCatalog,
@@ -932,13 +933,15 @@ function CoworkSelection({
                                       { locale }
                                     ),
                                   ]),
-                              m.booking_pass_final_dates({}, { locale }),
                             ]),
                       ]
                         .filter((line) => line !== undefined)
                         .join(" ") || undefined
                     }
                   />
+                  {activePack !== undefined && (
+                    <EntryPackBookingRule locale={locale} />
+                  )}
                 </View>
               </View>
               {(coffee !== undefined || workstation !== undefined) && (

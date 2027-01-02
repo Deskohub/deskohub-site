@@ -50,8 +50,9 @@ export type DhwRun = {
  * Runs `dhw` in a subprocess that inherits nothing from the caller's
  * environment. It gets a fresh home and state directory and a process-local
  * credential store, and every request to anything but localhost goes to a
- * trap that records and refuses it. Callers choose only the Workspace and,
- * for source runs whose preload blocks it, the system credential store.
+ * trap that records and refuses it. Callers choose only the Workspace, the
+ * public API's time limit and, for source runs whose preload blocks it, the
+ * system credential store.
  */
 export const runDhw = async (
   args: ReadonlyArray<string>,
@@ -59,6 +60,7 @@ export const runDhw = async (
     readonly executable?: ReadonlyArray<string>;
     readonly workspace?: string;
     readonly credentialStore?: "memory" | "system";
+    readonly publicApiTimeout?: string;
   } = {}
 ): Promise<DhwRun> => {
   if (
@@ -104,6 +106,9 @@ export const runDhw = async (
           ...(options.workspace === undefined
             ? {}
             : { DHW_BASE: options.workspace }),
+          ...(options.publicApiTimeout === undefined
+            ? {}
+            : { DHW_PUBLIC_API_TIMEOUT: options.publicApiTimeout }),
           ...testNetworkEnvironment(`http://127.0.0.1:${trap.port}`),
           ...(options.executable === undefined ? coverageRunEnvironment() : {}),
         },

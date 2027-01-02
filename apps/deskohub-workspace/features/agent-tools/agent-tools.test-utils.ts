@@ -235,6 +235,7 @@ export const makeAgentToolTestServices = ({
   occupancy = [],
   officeEnabled = true,
   teamTableEnabled = false,
+  passesOpen = false,
   teamTableSizes = [],
   liveReservations,
   saleBasisPoints,
@@ -244,6 +245,7 @@ export const makeAgentToolTestServices = ({
   readonly occupancy?: readonly ReservationRecord[];
   readonly officeEnabled?: boolean;
   readonly teamTableEnabled?: boolean;
+  readonly passesOpen?: boolean;
   readonly teamTableSizes?: readonly number[];
   readonly liveReservations?: readonly DotyposReservation[];
   readonly saleBasisPoints?: number;
@@ -348,6 +350,7 @@ export const makeAgentToolTestServices = ({
     ),
     officeFlag,
     tableGate,
+    CoworkPassesReleaseGate.fromDecision(passesOpen),
     OvernightStayReleaseGate.fromDecision(false),
     TestSealedStateKeys
   );

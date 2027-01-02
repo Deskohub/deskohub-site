@@ -203,6 +203,7 @@ Administrators sign in with their customer accounts; the `administrator` grant a
 - `DHW_BASE`: Workspace origin. Must be an HTTPS origin, or an HTTP origin on `localhost` or `127.0.0.1`. Only published releases (built with `DHW_BUILD_CHANNEL=release` by `dhw-release.yml`, see `isReleaseBuild`) default to `https://workspace.deskohub.cz`. PR artifacts, local native builds, source runs and development builds fail closed without it, except `--help` and `--version`; point them at a local or preview Workspace, and pass the production origin only to work against production on purpose.
 - `DHW_CREDENTIAL_STORE`: `system` (default) uses the operating-system credential store, keyed by Workspace origin. `memory` keeps credentials for one process only.
 - `DHW_REQUEST_HEADERS`: JSON object of extra API headers, such as a Vercel protection-bypass header. Values are redacted, can't override headers that `dhw` manages, and are never sent to GitHub.
+- `DHW_PUBLIC_API_TIMEOUT`: how long `customer passes buy-pack` waits for the pack terms, such as `5 seconds`. Defaults to 15 seconds, also when the value is unusable.
 - `DHW_STATE_DIR`: overrides the state directory for updater state and access-code attempt reservations.
 - `DHW_NO_UPDATE_CHECK=true` disables automatic update checks. They also never run for `--json`, under `CI`, or without a TTY.
 
