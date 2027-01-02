@@ -23,20 +23,24 @@ import {
 
 // The provider modules capture layers on import. Isolate the fetch probe so
 // imports by other tests cannot supply a real provider client.
+// The booking services take seconds to import on a busy machine.
 if (process.env.WORKSPACE_CHECKOUT_CALENDAR_PROBE !== "1") {
   test("browsing shares closures while checkout reads Calendar with its own budget", async () => {
-    const child = Bun.spawn([process.execPath, "test", import.meta.path], {
-      env: { WORKSPACE_CHECKOUT_CALENDAR_PROBE: "1" },
-      stdout: "pipe",
-      stderr: "pipe",
-    });
+    const child = Bun.spawn(
+      [process.execPath, "test", "--timeout", "60000", import.meta.path],
+      {
+        env: { WORKSPACE_CHECKOUT_CALENDAR_PROBE: "1" },
+        stdout: "pipe",
+        stderr: "pipe",
+      }
+    );
     const [exitCode, output, errors] = await Promise.all([
       child.exited,
       new Response(child.stdout).text(),
       new Response(child.stderr).text(),
     ]);
     expect(exitCode, output + errors).toBe(0);
-  });
+  }, 60_000);
 } else {
   const calendar = await import("@deskohub/google-calendar");
   const listWithTimeout = mock((_timeout: Duration.Input | undefined) =>
