@@ -71,6 +71,7 @@ import { ReviewAccounts } from "@deskohub/workspace-backend/features/review-acco
 import { collectQueuePublications } from "@deskohub/workspace-backend/shared/backend/queue/collected-queue-publisher";
 import { previewExternalProviders } from "@deskohub/workspace-backend/shared/preview-external-providers";
 import { makePreviewHarness } from "@deskohub/workspace-backend/shared/preview-external-providers.test-utils";
+import { ordinaryHostStatement } from "@deskohub/workspace-backend/shared/preview-host-markers.test-utils";
 import {
   bindingFor,
   observingConfig,
@@ -236,7 +237,9 @@ const host = async (
     authority,
     ReviewAccounts.Default.pipe(Layer.provide(database.layer)),
     reads.layer,
-    workspaceHost(ordinaryDotypos ? "ordinary" : "installed-preview"),
+    ordinaryDotypos
+      ? ordinaryHostStatement
+      : workspaceHost("installed-preview"),
     !ordinaryDotypos
       ? previewExternalProviders({
           role: "api",

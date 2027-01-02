@@ -1,4 +1,5 @@
 import { expect, test } from "bun:test";
+import { previewSettingPrefix } from "@deskohub/workspace-cloud-run/preview-environment-proof";
 import { productionBackendSettings } from "@deskohub/workspace-infrastructure/src/config/production-backend-settings";
 import {
   acceptedReads,
@@ -54,6 +55,19 @@ test("the image sets every setting declared as coming from it", async () => {
   for (const [name, { from }] of Object.entries(productionBackendSettings)) {
     if (from === "image") expect(production).toContain(`${name}=`);
   }
+});
+
+// The API doesn't start on an ordinary stage that has such a setting.
+test("production supplies no setting named as a preview's", async () => {
+  const supplied = Object.entries(productionBackendSettings).filter(
+    ([name, { from }]) =>
+      name.startsWith(previewSettingPrefix) && from !== "absent"
+  );
+  expect(supplied).toEqual([]);
+  const dockerfile = await Bun.file(
+    new URL("../Dockerfile", import.meta.url)
+  ).text();
+  expect(dockerfile).not.toContain(previewSettingPrefix);
 });
 
 test("the scan names the setting in each plain read", () => {
