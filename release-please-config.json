@@ -1,5 +1,6 @@
 {
   "$schema": "https://raw.githubusercontent.com/googleapis/release-please/main/schemas/config.json",
+  "pull-request-header": ":robot: I have created a release *beep* *boop*\n\n## E2E flows\n\n- none\n\n## Release notes",
   "packages": {
     "apps/dhw": {
       "release-type": "node",

@@ -172,10 +172,16 @@ describe.skipIf(!testDatabase)("filtering the invoice list", () => {
     // One customer's invoices, oldest first: the last three are cancelled,
     // impossible to open, and archived.
     const customerId = `invoice-documents-${crypto.randomUUID()}`;
-    const issue = (key: AccountingSnapshotKey) =>
-      kit.issueManualInvoice(actor, sealedUnder(key), {
+    const issue = async (key: AccountingSnapshotKey) => {
+      const invoice = await kit.issueManualInvoice(actor, sealedUnder(key), {
         dotyposCustomerId: customerId,
       });
+      // Invoices issued within the same millisecond have no newest one.
+      while (Date.now() <= invoice.issuedAt.epochMilliseconds) {
+        await Bun.sleep(1);
+      }
+      return invoice;
+    };
     const own = [];
     for (let index = 0; index < 4; index++) own.push(await issue(readableKey));
     const cancelled = await issue(readableKey);

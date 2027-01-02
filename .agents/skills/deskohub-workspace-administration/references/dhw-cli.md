@@ -238,4 +238,5 @@ Release Please owns `apps/dhw/package.json`, `apps/dhw/CHANGELOG.md`, and the `d
 - A contract change under `packages/workspace-admin-api` must also change `apps/dhw`, because Release Please scopes the component to `apps/dhw`. `dhw-ci.yml` rejects contract-only changes.
 - Files matching `*.test.ts` and `*.golden.json` do not count as releasable `dhw` changes.
 - After merge, `.github/workflows/dhw-release.yml` auto-merges the Release Please pull request, then builds, attests, uploads, and publishes the binaries with `SHA256SUMS`. There's no manual release step.
+- `pull-request-header` in `release-please-config.json` gives that pull request its required `## E2E flows` section. Without it, the required Workspace E2E check fails and the release never auto-merges. Keep the heading after it, because the section may contain only bullets.
 - The workflow needs a GitHub App (Contents, Pull requests, and Issues read/write; Administration read) in the `DHW_RELEASE_APP_ID` variable and `DHW_RELEASE_APP_PRIVATE_KEY` secret. The repository must allow auto-merge and merge commits and have immutable releases enabled. The workflow fails closed without immutable releases.
