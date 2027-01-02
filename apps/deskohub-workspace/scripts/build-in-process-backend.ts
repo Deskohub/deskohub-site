@@ -31,5 +31,8 @@ export const buildInProcessBackend = async (
 };
 
 if (import.meta.main) {
-  await buildInProcessBackend(resolve(import.meta.dir, ".."), process.env);
+  await buildInProcessBackend(resolve(import.meta.dir, ".."), {
+    VERCEL_ENV: process.env.VERCEL_ENV,
+    WORKSPACE_DEPLOYMENT_STAGE: process.env.WORKSPACE_DEPLOYMENT_STAGE,
+  });
 }
