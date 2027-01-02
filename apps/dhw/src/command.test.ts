@@ -16,6 +16,7 @@ import {
   AdministrationPassId,
   AdministrationReservationActivity,
   type AdministrationReservationDetailType,
+  type AdministrationReservationPaymentFactsType,
   type AdministrationReservationRestorationResultType,
   AdministrationStandaloneAccessCodeAttemptId,
   type AdministrationStandaloneAccessCodeAttemptIdType,
@@ -44,6 +45,7 @@ import { AuthenticationService } from "./authentication/authentication.service";
 import { dhwCommand } from "./command";
 import { DhwConfig } from "./config/dhw-config.service";
 import { PlatformLive } from "./platform";
+import { describeReservationChange } from "./reservation-change-output";
 import {
   UnreachedClientIdentity,
   UnreachedUpdateService,
@@ -774,9 +776,28 @@ describe("dhw mutation commands", () => {
 
     const shown = errors.join("\n");
     expect(shown).toContain(reservationSummary.customer.displayName);
-    expect(shown).toContain("Payment: ");
-    expect(shown).not.toContain("nothing was paid");
-    expect(shown).not.toContain("Paid: ");
+    // The same booking without payment facts, so only its payment lines remain.
+    const paymentLines = (
+      funding: AdministrationReservationPaymentFactsType["funding"]
+    ) => {
+      const reservation = reservationSummary as never;
+      const without = describeReservationChange({
+        reservation,
+        paymentFacts: undefined,
+      });
+      return describeReservationChange({
+        reservation,
+        paymentFacts: { funding, amounts: [], passEntry: null },
+      }).filter((line) => !without.includes(line));
+    };
+    const unavailableLines = paymentLines("unavailable");
+    expect(unavailableLines).not.toBeEmpty();
+    for (const line of unavailableLines) expect(shown).toContain(line);
+    for (const funding of ["free", "pass", "unpaid"] as const) {
+      const lines = paymentLines(funding);
+      expect(lines).not.toBeEmpty();
+      for (const line of lines) expect(shown).not.toContain(line);
+    }
     expect(cancellations).toEqual([reservationId]);
   });
 
