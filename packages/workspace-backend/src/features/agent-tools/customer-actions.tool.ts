@@ -1,4 +1,5 @@
 import { AgentToolError } from "@deskohub/workspace-domain/features/agent-tools/agent-tool-error";
+import { entryPackTerms } from "@deskohub/workspace-domain/features/passes/entry-pack-terms";
 import {
   accountHandoffs,
   type BrowserAction,
@@ -29,7 +30,7 @@ export const customerActions = bindActions(
     ...publicHandoffs,
     ...accountHandoffs,
     ...bookingHandoffs,
-    ...passHandoffs,
+    ...passHandoffs(entryPackTerms),
   },
   (capability, operation, { scope, path, instruction }) => ({
     scope,

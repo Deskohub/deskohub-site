@@ -1,9 +1,7 @@
 import "@/shared/testing/workspace-test-env";
 import { describe, expect, test } from "bun:test";
-import { entryPackCoffeePrice } from "@deskohub/workspace-domain/features/passes/entry-pack-discovery";
+import { entryPackTerms } from "@deskohub/workspace-domain/features/passes/entry-pack-terms";
 import { Effect } from "effect";
-import { entryPackOffers } from "@/features/passes/pass-offer";
-import { formatMoney } from "@/shared/money/money";
 import { showBookingResultSchema } from "./show-booking.schema";
 
 const { customerAgentCatalog } = await import(
@@ -148,12 +146,7 @@ describe("customerAgentCatalog", () => {
     const description = customerAgentCatalog
       .forClient("claude", true)
       .tools.find(({ name }) => name === "start_pass_purchase")?.description;
-    for (const { product, validityMonths } of entryPackOffers) {
-      expect(description).toContain(
-        `${product.size} entries are valid for ${validityMonths} months`
-      );
-    }
-    expect(description).toContain(formatMoney(entryPackCoffeePrice, "en-US"));
+    expect(description).toContain(entryPackTerms);
   });
 
   test.each(clients)(

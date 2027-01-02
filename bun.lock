@@ -384,10 +384,11 @@
     },
     "apps/dhw": {
       "name": "dhw",
-      "version": "1.43.0",
+      "version": "1.50.0",
       "dependencies": {
         "@deskohub/i18n": "workspace:*",
         "@deskohub/workspace-admin-api": "workspace:*",
+        "@deskohub/workspace-domain": "workspace:*",
         "@deskohub/workspace-ports": "workspace:*",
         "@effect/platform-bun": "4.1.4",
         "@modelcontextprotocol/client": "^2.3.1",

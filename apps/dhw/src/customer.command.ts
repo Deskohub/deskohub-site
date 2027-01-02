@@ -1,3 +1,4 @@
+import { entryPackTerms } from "@deskohub/workspace-domain/features/passes/entry-pack-terms";
 import {
   accountHandoffs,
   bindActions,
@@ -75,7 +76,7 @@ const customerActions = bindActions(
     ...publicHandoffs,
     ...accountHandoffs,
     ...bookingHandoffs,
-    ...passHandoffs,
+    ...passHandoffs(entryPackTerms),
   },
   (_, operation, action) => handoffCommand(Strings.kebabCase(operation), action)
 );

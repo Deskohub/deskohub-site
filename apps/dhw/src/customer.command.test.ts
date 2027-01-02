@@ -1,4 +1,5 @@
 import { expect, test } from "bun:test";
+import { entryPackTerms } from "@deskohub/workspace-domain/features/passes/entry-pack-terms";
 import { dhwRunTimeout, runDhw } from "./testing/dhw-process";
 
 test(
@@ -214,6 +215,21 @@ test.each([
       url: `http://127.0.0.1:3018${path}`,
     });
     expect(run.egress).toEqual([]);
+  },
+  dhwRunTimeout
+);
+
+test(
+  "buying a pack states its terms before the customer opens the website",
+  async () => {
+    const workspace = "https://workspace.example.test";
+    const run = await runDhw(["customer", "passes", "buy-pack", "--json"], {
+      workspace,
+    });
+    expect(run.exitCode).toBe(0);
+    const result = JSON.parse(run.stdout);
+    expect(result.url).toBe(`${workspace}/passes/entry-pack`);
+    expect(result.instruction).toContain(entryPackTerms);
   },
   dhwRunTimeout
 );
