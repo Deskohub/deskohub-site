@@ -2,7 +2,6 @@ import type {
   CustomerPassCatalog,
   CustomerPassTier,
 } from "@deskohub/workspace-customer-api";
-import Lock from "lucide-react-native/icons/lock";
 import { tierArtwork } from "../../../booking/family/cowork-tier-cards";
 import type { CoworkDayHours } from "../../../booking/selection/cowork-selection";
 import { BookingSectionHeading } from "../../../booking/ui/booking-section-heading";
@@ -14,14 +13,15 @@ import { Disclosure } from "../../../ui/disclosure";
 import { Text } from "../../../ui/text";
 import { space } from "../../../ui/tokens";
 import { useViewport, wideGutter } from "../../../ui/viewport";
+import { EntryPackBookingRule } from "../../entry-pack-booking-rule";
 import {
   entryPackOffer,
   entryPackSizes,
   entryPricePerDay,
   type PassPurchaseSelection,
 } from "../pass-purchase-selection";
-import { ChooseCards, ChooseNote } from "./choose-cards";
-import type { OpenSpaceDay, PassOptionProps } from "./pass-choose";
+import { ChooseCards } from "./choose-cards";
+import type { PassOptionProps } from "./pass-choose";
 
 const seats: readonly CustomerPassTier[] = [
   "open-space",
@@ -59,22 +59,18 @@ const seatSummary = (
   }
 };
 
-/** What coffee costs on a day booked with the pack, once the price is known. */
+/** What coffee costs on a day booked with the pack. */
 const seatCoffee = (
   tier: CustomerPassTier,
-  openSpacePrice: OpenSpaceDay["openSpaceCoffeePrice"],
+  { entryPackCoffeePrice }: CustomerPassCatalog,
   locale: AppLocale
-) => {
-  if (tier !== "open-space")
-    return m.pass_choose_entry_coffee_included({}, { locale });
-  return (
-    openSpacePrice &&
-    m.pass_choose_entry_coffee(
-      { price: formatMoney(openSpacePrice, locale) },
-      { locale }
-    )
-  );
-};
+) =>
+  tier === "open-space"
+    ? m.pass_choose_entry_coffee(
+        { price: formatMoney(entryPackCoffeePrice, locale) },
+        { locale }
+      )
+    : m.pass_choose_entry_coffee_included({}, { locale });
 
 /**
  * The patch for choosing a pack size: the seat stays when it comes in that
@@ -106,8 +102,7 @@ export function EntryPackChoices({
   onChange,
   locale,
   openSpaceDayHours,
-  openSpaceCoffeePrice,
-}: PassOptionProps & OpenSpaceDay) {
+}: PassOptionProps & { readonly openSpaceDayHours?: CoworkDayHours }) {
   const { availableWidth, fontScale, isWide } = useViewport();
   const { tier, size } = selection;
   const sizes = entryPackSizes(catalog);
@@ -141,7 +136,6 @@ export function EntryPackChoices({
     if (!catalog.entryPacks.some(({ product }) => product.tier === seat))
       return [];
     const offer = entryPackOffer(catalog, { tier: seat, size });
-    const coffee = seatCoffee(seat, openSpaceCoffeePrice, locale);
     return [
       {
         value: seat,
@@ -164,11 +158,9 @@ export function EntryPackChoices({
                 )}
               </Text>
             )}
-            {coffee && (
-              <Text variant="bodySmall" tone="muted">
-                {coffee}
-              </Text>
-            )}
+            <Text variant="bodySmall" tone="muted">
+              {seatCoffee(seat, catalog, locale)}
+            </Text>
           </>
         ),
       },
@@ -187,9 +179,7 @@ export function EntryPackChoices({
         }
         onSelect={(next) => onChange(entryPackSizeChange(catalog, tier, next))}
       />
-      <ChooseNote icon={Lock}>
-        {m.booking_pass_final_dates({}, { locale })}
-      </ChooseNote>
+      <EntryPackBookingRule locale={locale} />
       <BookingSectionHeading title={seatLabel} />
       <ChooseCards
         label={seatLabel}

@@ -819,7 +819,7 @@
   "booking_pass_confirm_title": "Chuyển sang thanh toán bằng thẻ?",
   "booking_pass_date_rules": "Chọn bất kỳ ngày còn chỗ nào đến {date}.",
   "booking_pass_entry_summary": "1 lượt từ gói lượt vào",
-  "booking_pass_final_dates": "Bạn không thể hủy hoặc đổi ngày đã đặt bằng gói lượt vào.",
+  "booking_pass_final_dates": "Bạn không thể đổi hoặc hủy trực tuyến ngày đã đặt bằng gói lượt vào, vì vậy hãy <contact>liên hệ với chúng tôi</contact>; người mua vẫn có quyền rút khỏi hợp đồng.",
   "booking_pass_keep": "Tiếp tục dùng gói lượt vào",
   "booking_pass_left": "Còn {count}/{size} lượt",
   "booking_pass_left_after": "Sau lần đặt này còn {count} lượt",

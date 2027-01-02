@@ -826,7 +826,7 @@
   "booking_pass_confirm_title": "इसके बजाय कार्ड से भुगतान करें?",
   "booking_pass_date_rules": "{date} तक कोई भी खाली दिन।",
   "booking_pass_entry_summary": "आपके एंट्री पैक से 1 एंट्री",
-  "booking_pass_final_dates": "प्रवेश पैक से बुक किए गए दिन रद्द या बदले नहीं जा सकते।",
+  "booking_pass_final_dates": "प्रवेश पैक से बुक किए गए दिन ऑनलाइन बदले या रद्द नहीं किए जा सकते, इसलिए <contact>हमसे संपर्क करें</contact>; खरीदार का अनुबंध से हटने का अधिकार बना रहता है।",
   "booking_pass_keep": "प्रवेश पैक इस्तेमाल करते रहें",
   "booking_pass_left": "{size} में से {count} बाकी",
   "booking_pass_left_after": "इस बुकिंग के बाद बाकी: {count}",

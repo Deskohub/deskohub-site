@@ -1,6 +1,11 @@
 import { Effect } from "effect";
 import { publicOfferingsMarkdown } from "@/features/checkout/public-offerings-markdown";
-import { getWorkspacePageUrl, type Locale, m } from "@/features/i18n";
+import {
+  getUnprefixedPagePath,
+  getWorkspacePageUrl,
+  type Locale,
+  m,
+} from "@/features/i18n";
 import {
   getEntryPackPricePerDay,
   getEntryPackPurchasePath,
@@ -21,6 +26,7 @@ import { tableReservationPath } from "@/features/reservation/routes";
 import {
   type MarkdownBlocks,
   markdownHeading,
+  markdownInterpolate,
   markdownLink,
   markdownList,
   markdownListItem,
@@ -90,7 +96,15 @@ const passPricesMarkdown = (
 ): MarkdownBlocks => [
   markdownHeading(2, m.entryPackDiscoveryTitle({}, { locale })),
   markdownParagraph(m.entryPackDiscoveryIntro({}, { locale })),
-  markdownParagraph(m.coworkEntryPackBookingNotice({}, { locale })),
+  markdownParagraph(
+    ...markdownInterpolate(m.coworkEntryPackBookingNotice({}, { locale }), {
+      contact: (content) =>
+        markdownLink(
+          getWorkspacePageUrl(getUnprefixedPagePath("/[locale]/contact")),
+          ...content
+        ),
+    })
+  ),
   ...passTiers.flatMap((tier) => {
     const name = getPassTierName(tier, locale);
     const description = {

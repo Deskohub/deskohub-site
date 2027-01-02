@@ -156,7 +156,12 @@ describe.each(locales)("pricingPageMarkdown in %s", (locale) => {
       );
     }
     expect(text).toContain(m.reservationReservedDeskPerkCoffee({}, { locale }));
-    expect(text).toContain(m.coworkEntryPackBookingNotice({}, { locale }));
+    expect(text).toContain(
+      m
+        .coworkEntryPackBookingNotice({}, { locale })
+        .replaceAll(/<\/?contact>/g, "")
+    );
+    expect(markdown).toContain("(https://workspace.deskohub.cz/contact)");
     expect(text).toContain(
       getEntryPackCoffeeCopy("open-space", locale).replace(/\s+/g, " ")
     );

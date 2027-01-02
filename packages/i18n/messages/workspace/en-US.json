@@ -2085,7 +2085,7 @@
   "coworkEntryPackToPay": "To pay",
   "coworkEntryPackPayAddon": "Pay for your add-on",
   "coworkEntryPackBookWithEntry": "Book with 1 entry",
-  "coworkEntryPackBookingNotice": "Days booked with an Entry pack can’t be cancelled or moved.",
+  "coworkEntryPackBookingNotice": "Days booked with an Entry pack can’t be changed or cancelled online, so <contact>contact us</contact>; the buyer’s right of withdrawal still applies.",
   "coworkEntryPackRemaining": "{left} of {total} left",
   "unlimitedPassCheckoutTitle": "Buy Unlimited membership",
   "unlimitedPassCheckoutSteps": "Unlimited membership purchase steps",

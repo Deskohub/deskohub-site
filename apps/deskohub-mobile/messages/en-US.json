@@ -826,7 +826,7 @@
   "booking_pass_confirm_title": "Pay by card instead?",
   "booking_pass_date_rules": "Any free date until {date}.",
   "booking_pass_entry_summary": "1 entry from your Entry pack",
-  "booking_pass_final_dates": "Days booked with an Entry pack can’t be cancelled or moved.",
+  "booking_pass_final_dates": "Days booked with an Entry pack can’t be changed or cancelled online, so <contact>contact us</contact>; the buyer’s right of withdrawal still applies.",
   "booking_pass_keep": "Keep using Entry pack",
   "booking_pass_left": "{count} of {size} left",
   "booking_pass_left_after": "{count} left after this",

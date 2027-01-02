@@ -2127,7 +2127,7 @@
   "coworkEntryPackToPay": "До сплати",
   "coworkEntryPackPayAddon": "Оплатіть додаткову послугу",
   "coworkEntryPackBookWithEntry": "Забронювати за 1 відвідування",
-  "coworkEntryPackBookingNotice": "Дні, заброньовані з пакетом відвідувань, не можна скасувати чи перенести.",
+  "coworkEntryPackBookingNotice": "Дні, заброньовані з пакетом відвідувань, не можна змінити чи скасувати онлайн, тож <contact>напишіть нам</contact>; право покупця відмовитися від договору зберігається.",
   "coworkEntryPackRemaining": "Залишилося {left} із {total}",
   "unlimitedPassCheckoutTitle": "Купіть необмежене членство",
   "unlimitedPassCheckoutSteps": "Кроки купівлі необмеженого членства",

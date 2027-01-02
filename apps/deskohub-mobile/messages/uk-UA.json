@@ -840,7 +840,7 @@
   "booking_pass_confirm_title": "Натомість оплатити карткою?",
   "booking_pass_date_rules": "Будь-який вільний день до {date}.",
   "booking_pass_entry_summary": "1 відвідування з вашого пакета",
-  "booking_pass_final_dates": "Дні, заброньовані з пакетом відвідувань, не можна скасувати чи перенести.",
+  "booking_pass_final_dates": "Дні, заброньовані з пакетом відвідувань, не можна змінити чи скасувати онлайн, тож <contact>напишіть нам</contact>; право покупця відмовитися від договору зберігається.",
   "booking_pass_keep": "Продовжити з пакетом відвідувань",
   "booking_pass_left": "Залишилося {count} із {size}",
   "booking_pass_left_after": "Залишок після бронювання: {count}",

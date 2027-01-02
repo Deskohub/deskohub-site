@@ -9267,9 +9267,17 @@
           },
           "unlimitedCoffeePrice": {
             "$ref": "#/components/schemas/Money"
+          },
+          "entryPackCoffeePrice": {
+            "$ref": "#/components/schemas/Money"
           }
         },
-        "required": ["entryPacks", "unlimited", "unlimitedCoffeePrice"],
+        "required": [
+          "entryPacks",
+          "unlimited",
+          "unlimitedCoffeePrice",
+          "entryPackCoffeePrice"
+        ],
         "additionalProperties": false
       },
       "CustomerCompanyRegistryUnavailableEncoded": {

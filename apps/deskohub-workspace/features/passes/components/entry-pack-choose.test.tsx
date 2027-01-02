@@ -182,7 +182,7 @@ test("renders pack size before desk type and updates per-day rates and summary f
   );
 });
 
-test("says before buying that booked days are final and what coffee costs at each desk", () => {
+test("says before buying who can change a booked day and what coffee costs at each desk", () => {
   const locale = "cs-CZ";
   const view = render(
     <StatefulEntryPackChoose
@@ -192,8 +192,13 @@ test("says before buying that booked days are final and what coffee costs at eac
   );
 
   expect(
-    view.getByText(m.coworkEntryPackBookingNotice({}, { locale }))
-  ).toBeDefined();
+    view.container.querySelector(`a[href="/${locale}/contact"]`)?.parentElement
+      ?.textContent
+  ).toBe(
+    m
+      .coworkEntryPackBookingNotice({}, { locale })
+      .replaceAll(/<\/?contact>/g, "")
+  );
   for (const tier of passTiers) {
     expect(
       view.container.querySelector(`[data-entry-pack-tier="${tier}"]`)

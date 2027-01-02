@@ -1,4 +1,5 @@
 import { type Locale, m } from "@/features/i18n";
+import { EntryPackBookingRule } from "@/features/passes/components/entry-pack-booking-notice";
 import {
   getEntryPackPricePerDay,
   getEntryPackPurchasePath,
@@ -32,7 +33,7 @@ export function EntryPackPrices({ locale }: { readonly locale: Locale }) {
         {m.entryPackDiscoveryIntro({}, { locale })}
       </p>
       <p className="mt-3 text-base leading-7 text-white/86">
-        {m.coworkEntryPackBookingNotice({}, { locale })}
+        <EntryPackBookingRule locale={locale} />
       </p>
       <ul className="mt-5 divide-y divide-white/14 border-y border-white/14">
         {passTiers.map((tier) => {

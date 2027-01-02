@@ -6,6 +6,7 @@ import {
   repriceEntryPackCheckout,
 } from "../entry-pack-checkout-actions";
 import { getEntryPackCoffeeCopy, getPassTierName } from "../pass-offer.i18n";
+import { EntryPackBookingRule } from "./entry-pack-booking-notice";
 import type { EntryPackPayState } from "./entry-pack-checkout";
 import {
   PassPurchasePay,
@@ -38,7 +39,7 @@ export function EntryPackPay({
       orderDetail={
         <>
           <span className="block">
-            {m.coworkEntryPackBookingNotice({}, { locale })}
+            <EntryPackBookingRule locale={locale} />
           </span>
           <span className="block">
             {getEntryPackCoffeeCopy(product.tier, locale)}

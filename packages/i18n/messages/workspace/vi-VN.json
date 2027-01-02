@@ -2064,7 +2064,7 @@
   "coworkEntryPackToPay": "Cần thanh toán",
   "coworkEntryPackPayAddon": "Thanh toán dịch vụ bổ sung",
   "coworkEntryPackBookWithEntry": "Đặt chỗ bằng 1 lượt vào",
-  "coworkEntryPackBookingNotice": "Bạn không thể hủy hoặc đổi ngày đã đặt bằng gói lượt vào.",
+  "coworkEntryPackBookingNotice": "Bạn không thể đổi hoặc hủy trực tuyến ngày đã đặt bằng gói lượt vào, vì vậy hãy <contact>liên hệ với chúng tôi</contact>; người mua vẫn có quyền rút khỏi hợp đồng.",
   "coworkEntryPackRemaining": "Còn {left}/{total} lượt",
   "unlimitedPassCheckoutTitle": "Mua gói thành viên không giới hạn",
   "unlimitedPassCheckoutSteps": "Các bước mua gói thành viên không giới hạn",

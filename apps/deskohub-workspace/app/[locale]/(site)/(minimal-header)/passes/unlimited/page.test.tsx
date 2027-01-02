@@ -163,6 +163,9 @@ mock.module("@/features/passes/backend/pass-checkout-handoff", () => ({
     ),
 }));
 
+const { PassCheckoutBoundary } = await import(
+  "@/features/passes/components/pass-checkout-fallback"
+);
 const { default: UnlimitedPassPage, generateMetadata } = await import("./page");
 
 test.each([UnlimitedPassPage, generateMetadata])(
@@ -660,11 +663,13 @@ test("an open checkout waits for a real request inside Suspense without gating m
   expect(connection).not.toHaveBeenCalled();
 
   const page = await UnlimitedPassPage({ searchParams });
-  expect(page.type).toBe(Suspense);
+  expect(page.type).toBe(PassCheckoutBoundary);
   expect(connection).not.toHaveBeenCalled();
   // The router scrolls a clicked link's page into view by its first content, so
   // the waiting page has to show some.
-  expect(renderToStaticMarkup(page.props.fallback)).toContain(
+  const waiting = page.type(page.props);
+  expect(waiting.type).toBe(Suspense);
+  expect(renderToStaticMarkup(waiting.props.fallback)).toContain(
     m.unlimitedPassCheckoutTitle({}, { locale: "cs-CZ" })
   );
 

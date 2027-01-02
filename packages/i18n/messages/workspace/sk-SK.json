@@ -2127,7 +2127,7 @@
   "coworkEntryPackToPay": "Na zaplatenie",
   "coworkEntryPackPayAddon": "Zaplať za doplnok",
   "coworkEntryPackBookWithEntry": "Rezervovať za 1 vstup",
-  "coworkEntryPackBookingNotice": "Dni rezervované z balíka vstupov sa nedajú zrušiť ani presunúť.",
+  "coworkEntryPackBookingNotice": "Dni rezervované z balíka vstupov sa nedajú online zmeniť ani zrušiť, preto nám <contact>napíš</contact>; právo kupujúceho odstúpiť od zmluvy trvá.",
   "coworkEntryPackRemaining": "Zostáva {left} z {total}",
   "unlimitedPassCheckoutTitle": "Kúp si neobmedzené členstvo",
   "unlimitedPassCheckoutSteps": "Kroky nákupu neobmedzeného členstva",

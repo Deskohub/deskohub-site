@@ -27,6 +27,7 @@ const catalog: CustomerPassCatalog = {
     validityDays: 30,
   })),
   unlimitedCoffeePrice: czk(490),
+  entryPackCoffeePrice: czk(50),
 };
 
 const reservedDesk: CoworkDraft = {

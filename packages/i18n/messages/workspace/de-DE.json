@@ -2085,7 +2085,7 @@
   "coworkEntryPackToPay": "Zu zahlen",
   "coworkEntryPackPayAddon": "Bezahle deine Zusatzleistung",
   "coworkEntryPackBookWithEntry": "Mit 1 Eintritt buchen",
-  "coworkEntryPackBookingNotice": "Tage, die du mit einem Eintrittspaket buchst, kannst du weder stornieren noch verschieben.",
+  "coworkEntryPackBookingNotice": "Mit einem Eintrittspaket gebuchte Tage kannst du online weder ändern noch stornieren, also <contact>schreib uns</contact>; das Widerrufsrecht des Käufers bleibt bestehen.",
   "coworkEntryPackRemaining": "Noch {left} von {total}",
   "unlimitedPassCheckoutTitle": "Unbegrenzte Mitgliedschaft kaufen",
   "unlimitedPassCheckoutSteps": "Kaufschritte für die unbegrenzte Mitgliedschaft",

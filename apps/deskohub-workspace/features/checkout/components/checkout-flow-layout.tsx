@@ -8,7 +8,7 @@ import { NavItem } from "@/shared/components/ui/nav-item";
 import { cn } from "@/shared/utils";
 
 type CheckoutFlowLayoutProps = {
-  readonly activeStepKey: CheckoutFlowStage;
+  readonly activeStepKey?: CheckoutFlowStage;
   /** Where the page sits on the site, above the steps. */
   readonly breadcrumbs?: ReactNode;
   readonly children: ReactNode;
@@ -22,7 +22,8 @@ type CheckoutFlowLayoutProps = {
 };
 
 type CheckoutStepsProps = {
-  readonly activeStepKey: CheckoutFlowStage;
+  /** Left out while the page loads and the step isn't certain yet. */
+  readonly activeStepKey?: CheckoutFlowStage;
   readonly label?: string;
   readonly labels?: Partial<Record<CheckoutStepKey, string>>;
   readonly locale: Locale;

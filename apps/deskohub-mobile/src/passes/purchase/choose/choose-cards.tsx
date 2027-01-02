@@ -143,7 +143,7 @@ export function ChooseNote({
   children,
 }: {
   readonly icon?: IconComponent;
-  readonly children: string;
+  readonly children: ReactNode;
 }) {
   return (
     <View style={styles.note}>

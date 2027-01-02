@@ -91,15 +91,6 @@ export const coworkDayHours = (
   coworkOfferings(offerings).find((offering) => offering.tier === tier)
     ?.dayHours;
 
-/** What optional coffee adds to a day at a cowork tier that doesn't include it. */
-export const coworkCoffeePrice = (
-  offerings: ReadonlyArray<CustomerOffering>,
-  tier: CustomerBookableCoworkTier
-) =>
-  coworkOfferings(offerings)
-    .find((offering) => offering.tier === tier)
-    ?.addOns.find(({ id, included }) => id === "coffee" && !included)?.price;
-
 /**
  * The overnight stay a cowork tier's offering advertises (Reserved Desk when
  * omitted); none while that tier can only be booked by the day.

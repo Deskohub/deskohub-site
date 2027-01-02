@@ -57,6 +57,9 @@ mock.module("@/shared/backend/workspace-effect", () => ({
       : runWorkspaceEffectOrElse(...args),
 }));
 
+const { PassCheckoutBoundary } = await import(
+  "@/features/passes/components/pass-checkout-fallback"
+);
 const { default: EntryPackPage, generateMetadata } = await import("./page");
 const searchParams = Promise.resolve({ tier: "open-space", size: "5" });
 
@@ -161,11 +164,13 @@ test("an open checkout waits for a real request inside Suspense without gating m
   expect(connection).not.toHaveBeenCalled();
 
   const page = await EntryPackPage({ searchParams });
-  expect(page.type).toBe(Suspense);
+  expect(page.type).toBe(PassCheckoutBoundary);
   expect(connection).not.toHaveBeenCalled();
   // The router scrolls a clicked link's page into view by its first content, so
   // the waiting page has to show some.
-  expect(renderToStaticMarkup(page.props.fallback)).toContain(
+  const waiting = page.type(page.props);
+  expect(waiting.type).toBe(Suspense);
+  expect(renderToStaticMarkup(waiting.props.fallback)).toContain(
     m.entryPackCheckoutTitle({}, { locale: "cs-CZ" })
   );
 

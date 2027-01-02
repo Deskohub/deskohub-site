@@ -38,10 +38,7 @@ import {
 } from "../../booking/checkout-screen/details-form";
 import { bookingOfferingsAtom } from "../../booking/data/booking-queries";
 import { usePaymentBrowserWarmUp } from "../../booking/payment-browser";
-import {
-  coworkCoffeePrice,
-  coworkDayHours,
-} from "../../booking/selection/cowork-selection";
+import { coworkDayHours } from "../../booking/selection/cowork-selection";
 import { addDays, pragueToday } from "../../booking/selection/prague-date";
 import {
   BookingBar,
@@ -404,9 +401,6 @@ function PassPurchaseFlow({
   const offeringsResult = useAtomValue(bookingOfferingsAtom(locale));
   const openSpaceDayHours = AsyncResult.isSuccess(offeringsResult)
     ? coworkDayHours(offeringsResult.value.offerings, "open-space")
-    : undefined;
-  const openSpaceCoffeePrice = AsyncResult.isSuccess(offeringsResult)
-    ? coworkCoffeePrice(offeringsResult.value.offerings, "open-space")
     : undefined;
   const datesAtom = unlimitedStartDatesAtom(
     kind === "unlimited" && isFocused ? previousOrderId : false
@@ -839,7 +833,6 @@ function PassPurchaseFlow({
                 selection={choice}
                 datesFailed={AsyncResult.isFailure(datesResult)}
                 {...(openSpaceDayHours && { openSpaceDayHours })}
-                {...(openSpaceCoffeePrice && { openSpaceCoffeePrice })}
                 {...(dates && { dates })}
                 locale={locale}
                 onChange={updateSelection}

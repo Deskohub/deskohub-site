@@ -367,8 +367,13 @@ test("Pay removes the applied-code label after repricing keeps a different disco
   expect(view.getByText(/^Voucher ·/)).toBeDefined();
   // A checkout an assistant prepared opens here, past the choice of a pack.
   expect(
-    view.getByText(m.coworkEntryPackBookingNotice({}, { locale }))
-  ).toBeDefined();
+    view.container.querySelector(`a[href="/${locale}/contact"]`)?.parentElement
+      ?.textContent
+  ).toBe(
+    m
+      .coworkEntryPackBookingNotice({}, { locale })
+      .replaceAll(/<\/?contact>/g, "")
+  );
   expect(view.container.textContent).toContain(
     getEntryPackCoffeeCopy(product.tier, locale)
   );

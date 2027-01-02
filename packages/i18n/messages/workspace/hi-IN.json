@@ -2085,7 +2085,7 @@
   "coworkEntryPackToPay": "देय राशि",
   "coworkEntryPackPayAddon": "अपनी अतिरिक्त सुविधा का भुगतान करें",
   "coworkEntryPackBookWithEntry": "1 एंट्री से बुक करें",
-  "coworkEntryPackBookingNotice": "प्रवेश पैक से बुक किए गए दिन रद्द या बदले नहीं जा सकते।",
+  "coworkEntryPackBookingNotice": "प्रवेश पैक से बुक किए गए दिन ऑनलाइन बदले या रद्द नहीं किए जा सकते, इसलिए <contact>हमसे संपर्क करें</contact>; खरीदार का अनुबंध से हटने का अधिकार बना रहता है।",
   "coworkEntryPackRemaining": "{total} में से {left} बाकी",
   "unlimitedPassCheckoutTitle": "असीमित सदस्यता खरीदें",
   "unlimitedPassCheckoutSteps": "असीमित सदस्यता खरीदने के चरण",
