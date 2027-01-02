@@ -1903,16 +1903,29 @@ const currentPragueDate = currentPlainDate(
   workspaceSiteConstants.location.timeZone
 );
 
-/**
- * Orders the list. An unreadable invoice sorts by its issue time and number
- * like any other; it has no customer, total, payment status, source or
- * delivery, so by those it follows every readable invoice, newest first.
- */
 /** Whether the list row is an invoice whose document could not be read. */
 const isUnreadableInvoiceListEntry: (
   entry: InvoiceAdministrationListEntry
 ) => entry is InvoiceAdministrationUnreadableListItem = isUnreadableListEntry;
 
+/**
+ * Oldest first. The ISO strings don't compare as text: their fraction drops
+ * trailing zeros, so ".12Z" would sort after ".123Z".
+ */
+const compareIssueTime = (
+  left: InvoiceAdministrationListEntry,
+  right: InvoiceAdministrationListEntry
+) =>
+  Temporal.Instant.compare(
+    Temporal.Instant.from(left.issuedAt),
+    Temporal.Instant.from(right.issuedAt)
+  );
+
+/**
+ * Orders the list. An unreadable invoice sorts by its issue time and number
+ * like any other; it has no customer, total, payment status, source or
+ * delivery, so by those it follows every readable invoice, newest first.
+ */
 export const sortInvoiceAdministrationItems = <
   Item extends InvoiceAdministrationListEntry,
 >(
@@ -1926,13 +1939,13 @@ export const sortInvoiceAdministrationItems = <
     if (!query.sort) {
       return (
         Number(needsAttention(right)) - Number(needsAttention(left)) ||
-        Temporal.Instant.compare(right.issuedAt, left.issuedAt)
+        compareIssueTime(right, left)
       );
     }
     if (query.sort === "invoiceNumber" || query.sort === "issuedAt") {
       const compared =
         query.sort === "issuedAt"
-          ? Temporal.Instant.compare(left.issuedAt, right.issuedAt)
+          ? compareIssueTime(left, right)
           : left.invoiceNumber.localeCompare(right.invoiceNumber);
       return compared * direction || left.id.localeCompare(right.id);
     }
@@ -1943,7 +1956,7 @@ export const sortInvoiceAdministrationItems = <
       return (
         Number(isUnreadableInvoiceListEntry(left)) -
           Number(isUnreadableInvoiceListEntry(right)) ||
-        Temporal.Instant.compare(right.issuedAt, left.issuedAt) ||
+        compareIssueTime(right, left) ||
         left.id.localeCompare(right.id)
       );
     }

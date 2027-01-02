@@ -664,26 +664,6 @@ describe("invoice administration sorting", () => {
     ).toEqual([newer, olderAttention]);
   });
 
-  test("orders invoices issued within one second by their exact time", () => {
-    const earlier = item("018f47d2-8f7c-7c5e-9f9a-6ef21f90cb21", {
-      issuedAt: "2026-08-18T10:00:03.1Z",
-    });
-    const later = item("018f47d2-8f7c-7c5e-9f9a-6ef21f90cb22", {
-      issuedAt: "2026-08-18T10:00:03.109Z",
-    });
-
-    expect(sortInvoiceAdministrationItems([earlier, later], {})).toEqual([
-      later,
-      earlier,
-    ]);
-    expect(
-      sortInvoiceAdministrationItems([later, earlier], {
-        sort: "issuedAt",
-        direction: "asc",
-      })
-    ).toEqual([earlier, later]);
-  });
-
   test("orders an unreadable invoice by its issue time, and after readable invoices by fields its document holds", () => {
     const readable = item("018f47d2-8f7c-7c5e-9f9a-6ef21f90cb21", {
       issuedAt: "2026-08-18T00:00:00.000Z",
@@ -703,6 +683,10 @@ describe("invoice administration sorting", () => {
       unreadable,
       readable,
     ]);
+    const [earlier, later] = [
+      { ...unreadable, issuedAt: "2026-08-19T00:00:48.12Z" },
+      { ...unreadable, issuedAt: "2026-08-19T00:00:48.123Z" },
+    ];
     for (const direction of ["asc", "desc"] as const) {
       expect(
         sortInvoiceAdministrationItems([unreadable, readable], {
@@ -710,7 +694,44 @@ describe("invoice administration sorting", () => {
           direction,
         })
       ).toEqual([readable, unreadable]);
+      expect(
+        sortInvoiceAdministrationItems([earlier, later], {
+          sort: "customer",
+          direction,
+        })
+      ).toEqual([later, earlier]);
     }
+  });
+
+  test("orders invoices issued within one second by time, not by the length of its fraction", () => {
+    const [first, second, third] = [
+      item("018f47d2-8f7c-7c5e-9f9a-6ef21f90cb21", {
+        issuedAt: "2026-08-18T10:00:48Z",
+      }),
+      item("018f47d2-8f7c-7c5e-9f9a-6ef21f90cb22", {
+        issuedAt: "2026-08-18T10:00:48.12Z",
+      }),
+      item("018f47d2-8f7c-7c5e-9f9a-6ef21f90cb23", {
+        issuedAt: "2026-08-18T10:00:48.123Z",
+      }),
+    ];
+    const newestFirst = [third, second, first];
+
+    expect(sortInvoiceAdministrationItems([second, first, third], {})).toEqual(
+      newestFirst
+    );
+    expect(
+      sortInvoiceAdministrationItems([second, first, third], {
+        sort: "issuedAt",
+        direction: "desc",
+      })
+    ).toEqual(newestFirst);
+    expect(
+      sortInvoiceAdministrationItems([second, third, first], {
+        sort: "issuedAt",
+        direction: "asc",
+      })
+    ).toEqual([first, second, third]);
   });
 
   test("sorts payment status only when explicitly requested", () => {
