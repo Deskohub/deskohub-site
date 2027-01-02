@@ -22,7 +22,7 @@ import {
   CalendarResourceConfig,
   type WorkspaceLimitationsCalendarId,
 } from "../../../shared/calendar-resource-config";
-import { currentOccupancyRevision } from "../../../shared/occupancy-revision";
+import { currentReservationRevision } from "../../../shared/reservation-revision";
 import { shareAcrossRequests } from "../../../shared/share-across-requests";
 import type { SharedSnapshotLoadFailure } from "../../../shared/snapshot-load-failure";
 import {
@@ -163,7 +163,7 @@ class OccupancyInterval extends Data.Class<
     readonly startsAt: string;
     readonly endsAt: string;
     /** Separates reads from before and after a write in this process. */
-    readonly occupancyRevision: number;
+    readonly reservationRevision: number;
   }
 > {}
 
@@ -235,7 +235,7 @@ export class AdvisoryAvailabilityInventory extends Context.Service<
                 calendarId,
                 startsAt: startDate.toISOString(),
                 endsAt: endDate.toISOString(),
-                occupancyRevision: currentOccupancyRevision(),
+                reservationRevision: currentReservationRevision(),
               })
             )
           ).pipe(Effect.provideService(DotyposService, dotypos)),

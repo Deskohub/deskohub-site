@@ -1,7 +1,9 @@
 import { describe, expect, test } from "bun:test";
 import {
+  DotyposCustomerIdSchema,
   DotyposReservationSchema,
   DotyposService,
+  DotyposTableIdSchema,
   DotyposTableSchema,
   DotyposUnavailable,
 } from "@deskohub/dotypos";
@@ -409,7 +411,7 @@ describe("Dotypos reads while browsing", () => {
     endDate: "2027-03-28T16:00:00Z",
     note: "Private note",
     seats: "1",
-    status: "CONFIRMED",
+    status: "NEW",
   });
   const day = {
     startDate: new Date("2027-03-27T23:00:00Z"),
@@ -420,6 +422,16 @@ describe("Dotypos reads while browsing", () => {
   const makeVenue = (id: string, replyDelay: Duration.Input = 0) => {
     const reads = { tables: 0, reservations: 0 };
     const bookings = [booking];
+    // The reply is lost after Dotypos applied the write.
+    const lostReply = (
+      operation: "confirmReservation" | "setReservationStatusIfMatches"
+    ) =>
+      Effect.suspend(() => {
+        bookings.splice(0, 1, { ...booking, status: "CONFIRMED" });
+        return Effect.fail(
+          new DotyposUnavailable({ operation, reason: "timeout" })
+        );
+      });
     const dotypos = ReservationWriteInvalidation.pipe(
       Layer.provide(
         Layer.mock(DotyposService, {
@@ -433,6 +445,9 @@ describe("Dotypos reads while browsing", () => {
               reads.reservations++;
               return [...bookings];
             }).pipe(Effect.tap(Effect.sleep(replyDelay))),
+          confirmReservation: () => lostReply("confirmReservation"),
+          setReservationStatusIfMatches: () =>
+            lostReply("setReservationStatusIfMatches"),
           // The reply is lost after Dotypos applied the cancellation.
           cancelReservation: () =>
             Effect.suspend(() => {
@@ -469,9 +484,13 @@ describe("Dotypos reads while browsing", () => {
         request((inventory) =>
           inventory.listActiveReservationsOverlapping(interval)
         ),
-      cancel: Effect.flatMap(DotyposService, (service) =>
-        service.cancelReservation(booking.id)
-      ).pipe(Effect.provide(dotypos), Effect.ignore),
+      write: <A, E>(
+        send: (service: DotyposService["Service"]) => Effect.Effect<A, E>
+      ) =>
+        Effect.flatMap(DotyposService, send).pipe(
+          Effect.provide(dotypos),
+          Effect.ignore
+        ),
     };
   };
 
@@ -501,12 +520,52 @@ describe("Dotypos reads while browsing", () => {
     await Effect.runPromise(
       Effect.gen(function* () {
         expect(yield* venue.reservations()).toHaveLength(1);
-        yield* venue.cancel;
+        yield* venue.write((service) => service.cancelReservation(booking.id));
         expect(yield* venue.reservations()).toEqual([]);
         expect(venue.reads.reservations).toBe(2);
       })
     );
   });
+
+  test.each([
+    {
+      name: "a confirmation",
+      confirm: (service: DotyposService["Service"]) =>
+        service.confirmReservation(booking.id),
+    },
+    {
+      name: "a conditional confirmation",
+      confirm: (service: DotyposService["Service"]) =>
+        service.setReservationStatusIfMatches({
+          reservationId: booking.id,
+          status: "CONFIRMED",
+          expectedNoteLine: "Private note",
+          expectedBooking: {
+            customerId: DotyposCustomerIdSchema.make("7"),
+            tableId: DotyposTableIdSchema.make("desk"),
+            seats: 1,
+            startDate: new Date(booking.startDate),
+            endDate: new Date(booking.endDate),
+          },
+        }),
+    },
+  ])(
+    "$name from this process shows at once, even when its reply is lost",
+    async ({ name, confirm }) => {
+      const venue = makeVenue(`dotypos-${name}`);
+      await Effect.runPromise(
+        Effect.gen(function* () {
+          expect(yield* venue.reservations()).toMatchObject([
+            { status: "NEW" },
+          ]);
+          yield* venue.write(confirm);
+          expect(yield* venue.reservations()).toMatchObject([
+            { status: "CONFIRMED" },
+          ]);
+        })
+      );
+    }
+  );
 
   test("a read still pending during a cancellation never answers later requests", async () => {
     const venue = makeVenue("dotypos-pending-write", "5 seconds");
@@ -514,7 +573,7 @@ describe("Dotypos reads while browsing", () => {
       Effect.gen(function* () {
         const before = yield* Effect.forkChild(venue.reservations());
         yield* TestClock.adjust("1 second");
-        yield* venue.cancel;
+        yield* venue.write((service) => service.cancelReservation(booking.id));
         const during = yield* Effect.forkChild(venue.reservations());
         yield* TestClock.adjust("5 seconds");
         expect(yield* Fiber.join(before)).toHaveLength(1);

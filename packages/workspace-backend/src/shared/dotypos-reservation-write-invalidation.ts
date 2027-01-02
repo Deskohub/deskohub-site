@@ -10,7 +10,7 @@ import {
 import { Effect, Layer, Option } from "effect";
 import { CacheInvalidation } from "./cache-invalidation";
 import { expireCacheTags } from "./cache-tag-expiry";
-import { advanceOccupancyRevision } from "./occupancy-revision";
+import { advanceReservationRevision } from "./reservation-revision";
 
 /**
  * Every Dotypos operation that can change something. Only a write can end
@@ -32,7 +32,8 @@ type DotyposWrite = {
  * cancelled reservation occupies its seats again, so it expires both.
  * `writes` names every Dotypos write, so a new one doesn't compile until it
  * says what it expires. Customer writes change no reservation.
- * An occupancy write also advances this process's occupancy revision.
+ * Each one, a confirmation included, also advances this process's reservation
+ * revision, because the reservations it shares while browsing carry a status.
  * Outside a request's invalidation collector the tags go to `CacheTagExpiry`.
  */
 export const ReservationWriteInvalidation = Layer.effect(
@@ -53,20 +54,15 @@ export const ReservationWriteInvalidation = Layer.effect(
         write: (...args: Args) => Effect.Effect<A, E, R>
       ) =>
         (...args: Args) =>
-          write(...args).pipe(Effect.ensuring(invalidate));
+          write(...args).pipe(
+            Effect.ensuring(Effect.sync(advanceReservationRevision)),
+            Effect.ensuring(invalidate)
+          );
     };
-    const expiringOccupancyTags = expiringTags(
+    const expiringOccupancy = expiringTags(
       workspaceCacheTags.reservations,
       workspaceCacheTags.reservationRecords
     );
-    const expiringOccupancy = <Args extends readonly unknown[], A, E, R>(
-      write: (...args: Args) => Effect.Effect<A, E, R>
-    ) =>
-      expiringOccupancyTags((...args: Args) =>
-        write(...args).pipe(
-          Effect.ensuring(Effect.sync(advanceOccupancyRevision))
-        )
-      );
     const expiringRecords = expiringTags(workspaceCacheTags.reservationRecords);
     const cancelIfMatches = expiringOccupancy(
       dotypos.setReservationStatusIfMatches
