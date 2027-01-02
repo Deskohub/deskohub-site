@@ -1,0 +1,257 @@
+import { NexiContractIdSchema, NexiOrderIdSchema } from "@deskohub/nexi";
+import {
+  CustomerAccountAccessError,
+  isCustomerAccountRefusal,
+} from "@deskohub/workspace-domain/features/account/customer-account";
+import { isUnlimitedRenewalCardReplacementOrderId } from "@deskohub/workspace-domain/features/account/renewal-card-replacement";
+import { orderIdSchema } from "@deskohub/workspace-domain/features/order/order";
+import {
+  Caller,
+  type CheckoutSavedCardsRequest,
+  SavedCardRefused,
+  SavedCardsRpcs,
+} from "@deskohub/workspace-rpc";
+import { Effect, Layer } from "effect";
+import { answerFailure } from "../../shared/answer-unavailable";
+import { runToCompletion } from "../../shared/backend/run-to-completion";
+import { SealedStateKeys } from "../../shared/sealed-state-keys.service";
+import { getSavedCardPayer } from "../checkout/backend/checkout/order-payment-methods";
+import { PayState } from "../checkout/backend/checkout/pay-state";
+import { checkoutAccountAuthentication } from "../checkout/checkout-discount-runtime";
+import { orPayStateRejected } from "../checkout/checkout-refusal";
+import {
+  ContainerCurrentAccount,
+  ContainerSavedCards,
+} from "../customer-api/container-customer-account";
+import { WorkspaceReservationRepository } from "../reservation/backend/workspace-reservation.repository";
+import { accountAccessRefused } from "./account-rpc-handlers";
+import { decideReleaseForCaller } from "./auth/caller-release";
+import {
+  AccountFeatureWithheldError,
+  requireAccountFeature,
+} from "./backend/account-feature-withheld";
+import { SavedPaymentMethodsReleaseGate } from "./backend/account-release-gates";
+import { SavedPaymentMethodsReleaseGateForRun } from "./backend/account-release-gates-run";
+import type { CurrentCustomerAccount } from "./backend/current-customer-account";
+import { peekLinkedCustomerAccount } from "./backend/linked-customer-account";
+import { listCheckoutSavedCards } from "./backend/saved-card/checkout-saved-cards";
+import {
+  isInstalledPreviewSavedCardRuntime,
+  withPreviewDisabledSavedCards,
+} from "./backend/saved-card/preview-saved-card";
+import {
+  SavedCardEnrollmentRepeatedError,
+  SavedCardError,
+  SavedCardService,
+} from "./backend/saved-card/saved-card.service";
+import { SavedCardContractRepository } from "./backend/saved-card/saved-card-contract.repository";
+import { customerApiHost } from "./customer-api-host";
+
+/** What the saved-card handlers run against; tests provide their own. */
+type SavedCardsRpcDependencies<EAccount, RAccount, ECards, RCards> = {
+  readonly currentAccount: Layer.Layer<
+    CurrentCustomerAccount,
+    EAccount,
+    RAccount
+  >;
+  /** Built only for an admitted call, so settings never hide a refusal. */
+  readonly savedCards: Layer.Layer<SavedCardService, ECards, RCards>;
+};
+
+/** An installed preview takes simulated payments and has no card vault. */
+const hasCardVault = Effect.map(
+  isInstalledPreviewSavedCardRuntime,
+  (installed) => !installed
+);
+
+const savedCardsReleased = decideReleaseForCaller(
+  SavedPaymentMethodsReleaseGate.isOpen.pipe(
+    Effect.provide(SavedPaymentMethodsReleaseGateForRun)
+  )
+);
+
+const requireCardVault = requireAccountFeature("saved-cards", hasCardVault);
+const requireSavedCardsRelease = requireAccountFeature(
+  "saved-cards",
+  savedCardsReleased
+);
+
+const savedCardAnswer = (error: { readonly _tag: string }) => {
+  if (error instanceof CustomerAccountAccessError) {
+    return accountAccessRefused(error);
+  }
+  if (error instanceof SavedCardEnrollmentRepeatedError) {
+    return new SavedCardRefused({ code: "already_started" });
+  }
+  return new SavedCardRefused({
+    code: error instanceof SavedCardError ? error.code : "unavailable",
+  });
+};
+
+const isSavedCardRefusal = (error: { readonly _tag: string }): boolean =>
+  error instanceof AccountFeatureWithheldError ||
+  error instanceof SavedCardEnrollmentRepeatedError ||
+  (error instanceof SavedCardError &&
+    (error.code === "enrollment_limit" ||
+      isCustomerAccountRefusal(error.cause))) ||
+  isCustomerAccountRefusal(error);
+
+/** Words every failure but a crash, and logs the ones that are faults. */
+const orSavedCardRefused = answerFailure(savedCardAnswer, isSavedCardRefusal);
+
+/** The saved-card service's writes expire no tag the website caches by. */
+const noInvalidation = <A>(result: A) => ({ result, invalidated: [] });
+
+/**
+ * The order the Pay state names, with the account whose saved cards may pay
+ * for it, if any.
+ */
+const readSavedCardPayer = Effect.fnUntraced(function* (
+  payState: (typeof CheckoutSavedCardsRequest.Type)["payState"]
+) {
+  const { locale } = yield* Caller;
+  const state = yield* PayState.open(payState, { locale }).pipe(
+    Effect.provide(SealedStateKeys.Default),
+    orPayStateRejected
+  );
+  const reservation = yield* Effect.flatMap(
+    WorkspaceReservationRepository,
+    (reservations) => reservations.findById(state.orderId)
+  ).pipe(
+    Effect.provide(WorkspaceReservationRepository.Default),
+    orSavedCardRefused
+  );
+  return reservation ? getSavedCardPayer({ reservation, state }) : undefined;
+});
+
+export const makeSavedCardsRpcHandlers = <
+  EAccount extends { readonly _tag: string },
+  RAccount,
+  ECards extends { readonly _tag: string },
+  RCards,
+>({
+  currentAccount,
+  savedCards,
+}: SavedCardsRpcDependencies<EAccount, RAccount, ECards, RCards>) => {
+  // A card verification or removal the provider has begun is settled even if
+  // the website stops waiting. Listing settles verifications too.
+  const withSavedCards = <A, E>(
+    use: (cards: SavedCardService["Service"]) => Effect.Effect<A, E>
+  ) =>
+    runToCompletion(
+      Effect.flatMap(SavedCardService, use).pipe(Effect.provide(savedCards))
+    );
+
+  const linkedAccount = requireCardVault.pipe(
+    Effect.andThen(peekLinkedCustomerAccount),
+    Effect.provide(currentAccount)
+  );
+  /** A renewal card stays replaceable while saved cards are withheld. */
+  const releasedAccount = Effect.tap(
+    linkedAccount,
+    () => requireSavedCardsRelease
+  );
+
+  return SavedCardsRpcs.toLayer(
+    SavedCardsRpcs.of({
+      "SavedCards.list": () =>
+        releasedAccount.pipe(
+          Effect.flatMap(({ accountId }) =>
+            withSavedCards((cards) => cards.listCards(accountId))
+          ),
+          orSavedCardRefused
+        ),
+      "SavedCards.startEnrollment": Effect.fnUntraced(function* ({
+        requestId,
+      }) {
+        const { locale } = yield* Caller;
+        const { accountId } = yield* releasedAccount;
+        const { hostedPage } = yield* withSavedCards((cards) =>
+          cards.startEnrollmentOnce(accountId, locale, requestId)
+        );
+        return noInvalidation({ hostedPage });
+      }, orSavedCardRefused),
+      "SavedCards.startReplacement": Effect.fnUntraced(function* ({
+        orderId,
+        requestId,
+      }) {
+        const { locale } = yield* Caller;
+        const { accountId } = yield* linkedAccount;
+        const { hostedPage } = yield* withSavedCards((cards) =>
+          cards.startEnrollmentOnce(
+            accountId,
+            locale,
+            requestId,
+            orderIdSchema.make(orderId)
+          )
+        );
+        return noInvalidation({ hostedPage });
+      }, orSavedCardRefused),
+      "SavedCards.verifyReplacement": Effect.fnUntraced(function* ({
+        orderId,
+      }) {
+        const { accountId } = yield* linkedAccount;
+        if (!isUnlimitedRenewalCardReplacementOrderId(orderId)) {
+          return noInvalidation({ status: "not_found" as const });
+        }
+        const status = yield* withSavedCards((cards) =>
+          cards.verifyEnrollment(accountId, NexiOrderIdSchema.make(orderId))
+        );
+        return noInvalidation({ status });
+      }, orSavedCardRefused),
+      "SavedCards.settleEnrollment": Effect.fnUntraced(function* ({
+        exit,
+        orderId: requested,
+      }) {
+        const { accountId } = yield* linkedAccount;
+        const orderId = NexiOrderIdSchema.make(requested);
+        const status = yield* withSavedCards((cards) =>
+          exit === "return"
+            ? cards.verifyEnrollment(accountId, orderId)
+            : cards.cancelEnrollment(accountId, orderId)
+        ).pipe(
+          // The session was admitted, so the customer isn't signed out: the
+          // verification only stays open.
+          Effect.mapError((cause) =>
+            cause instanceof CustomerAccountAccessError
+              ? new SavedCardError({ code: "unavailable", cause })
+              : cause
+          )
+        );
+        return noInvalidation({ status });
+      }, orSavedCardRefused),
+      "SavedCards.remove": Effect.fnUntraced(function* ({ contractId }) {
+        const { accountId } = yield* releasedAccount;
+        yield* withSavedCards((cards) =>
+          cards.removeCard(accountId, NexiContractIdSchema.make(contractId))
+        );
+        return noInvalidation({ status: "removed" as const });
+      }, orSavedCardRefused),
+      "SavedCards.checkoutCards": Effect.fnUntraced(function* ({ payState }) {
+        if (!(yield* hasCardVault)) return [];
+        const payer = yield* readSavedCardPayer(payState);
+        if (payer === undefined) return [];
+        return yield* Effect.gen(function* () {
+          if (!(yield* savedCardsReleased)) return [];
+          return yield* listCheckoutSavedCards(payer);
+        }).pipe(
+          Effect.provide(
+            Layer.merge(currentAccount, SavedCardContractRepository.Default)
+          ),
+          // A signed-out visitor pays the shared link without saved cards.
+          Effect.catchIf(isCustomerAccountRefusal, () => Effect.succeed([])),
+          orSavedCardRefused
+        );
+      }),
+    })
+  ).pipe(Layer.merge(customerApiHost));
+};
+
+export const SavedCardsRpcHandlers = makeSavedCardsRpcHandlers({
+  currentAccount: ContainerCurrentAccount.pipe(
+    Layer.provide(checkoutAccountAuthentication)
+  ),
+  savedCards: withPreviewDisabledSavedCards(
+    ContainerSavedCards.pipe(Layer.provide(checkoutAccountAuthentication))
+  ),
+});

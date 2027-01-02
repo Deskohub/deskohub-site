@@ -113,7 +113,7 @@ Booking modes:
 
 One payment button activation starts checkout (`features/checkout/components/checkout-pay-page.tsx`). When both methods are available, the Pay page shows the signed total above separate card and QR buttons. QR opens the Workspace status page with transfer instructions.
 
-`getOrderPaymentMethods` (`order-payment-methods.ts`) decides whether an order takes QR or a saved card. The Pay page and the submission both ask it, so change the rule there and never repeat it in a page. Release switches, the provider mode and a pending price review are checked apart. The app offers no QR. It lists the account's saved cards itself, so a payment retry whose order refuses them says so in `details.savedCardsUnavailable`.
+`getOrderPaymentMethods` (`order-payment-methods.ts`) decides whether an order takes QR or a saved card. The Pay page and the submission both ask it, so change the rule there and never repeat it in a page. `getSavedCardPayer` beside it names the account whose saved cards the page may list. Release switches, the provider mode and a pending price review are checked apart. The app offers no QR. It lists the account's saved cards itself, so a payment retry whose order refuses them says so in `details.savedCardsUnavailable`.
 
 1. Only when the action returns a hosted provider session, open the hosted page in a new tab while activation remains, mark the original tab as owner in tab-local session storage, and navigate it to status.
 2. If the browser blocks the tab or activation has expired, navigate the current tab to the provider.

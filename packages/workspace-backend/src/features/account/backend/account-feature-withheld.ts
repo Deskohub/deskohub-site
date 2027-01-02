@@ -5,6 +5,7 @@ export type AccountFeature =
   | "avatars"
   | "passkeys"
   | "referrals"
+  | "saved-cards"
   | "withdrawal";
 
 /**

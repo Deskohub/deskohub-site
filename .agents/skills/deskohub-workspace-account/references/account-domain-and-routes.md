@@ -425,6 +425,24 @@ glossary defines the customer account, reservation author, and tombstone.
   `cardFlow` outcome from the URL once after mount, removes only that
   parameter with `history.replaceState`, and clears the notice when the
   customer dismisses it, adds a card or removes one.
+- The API answers the same card operations as `SavedCards` RPCs
+  (`saved-cards-rpc-handlers.ts`), over the one `SavedCardService` the
+  customer API uses. The website doesn't call them yet.
+  - Listing, adding, removing and the Pay page's cards need the saved-card
+    release. Settling a verification and replacing a renewal card don't.
+  - `startEnrollment` and `startReplacement` take a `requestId`. Make one per
+    customer request and send it again on a retry. Once it has opened a
+    verification, a repeat answers `already_started` and opens nothing. The
+    hosted page isn't stored, so the customer then starts again with a new
+    `requestId`.
+  - `settleEnrollment` takes the session and the order id only, like the
+    return and cancel routes. `AccountAccessRefused` means nothing was
+    settled, so send a signed-out customer to sign-in. Any
+    `SavedCardRefused` leaves the verification open, so show it as pending.
+  - `checkoutCards` decides from the Pay state whose cards may pay. The
+    website must skip it in its own mock-payment mode, which the API can't
+    see.
+  - Nexi still sends the customer and its notification to the website.
 - Every route into `/account/legal` and `/account/deleted` starts with the
   modal closed. The dialog makes the background inert, closing it goes back to
   `/account`, and deletion leaves through a document navigation.

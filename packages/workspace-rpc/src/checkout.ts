@@ -4,7 +4,7 @@ import { Rpc, RpcGroup } from "effect/rpc";
 import { Mutation } from "./cache-tags";
 import { CallerContext } from "./caller";
 
-const PayStateToken = Schema.String.check(
+export const PayStateToken = Schema.String.check(
   Schema.isPattern(/^[A-Za-z0-9_-]+(?:\.[A-Za-z0-9_-]+){3}$/)
 ).pipe(Schema.brand("PayStateToken"));
 

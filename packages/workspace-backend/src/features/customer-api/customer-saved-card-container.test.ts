@@ -207,6 +207,7 @@ describe("withPreviewDisabledSavedCards", () => {
         return SavedCardService.of({
           listCards: () => Effect.succeed([]),
           startEnrollment: () => Effect.die("unused"),
+          startEnrollmentOnce: () => Effect.die("unused"),
           verifyEnrollment: () => Effect.succeed("confirmed"),
           cancelEnrollment: () => Effect.succeed("cancelled"),
           reconcileEnrollmentByOrderId: () => Effect.die("unused"),

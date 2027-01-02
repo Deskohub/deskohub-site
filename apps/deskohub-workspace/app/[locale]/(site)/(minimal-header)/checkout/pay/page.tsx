@@ -23,7 +23,7 @@ import {
 import { isOrderBoundPayState } from "@/features/checkout/backend/checkout/pay-state-contract";
 import { localPayableCheckout } from "@/features/checkout/backend/checkout/payable-checkout.service";
 import {
-  getOrderPaymentMethods,
+  getSavedCardPayer,
   isEntryPackFunded,
   publicPayStateAuthorServices,
   readPublicPayStatePayment,
@@ -322,16 +322,14 @@ async function CheckoutPayContent({
     })
   );
 
+  const savedCardPayer = getSavedCardPayer({ reservation, state });
   const savedCards =
-    reservation.authorAccountId &&
-    !state.changedKeys &&
-    getOrderPaymentMethods({ reservation, state, total: state.acceptedTotal })
-      .savedCard &&
+    savedCardPayer &&
     (await checkoutPaymentProviderMode.pipe(
       runWorkspaceEffect("checkout.pay.provider")
     )) !== "mock" &&
     (await areSavedPaymentMethodsEnabled())
-      ? await loadCheckoutCards(reservation.authorAccountId)
+      ? await loadCheckoutCards(savedCardPayer)
       : [];
 
   const documents = await readShownPaymentDocuments(locale).pipe(

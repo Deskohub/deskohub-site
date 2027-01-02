@@ -30,6 +30,7 @@ import { ReservationAvailabilityRpcs } from "./reservation-availability";
 import { ReservationInviteeRpcs } from "./reservation-invitees";
 import { ReservationInvoiceRpcs } from "./reservation-invoice";
 import { ReservationPricingRpcs } from "./reservation-pricing";
+import { SavedCardsRpcs } from "./saved-cards";
 import { WebMcpRpcs } from "./web-mcp";
 import { WithdrawalRpcs } from "./withdrawals";
 
@@ -65,6 +66,7 @@ export const WorkspaceRpcs = EmailPreferencesRpcs.merge(
   ReservationAccessRpcs,
   ReservationInvoiceRpcs,
   ReservationInviteeRpcs,
+  SavedCardsRpcs,
   WebMcpRpcs,
   WithdrawalRpcs
 );

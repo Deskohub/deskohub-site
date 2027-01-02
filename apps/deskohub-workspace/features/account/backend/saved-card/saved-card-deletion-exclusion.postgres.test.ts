@@ -229,6 +229,43 @@ describe.skipIf(!testDatabase)(
       expect(await readDeletionMarker(account)).toBeNull();
     });
 
+    test("the same request sent twice at once opens one verification", async () => {
+      const account = await insertAccount();
+      const calls: string[] = [];
+
+      const repeated = await Effect.runPromise(
+        Effect.gen(function* () {
+          const gate = {
+            entered: yield* Deferred.make<void>(),
+            release: yield* Deferred.make<void>(),
+          };
+          return yield* Effect.gen(function* () {
+            const savedCards = yield* SavedCardService;
+            const start = savedCards.startEnrollmentOnce(
+              account,
+              "en-US",
+              "doubled-request"
+            );
+            const first = yield* Effect.forkChild(start);
+            yield* Deferred.await(gate.entered);
+            const second = yield* Effect.forkChild(Effect.flip(start));
+            yield* Effect.promise(() =>
+              waitForAccountAdvisoryLockWait(database().pool, account)
+            );
+            yield* Deferred.succeed(gate.release, undefined);
+            yield* Fiber.join(first);
+            return yield* Fiber.join(second);
+          }).pipe(Effect.provide(makeLayer(scriptedNexi(calls, gate))));
+        })
+      );
+
+      expect(repeated).toMatchObject({
+        _tag: "SavedCardEnrollmentRepeatedError",
+      });
+      expect(calls).toHaveLength(1);
+      expect(await readEnrollments(account)).toHaveLength(1);
+    });
+
     test("an enrollment started during a deletion waits for it, then is refused without reaching Nexi", async () => {
       const account = await insertAccount();
       const calls: string[] = [];

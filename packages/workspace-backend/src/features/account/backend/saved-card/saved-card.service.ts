@@ -19,6 +19,7 @@ import type {
   CustomerAccountAccessError,
   CustomerAccountId,
 } from "@deskohub/workspace-domain/features/account/customer-account";
+import { isUnlimitedRenewalCardReplacementOrderId } from "@deskohub/workspace-domain/features/account/renewal-card-replacement";
 import { getProviderOrderAbandonment } from "@deskohub/workspace-domain/features/checkout/provider-order-abandonment";
 import type { OrderId } from "@deskohub/workspace-domain/features/order/order";
 import { appendVercelPreviewProtectionBypass } from "@deskohub/workspace-domain/shared/deployment/vercel-preview-protection-bypass";
@@ -65,6 +66,15 @@ export class SavedCardError extends Data.TaggedError("SavedCardError")<{
     | "enrollment_unresolved";
   readonly cause?: unknown;
 }> {}
+
+/**
+ * The start was already answered: an earlier call with the same `requestId`
+ * opened a card verification. Its hosted page isn't stored, so the customer
+ * starts again with a new request.
+ */
+export class SavedCardEnrollmentRepeatedError extends Data.TaggedError(
+  "SavedCardEnrollmentRepeatedError"
+) {}
 
 /** Where Nexi notifies Workspace about card enrollments. */
 export const savedCardNotificationPath = "/api/webhooks/nexi/cards";
@@ -146,11 +156,21 @@ const matchesDigest = (presentedToken: string, storedDigest: string) => {
 
 const randomHex = () => randomUUID().replaceAll("-", "");
 
-/** A fresh Nexi order id: 18 characters, Nexi's limit. */
-const newOrderId = (replacement: boolean) =>
+/** A Nexi order id for 48 bits of `hex`: 18 characters, Nexi's limit. */
+const enrollmentOrderId = (replacement: boolean, hex: string) =>
   NexiOrderIdSchema.make(
-    `${replacement ? "dhswap" : "dhcard"}${randomHex().slice(0, 12)}`
+    `${replacement ? "dhswap" : "dhcard"}${hex.slice(0, 12)}`
   );
+
+/**
+ * The same request of the same account always names the same order, so Nexi
+ * and the stored enrollment both recognise a repeated start.
+ */
+const requestHex = (
+  accountId: CustomerAccountId,
+  requestId: string,
+  renewalOrderId: OrderId | undefined
+) => sha256Hex(JSON.stringify([accountId, requestId, renewalOrderId ?? null]));
 
 /** A fresh Nexi contract id, well inside Nexi's 18-character limit. */
 const newContractId = () =>
@@ -327,6 +347,11 @@ const toView = (contract: NexiCardContract): SavedCardView => ({
 
 type SavedCardFailure = SavedCardError | CustomerAccountAccessError;
 
+type StartedEnrollment = {
+  readonly hostedPage: string;
+  readonly orderId: NexiOrderId;
+};
+
 interface ISavedCardService {
   /**
    * Starts a card enrollment: a zero-amount Nexi card verification that
@@ -340,9 +365,20 @@ interface ISavedCardService {
     locale: SupportedLocale,
     renewalOrderId?: OrderId,
     returnTarget?: SavedCardReturnTarget
+  ) => Effect.Effect<StartedEnrollment, SavedCardFailure>;
+  /**
+   * `startEnrollment` for a caller that names its request: a retried or
+   * doubled call never opens a second enrollment. It fails as repeated once
+   * the first one has.
+   */
+  readonly startEnrollmentOnce: (
+    accountId: CustomerAccountId,
+    locale: SupportedLocale,
+    requestId: string,
+    renewalOrderId?: OrderId
   ) => Effect.Effect<
-    { readonly hostedPage: string; readonly orderId: NexiOrderId },
-    SavedCardFailure
+    StartedEnrollment,
+    SavedCardFailure | SavedCardEnrollmentRepeatedError
   >;
   /**
    * Checks an enrollment the customer returned from. Another account's order
@@ -511,7 +547,9 @@ const makeSavedCardService = Effect.gen(function* () {
       enrollment.createdAt,
       checkedAt
     );
-    const replacement = enrollment.orderId.startsWith("dhswap");
+    const replacement = isUnlimitedRenewalCardReplacementOrderId(
+      enrollment.orderId
+    );
     const contract = contracts.find(
       (entry) =>
         entry.contractId === enrollment.providerContractId &&
@@ -626,6 +664,94 @@ const makeSavedCardService = Effect.gen(function* () {
     }
   );
 
+  /**
+   * Opens the card verification `orderHex` names and stores its enrollment.
+   * Run it in the account's section.
+   */
+  const openEnrollment = Effect.fn("SavedCardService.openEnrollment")(
+    function* (
+      accountId: CustomerAccountId,
+      locale: SupportedLocale,
+      orderHex: string,
+      renewalOrderId?: OrderId,
+      returnTarget?: SavedCardReturnTarget
+    ) {
+      const pending = yield* stored(
+        repository.countRecentPendingEnrollments(accountId)
+      );
+      if (pending >= pendingEnrollmentLimit) {
+        return yield* new SavedCardError({ code: "enrollment_limit" });
+      }
+      const customerReference = getSavedCardCustomerReference(accountId);
+      const existing = renewalOrderId
+        ? yield* stored(repository.renewalContract(accountId, renewalOrderId))
+        : undefined;
+      if (renewalOrderId && !existing)
+        return yield* unavailable("renewal_unavailable");
+      if (existing) {
+        const contracts = yield* listProviderContracts(customerReference);
+        if (
+          !contracts.some(
+            (c) =>
+              c.contractId === existing && c.contractType === "MIT_SCHEDULED"
+          )
+        )
+          return yield* unavailable("renewal_contract_unavailable");
+      }
+      const orderId = enrollmentOrderId(Boolean(existing), orderHex);
+      const scheduled = existing
+        ? newUnlimitedRenewalContract(accountId, "replacement")
+        : undefined;
+      const contractId = scheduled?.contractId ?? newContractId();
+      const enrollment = scheduled
+        ? { scheduledContractEnrollment: scheduled }
+        : {
+            contract: {
+              action: "CONTRACT_CREATION" as const,
+              customerReference,
+              contractId,
+              contractType: "CIT" as const,
+            },
+          };
+      const urls = yield* stored(
+        enrollmentCallbackUrls(locale, orderId, returnTarget)
+      );
+      const currency = (yield* nexiCurrencyOverride) ?? "CZK";
+      // Hosted page creation has no idempotency key and is never
+      // retried. The enrollment is stored only once Nexi returned the
+      // page, so a refused or unanswered request leaves nothing behind:
+      // the customer never received a page to complete.
+      const page = yield* nexi
+        .createHostedPaymentPage({
+          orderId,
+          correlationId: newCorrelationId(),
+          amount: verificationAmount,
+          currency,
+          locale,
+          ...urls,
+          ...enrollment,
+        })
+        .pipe(Effect.mapError(fromHostedPageFailure));
+      yield* stored(
+        repository.createEnrollment({
+          customerAccountId: accountId,
+          orderId,
+          providerCustomerId: customerReference,
+          providerContractId: contractId,
+          ...(existing &&
+            renewalOrderId && {
+              replacement: {
+                contractId: existing,
+                orderId: renewalOrderId,
+              },
+            }),
+          securityTokenDigest: sha256Hex(page.securityToken),
+        })
+      );
+      return { hostedPage: page.hostedPage, orderId };
+    }
+  );
+
   const startEnrollment = Effect.fn("SavedCardService.startEnrollment")(
     (
       accountId: CustomerAccountId,
@@ -635,83 +761,41 @@ const makeSavedCardService = Effect.gen(function* () {
     ) =>
       inSection(
         accountId,
+        openEnrollment(
+          accountId,
+          locale,
+          randomHex(),
+          renewalOrderId,
+          returnTarget
+        )
+      )
+  );
+
+  const startEnrollmentOnce = Effect.fn("SavedCardService.startEnrollmentOnce")(
+    (
+      accountId: CustomerAccountId,
+      locale: SupportedLocale,
+      requestId: string,
+      renewalOrderId?: OrderId
+    ) =>
+      inSection(
+        accountId,
         Effect.gen(function* () {
-          const pending = yield* stored(
-            repository.countRecentPendingEnrollments(accountId)
-          );
-          if (pending >= pendingEnrollmentLimit) {
-            return yield* new SavedCardError({ code: "enrollment_limit" });
-          }
-          const customerReference = getSavedCardCustomerReference(accountId);
-          const existing = renewalOrderId
-            ? yield* stored(
-                repository.renewalContract(accountId, renewalOrderId)
-              )
-            : undefined;
-          if (renewalOrderId && !existing)
-            return yield* unavailable("renewal_unavailable");
-          if (existing) {
-            const contracts = yield* listProviderContracts(customerReference);
-            if (
-              !contracts.some(
-                (c) =>
-                  c.contractId === existing &&
-                  c.contractType === "MIT_SCHEDULED"
-              )
+          const orderHex = requestHex(accountId, requestId, renewalOrderId);
+          // The account's lock is held, so a doubled call reads what the
+          // first one stored.
+          const started = yield* stored(
+            repository.findEnrollmentByOrderId(
+              enrollmentOrderId(renewalOrderId !== undefined, orderHex)
             )
-              return yield* unavailable("renewal_contract_unavailable");
-          }
-          const orderId = newOrderId(Boolean(existing));
-          const scheduled = existing
-            ? newUnlimitedRenewalContract(accountId, "replacement")
-            : undefined;
-          const contractId = scheduled?.contractId ?? newContractId();
-          const enrollment = scheduled
-            ? { scheduledContractEnrollment: scheduled }
-            : {
-                contract: {
-                  action: "CONTRACT_CREATION" as const,
-                  customerReference,
-                  contractId,
-                  contractType: "CIT" as const,
-                },
-              };
-          const urls = yield* stored(
-            enrollmentCallbackUrls(locale, orderId, returnTarget)
           );
-          const currency = (yield* nexiCurrencyOverride) ?? "CZK";
-          // Hosted page creation has no idempotency key and is never
-          // retried. The enrollment is stored only once Nexi returned the
-          // page, so a refused or unanswered request leaves nothing behind:
-          // the customer never received a page to complete.
-          const page = yield* nexi
-            .createHostedPaymentPage({
-              orderId,
-              correlationId: newCorrelationId(),
-              amount: verificationAmount,
-              currency,
-              locale,
-              ...urls,
-              ...enrollment,
-            })
-            .pipe(Effect.mapError(fromHostedPageFailure));
-          yield* stored(
-            repository.createEnrollment({
-              customerAccountId: accountId,
-              orderId,
-              providerCustomerId: customerReference,
-              providerContractId: contractId,
-              ...(existing &&
-                renewalOrderId && {
-                  replacement: {
-                    contractId: existing,
-                    orderId: renewalOrderId,
-                  },
-                }),
-              securityTokenDigest: sha256Hex(page.securityToken),
-            })
+          if (started) return yield* new SavedCardEnrollmentRepeatedError();
+          return yield* openEnrollment(
+            accountId,
+            locale,
+            orderHex,
+            renewalOrderId
           );
-          return { hostedPage: page.hostedPage, orderId };
         })
       )
   );
@@ -728,7 +812,7 @@ const makeSavedCardService = Effect.gen(function* () {
         Effect.gen(function* () {
           const outcome = yield* settleOwnEnrollment(accountId, orderId);
           if (outcome !== "pending") return outcome;
-          if (orderId.startsWith("dhswap")) {
+          if (isUnlimitedRenewalCardReplacementOrderId(orderId)) {
             yield* stored(
               repository.closeEnrollment({
                 customerAccountId: accountId,
@@ -934,6 +1018,7 @@ const makeSavedCardService = Effect.gen(function* () {
 
   return {
     startEnrollment,
+    startEnrollmentOnce,
     verifyEnrollment,
     cancelEnrollment,
     reconcileEnrollmentByOrderId,
