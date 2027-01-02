@@ -13,6 +13,24 @@ import type {
   ReservationInvoiceDocument,
 } from "./invoice-document-schema";
 
+/** Which invoices a listing reads, by their unencrypted columns. */
+export type InvoiceSelection = {
+  /** Part of the invoice number, in any case. */
+  readonly number?: string;
+  readonly customerId?: string;
+  readonly reservationId?: string;
+  /** The pass whose purchase the invoice bills. */
+  readonly passId?: string;
+  /** These invoices only. */
+  readonly ids?: readonly InvoiceId[];
+  readonly excludeArchived?: boolean;
+  /**
+   * Leaves out what the columns alone prove paid: an order's invoice, and one
+   * whose payment was recorded after issuance.
+   */
+  readonly maybeUnpaid?: boolean;
+};
+
 export interface Invoice {
   readonly id: InvoiceId;
   readonly workspaceReservationId: string | null;

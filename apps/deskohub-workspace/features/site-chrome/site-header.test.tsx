@@ -311,6 +311,12 @@ test.each([
       view.container.querySelectorAll(`a[href="${accountHref}"]`)
     );
     expect(accountLinks).toHaveLength(2);
+    expect(view.getAllByRole("link", { name: "Account" })).toHaveLength(1);
+    fireEvent.click(
+      view.getByRole("button", {
+        name: completeSiteHeaderProps.openNavigationMenuLabel,
+      })
+    );
     expect(view.getAllByRole("link", { name: "Account" })).toHaveLength(2);
 
     for (const link of accountLinks) {
@@ -345,6 +351,14 @@ test("links the account entry to sign-in while the session check is pending", as
   expect(
     view.container.querySelectorAll('a[href="/en-US/auth/sign-in"]')
   ).toHaveLength(2);
+  expect(view.getAllByRole("link", { name: "Account" })).toHaveLength(1);
+  await act(async () => {
+    fireEvent.click(
+      view.getByRole("button", {
+        name: completeSiteHeaderProps.openNavigationMenuLabel,
+      })
+    );
+  });
   expect(view.getAllByRole("link", { name: "Account" })).toHaveLength(2);
 
   await act(async () => {

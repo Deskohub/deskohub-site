@@ -157,6 +157,7 @@ export const makeInvoiceCancellationTestKit = (
     actor: AdministrationActor,
     keys?: IAccountingSnapshotKeyService,
     terms: {
+      readonly dotyposCustomerId?: string;
       readonly payment?: { readonly status: "due"; readonly date: string };
       readonly lines?: readonly {
         readonly description: string;
@@ -499,6 +500,7 @@ export const makeInvoiceCancellationTestKit = (
   ) => (await requireDatabase().pool.query<Row>(text, [...values])).rows;
 
   return {
+    testKey,
     acceptInvoiceEmail,
     cancel,
     createPaidPassOrder,
