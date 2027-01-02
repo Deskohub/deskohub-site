@@ -7,7 +7,17 @@ import type {
 } from "@deskohub/workspace-domain/features/withdrawal/withdrawal-identifiers";
 import type { WithdrawalRecord } from "@deskohub/workspace-domain/features/withdrawal/withdrawal-read-model";
 import type { Money } from "@deskohub/workspace-domain/shared/money/money";
-import { and, asc, eq, inArray, isNull, lte, or, sql } from "drizzle-orm";
+import {
+  and,
+  asc,
+  eq,
+  inArray,
+  isNull,
+  lte,
+  or,
+  type SQL,
+  sql,
+} from "drizzle-orm";
 import type { EffectDrizzleQueryError } from "drizzle-orm/effect-core";
 import { Context, Effect, Layer, Option } from "effect";
 import type { SqlError } from "effect/sql";
@@ -101,7 +111,7 @@ type NewContractWithdrawal = Pick<
 };
 
 /** Names the settlement run that holds a withdrawal's claim. */
-type SettlementClaim = {
+export type SettlementClaim = {
   readonly id: WithdrawalId;
   readonly claimedAt: Temporal.Instant;
 };
@@ -153,6 +163,24 @@ interface IWithdrawalRepository {
     Option.Option<ContractWithdrawal>,
     EffectDrizzleQueryError
   >;
+  /**
+   * Takes over the named claim for a run of its own, which then holds a later
+   * one. Only the first caller gets the withdrawal. None means that another
+   * run took the claim, or that the withdrawal is settled.
+   */
+  readonly takeOverClaim: (
+    claim: SettlementClaim
+  ) => Effect.Effect<
+    Option.Option<ContractWithdrawal>,
+    EffectDrizzleQueryError
+  >;
+  /**
+   * Puts back the claim the recording left at `submittedAt`, for a holder that
+   * could not pass its own on. A claim that was lost stays as it is.
+   */
+  readonly returnClaim: (
+    claim: SettlementClaim & { readonly submittedAt: Temporal.Instant }
+  ) => Effect.Effect<void, EffectDrizzleQueryError>;
   /**
    * Claims up to `limit` unsettled withdrawals due for settlement at `now`,
    * taking over claims stamped before `staleClaimBefore`.
@@ -238,6 +266,31 @@ export class WithdrawalRepository extends Context.Service<
           return Option.map(Option.fromNullishOr(row), toContractWithdrawal);
         }
       );
+
+      /** Replaces the claim held at `heldAt` on the named withdrawal. */
+      const replaceClaim = Effect.fnUntraced(function* (
+        heldAt: Temporal.Instant,
+        named: SQL | undefined
+      ) {
+        const now = Temporal.Now.instant();
+        const afterHeld = heldAt.add({ milliseconds: 1 });
+        // The new claim must differ from the one it replaces, even on a clock
+        // that lags the one that set it.
+        const claimedAt =
+          Temporal.Instant.compare(now, afterHeld) > 0 ? now : afterHeld;
+        const [claimed] = yield* db
+          .update(contractWithdrawals)
+          .set({ settlementClaimedAt: claimedAt, updatedAt: now })
+          .where(
+            and(
+              named,
+              isNull(contractWithdrawals.settledAt),
+              eq(contractWithdrawals.settlementClaimedAt, heldAt)
+            )
+          )
+          .returning();
+        return Option.map(Option.fromNullishOr(claimed), toContractWithdrawal);
+      });
 
       return {
         findByContract,
@@ -349,31 +402,30 @@ export class WithdrawalRepository extends Context.Service<
         ),
         takeRecordingClaim: Effect.fn(
           "WithdrawalRepository.takeRecordingClaim"
-        )(function* ({ contract, submittedAt }) {
-          const now = Temporal.Now.instant();
-          const afterRecording = submittedAt.add({ milliseconds: 1 });
-          // The new claim must differ from the recording's, even on a clock
-          // that lags the one that recorded it.
-          const claimedAt =
-            Temporal.Instant.compare(now, afterRecording) > 0
-              ? now
-              : afterRecording;
-          const [claimed] = yield* db
-            .update(contractWithdrawals)
-            .set({ settlementClaimedAt: claimedAt, updatedAt: now })
-            .where(
-              and(
-                eq(contractWithdrawals.contractKind, contract.kind),
-                eq(contractWithdrawals.contractId, contract.id),
-                isNull(contractWithdrawals.settledAt),
-                eq(contractWithdrawals.settlementClaimedAt, submittedAt)
-              )
+        )(({ contract, submittedAt }) =>
+          replaceClaim(
+            submittedAt,
+            and(
+              eq(contractWithdrawals.contractKind, contract.kind),
+              eq(contractWithdrawals.contractId, contract.id)
             )
-            .returning();
-          return Option.map(
-            Option.fromNullishOr(claimed),
-            toContractWithdrawal
-          );
+          )
+        ),
+        takeOverClaim: Effect.fn("WithdrawalRepository.takeOverClaim")(
+          ({ id, claimedAt }) =>
+            replaceClaim(claimedAt, eq(contractWithdrawals.id, id))
+        ),
+        returnClaim: Effect.fn("WithdrawalRepository.returnClaim")(function* ({
+          submittedAt,
+          ...claim
+        }) {
+          yield* db
+            .update(contractWithdrawals)
+            .set({
+              settlementClaimedAt: submittedAt,
+              updatedAt: Temporal.Now.instant(),
+            })
+            .where(heldClaim(claim));
         }),
         claimDue: Effect.fn("WithdrawalRepository.claimDue")(function* (input) {
           // Lock the batch first and claim exactly those rows, so a

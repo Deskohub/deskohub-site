@@ -17,14 +17,16 @@ import { Cause, Effect, Layer, Option, Predicate } from "effect";
 import { answerFailure } from "../../shared/answer-unavailable";
 import { collectCacheInvalidation } from "../../shared/cache-invalidation";
 import { catchRecoverableCause } from "../../shared/recoverable-cause";
-import {
-  type RequestFollowUp,
-  startRequestFollowUp,
-} from "../../shared/request-follow-up";
+import { waitWithinRequest } from "../../shared/request-time";
 import { accountAccessRefused } from "../account/account-rpc-handlers";
 import { AccountFeatureWithheldError } from "../account/backend/account-feature-withheld";
 import { checkoutAccountAuthentication } from "../checkout/checkout-discount-runtime";
 import { StandaloneFeatureFlagSourcesLayer } from "../feature-flags/backend/standalone-feature-flag-sources";
+import { handOverRecordedWithdrawal } from "./backend/recorded-withdrawal-hand-off";
+import {
+  type ContractWithdrawal,
+  WithdrawalRepository,
+} from "./backend/withdrawal.repository";
 import { WithdrawalService } from "./backend/withdrawal.service";
 import {
   WithdrawalRecording,
@@ -83,8 +85,9 @@ const settlementFailureTag = (cause: Cause.Cause<unknown>): string =>
 /**
  * The withdrawal RPCs over `recording`: each runs for the session the
  * customer middleware verified, under the locale the website sent. A newly
- * recorded withdrawal (`recorded: true`) is then settled through `settlement`
- * on every host. A verified installed preview also enforces its release gates.
+ * recorded withdrawal (`recorded: true`) is then handed to the worker on an
+ * ordinary host. A verified installed preview enforces its release gates, and
+ * settles through `settlement` in the request.
  */
 export const makeWithdrawalRpcHandlers = <
   E,
@@ -118,43 +121,55 @@ export const makeWithdrawalRpcHandlers = <
     });
 
   /**
-   * The withdrawal is already recorded, so nothing here changes the answer.
-   * The receipt goes out first, and the scheduled settlement finishes what a
-   * failure or the end of the request's time leaves.
+   * An installed preview queues no settlements, so it settles in the request.
+   * An answer that runs out of time leaves the run going. Its host may then
+   * pause it, with the locks it holds, until the next request; that holds up
+   * synthetic contracts only.
    */
-  const settle = Effect.fn("withdrawals.settleInRequest")(
-    function* (
-      input: {
-        readonly contract: WithdrawableContractRef;
-        readonly receiptEmail: string;
-        readonly submittedAt: Temporal.Instant;
-      },
-      _withinRequest: RequestFollowUp
-    ) {
-      if (!settlement)
-        return yield* new WithdrawalUnavailableError({
-          message: "Withdrawal settlement is unavailable.",
-          cause: null,
-        });
-      yield* Effect.flatMap(WithdrawalService, (withdrawals) =>
-        withdrawals.settleRecorded(input)
-      ).pipe(Effect.provide(settlement));
-    },
-    (effect, { contract }, withinRequest) =>
-      withinRequest(effect).pipe(
-        catchRecoverableCause((cause) =>
-          Effect.logWarning(
-            "Recorded withdrawal left for the scheduled settlement"
-          ).pipe(
-            Effect.annotateLogs({
-              contractKind: contract.kind,
-              contractId: contract.id,
-              failureTag: settlementFailureTag(cause),
-            })
-          )
+  const settleInRequest = Effect.fnUntraced(function* (
+    { contract, submittedAt }: ContractWithdrawal,
+    receiptEmail: string
+  ) {
+    if (!settlement)
+      return yield* new WithdrawalUnavailableError({
+        message: "Withdrawal settlement is unavailable.",
+        cause: null,
+      });
+    const ended = yield* waitWithinRequest(
+      Effect.flatMap(WithdrawalService, (withdrawals) =>
+        withdrawals.settleRecorded({ contract, receiptEmail, submittedAt })
+      ).pipe(Effect.provide(settlement))
+    );
+    if (Option.isNone(ended)) {
+      yield* Effect.logWarning("Recorded withdrawal is still being settled");
+    }
+  });
+
+  /**
+   * The withdrawal is already recorded, so nothing here changes the answer.
+   * The scheduled settlement finishes what a failure leaves.
+   */
+  const settle = (
+    host: "ordinary" | "installed",
+    withdrawal: ContractWithdrawal,
+    receiptEmail: string
+  ) =>
+    (host === "ordinary"
+      ? handOverRecordedWithdrawal(withdrawal).pipe(
+          Effect.provide(WithdrawalRepository.Default)
         )
-      )
-  );
+      : settleInRequest(withdrawal, receiptEmail)
+    ).pipe(
+      catchRecoverableCause((cause) =>
+        Effect.logWarning(
+          "Recorded withdrawal left for the scheduled settlement"
+        ).pipe(Effect.annotateLogs({ failureTag: settlementFailureTag(cause) }))
+      ),
+      Effect.annotateLogs({
+        contractKind: withdrawal.contract.kind,
+        contractId: withdrawal.contract.id,
+      })
+    );
 
   return WithdrawalRpcs.toLayer(
     WithdrawalRpcs.of({
@@ -179,54 +194,45 @@ export const makeWithdrawalRpcHandlers = <
       },
       "Withdrawals.record": ({ contract, refundTermsKey, customerName }) => {
         const ref = contractRef(contract);
-        return Effect.flatMap(startRequestFollowUp, (withinRequest) =>
-          refusedAs(
-            collectCacheInvalidation(
-              onWithdrawalHost(ref, () =>
-                forCustomer(({ accountId, locale, recording: service }) =>
-                  service.record({
-                    accountId,
-                    locale,
-                    contract: ref,
-                    ...(refundTermsKey !== undefined && { refundTermsKey }),
-                    ...(customerName !== undefined && { customerName }),
-                  })
-                ).pipe(
-                  Effect.tap(({ withdrawal, recorded, receiptEmail }) =>
-                    recorded
-                      ? settle(
-                          {
-                            contract: ref,
-                            receiptEmail,
-                            submittedAt: withdrawal.submittedAt,
-                          },
-                          withinRequest
-                        )
-                      : Effect.void
-                  ),
-                  Effect.map(({ withdrawal, recorded, receiptEmail }) => ({
-                    status: "withdrawn" as const,
-                    recorded,
-                    receipt: toWithdrawalReceiptData({
-                      withdrawalId: withdrawal.id,
-                      submittedAt: withdrawal.submittedAt,
-                      refundAmount: withdrawal.refundAmount,
-                      receiptEmail,
-                    }),
-                  })),
-                  Effect.catchTags({
-                    WithdrawalRefusedError: ({ reason }) =>
-                      Effect.succeed({ status: "refused" as const, reason }),
-                    WithdrawalNameRequiredError: () =>
-                      Effect.succeed({ status: "name_required" as const }),
-                    WithdrawalRefundChangedError: ({ quote }) =>
-                      Effect.succeed({
-                        status: "refund_changed" as const,
-                        quote: toWithdrawalQuoteData(quote),
-                      }),
+        return refusedAs(
+          collectCacheInvalidation(
+            onWithdrawalHost(ref, (host) =>
+              forCustomer(({ accountId, locale, recording: service }) =>
+                service.record({
+                  accountId,
+                  locale,
+                  contract: ref,
+                  ...(refundTermsKey !== undefined && { refundTermsKey }),
+                  ...(customerName !== undefined && { customerName }),
+                })
+              ).pipe(
+                Effect.tap(({ withdrawal, recorded, receiptEmail }) =>
+                  recorded
+                    ? settle(host, withdrawal, receiptEmail)
+                    : Effect.void
+                ),
+                Effect.map(({ withdrawal, recorded, receiptEmail }) => ({
+                  status: "withdrawn" as const,
+                  recorded,
+                  receipt: toWithdrawalReceiptData({
+                    withdrawalId: withdrawal.id,
+                    submittedAt: withdrawal.submittedAt,
+                    refundAmount: withdrawal.refundAmount,
+                    receiptEmail,
                   }),
-                  Effect.provide(recording)
-                )
+                })),
+                Effect.catchTags({
+                  WithdrawalRefusedError: ({ reason }) =>
+                    Effect.succeed({ status: "refused" as const, reason }),
+                  WithdrawalNameRequiredError: () =>
+                    Effect.succeed({ status: "name_required" as const }),
+                  WithdrawalRefundChangedError: ({ quote }) =>
+                    Effect.succeed({
+                      status: "refund_changed" as const,
+                      quote: toWithdrawalQuoteData(quote),
+                    }),
+                }),
+                Effect.provide(recording)
               )
             )
           )

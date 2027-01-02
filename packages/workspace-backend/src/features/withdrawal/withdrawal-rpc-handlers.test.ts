@@ -16,6 +16,8 @@ import {
 } from "@deskohub/workspace-rpc";
 import { Effect, Layer, Option, Schema } from "effect";
 import { RpcTest } from "effect/rpc";
+import { unusedWorkspaceDatabase } from "../../db/recording-database.test-utils";
+import { QueuePublisher } from "../../shared/backend/queue/queue-publisher";
 import { CallerContextLive } from "../../workspace-rpc-handlers";
 import { contractWithdrawalFixture } from "./backend/contract-withdrawal.test-utils";
 import {
@@ -87,6 +89,13 @@ const harness = (recording: (seen: Seen) => WithdrawalRecording["Service"]) => {
               clientAddress: Option.none(),
               userAgent: Option.none(),
             })
+          ).pipe(
+            Layer.provide(
+              Layer.merge(
+                unusedWorkspaceDatabase,
+                Layer.mock(QueuePublisher, {})
+              )
+            )
           )
         )
       )

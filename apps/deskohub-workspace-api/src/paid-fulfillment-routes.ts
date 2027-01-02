@@ -1,7 +1,7 @@
 import { paidFulfillmentTopic } from "@deskohub/workspace-backend/features/checkout/backend/fulfillment/paid-fulfillment-queue-publication";
 import { WorkerCacheInvalidation } from "@deskohub/workspace-backend/workers/cache-invalidation";
 import {
-  consumeWorkerPaidOrderMessage,
+  consumeWorkerPaidFulfillmentMessage,
   runStalledPaidFulfillmentReconciliation,
 } from "@deskohub/workspace-backend/workers/paid-fulfillment-triggers";
 import { Effect } from "effect";
@@ -36,12 +36,12 @@ export const paidFulfillmentReconciliationRoute = (
 
 /**
  * The tasks worker's paid-fulfillment queue handler: it fulfills the paid
- * reservation or delivers the paid pass the task names, building that order's
- * layer per delivery.
+ * reservation, delivers the paid pass or settles the recorded withdrawal the
+ * task names, building that work's layer per delivery.
  */
 export const paidFulfillmentQueueRoute = (
   preview: boolean,
-  process: PaidFulfillmentMessageProcessor = consumeWorkerPaidOrderMessage
+  process: PaidFulfillmentMessageProcessor = consumeWorkerPaidFulfillmentMessage
 ) =>
   tasksQueueRoute({
     path: "/api/queues/workspace/paid-fulfillment",

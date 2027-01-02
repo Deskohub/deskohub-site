@@ -23,6 +23,7 @@ import type {
 import { WithdrawableContractFamilies } from "./withdrawable-contract-families";
 import {
   type ContractWithdrawal,
+  type SettlementClaim,
   WithdrawalRepository,
   type WithdrawalSettlementStep,
   withdrawalSettlementSteps,
@@ -89,6 +90,16 @@ interface IWithdrawalService {
     /** The recording's submission instant, which its claim was taken at. */
     readonly submittedAt: Temporal.Instant;
   }) => Effect.Effect<void, WithdrawalUnavailableError>;
+  /**
+   * Settles the withdrawal a queued message names, if its claim is still the
+   * one the message carries. The queue runs one message at a time and paid
+   * orders wait behind this one, so the run stops at `queuedSettlementLimit`
+   * and leaves its unfinished steps to `settleDue`. It fails only before it
+   * starts, when the message can be delivered again.
+   */
+  readonly settleQueued: (
+    claim: SettlementClaim
+  ) => Effect.Effect<void, WithdrawalUnavailableError>;
   /**
    * Settles the contract's withdrawal now, as `settleDue` would with every
    * waiting step due, for an administrator who fixed a failure's cause.
@@ -441,6 +452,43 @@ export class WithdrawalService extends Context.Service<
             yield* settle(claimed.value, receiptEmail);
           }
         ),
+        settleQueued: Effect.fn("WithdrawalService.settleQueued")(
+          function* (claim) {
+            const claimed = yield* repository
+              .takeOverClaim(claim)
+              .pipe(Effect.mapError(ledgerUnavailable));
+            if (Option.isNone(claimed)) {
+              return yield* Effect.logInfo(
+                "Queued withdrawal is settled by another run"
+              );
+            }
+            const withdrawal = claimed.value;
+            const ended = yield* settle(withdrawal).pipe(
+              // Waits for what the stopped step undoes, such as a transaction.
+              Effect.timeoutOption(queuedSettlementLimit)
+            );
+            if (Option.isSome(ended) || !withdrawal.settlementClaimedAt) return;
+            yield* Effect.logWarning(
+              "Queued withdrawal settlement ran out of time"
+            );
+            // Without this the claim would block the schedule until it lapses.
+            yield* repository
+              .deferSettlement({
+                id: withdrawal.id,
+                claimedAt: withdrawal.settlementClaimedAt,
+                nextSettlementAt: Temporal.Now.instant(),
+              })
+              .pipe(
+                Effect.catch((error) =>
+                  Effect.logError(
+                    "Withdrawal settlement could not schedule its next run"
+                  ).pipe(Effect.annotateLogs({ failureTag: error._tag }))
+                )
+              );
+          },
+          (effect, { id }) =>
+            effect.pipe(Effect.annotateLogs({ withdrawalId: id }))
+        ),
         settleNow: Effect.fn("WithdrawalService.settleNow")(
           function* (contract) {
             const now = Temporal.Now.instant();
@@ -526,6 +574,14 @@ class SettlementClaimLostError extends Data.TaggedError(
 
 /** How long a settlement run owns its claim before another may take over. */
 const settlementClaimLifetime = Duration.minutes(10);
+
+/**
+ * How long one queued run may take. The provider timeouts alone set no useful
+ * bound: an Entry pack cancels each of its bookings with several Dotypos
+ * calls, and one call may retry for two minutes. The task may run for 300
+ * seconds, which leaves time to stop the run and give its claim back.
+ */
+const queuedSettlementLimit = Duration.minutes(2);
 
 /**
  * The failed attempt of a step after which staff are emailed about a pass

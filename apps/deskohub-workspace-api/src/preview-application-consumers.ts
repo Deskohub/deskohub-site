@@ -1,4 +1,9 @@
-import { paidFulfillmentTopic } from "@deskohub/workspace-backend/features/checkout/backend/fulfillment/paid-fulfillment-queue-publication";
+import {
+  leaveWithdrawalToSchedule,
+  matchPaidFulfillmentMessage,
+  type PaidFulfillmentMessage,
+  paidFulfillmentTopic,
+} from "@deskohub/workspace-backend/features/checkout/backend/fulfillment/paid-fulfillment-queue-publication";
 import type { ReservationHoldCleanupService } from "@deskohub/workspace-backend/features/checkout/backend/holds/reservation-hold-cleanup.service";
 import { reservationHoldCleanupConsumer } from "@deskohub/workspace-backend/features/checkout/backend/holds/reservation-hold-cleanup-queue.service";
 import type { LatePaymentRecoveryService } from "@deskohub/workspace-backend/features/checkout/backend/payment/late-payment-recovery.service";
@@ -23,7 +28,6 @@ import type { PreviewQueueTaskTopic } from "./preview-queue-task";
 import {
   emailAutomationUnitConsumer,
   latePaymentRecoveryConsumer,
-  type PaidFulfillmentMessageProcessor,
   paidFulfillmentConsumer,
 } from "./task-consumers";
 
@@ -38,7 +42,10 @@ type PreviewApplicationConsumers = Readonly<
  */
 export interface PreviewApplicationConsumerDependencies {
   readonly emailAutomationUnit: Layer.Layer<AutomationUnitProcessor, unknown>;
-  readonly paidFulfillment: PaidFulfillmentMessageProcessor;
+  /** Fulfills paid orders. A preview settles withdrawals in the request. */
+  readonly paidFulfillment: (
+    message: Extract<PaidFulfillmentMessage, { readonly _tag: "PaidOrder" }>
+  ) => Effect.Effect<unknown, unknown, CacheInvalidation>;
   readonly latePaymentRecovery: Layer.Layer<
     LatePaymentRecoveryService,
     unknown
@@ -124,7 +131,10 @@ export const previewApplicationConsumers = (
       validated.emailAutomationUnit
     ),
     "workspace-paid-fulfillment": paidFulfillmentConsumer(
-      validated.paidFulfillment,
+      matchPaidFulfillmentMessage({
+        PaidOrder: validated.paidFulfillment,
+        RecordedWithdrawal: leaveWithdrawalToSchedule,
+      }),
       PreviewWorkerCacheInvalidation
     ),
     "workspace-late-payment-recovery": latePaymentRecoveryConsumer(

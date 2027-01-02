@@ -44,12 +44,12 @@ const released = Effect.fnUntraced(function* (
  */
 export const onWithdrawalHost = <A, E, R>(
   contract: WithdrawableContractRef,
-  run: () => Effect.Effect<A, E, R>
+  run: (host: "ordinary" | "installed") => Effect.Effect<A, E, R>
 ) =>
   onPaymentHost((host) => {
-    if (host === "ordinary") return run();
+    if (host === "ordinary") return run(host);
     return released(contract).pipe(
-      Effect.andThen(run),
+      Effect.andThen(run(host)),
       Effect.provideService(CurrentWorkspaceRequestHeaders, new Headers()),
       Effect.provideService(
         CurrentVisitorIdentity,

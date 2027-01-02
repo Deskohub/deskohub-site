@@ -207,6 +207,72 @@ describe.skipIf(!testDatabase)(
       }
     );
 
+    test("passes a claim on to one holder, which can put the recording's back", async () => {
+      const withdrawal = await newWithdrawal();
+      const { withdrawal: recorded } = await run((repository) =>
+        repository.record(withdrawal)
+      );
+      const { id, submittedAt } = recorded;
+      const takeOver = async (claimedAt: Temporal.Instant) => {
+        const taken = await Promise.all(
+          [0, 1, 2].map(() =>
+            run((repository) => repository.takeOverClaim({ id, claimedAt }))
+          )
+        );
+        const winners = taken.flatMap((claimed) =>
+          Option.isSome(claimed) ? [claimed.value.settlementClaimedAt] : []
+        );
+        expect(winners).toHaveLength(1);
+        const [winner] = winners;
+        if (!winner) throw new Error("The winner holds no claim");
+        return winner;
+      };
+      const held = async () =>
+        Option.getOrThrow(
+          await run((repository) =>
+            repository.findByContract(withdrawal.contract)
+          )
+        ).settlementClaimedAt;
+
+      const requests = await takeOver(submittedAt);
+      const workers = await takeOver(requests);
+      const claims = [submittedAt, requests, workers];
+      expect(new Set(claims.map(String)).size).toBe(3);
+
+      // The request lost its claim to the worker, so it can't put it back.
+      await run((repository) =>
+        repository.returnClaim({ id, claimedAt: requests, submittedAt })
+      );
+      expect(await held()).toEqual(workers);
+      await run((repository) =>
+        repository.returnClaim({ id, claimedAt: workers, submittedAt })
+      );
+      expect(await held()).toEqual(submittedAt);
+
+      for (const step of withdrawalSettlementSteps) {
+        await run((repository) =>
+          repository.markStepDone({
+            id,
+            claimedAt: submittedAt,
+            step,
+            doneAt: Temporal.Now.instant(),
+          })
+        );
+      }
+      await run((repository) =>
+        repository.markSettled({
+          id,
+          claimedAt: submittedAt,
+          settledAt: Temporal.Now.instant(),
+        })
+      );
+      expect(
+        await run((repository) =>
+          repository.takeOverClaim({ id, claimedAt: submittedAt })
+        )
+      ).toEqual(Option.none());
+    });
+
     test("fences steps by the claim and retries a failed step once it is due", async () => {
       const withdrawal = await newWithdrawal();
       const { withdrawal: recorded } = await run((repository) =>

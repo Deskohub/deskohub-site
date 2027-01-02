@@ -84,7 +84,7 @@ import {
   runtimeSettingsFor,
 } from "@deskohub/workspace-backend/shared/preview-runtime.test-utils";
 import { workspaceHost } from "@deskohub/workspace-backend/shared/workspace-host";
-import { consumeWorkerPaidOrderMessage } from "@deskohub/workspace-backend/workers/paid-fulfillment-triggers";
+import { consumeWorkerPaidFulfillmentMessage } from "@deskohub/workspace-backend/workers/paid-fulfillment-triggers";
 import {
   type OrderId,
   orderIdSchema,
@@ -790,7 +790,8 @@ const host = async (
   /** The worker taking the order's paid-fulfillment task. */
   const deliverQueued = (id: OrderId) =>
     Effect.runPromise(
-      consumeWorkerPaidOrderMessage({
+      consumeWorkerPaidFulfillmentMessage({
+        _tag: "PaidOrder",
         orderId: workspaceReservationIdSchema.make(id),
       }).pipe(Effect.provide(services))
     );

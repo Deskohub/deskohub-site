@@ -450,6 +450,6 @@ describe("paid fulfillment queue", () => {
     }
     expect(
       decodeStandardSchema(paidFulfillmentTopic.message, { orderId })
-    ).toEqual({ orderId });
+    ).toEqual({ _tag: "PaidOrder", orderId });
   });
 });

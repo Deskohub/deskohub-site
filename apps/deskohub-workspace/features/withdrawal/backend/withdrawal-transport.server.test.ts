@@ -79,6 +79,7 @@ mock.module("./withdrawal.service", () => ({
         withdraw: unused,
         settleRecorded,
         settleNow: unused,
+        settleQueued: unused,
         settleDue: unused,
       }),
     }

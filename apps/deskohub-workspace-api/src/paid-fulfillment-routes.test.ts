@@ -1,4 +1,5 @@
 import { afterEach, expect, test } from "bun:test";
+import type { PaidFulfillmentMessage } from "@deskohub/workspace-backend/features/checkout/backend/fulfillment/paid-fulfillment-queue-publication";
 import { CacheInvalidation } from "@deskohub/workspace-backend/shared/cache-invalidation";
 import { Effect, Layer, Option } from "effect";
 import {
@@ -22,7 +23,7 @@ const orderId = "00000000-0000-4000-8000-000000000001";
 const summary = { attempted: 1, failed: 0 };
 
 const runs: { now: Temporal.Instant; limit: number }[] = [];
-const messages: { orderId: string }[] = [];
+const messages: PaidFulfillmentMessage[] = [];
 /** Whether each run could queue the website's cache refresh. */
 const invalidations: boolean[] = [];
 const withInvalidationProbe = <A, E>(effect: Effect.Effect<A, E>) =>
@@ -42,7 +43,7 @@ const reconcile =
 
 const fulfill =
   (fail = false) =>
-  (message: { readonly orderId: string }) => {
+  (message: PaidFulfillmentMessage) => {
     messages.push(message);
     return withInvalidationProbe(
       fail
@@ -126,7 +127,7 @@ test("fulfills the order a paid-fulfillment task names", async () => {
 
   expect(response.status).toBe(200);
   expect(await response.json()).toEqual({ status: "handled" });
-  expect(messages).toEqual([{ orderId }]);
+  expect(messages).toMatchObject([{ _tag: "PaidOrder", orderId }]);
   expect(invalidations).toEqual([true]);
 });
 
