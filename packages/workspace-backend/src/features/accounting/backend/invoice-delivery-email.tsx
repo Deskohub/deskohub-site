@@ -1,6 +1,7 @@
 import type { InvoiceEmailDeliveryAudience } from "@deskohub/workspace-domain/features/accounting/invoice-email-delivery";
 import { sumDecimalAmounts } from "@deskohub/workspace-domain/features/accounting/partial-refund-credit-note-policy";
 import { staffLocale } from "@deskohub/workspace-domain/shared/staff-locale";
+import { formatPlainDate } from "@deskohub/workspace-domain/shared/utils/date-time-format";
 import { Effect } from "effect";
 import {
   InvoiceDeliveryEmail,
@@ -53,6 +54,11 @@ export const renderInvoiceDeliveryEmail = (input: {
           paid: InvoiceSettlement.$is("Paid")(settlement),
         }
       : undefined;
+  const paymentRequest =
+    input.audience === "customer" &&
+    InvoiceSettlement.$is("PaymentRequested")(settlement)
+      ? settlement
+      : undefined;
   const props: InvoiceDeliveryEmailProps = {
     invoiceNumber: input.invoice.invoiceNumber,
     invoice:
@@ -61,6 +67,16 @@ export const renderInvoiceDeliveryEmail = (input: {
             ...reference,
             requestsPayment:
               InvoiceSettlement.$is("PaymentRequested")(settlement),
+            ...(paymentRequest && {
+              paymentDetails: {
+                amountDue: formatInvoiceTotal(remainingTotal, emailLocale),
+                dueDate: formatPlainDate({
+                  date: Temporal.PlainDate.from(paymentRequest.dueDate),
+                  locale: emailLocale,
+                }),
+                variableSymbol: paymentRequest.variableSymbol,
+              },
+            }),
           }
         : reference,
     ...(creditSummary && { creditSummary }),

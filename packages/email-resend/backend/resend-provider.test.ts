@@ -79,12 +79,18 @@ let batchSend = mock<BatchSendImplementation>(async () => ({
   data: { data: [] },
 }));
 
+const { Resend: RealResend } = await import("resend");
+
 mock.module("resend", () => ({
   Resend: class {
     baseUrl = "https://resend.synthetic.invalid";
     userAgent = "resend-node:synthetic-test";
-    emails = { send: send };
+    emails = { send };
     batch = { send: batchSend };
+    webhooks;
+    constructor(apiKey?: string) {
+      this.webhooks = new RealResend(apiKey).webhooks;
+    }
   },
 }));
 

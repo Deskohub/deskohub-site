@@ -30,6 +30,7 @@ import {
 } from "./customer-email-idempotency-key";
 import {
   AccessDeliveryRefresh,
+  type ClaimedPaidFulfillment,
   type FulfillmentAchievements,
   FulfillmentLedger,
 } from "./fulfillment-ledger.repository";
@@ -763,7 +764,7 @@ export class ReservationFulfillment extends Context.Service<
 
       const sendCustomerConfirmation = Effect.fnUntraced(function* (input: {
         readonly orderId: WorkspaceReservationId;
-        readonly claimed: WorkspaceReservation;
+        readonly claimed: ClaimedPaidFulfillment;
         readonly reservationForDelivery: WorkspaceReservationDetails;
         readonly customerEmailLocale: Locale;
       }) {
@@ -788,6 +789,7 @@ export class ReservationFulfillment extends Context.Service<
             reservation: reservationForDelivery,
             customerEmailLocale: input.customerEmailLocale,
             author,
+            ...(claimed.paidAmount && { paidAmount: claimed.paidAmount }),
             customerEmailIdempotencyKey: claimed.accessDeliveryRefreshAt
               ? `${previousDeliveryKey}-refresh-${claimed.accessDeliveryRefreshAt.epochNanoseconds}`
               : previousDeliveryKey,

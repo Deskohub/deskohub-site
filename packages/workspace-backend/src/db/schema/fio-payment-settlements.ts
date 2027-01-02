@@ -16,7 +16,7 @@ import { orders } from "./orders";
 import { paymentAttempts } from "./payment-attempts";
 import { quotedSqlList } from "./sql-list";
 
-const dispositions = [
+export const fioSettlementDispositions = [
   "discrepancy",
   "winner",
   "recovery_pending",
@@ -24,6 +24,8 @@ const dispositions = [
   "refund_required",
   "refunded",
 ] as const;
+
+const dispositions = fioSettlementDispositions;
 
 const discrepancyReasons = [
   "reference_absent",

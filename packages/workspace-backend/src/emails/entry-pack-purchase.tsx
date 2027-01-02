@@ -23,6 +23,7 @@ import type { PlainDate } from "@deskohub/workspace-domain/shared/utils/temporal
 import { Link, Section, Text } from "react-email";
 import type { DiscountQuote } from "../features/discounts/contracts";
 import { EntryPackEmailCard } from "./_components/entry-pack-email-card";
+import { WorkspaceEmailContactNote } from "./_components/workspace-email-contact-note";
 import {
   WorkspaceEmailBody,
   WorkspaceEmailHeading,
@@ -317,6 +318,7 @@ export function EntryPackPurchaseEmail(props: EntryPackPurchaseEmailProps) {
           {m.passEmailInvoice({}, options)}
         </WorkspaceEmailNote>
       )}
+      <WorkspaceEmailContactNote locale={locale} />
     </WorkspaceEmailLayout>
   );
 }
