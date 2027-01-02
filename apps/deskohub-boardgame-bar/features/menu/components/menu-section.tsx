@@ -30,7 +30,7 @@ export function MenuSection({ products, category, emoji }: MenuSectionProps) {
       id={category.id ? menuCategoryAnchorId(category.id) : undefined}
       className="mb-12 scroll-mt-24"
     >
-      <h2 className="text-3xl font-bold text-green-400 mb-6 text-center break-words">
+      <h2 className="text-3xl font-bold text-green-400 mb-6 text-center [overflow-wrap:anywhere]">
         {emoji && <span className="mr-2">{emoji}</span>}
         {formattedCategory.name}
       </h2>
@@ -42,9 +42,9 @@ export function MenuSection({ products, category, emoji }: MenuSectionProps) {
           return (
             <div
               key={item.id}
-              className="flex flex-wrap justify-between items-start gap-x-4 gap-y-2 bg-black/40 backdrop-blur-sm rounded-lg p-4 border border-green-400/20 hover:border-green-400/40 transition-colors"
+              className="flex flex-wrap min-w-0 justify-between items-start gap-x-4 gap-y-2 bg-black/40 backdrop-blur-sm rounded-lg p-4 border border-green-400/20 hover:border-green-400/40 transition-colors"
             >
-              <div className="basis-[min(11rem,100%)] grow min-w-0 break-words">
+              <div className="basis-[min(11rem,100%)] grow min-w-0 [overflow-wrap:anywhere]">
                 <h3 className="text-xl font-semibold text-white mb-1">
                   {item.name}
                   {item.unit &&
@@ -58,7 +58,7 @@ export function MenuSection({ products, category, emoji }: MenuSectionProps) {
                   <p className="text-gray-300 text-sm">{item.description}</p>
                 )}
               </div>
-              <div className="text-2xl font-bold text-green-400 max-w-full break-words">
+              <div className="text-2xl font-bold text-green-400 min-w-0 max-w-full [overflow-wrap:anywhere]">
                 {formatPrice(item.priceWithVat, locale)}
               </div>
             </div>
