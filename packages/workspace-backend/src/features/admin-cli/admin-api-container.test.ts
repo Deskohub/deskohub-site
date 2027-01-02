@@ -28,6 +28,7 @@ import { previewExternalProviders } from "../../shared/preview-external-provider
 import { makePreviewHarness } from "../../shared/preview-external-providers.test-utils";
 import {
   bindingFor,
+  observingConfig,
   runtimeFor,
   runtimeSettingsFor,
   type Settings,
@@ -103,12 +104,12 @@ const syntheticAdministrationSettings = {
   WORKSPACE_DEPLOYMENT_STAGE: "preview",
   CHECKOUT_PAY_STATE_KEYS: `test:${Buffer.alloc(32, 1).toString("base64url")}`,
   IGLOOHOME_ALGOPIN_TARGET_DEVICE_ID: "device",
-  NEXI_API_ORIGIN: "https://nexi.example.test",
-  NEXI_API_KEY: "synthetic-nexi-key",
 };
 
 const syntheticProviderConfig: Readonly<Record<string, string>> = {
   ...syntheticAdministrationSettings,
+  NEXI_API_ORIGIN: "https://nexi.example.test",
+  NEXI_API_KEY: "synthetic-nexi-key",
   DOTYPOS_API_URL: "https://dotypos.example.test",
   DOTYPOS_BRANCH_ID: "branch",
   DOTYPOS_CLIENT_ID: "client",
@@ -209,7 +210,8 @@ const makeParentMiddlewareHarness = (
 ) => {
   const parentOnlyHeader = "x-parent-router-only";
   const parentObservedPaths: string[] = [];
-  const observedConfigKeys = new Set<string>();
+  const { observedConfigKeys, layer: configuration } =
+    observingConfig(envRecord);
   const nestedResponses: Response[] = [];
   const spans = recordServerSpans();
 
@@ -230,13 +232,6 @@ const makeParentMiddlewareHarness = (
       );
     })
   ).layer;
-
-  const trustedConfigProvider = ConfigProvider.fromEnvRecord(envRecord).pipe(
-    ConfigProvider.mapInput((path) => {
-      observedConfigKeys.add(path.join("."));
-      return path;
-    })
-  );
 
   const parentRoute = Layer.unwrap(
     Effect.gen(function* () {
@@ -279,7 +274,7 @@ const makeParentMiddlewareHarness = (
       ),
       Layer.provide(parentMiddleware),
       Layer.provide(NodeHttpServer.layerHttpServices),
-      Layer.provideMerge(ConfigProvider.layer(trustedConfigProvider))
+      Layer.provideMerge(configuration)
     ),
     { disableLogger: true }
   );
@@ -330,6 +325,7 @@ test("the full admin API starts on installed booking providers without reading o
       previewExternalProviders({
         binding: bindingFor(runtime),
         role: "api",
+        checkoutPayment: "mock",
         dotypos: preview.dotypos,
         calendar: preview.calendar,
         calendarResources: preview.calendarResources,
@@ -350,7 +346,7 @@ test("the full admin API starts on installed booking providers without reading o
     });
     expect(
       [...observedConfigKeys].filter((key) =>
-        /^(DOTYPOS_|GOOGLE_CALENDAR_)/.test(key)
+        /^(DOTYPOS_|GOOGLE_CALENDAR_|NEXI_)/.test(key)
       )
     ).toEqual([]);
   } finally {

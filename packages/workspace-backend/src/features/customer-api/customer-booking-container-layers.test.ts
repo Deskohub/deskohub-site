@@ -1,4 +1,4 @@
-import { describe, expect, test } from "bun:test";
+import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { Layer } from "effect";
 import type { WorkspaceDatabase } from "../../db/database.service";
 import type { WorkspaceDatabaseAdvisoryLock } from "../../db/postgres-advisory-lock";
@@ -36,17 +36,47 @@ export type ContainerLayersProvideTheBookingLayers = AssertTrue<
 >;
 
 const providerVariables = [
+  "DATABASE_URL",
+  "DOTYPOS_API_URL",
+  "DOTYPOS_BRANCH_ID",
+  "DOTYPOS_CLIENT_ID",
+  "DOTYPOS_CLIENT_SECRET",
   "DOTYPOS_CLOUD_ID",
+  "DOTYPOS_EMPLOYEE_ID",
   "DOTYPOS_REFRESH_TOKEN",
+  "GOOGLE_CALENDAR_PRIVATE_KEY",
+  "GOOGLE_CALENDAR_SALES_ID",
+  "GOOGLE_CALENDAR_SERVICE_ACCOUNT_EMAIL",
+  "GOOGLE_CALENDAR_WORKSPACE_LIMITATIONS_ID",
   "NEXI_API_ORIGIN",
   "WORKSPACE_PUBLIC_ORIGIN",
   "WORKSPACE_TASKS_PROJECT_ID",
+  "WORKSPACE_TASKS_LOCATION",
+  "WORKSPACE_TASKS_AUDIENCE",
+  "WORKSPACE_TASKS_INVOKER_EMAIL",
+  "CHECKOUT_PAY_STATE_KEYS",
   "SEALED_STATE_SECRET",
-];
+] as const;
+
+const savedEnv = new Map<string, string | undefined>();
+
+beforeEach(() => {
+  savedEnv.clear();
+  for (const name of providerVariables) {
+    savedEnv.set(name, process.env[name]);
+    delete process.env[name];
+  }
+});
+
+afterEach(() => {
+  for (const [name, value] of savedEnv) {
+    if (value === undefined) delete process.env[name];
+    else process.env[name] = value;
+  }
+});
 
 describe("CustomerBookingContainerLayers", () => {
   test("imports without provider configuration", async () => {
-    for (const name of providerVariables) delete process.env[name];
     const { CustomerBookingContainerLayers } = await import(
       "./customer-booking-container-layers"
     );

@@ -15,9 +15,10 @@ import {
   FioPaymentSettlementRepository,
   type FioStaffSettlement,
 } from "../checkout/backend/repositories/fio-payment-settlement.repository";
-import { checkoutNexiService } from "../checkout/reopen-payment-page-rpc";
+import { checkoutNexiService } from "../checkout/checkout-payment-lookup";
 import { recordFioManualRefund } from "./fio-manual-refund";
 import { PaymentAdministrationService } from "./payment-administration.service";
+import { withPreviewLocalPaymentAdministration } from "./payment-administration-provider";
 
 const decodeOrderId = Schema.decodeUnknownOption(orderIdSchema);
 const decodeNexiOrderId = Schema.decodeUnknownEffect(NexiOrderIdSchema);
@@ -104,19 +105,20 @@ const deploymentNexi = Layer.unwrap(
 );
 
 /**
- * Payment administration that reads Nexi's settings on each call, as
- * checkout does, so a host without them still starts and only these reads
- * fail.
+ * Read the host's local records on an installed preview. Ordinary hosts read
+ * Nexi settings per call so they still start with that integration missing.
  */
 export const paymentAdministrationPerCall = Layer.effect(
   PaymentAdministrationService,
   Effect.gen(function* () {
     const database = yield* Effect.context<WorkspaceDatabase>();
-    const service = Effect.gen(function* () {
-      return yield* PaymentAdministrationService;
-    }).pipe(
+    const service = Effect.service(PaymentAdministrationService).pipe(
       Effect.provide(
-        PaymentAdministrationService.Default.pipe(Layer.provide(deploymentNexi))
+        withPreviewLocalPaymentAdministration(
+          PaymentAdministrationService.Default.pipe(
+            Layer.provide(deploymentNexi)
+          )
+        )
       ),
       Effect.provideContext(database),
       Effect.orDie
