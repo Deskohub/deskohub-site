@@ -102,6 +102,17 @@ const checkoutDetails = Schema.decodeUnknownSync(checkoutDetailsSchema)({
   legal: {},
 });
 
+const onAnotherDay = {
+  reservation: Schema.decodeUnknownSync(reservationOrderIssuanceSchema("CZ"))({
+    ...reservation,
+    date: "2099-06-11",
+  }),
+  checkoutDetails: Schema.decodeUnknownSync(checkoutDetailsSchema)({
+    ...checkoutDetails,
+    reservation: { ...checkoutDetails.reservation, date: "2099-06-11" },
+  }),
+};
+
 const lostReply = new DotyposUncertain({
   operation: "createReservation",
   request: "reservation.create",
@@ -626,10 +637,12 @@ describe.skipIf(!postgresDatabase)(
         "an assistant that goes back to a lost booking keeps only it, with the other hold in %s",
         async (_, earlierPayment) => {
           const world = makeWorld(["answered", "lost"]);
-          const earlier = await agentRequest();
+          // Another day: a visit whose payment is open is never booked again.
+          const earlier = { ...(await agentRequest()), ...onAnotherDay };
           const { agent } = earlier.booking;
           const selecting = (reservation: HoldRequest["reservation"]) => ({
             ...earlier,
+            checkoutDetails,
             reservation,
             booking: {
               ...earlier.booking,
