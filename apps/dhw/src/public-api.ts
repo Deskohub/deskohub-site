@@ -8,7 +8,7 @@ import {
 import { Config, Data, Duration, Effect } from "effect";
 import { DHW_VERSION } from "./build-info";
 import { DhwConfig } from "./config/dhw-config.service";
-import { readSafeServerReason, rememberSentValue } from "./error-reporting";
+import { readSafeServerReason } from "./error-reporting";
 
 const defaultPublicApiTimeout = Duration.seconds(15);
 
@@ -165,7 +165,6 @@ export const callPublicTool = async (
   signal: AbortSignal,
   operation?: string
 ) => {
-  rememberSentValue(tool.arguments);
   const result = await client.callTool(tool, { signal });
   if (result.isError) {
     throw new PublicApiToolError({

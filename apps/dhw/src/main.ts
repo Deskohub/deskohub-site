@@ -1,12 +1,7 @@
 import { BunRuntime } from "@effect/platform-bun";
 import { type Cause, Effect, Exit, Layer, Logger } from "effect";
 import { Command } from "effect/cli";
-import {
-  FetchHttpClient,
-  Headers,
-  HttpClient,
-  type HttpClientRequest,
-} from "effect/http";
+import { FetchHttpClient, Headers } from "effect/http";
 import { AccessCodeAttemptStore } from "./access-codes/access-code-attempt-store.service";
 import { WorkspaceAdminApiClient } from "./api/workspace-admin-api-client.service";
 import { AuthenticationService } from "./authentication/authentication.service";
@@ -15,46 +10,12 @@ import { DHW_VERSION } from "./build-info";
 import { CliConfigLive } from "./cli-config";
 import { dhwCommand } from "./command";
 import { DhwConfig } from "./config/dhw-config.service";
-import {
-  rememberProcessSecret,
-  rememberSentText,
-  rememberSentValue,
-  reportFailureCause,
-} from "./error-reporting";
+import { reportFailureCause } from "./error-reporting";
 import { PlatformLive } from "./platform";
 import { ExecutableInstaller } from "./update/executable-installer.service";
 import { GithubReleaseService } from "./update/github-release.service";
 import { UpdateService } from "./update/update.service";
 import { UpdateStateStore } from "./update/update-state-store.service";
-
-const textDecoder = new TextDecoder();
-
-const trackOutgoingHttpRequest = (
-  request: HttpClientRequest.HttpClientRequest
-): HttpClientRequest.HttpClientRequest => {
-  const authorization = request.headers.authorization;
-  if (typeof authorization === "string") {
-    rememberProcessSecret(authorization);
-  }
-  if (request.body._tag === "Uint8Array") {
-    const raw = textDecoder.decode(request.body.body);
-    rememberSentText(raw);
-    try {
-      rememberSentValue(JSON.parse(raw));
-    } catch {
-      // Non-JSON bodies are still tracked as raw text above.
-    }
-  }
-  return request;
-};
-
-const TrackedHttpClientLive = Layer.effect(
-  HttpClient.HttpClient,
-  Effect.map(
-    HttpClient.HttpClient,
-    HttpClient.mapRequest(trackOutgoingHttpRequest)
-  )
-).pipe(Layer.provide(FetchHttpClient.layer));
 
 const UpdateLive = UpdateService.Default.pipe(
   Layer.provide(UpdateStateStore.Default),
@@ -70,7 +31,7 @@ const ApplicationLive = Layer.mergeAll(
   UpdateLive
 ).pipe(
   Layer.provideMerge(DhwConfig.Default),
-  Layer.provide(TrackedHttpClientLive)
+  Layer.provide(FetchHttpClient.layer)
 );
 
 let failureReported = false;

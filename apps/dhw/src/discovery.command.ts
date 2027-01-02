@@ -6,7 +6,6 @@ import {
 import { Console, Effect, Schema } from "effect";
 import { Command, Flag } from "effect/cli";
 import { InvalidMutationInputError, runCommand } from "./command-runtime";
-import { rememberSentText } from "./error-reporting";
 import { callPublicTool, PublicApiToolError, usePublicApi } from "./public-api";
 
 const decodeInput = Schema.decodeUnknownEffect(
@@ -31,7 +30,6 @@ const discoveryCommand = (operation: DiscoveryOperation) =>
     ({ input, schema }) =>
       runCommand((json) =>
         Effect.gen(function* () {
-          rememberSentText(input);
           const args = yield* decodeInput(input).pipe(
             Effect.mapError(
               () =>

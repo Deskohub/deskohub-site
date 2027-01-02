@@ -7,11 +7,10 @@ import {
   Layer,
   Option,
   Path,
-  Redacted,
+  type Redacted,
   Schema,
 } from "effect";
 import { isReleaseBuild } from "../build-info";
-import { rememberProcessSecret } from "../error-reporting";
 
 export const productionOrigin = new URL("https://workspace.deskohub.cz");
 const managedRequestHeaders = new Set([
@@ -114,10 +113,6 @@ const loadDhwConfig = Effect.fn("DhwConfig.load")(function* (build: {
 
   yield* validateBaseUrl(baseUrl);
   yield* validateRequestHeaders(requestHeaders);
-
-  for (const value of Object.values(requestHeaders)) {
-    rememberProcessSecret(Redacted.value(value));
-  }
 
   return {
     baseUrl,

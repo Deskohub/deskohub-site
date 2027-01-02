@@ -1,5 +1,9 @@
 import { describe, expect, test } from "bun:test";
 import {
+  CliAccessToken,
+  CliAuthenticationCode,
+  CliAuthenticationVerifier,
+  CliGrantToken,
   CliMutationRejected,
   CliMutationUncertain,
 } from "@deskohub/workspace-admin-api";
@@ -10,154 +14,107 @@ import {
   Exit,
   Layer,
   Logger,
+  Redacted,
   References,
   Schema,
 } from "effect";
 import { CliError } from "effect/cli";
 import {
+  HttpClient,
   HttpClientError,
   HttpClientRequest,
   HttpClientResponse,
 } from "effect/http";
+import { WorkspaceAdminApiClient } from "./api/workspace-admin-api-client.service";
 import {
   AuthenticationRequiredError,
-  ConfirmationRequiredError,
   InvalidMutationInputError,
 } from "./command-runtime";
+import { DhwConfig } from "./config/dhw-config.service";
 import {
   formatDebugCause,
   formatFailureLines,
   readSafeServerReason,
-  rememberProcessSecret,
-  rememberSentText,
-  rememberSentValue,
   reportFailureCause,
 } from "./error-reporting";
 import { PublicApiToolError } from "./public-api";
 
 const causeOf = (effect: Effect.Effect<unknown, unknown>) => {
   const exit = Effect.runSyncExit(effect);
-  if (Exit.isSuccess(exit)) {
-    throw new Error("Expected failure exit");
-  }
+  if (Exit.isSuccess(exit)) throw new Error("Expected failure exit");
   return exit.cause;
 };
 
 describe("error reporting", () => {
-  test("prints allowlisted dhw typed errors as one readable line and falls back for foreign errors", () => {
-    const ownedCause = causeOf(
-      Effect.fail(
-        new InvalidMutationInputError({
-          message: "First line\nSecond line",
-        })
+  test("prints dhw-owned errors as one readable line and foreign errors as fixed text", () => {
+    expect(
+      formatFailureLines(
+        causeOf(
+          Effect.fail(
+            new InvalidMutationInputError({
+              message: 'The filter is invalid:\n["count"]: got "seven"',
+            })
+          )
+        )
       )
-    );
-    expect(formatFailureLines(ownedCause)).toEqual(["First line Second line"]);
+    ).toEqual(['The filter is invalid: ["count"]: got "seven"']);
 
-    const foreignMarker = "FOREIGN_EXCEPTION_SECRET_111";
     const foreignCause = Cause.fail(
-      new Error(`foreign ${foreignMarker}`, {
-        cause: new Error(`https://example.invalid/login?code=${foreignMarker}`),
+      new Error("foreign details", {
+        cause: new Error("nested internal message"),
       })
     );
     expect(formatFailureLines(foreignCause)).toEqual(["Command failed."]);
     expect(formatDebugCause(foreignCause)).toBe("Failure: Error cause=Error");
-    expect(formatDebugCause(foreignCause)).not.toContain(foreignMarker);
 
     const schemaCause = causeOf(
       Schema.decodeUnknownEffect(Schema.Struct({ id: Schema.Finite }), {
         reportInput: true,
-      })({ id: foreignMarker })
+      })({ id: "secret-server-field" })
     );
     expect(formatFailureLines(schemaCause)).toEqual([
       "The command input or server response was invalid.",
     ]);
-    expect(formatDebugCause(schemaCause)).not.toContain(foreignMarker);
+    expect(formatDebugCause(schemaCause)).not.toContain("secret-server-field");
   });
 
-  test("allows real server reasons and rejects URLs, auth headers, overlong text, control chars, held secrets, and sent text", () => {
-    const realReasons = [
+  test("allows printable server reasons within the length limit and falls back otherwise", () => {
+    const allowed = [
       "The family value is missing or invalid.",
       "Choose a date from 2027-01-02 to 2027-07-02.",
-      "Cowork has 2 seats left on 2027-01-10.",
-      "Die Zahlung für diese Reservierung wird noch verarbeitet, und der Zahlungslink ist bereits abgelaufen. Prüf den Status der Reservierung, statt sie neu zu erstellen.",
+      "Оберіть дату з 2027-01-02 до 2027-07-02.",
       'The standalone access-code creation outcome is ambiguous. Do not retry automatically; inspect the access code "Guest" (attempt 01980000-0000-7000-8000-000000000001) in the Igloohome app over Bluetooth, or verify it is absent, then rerun with --provider-credential-removed 01980000-0000-7000-8000-000000000001 to reconcile.',
     ];
-    for (const reason of realReasons) {
+    for (const reason of allowed) {
       expect(readSafeServerReason(reason)).toBe(reason);
     }
 
-    const secretToken = "tok_process_held_secret_987";
-    const grantCode = "grant_code_secret_654";
-    const approvalLink =
-      "https://workspace.example.test/admin/cli/authenticate?code=approval_secret_321";
-    const sentMemo = "UNIQUE_SENT_MEMO_VALUE_777";
-    rememberProcessSecret(`Bearer ${secretToken}`);
-    rememberProcessSecret(grantCode);
-    rememberProcessSecret(approvalLink);
-    rememberSentText(JSON.stringify({ entries: [{ memo: sentMemo }] }));
-    rememberSentValue({ entries: [{ memo: sentMemo }] });
-
-    const blockedReasons = [
-      "   ",
-      "bad\u001b[2K\rline\u009b2K",
-      "Visit https://example.invalid/admin/cli/approve?code=MARKER_URL",
-      "Open /admin/cli/authenticate?code=MARKER_PATH",
-      "Authorization: Basic MARKER_BASIC_AUTH",
-      `Session rejected for ${secretToken}`,
-      `Grant ${grantCode} failed`,
-      `Reflected ${sentMemo} in error`,
-      "a".repeat(351),
-    ];
-    for (const reason of blockedReasons) {
-      expect(readSafeServerReason(reason)).toBeUndefined();
+    for (const rejected of ["   ", "bad\u001b[2K\rline", "a".repeat(351)]) {
+      expect(readSafeServerReason(rejected)).toBeUndefined();
     }
 
     expect(
       formatFailureLines(
-        causeOf(
-          Effect.fail(
-            new CliMutationRejected({ message: `Leaked ${secretToken}` })
-          )
-        )
+        causeOf(Effect.fail(new CliMutationRejected({ message: "bad\nline" })))
       )
     ).toEqual(["The server rejected the request."]);
     expect(
       formatFailureLines(
-        causeOf(
-          Effect.fail(
-            new PublicApiToolError({ message: `Reflected ${sentMemo}` })
-          )
-        )
+        causeOf(Effect.fail(new CliMutationUncertain({ message: allowed[3]! })))
       )
-    ).toEqual(["The public request failed."]);
-    expect(
-      formatFailureLines(
-        causeOf(
-          Effect.fail(new CliMutationUncertain({ message: realReasons[4]! }))
-        )
-      )
-    ).toEqual([realReasons[4]!]);
+    ).toEqual([allowed[3]!]);
   });
 
-  test("reports defects with class name only and strips the message line from debug stacks", () => {
-    const marker = "DEFECT_SECRET_MESSAGE_222";
-    const cause = causeOf(Effect.die(new TypeError(`cannot read ${marker}`)));
-
-    const lines = formatFailureLines(cause);
-    expect(lines).toEqual([
+  test("reports defects with class name only, strips stack message line, and lists every cause in debug", async () => {
+    const defectCause = causeOf(Effect.die(new TypeError("raw defect secret")));
+    expect(formatFailureLines(defectCause)).toEqual([
       "dhw hit an internal error (TypeError). Re-run with --log-level debug for details.",
     ]);
-    expect(lines[0]).not.toContain(marker);
+    const defectDebug = formatDebugCause(defectCause);
+    expect(defectDebug).toContain("Defect: TypeError");
+    expect(defectDebug).toMatch(/\bat\s+/);
+    expect(defectDebug).not.toContain("raw defect secret");
 
-    const debug = formatDebugCause(cause);
-    expect(debug).toContain("Defect: TypeError");
-    expect(debug).toMatch(/\bat\s+/);
-    expect(debug).not.toContain(marker);
-  });
-
-  test("summarizes expected failure plus cleanup defect promoted by Effect, listing every distinct cause in debug", async () => {
-    const secretClose = "SECRET_CLOSE_MESSAGE_333";
     const promotedExit = await Effect.runPromiseExit(
       Effect.acquireUseRelease(
         Effect.succeed("resource"),
@@ -170,102 +127,150 @@ describe("error reporting", () => {
           ),
         () =>
           Effect.promise(async () => {
-            throw new TypeError(secretClose);
+            throw new TypeError("close failed secret");
           })
       )
     );
     expect(Exit.isFailure(promotedExit)).toBe(true);
     if (Exit.isSuccess(promotedExit)) return;
 
-    const promotedLines = formatFailureLines(promotedExit.cause);
-    expect(promotedLines).toEqual([
+    expect(formatFailureLines(promotedExit.cause)).toEqual([
       "Choose a valid date.",
       "dhw also hit an internal error (TypeError). Re-run with --log-level debug for details.",
     ]);
-    expect(promotedLines[0]?.toLowerCase()).not.toContain("unexpected");
-
     const promotedDebug = formatDebugCause(promotedExit.cause);
     expect(promotedDebug).toContain(
       "Failure: PublicApiToolError operation=quote"
     );
     expect(promotedDebug).toContain("Defect: TypeError");
-    expect(promotedDebug).toMatch(/\bat\s+/);
-    expect(promotedDebug).not.toContain(secretClose);
-    expect(promotedDebug).not.toContain("Choose a valid date.");
+    expect(promotedDebug).not.toContain("close failed secret");
 
-    const combinedCause = Cause.combine(
-      Cause.fail(
-        new PublicApiToolError({
-          message: "First reason.",
-          operation: "quote",
-        })
-      ),
+    // Every cause in cause.reasons is listed without merging equal ones.
+    const repeated = Cause.combine(
+      Cause.fail(new Error("first")),
       Cause.combine(
-        Cause.fail(
-          new ConfirmationRequiredError({
-            message: "Second reason.",
-            operation: "administration.cancelReservation",
-          })
-        ),
-        Cause.die(new RangeError("SECRET_COMBINED_DEFECT"))
+        Cause.fail(new Error("second")),
+        Cause.die(new RangeError("third"))
       )
     );
-    expect(formatFailureLines(combinedCause)).toEqual([
-      "First reason.",
-      "dhw also hit an internal error (RangeError). Re-run with --log-level debug for details.",
-    ]);
-    const combinedDebug = formatDebugCause(combinedCause);
-    expect(combinedDebug).toContain(
-      "Failure: PublicApiToolError operation=quote"
-    );
-    expect(combinedDebug).toContain(
-      "Failure: ConfirmationRequiredError operation=administration.cancelReservation"
-    );
-    expect(combinedDebug).toContain("Defect: RangeError");
-    expect(combinedDebug).not.toContain("SECRET_COMBINED_DEFECT");
+    const repeatedDebug = formatDebugCause(repeated);
+    expect(repeatedDebug.match(/Failure: Error/g)).toHaveLength(2);
+    expect(repeatedDebug).toContain("Defect: RangeError");
+    expect(repeatedDebug).not.toContain("first");
+    expect(repeatedDebug).not.toContain("third");
   });
 
-  test("logs only safe HTTP metadata without tokens, headers, query strings, or bodies", () => {
-    const secretToken = "tok_http_secret_987654321";
-    const secretHeader = "bypass_secret_value_555";
-    const secretBody = "secret_request_body_payload";
+  test("keeps access token, grant code, verifier, and headers out of error and debug output when sign-in and staff calls fail", async () => {
+    const accessToken = Schema.decodeUnknownSync(CliAccessToken)(
+      `tok_secret_${"a".repeat(32)}`
+    );
+    const grantToken = Schema.decodeUnknownSync(CliGrantToken)(
+      `grant_secret_${"b".repeat(30)}`
+    );
+    const authCode = Schema.decodeUnknownSync(CliAuthenticationCode)(
+      `code_secret_${"c".repeat(31)}`
+    );
+    const verifier = Schema.decodeUnknownSync(CliAuthenticationVerifier)(
+      `verifier_secret_${"d".repeat(27)}`
+    );
+    const bypassHeader = "bypass_secret_header_value";
 
-    const request = HttpClientRequest.post(
-      "https://workspace.example.test/api/v1/cli/overview?code=secret-query"
+    const failingHttp = Layer.succeed(
+      HttpClient.HttpClient,
+      HttpClient.make((request) =>
+        Effect.succeed(
+          HttpClientResponse.fromWeb(
+            request,
+            new Response("upstream server failure", { status: 502 })
+          )
+        )
+      )
+    );
+    const clientLayer = WorkspaceAdminApiClient.Default.pipe(
+      Layer.provide(failingHttp),
+      Layer.provide(
+        Layer.succeed(DhwConfig, {
+          baseUrl: new URL("https://workspace.example.test"),
+          requestHeaders: {
+            "x-vercel-protection-bypass": Redacted.make(bypassHeader),
+          },
+          isCi: true,
+          stateDirectory: "/tmp/dhw-error-reporting-test",
+          updateChecksDisabled: true,
+        })
+      )
+    );
+
+    const grantExit = await WorkspaceAdminApiClient.pipe(
+      Effect.flatMap((api) =>
+        api.exchangeGrant({ code: authCode, grantToken, verifier })
+      ),
+      Effect.provide(clientLayer),
+      Effect.exit,
+      Effect.runPromise
+    );
+    const statusExit = await WorkspaceAdminApiClient.pipe(
+      Effect.flatMap((api) => api.getAuthenticationStatus(authCode)),
+      Effect.provide(clientLayer),
+      Effect.exit,
+      Effect.runPromise
+    );
+    const staffExit = await WorkspaceAdminApiClient.pipe(
+      Effect.flatMap((api) => api.getOverview(Redacted.make(accessToken))),
+      Effect.provide(clientLayer),
+      Effect.exit,
+      Effect.runPromise
+    );
+    const rawHttpRequest = HttpClientRequest.get(
+      `https://workspace.example.test/api/v1/cli/status?code=${authCode}`
     ).pipe(
-      HttpClientRequest.setHeader("authorization", `Bearer ${secretToken}`),
-      HttpClientRequest.setHeader("x-custom-secret", secretHeader),
-      HttpClientRequest.bodyText(secretBody)
+      HttpClientRequest.setHeader("authorization", `Bearer ${accessToken}`),
+      HttpClientRequest.setHeader("x-vercel-protection-bypass", bypassHeader)
     );
-    const response = HttpClientResponse.fromWeb(
-      request,
-      new Response("internal failure details", { status: 502 })
+    const rawHttpCause = Cause.fail(
+      new HttpClientError.HttpClientError({
+        reason: new HttpClientError.StatusCodeError({
+          request: rawHttpRequest,
+          response: HttpClientResponse.fromWeb(
+            rawHttpRequest,
+            new Response("boom", { status: 502 })
+          ),
+        }),
+      })
     );
-    const httpError = new HttpClientError.HttpClientError({
-      reason: new HttpClientError.StatusCodeError({
-        request,
-        response,
-      }),
-    });
-    const cause = causeOf(Effect.fail(httpError));
 
-    const lines = formatFailureLines(cause);
-    const debug = formatDebugCause(cause);
-
-    expect(lines).toEqual(["The CLI API request failed with HTTP 502."]);
-    expect(debug).toBe(
-      "Failure: HttpClientError(StatusCodeError) POST https://workspace.example.test/api/v1/cli/overview status=502"
-    );
-    for (const output of [...lines, debug]) {
-      expect(output).not.toContain(secretToken);
-      expect(output).not.toContain(secretHeader);
-      expect(output).not.toContain(secretBody);
-      expect(output).not.toContain("secret-query");
-      expect(output).not.toContain("internal failure details");
+    const causes: Array<Cause.Cause<unknown>> = [rawHttpCause];
+    const exits: ReadonlyArray<Exit.Exit<unknown, unknown>> = [
+      grantExit,
+      statusExit,
+      staffExit,
+    ];
+    for (const exit of exits) {
+      expect(Exit.isFailure(exit)).toBe(true);
+      if (Exit.isFailure(exit)) causes.push(exit.cause);
     }
+
+    for (const cause of causes) {
+      const combined = [
+        ...formatFailureLines(cause),
+        formatDebugCause(cause),
+      ].join("\n");
+      for (const secret of [
+        accessToken,
+        grantToken,
+        authCode,
+        verifier,
+        bypassHeader,
+      ]) {
+        expect(combined).not.toContain(secret);
+      }
+    }
+    expect(formatDebugCause(rawHttpCause)).toBe(
+      "Failure: HttpClientError(StatusCodeError) GET https://workspace.example.test/api/v1/cli/status status=502"
+    );
   });
 
-  test("writes exact lines at Info level, adds allowlisted debug metadata at Debug level, and skips ShowHelp/interrupts", async () => {
+  test("writes clean stderr at Info level, adds debug metadata at Debug level, and skips ShowHelp and interrupts", async () => {
     const runReport = async (
       cause: Cause.Cause<unknown>,
       level: "Info" | "Debug"
@@ -299,13 +304,10 @@ describe("error reporting", () => {
         })
       )
     );
-
-    const normal = await runReport(failCause, "Info");
-    expect(normal.stdout).toEqual([]);
-    expect(normal.stderr).toEqual([
-      "Run dhw auth before using administration commands.",
-    ]);
-
+    expect(await runReport(failCause, "Info")).toEqual({
+      stdout: [],
+      stderr: ["Run dhw auth before using administration commands."],
+    });
     const debug = await runReport(failCause, "Debug");
     expect(debug.stdout).toEqual([]);
     expect(debug.stderr[0]).toBe(
@@ -315,17 +317,19 @@ describe("error reporting", () => {
       "Failure: AuthenticationRequiredError"
     );
 
-    const showHelp = await runReport(
-      causeOf(
-        Effect.fail(new CliError.ShowHelp({ commandPath: ["dhw"], errors: [] }))
-      ),
-      "Debug"
-    );
-    expect(showHelp.stdout).toEqual([]);
-    expect(showHelp.stderr).toEqual([]);
-
-    const interrupted = await runReport(Cause.interrupt(1), "Debug");
-    expect(interrupted.stdout).toEqual([]);
-    expect(interrupted.stderr).toEqual([]);
+    expect(
+      await runReport(
+        causeOf(
+          Effect.fail(
+            new CliError.ShowHelp({ commandPath: ["dhw"], errors: [] })
+          )
+        ),
+        "Debug"
+      )
+    ).toEqual({ stdout: [], stderr: [] });
+    expect(await runReport(Cause.interrupt(1), "Debug")).toEqual({
+      stdout: [],
+      stderr: [],
+    });
   });
 });

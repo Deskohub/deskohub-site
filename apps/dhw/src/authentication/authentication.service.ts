@@ -10,7 +10,6 @@ import {
 } from "../api/workspace-admin-api-client.service";
 import { CliSessionCredential } from "../credentials/cli-session-credential.service";
 import type { CredentialStoreError } from "../credentials/credential-store.service";
-import { rememberProcessSecret } from "../error-reporting";
 
 export type AuthorizedCliSession = {
   readonly accessToken: Redacted.Redacted<CliAccessTokenType>;
@@ -41,7 +40,6 @@ export class AuthenticationService extends Context.Service<
       const current = Effect.gen(function* () {
         const accessToken = yield* credential.get;
         if (!accessToken) return Option.none<AuthorizedCliSession>();
-        rememberProcessSecret(Redacted.value(accessToken));
 
         return yield* api.getCurrentSession(accessToken).pipe(
           Effect.map((session) =>
@@ -57,10 +55,9 @@ export class AuthenticationService extends Context.Service<
 
       return {
         current,
-        save: Effect.fn("AuthenticationService.save")((token) => {
-          rememberProcessSecret(token);
-          return credential.set(Redacted.make(token));
-        }),
+        save: Effect.fn("AuthenticationService.save")((token) =>
+          credential.set(Redacted.make(token))
+        ),
         clear: credential.remove,
       } satisfies IAuthenticationService;
     })

@@ -21,86 +21,23 @@ const dhwOwnedTags = new Set([
   "UpdateError",
 ]);
 
-const serverTags = new Set([
-  "CliApiRequestError",
-  "CliAuthenticationRateLimited",
-  "CliGrantRejected",
-  "CliInputInvalid",
-  "CliMutationInProgress",
-  "CliMutationRejected",
-  "CliMutationUncertain",
-  "CliResourceNotFound",
-  "CliServiceUnavailable",
-  "CliSessionUnauthorized",
-  "CliStandaloneAccessCodeCleanupRequired",
-  "CliStandaloneAccessCodeReconciled",
-  "PublicApiToolError",
-]);
-
 const serverFallbacks: Record<string, string> = {
   PublicApiToolError: "The public request failed.",
   CliApiRequestError: "The CLI API request could not be completed.",
 };
 
+const maxServerReasonLength = 350;
 const safeClassName = /^[A-Za-z_$][A-Za-z0-9_$]*$/;
 const safeIdentifier = /^[A-Za-z0-9._-]+$/;
-const uuidPattern =
-  /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-const blockedServerText =
-  /\b[a-z][a-z0-9+.-]*:\/\/|\/admin\/cli\/(?:authenticate|approve)\b|\bauthorization\s*:/i;
 
-const heldSecrets = new Set<string>();
-const sentTexts = new Set<string>();
+const isServerTag = (tag: string, value: unknown): boolean =>
+  tag === "PublicApiToolError" ||
+  (tag.startsWith("Cli") && !CliError.isCliError(value));
 
-export const rememberProcessSecret = (value: string): void => {
-  const trimmed = value.trim();
-  if (trimmed.length < 4) return;
-  heldSecrets.add(trimmed.toLowerCase());
-  const space = trimmed.indexOf(" ");
-  if (space > 0 && trimmed.length - space - 1 >= 4) {
-    heldSecrets.add(
-      trimmed
-        .slice(space + 1)
-        .trim()
-        .toLowerCase()
-    );
-  }
-};
-
-export const rememberSentText = (value: string): void => {
-  const trimmed = value.trim();
-  if (trimmed.length >= 12 && !uuidPattern.test(trimmed)) {
-    sentTexts.add(trimmed);
-  }
-};
-
-export const rememberSentValue = (value: unknown, depth = 0): void => {
-  if (depth > 8 || value === null || value === undefined) return;
-  if (typeof value === "string") {
-    rememberSentText(value);
-    return;
-  }
-  if (Array.isArray(value)) {
-    for (const item of value) rememberSentValue(item, depth + 1);
-  } else if (typeof value === "object") {
-    for (const item of Object.values(value)) rememberSentValue(item, depth + 1);
-  }
-};
-
-const containsSensitiveValue = (text: string): boolean => {
-  const lower = text.toLowerCase();
-  for (const secret of heldSecrets) if (lower.includes(secret)) return true;
-  for (const sent of sentTexts) if (text.includes(sent)) return true;
-  return false;
-};
-
-/** Allows a single printable server reason without URLs, held secrets, or sent text. */
+/** Allows one printable server reason within the length limit. */
 export const readSafeServerReason = (value: unknown): string | undefined => {
   const safe = readSafeServerText(value);
-  return safe !== undefined &&
-    safe.length <= 350 &&
-    !blockedServerText.test(safe) &&
-    !containsSensitiveValue(safe)
+  return safe !== undefined && safe.length <= maxServerReasonLength
     ? safe
     : undefined;
 };
@@ -128,7 +65,7 @@ const isKnownExpected = (value: unknown): boolean => {
   return (
     tag !== undefined &&
     (dhwOwnedTags.has(tag) ||
-      serverTags.has(tag) ||
+      isServerTag(tag, value) ||
       tag === "ConfigError" ||
       tag === "QuitError")
   );
@@ -148,7 +85,7 @@ const formatExpectedError = (error: unknown): string => {
   if (tag === "QuitError") return "Cancelled.";
   const rawMessage =
     error instanceof Error ? error.message : readField(error, "message");
-  if (tag !== undefined && serverTags.has(tag)) {
+  if (tag !== undefined && isServerTag(tag, error)) {
     return (
       readSafeServerReason(rawMessage) ??
       serverFallbacks[tag] ??
@@ -161,7 +98,7 @@ const formatExpectedError = (error: unknown): string => {
     typeof rawMessage === "string"
   ) {
     const clean = sanitizeTerminalLine(rawMessage);
-    if (clean.length > 0 && !containsSensitiveValue(clean)) return clean;
+    if (clean.length > 0) return clean;
   }
   return "Command failed.";
 };
@@ -244,21 +181,22 @@ const formatStackFrames = (defect: unknown): string => {
     .slice(1)
     .filter((line) => /^\s+at\s+/.test(line))
     .map((line) => `  ${sanitizeTerminalLine(line)}`)
-    .filter((line) => line.length > 2 && !containsSensitiveValue(line));
+    .filter((line) => line.length > 2);
   return frames.length > 0 ? `\n${frames.join("\n")}` : "";
 };
 
 export const formatDebugCause = (cause: Cause.Cause<unknown>): string => {
   const { expected, defects } = partitionReasons(cause);
-  const entries = new Set<string>();
-  for (const error of expected)
-    entries.add(`Failure: ${formatMetadata(error)}`);
+  const entries: Array<string> = [];
+  for (const error of expected) {
+    entries.push(`Failure: ${formatMetadata(error)}`);
+  }
   for (const defect of defects) {
-    entries.add(
+    entries.push(
       `Defect: ${formatMetadata(defect)}${formatStackFrames(defect)}`
     );
   }
-  return entries.size > 0 ? [...entries].join("\n") : "Failure: unknown cause";
+  return entries.length > 0 ? entries.join("\n") : "Failure: unknown cause";
 };
 
 export const reportFailureCause = (

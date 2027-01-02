@@ -63,7 +63,7 @@ Rules:
 ## Output and confirmation
 
 - `--json` reserves stdout for one final JSON result. `dhw auth --json` writes approval instructions to stderr.
-- Failures write to stderr with stdout empty: one readable line for a runtime failure (plus a second line if an internal error also occurred, such as during cleanup), or one error line plus a `dhw <command> --help` pointer for invalid arguments without echoing user values. Requested `--help`, `--version`, and command groups invoked without a subcommand write to stdout. `--log-level debug` logs allowlisted diagnostic metadata on stderr without raw error messages, server codes, secrets, or sent request text.
+- Failures write to stderr with stdout empty: one readable line for a runtime failure (plus a second line if an internal error also occurred, such as during cleanup), or one error line plus a `dhw <command> --help` pointer for invalid arguments. Requested `--help`, `--version`, and command groups invoked without a subcommand write to stdout. `--log-level debug` logs allowlisted diagnostic metadata and defect stack frames on stderr without raw messages or credentials.
 - Every administration command that has a `--yes` flag runs a destructive operation and prompts for confirmation through `confirmChange`, which names that operation. With `--json` or without a TTY on both stdin and stdout, it fails unless you pass `--yes`. `dhw update --json` without `--yes` only reports an available update.
 - Reservation detail includes safe access-grant metadata, never the PIN.
 

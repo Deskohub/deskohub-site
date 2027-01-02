@@ -121,7 +121,6 @@ import {
   formatPromotionDetailLines,
   formatServiceDatesLine,
 } from "./discount-output";
-import { rememberProcessSecret } from "./error-reporting";
 import {
   formatInvoiceArchiveOutput,
   formatInvoiceCancellation,
@@ -3204,8 +3203,6 @@ const authCommand = Command.make(
           : yield* identity.defaultName;
         const verifier = yield* makeCliAuthenticationVerifier;
         const challenge = yield* makeCliAuthenticationChallenge(verifier);
-        rememberProcessSecret(verifier);
-        rememberProcessSecret(challenge);
         const started = yield* api.startAuthentication({
           challenge,
           clientName,
@@ -3213,9 +3210,6 @@ const authCommand = Command.make(
           buildTarget: DHW_BUILD_TARGET,
         });
         const approvalUrl = new URL(started.approvalPath, config.baseUrl).href;
-        rememberProcessSecret(started.code);
-        rememberProcessSecret(started.approvalPath);
-        rememberProcessSecret(approvalUrl);
 
         yield* reportAuthenticationStarted({
           approvalUrl,
@@ -3304,13 +3298,11 @@ const waitForCliAuthentication = Effect.fn(
   });
   switch (status.authStatus) {
     case "approved": {
-      rememberProcessSecret(status.grantToken);
       const granted = yield* api.exchangeGrant({
         code,
         grantToken: status.grantToken,
         verifier,
       });
-      rememberProcessSecret(granted.accessToken);
       yield* authentication.save(granted.accessToken);
       return granted.session;
     }
