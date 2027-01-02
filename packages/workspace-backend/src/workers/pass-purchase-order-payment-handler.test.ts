@@ -1,6 +1,6 @@
 import { expect, mock, test } from "bun:test";
 import { orderIdSchema } from "@deskohub/workspace-domain/features/order/order";
-import { type Duration, Effect, Fiber, Layer, Logger } from "effect";
+import { Data, type Duration, Effect, Fiber, Layer, Logger } from "effect";
 import { TestClock } from "effect/testing";
 import { WorkspaceDatabaseAdvisoryLock } from "../db/postgres-advisory-lock";
 import { unusedWorkspaceDatabase } from "../db/recording-database.test-utils";
@@ -15,8 +15,10 @@ import { configured } from "../shared/preview-runtime.test-utils";
 
 const orderId = orderIdSchema.make("00000000-0000-4000-8000-000000000001");
 
+class DeliveryFailed extends Data.TaggedError("DeliveryFailed") {}
+
 const steps: string[] = [];
-let delivery: Effect.Effect<void, Error> = Effect.void;
+let delivery: Effect.Effect<void, DeliveryFailed> = Effect.void;
 const fulfillment = await import(
   "../features/passes/backend/pass-purchase-fulfillment"
 );
@@ -117,7 +119,7 @@ test("a stuck queue and a delivery that never ends still let the request answer"
 });
 
 test.each([
-  ["fails", Effect.fail(new Error("dotypos unavailable"))],
+  ["fails", Effect.fail(new DeliveryFailed())],
   ["crashes", Effect.die("synthetic defect")],
   ["never ends", Effect.never],
 ] as const)(
