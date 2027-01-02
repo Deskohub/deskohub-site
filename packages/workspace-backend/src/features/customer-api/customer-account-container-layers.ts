@@ -1,6 +1,4 @@
 import { Effect, Layer, Option } from "effect";
-import type { WorkspaceDatabase } from "../../db/database.service";
-import type { WorkspaceDatabaseAdvisoryLock } from "../../db/postgres-advisory-lock";
 import { WorkspaceNexiLayer } from "../../shared/backend/config/nexi.config";
 import { WorkspaceCloudinaryFromConfig } from "../../shared/cloudinary";
 import { ContainerDotypos } from "../../shared/container-dotypos";
@@ -18,17 +16,13 @@ import { AnalyticsPersonAnonymisation } from "../account/backend/analytics-perso
 import { CustomerAgentConnections } from "../account/backend/auth/customer-agent-connections.service";
 import { CustomerPasskeys } from "../account/backend/auth/customer-passkeys.service";
 import { CompanyLookupService } from "../account/backend/company-lookup.service";
-import { CurrentCustomerAccount } from "../account/backend/current-customer-account";
 import { CustomerAccountLinkRepository } from "../account/backend/customer-account-link.repository";
-import { CustomerAccountSections } from "../account/backend/customer-account-sections";
 import { CustomerAuthentication } from "../account/backend/customer-authentication.service";
 import { CustomerAvatarService } from "../account/backend/customer-avatar.service";
 import { ContainerCustomerAvatarSettings } from "../account/backend/customer-avatar-assets";
-import { CustomerDotyposAdapter } from "../account/backend/customer-dotypos-adapter.service";
 import { CustomerInvoiceService } from "../account/backend/customer-invoice.service";
 import { CustomerInvoiceRecords } from "../account/backend/customer-invoice-records";
 import { CustomerLocalePreference } from "../account/backend/customer-locale-preference.service";
-import { CustomerProfileService } from "../account/backend/customer-profile.service";
 import { SavedCardService } from "../account/backend/saved-card/saved-card.service";
 import { SavedCardContractRepository } from "../account/backend/saved-card/saved-card-contract.repository";
 import { AccountingSnapshotKeyService } from "../accounting/accounting-snapshot-key.service";
@@ -42,8 +36,13 @@ import { PublishedMarketingConsentLedger } from "../legal/backend/published-mark
 import { ReferralService } from "../referrals/referral.service";
 import { ReferralReleaseGateForRun } from "../referrals/referral-release-gate-run";
 import { ReferralSignupIntentRepository } from "../referrals/signup-intent.repository";
-import type { ReviewAccounts } from "../review-accounts/backend/review-accounts.repository";
+import {
+  ContainerAccountSections,
+  ContainerCurrentAccount,
+  ContainerCustomerProfile,
+} from "./container-customer-account";
 import { CustomerAccountLayers } from "./customer-account-layers";
+import { customerContainerServices } from "./customer-container-services";
 
 /**
  * The authentication the request's session middleware read, as the
@@ -74,37 +73,22 @@ const requestAuthentication = Layer.unwrap(
 export const CustomerAccountContainerLayers = Layer.effect(
   CustomerAccountLayers,
   Effect.gen(function* () {
-    const container = Layer.succeedContext(
-      yield* Effect.context<
-        WorkspaceDatabase | WorkspaceDatabaseAdvisoryLock | ReviewAccounts
-      >()
-    );
+    const container = yield* customerContainerServices;
     const accountDeletion = yield* Layer.build(
       ContainerAccountDeletionEndpoint
     ).pipe(Effect.scoped);
 
     const links = CustomerAccountLinkRepository.Default;
-    const sections = CustomerAccountSections.Default.pipe(Layer.provide(links));
-    const dotypos = CustomerDotyposAdapter.Default.pipe(
-      Layer.provide(ContainerDotypos)
-    );
-    const currentAccount = CurrentCustomerAccount.resolvingThrough(
-      dotypos
-    ).pipe(Layer.provide(Layer.mergeAll(links, sections)));
-
     return CustomerAccountLayers.of({
       services: {
-        currentAccount: currentAccount.pipe(Layer.provide(container)),
-        profile: CustomerProfileService.Default.pipe(
-          Layer.provide(Layer.mergeAll(links, sections, dotypos)),
-          Layer.provide(container)
-        ),
+        currentAccount: ContainerCurrentAccount.pipe(Layer.provide(container)),
+        profile: ContainerCustomerProfile.pipe(Layer.provide(container)),
         avatar: CustomerAvatarService.Default.pipe(
           Layer.provide(
             Layer.mergeAll(
               ContainerCustomerAvatarSettings,
               WorkspaceCloudinaryFromConfig,
-              sections
+              ContainerAccountSections
             )
           ),
           Layer.provide(requestAuthentication),
@@ -117,7 +101,9 @@ export const CustomerAccountContainerLayers = Layer.effect(
         ),
         reviewAccounts: container,
         referrals: ReferralService.Default.pipe(
-          Layer.provide(Layer.mergeAll(links, sections, ContainerDotypos)),
+          Layer.provide(
+            Layer.mergeAll(links, ContainerAccountSections, ContainerDotypos)
+          ),
           Layer.provide(requestAuthentication),
           Layer.provide(container)
         ),
@@ -157,21 +143,21 @@ export const CustomerAccountContainerLayers = Layer.effect(
             Layer.mergeAll(
               WorkspaceNexiLayer,
               SavedCardContractRepository.Default,
-              sections
+              ContainerAccountSections
             )
           ),
           Layer.provide(container)
         ),
         companyLookup: CompanyLookupService.ForCurrentAccount,
         localePreference: CustomerLocalePreference.Default.pipe(
-          Layer.provide(sections),
+          Layer.provide(ContainerAccountSections),
           Layer.provide(container)
         ),
         dataExport: AccountDataExportService.FromRecords.pipe(
           Layer.provide(AccountDataExportRecords.Default),
           Layer.provide(
             Layer.mergeAll(
-              currentAccount,
+              ContainerCurrentAccount,
               links,
               ContainerAccountDataExportSources
             )

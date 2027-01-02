@@ -174,10 +174,12 @@
     `CustomerAuthentication`, never functions of it: the reservations'
     `currentAccount` and `authorization`, the account group's
     `currentAccount`, `profile` and `localePreference`, and the booking
-    checkout's `operations` (`CustomerCheckoutOperations.Default` builds its
-    sections, standing and contact over it). The server provides
-    `CustomerAuthentication.Default`, so this is the same value as the
-    browser default.
+    checkout's `operations`. The site supplies `CustomerAuthentication.Default`.
+    In the API container, `customerContainerServices` supplies the database,
+    advisory lock and review accounts. Use the same host's account layers
+    for sections, standing, contact and ownership. `ContainerCurrentAccount`
+    can peek at a stored link without acquiring Dotypos. A lookup that
+    requires Dotypos must acquire the provider for that host.
   - Site pages, routes and Server Actions: a service's `Live` is its
     `ForProvidedAuthentication` over `CustomerAuthentication.Default`, for a
     caller that needs one service. A caller that also reads the session

@@ -34,7 +34,7 @@ import { PaymentRetryProviderCheck } from "./backend/checkout/payment-retry-prov
 import { PaymentRetryHoldService } from "./backend/holds/payment-retry-hold.service";
 import type { ReservationHoldCleanupScheduleService } from "./backend/holds/reservation-hold-cleanup-queue.service";
 import { UnpaidHoldRelease } from "./backend/holds/unpaid-hold-release.service";
-import { testPaymentsAllowed } from "./backend/payment/payment-provider-selection";
+import { isTestPaymentStage } from "./backend/payment/payment-provider-environment";
 import { AttemptPromotionCodesRepository } from "./backend/repositories/attempt-promotion-codes.repository";
 import { LatePaymentRecoveryRepository } from "./backend/repositories/late-payment-recovery.repository";
 import { PaymentAttemptRepository } from "./backend/repositories/payment-attempt.repository";
@@ -44,6 +44,7 @@ import {
   checkoutAccountAuthentication,
   checkoutDiscountRuntimeFor,
 } from "./checkout-discount-runtime";
+import { checkoutProviderLookup } from "./checkout-payment-lookup";
 import { isCheckoutRefusal } from "./checkout-refusal";
 import {
   type CheckoutRelease,
@@ -54,10 +55,30 @@ import {
   enqueueCollectedHoldCleanup,
 } from "./prepare-pay-state-runtime";
 import {
-  checkoutProviderLookup,
   reservationPaymentAccount,
   reservationPaymentAuthorization,
 } from "./reopen-payment-page-rpc";
+
+/** A stored Nexi connection failure never authorizes a retry on an installed host. */
+export const paymentRetryProviderCheck = (
+  mockPayments: boolean,
+  connectionFallback?: boolean
+) =>
+  Layer.unwrap(
+    checkoutProviderLookup(mockPayments).pipe(
+      Effect.map(({ lookup, installed, stage }) =>
+        PaymentRetryProviderCheck.withLookup(
+          Effect.succeed(lookup),
+          Effect.succeed(
+            !installed &&
+              isTestPaymentStage(stage) &&
+              mockPayments &&
+              connectionFallback === true
+          )
+        )
+      )
+    )
+  );
 
 /**
  * What preparing a payment retry needs besides deciding who may retry and
@@ -115,15 +136,7 @@ export const paymentRetryServices = <
         AccountingDocumentSnapshots.Default.pipe(
           Layer.provide(AccountingSnapshotKeyService.Default)
         ),
-        PaymentRetryProviderCheck.withLookup(
-          checkoutProviderLookup(mockPayments).pipe(
-            Effect.map(({ lookup }) => lookup)
-          ),
-          Effect.map(
-            testPaymentsAllowed,
-            (allowed) => allowed && mockPayments && connectionFallback === true
-          )
-        ),
+        paymentRetryProviderCheck(mockPayments, connectionFallback),
         AttemptPromotionCodesRepository.Default,
         QrPaymentRepository.Default,
         CustomerAccountLinkRepository.Default,
