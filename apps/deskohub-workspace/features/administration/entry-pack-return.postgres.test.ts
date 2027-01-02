@@ -14,6 +14,7 @@ import {
   EmailServiceTag,
 } from "@deskohub/email/backend/service";
 import { makeEmailProviderFake } from "@deskohub/email/testing";
+import * as m from "@deskohub/i18n/paraglide/messages";
 import { testEmailAddress } from "@deskohub/test-email";
 import { passReservationCancellerOver } from "@deskohub/workspace-backend/features/administration/pass-reservation-cancellation";
 import { getReservationFactsVersion } from "@deskohub/workspace-backend/features/administration/reservation-facts-version";
@@ -25,6 +26,7 @@ import { listHeldEntryPacks } from "@deskohub/workspace-backend/features/passes/
 import { readReservationPaymentFacts } from "@deskohub/workspace-backend/features/reservation/backend/reservation-payment-facts";
 import { WorkspaceReservationRepository } from "@deskohub/workspace-backend/features/reservation/backend/workspace-reservation.repository";
 import { getCoworkReservationInterval } from "@deskohub/workspace-domain/features/reservation/cowork-reservation-time";
+import { formatMoney } from "@deskohub/workspace-domain/shared/money/money";
 import { formatPlainDate } from "@deskohub/workspace-domain/shared/utils/date-time-format";
 import { Effect, Layer, ManagedRuntime, Result, Schema } from "effect";
 import { WorkspaceDatabase } from "@/db/database.service";
@@ -161,6 +163,8 @@ const setUp = async ({
   };
   let duringRestore = async () => {};
   let afterDetailsRead = () => {};
+  let duringTableCheck = () => {};
+  let afterLiveRead = () => {};
   const dotyposReservation = () =>
     Schema.decodeSync(DotyposReservationSchema)({
       id: dotyposReservationId,
@@ -175,21 +179,43 @@ const setUp = async ({
       ...(!hidesVersion && { versionDate: version.toString() }),
     });
   const provider = makeEmailProviderFake();
+  const cancelInDotypos = Effect.suspend(() => {
+    if (dotyposFailures > 0) {
+      dotyposFailures--;
+      return Effect.fail(
+        new DotyposUnavailable({
+          operation: "cancelReservation",
+          reason: "server",
+        })
+      );
+    }
+    dotyposCancellations++;
+    changeInDotypos("CANCELLED");
+    return Effect.void;
+  });
   const dotypos = Layer.mock(DotyposService, {
-    cancelReservation: () =>
+    cancelReservation: () => cancelInDotypos,
+    setReservationStatusIf: ({ check }) =>
+      Effect.suspend(() => check(dotyposReservation())).pipe(
+        Effect.andThen(cancelInDotypos),
+        Effect.map(dotyposReservation)
+      ),
+    getReservation: () =>
       Effect.suspend(() => {
-        if (dotyposFailures > 0) {
-          dotyposFailures--;
+        if (dotyposReadsFail) {
           return Effect.fail(
             new DotyposUnavailable({
-              operation: "cancelReservation",
+              operation: "getReservation",
               reason: "server",
             })
           );
         }
-        dotyposCancellations++;
-        changeInDotypos("CANCELLED");
-        return Effect.void;
+        const live = {
+          customer: bookedDetails().customer,
+          reservation: dotyposReservation(),
+        };
+        afterLiveRead();
+        return Effect.succeedSome(live);
       }),
     getReservationsByIds: () =>
       Effect.suspend(() =>
@@ -280,7 +306,11 @@ const setUp = async ({
             }),
         }),
         Layer.mock(WorkspaceTableAssignmentService, {
-          getAssignedTableAvailability: () => Effect.succeed("available"),
+          getAssignedTableAvailability: () =>
+            Effect.sync(() => {
+              duringTableCheck();
+              return "available" as const;
+            }),
         })
       )
     )
@@ -356,12 +386,15 @@ const setUp = async ({
         Effect.gen(function* () {
           const { db } = yield* WorkspaceDatabase;
           const repository = yield* WorkspaceReservationRepository;
-          const current = yield* repository.findById(reservation.id);
+          const current = requireValue(
+            yield* repository.findById(reservation.id),
+            "Expected the booking"
+          );
           const details = bookedDetails();
           const paymentFacts = yield* readReservationPaymentFacts(db, {
             bookedDay: getWorkspaceDate(details.reservedFrom),
             dotyposCancellation: null,
-            reservation: requireValue(current, "Expected the booking"),
+            reservation: current,
           });
           return {
             paymentFacts,
@@ -373,7 +406,7 @@ const setUp = async ({
               },
               now: new Date(),
               paymentFacts,
-              reservationDetails: details.reservationDetails,
+              reservationDetails: current.reservationDetails,
             }),
           };
         })
@@ -572,6 +605,14 @@ const setUp = async ({
     afterDetailsRead: (run: () => void) => {
       afterDetailsRead = run;
     },
+    /** Runs while a restore holds its locks, before it asks Dotypos. */
+    duringTableCheck: (run: () => void) => {
+      duringTableCheck = run;
+    },
+    /** Runs once a change checked the booking under its locks. */
+    afterLiveRead: (run: () => void) => {
+      afterLiveRead = run;
+    },
     /** The answers the reservation's audit trail holds, newest first. */
     readAuditedAnswers: async () => {
       const page = await runtime.runPromise(
@@ -628,6 +669,26 @@ const withBooking = async (
 const longDate = (day: string) =>
   formatPlainDate({ date: Temporal.PlainDate.from(day), locale: "cs-CZ" });
 const lastUsableDay = longDate("2099-01-31");
+
+type ConfirmedFacts = Awaited<ReturnType<Booking["readFacts"]>>["paymentFacts"];
+
+/** What the amounts staff confirm let the customer's email say about a refund. */
+const refundSentences = {
+  full: () => m.reservationCancellationEmailRefundFull({}, { locale: "cs-CZ" }),
+  partial: ([money]: ConfirmedFacts["amounts"]) =>
+    m.reservationCancellationEmailRefundPartial(
+      {
+        amount: formatMoney(
+          requireValue(money, "Expected the confirmed money").returned,
+          "cs-CZ"
+        ),
+      },
+      { locale: "cs-CZ" }
+    ),
+  none: () => m.reservationCancellationEmailRefundNone({}, { locale: "cs-CZ" }),
+  followUp: () =>
+    m.reservationCancellationEmailRefundFollowUp({}, { locale: "cs-CZ" }),
+};
 
 /** An instant early on a Prague day. */
 const morningOf = (day: string) =>
@@ -1085,6 +1146,72 @@ describe.skipIf(!testDatabase)(
         expect(await booking.readClaim()).toBe("consumed");
       }));
 
+    test.each([
+      [
+        "returned in full",
+        "refund_state = 'refunded', refunded_amount_value = amount_value, refunded_at = now()",
+        (paid: number) => [{ paid, returned: paid, toReturn: 0 }],
+        "full",
+      ],
+      [
+        "returned in part",
+        "refund_state = 'refunded', refunded_amount_value = 1000, refunded_at = now()",
+        (paid: number) => [{ paid, returned: 1000, toReturn: 0 }],
+        "partial",
+      ],
+      [
+        "never taken",
+        "provider = 'internal', provider_order_id = null, amount_value = 0",
+        () => [],
+        "none",
+      ],
+      [
+        "still owed",
+        "refund_state = 'not_required'",
+        (paid: number) => [{ paid, returned: 0, toReturn: paid }],
+        "followUp",
+      ],
+      [
+        "returned in part with the rest still owed",
+        "refund_state = 'required', refund_target_value = amount_value, refunded_amount_value = 1000, refunded_at = now()",
+        (paid: number) => [{ paid, returned: 1000, toReturn: paid - 1000 }],
+        "followUp",
+      ],
+    ] as const)(
+      "emails the customer about money %s what staff confirmed",
+      (_money, columns, expected, sentence) =>
+        withBooking({}, async (booking) => {
+          const [attempt] = await booking.query<{ amount: number }>(
+            `update payment_attempts set ${columns} where workspace_reservation_id = $1 returning amount_value::int as amount`,
+            [booking.reservationId]
+          );
+          const seen = await booking.readFacts();
+          const { amounts } = seen.paymentFacts;
+          expect(
+            amounts.map(({ paid, returned, toReturn }) => ({
+              paid: paid.value,
+              returned: returned.value,
+              toReturn: toReturn.value,
+            }))
+          ).toEqual(
+            expected(requireValue(attempt, "Expected the payment").amount)
+          );
+
+          expect(await booking.cancel(seen)).toMatchObject({
+            success: { outcome: "cancelled", email: "sent" },
+          });
+
+          const email = booking.mailed()[0];
+          for (const [name, write] of Object.entries(refundSentences)) {
+            // Only the confirmed case has an amount to write.
+            if (name === "partial" && sentence !== "partial") continue;
+            const written = expect(email);
+            if (name === sentence) written.toContain(write(amounts));
+            else written.not.toContain(write(amounts));
+          }
+        })
+    );
+
     test("refuses both changes once the payment staff saw has changed", () =>
       withBooking({}, async (booking) => {
         const seen = await booking.readFacts();
@@ -1131,6 +1258,131 @@ describe.skipIf(!testDatabase)(
           success: { outcome: "restored" },
         });
       }));
+
+    describe("a booking that changes while the change staff confirmed starts", () => {
+      const untouched = {
+        cancel: { workspace: "confirmed", dotypos: "CONFIRMED" },
+        restore: { workspace: "cancelled", dotypos: "CANCELLED" },
+      };
+      const edits = {
+        moved: (booking: Booking) => {
+          booking.moveInDotypos(date("2099-01-02"));
+        },
+        renamed: (booking: Booking) => {
+          booking.renameInDotypos("Another");
+        },
+      };
+
+      test.each(["moved", "renamed"] as const)(
+        "isn't cancelled once %s",
+        (edit) =>
+          withBooking({}, async (booking) => {
+            const seen = await booking.readFacts();
+            booking.afterDetailsRead(() => edits[edit](booking));
+
+            expect(await booking.cancel(seen)).toMatchObject({
+              failure: { reason: "confirmation_stale" },
+            });
+
+            expect(await booking.readState()).toEqual(untouched.cancel);
+            expect(booking.dotyposCancellations()).toBe(0);
+            expect(await booking.readClaim()).toBe("consumed");
+            expect(await booking.readAuditedAnswers()).toEqual([]);
+            expect(booking.mailed()).toHaveLength(0);
+
+            booking.afterDetailsRead(() => {});
+            expect(
+              await booking.cancel(await booking.readFacts())
+            ).toMatchObject({ success: { outcome: "cancelled" } });
+          })
+      );
+
+      test.each(["moved", "renamed"] as const)(
+        "isn't restored once %s",
+        (edit) =>
+          withBooking({}, async (booking) => {
+            await booking.cancel();
+            const seen = await booking.readFacts();
+            const audited = await booking.readAuditedAnswers();
+            booking.duringTableCheck(() => edits[edit](booking));
+
+            expect(await booking.restore(seen)).toMatchObject({
+              failure: { reason: "confirmation_stale" },
+            });
+
+            expect(await booking.readState()).toEqual(untouched.restore);
+            expect(await booking.readClaim()).toBe("released");
+            expect(await booking.readAuditedAnswers()).toEqual(audited);
+            // Only the cancellation's own email.
+            expect(booking.mailed()).toHaveLength(1);
+          })
+      );
+
+      test("isn't cancelled in Dotypos once it changed there after the last check", () =>
+        withBooking({}, async (booking) => {
+          const seen = await booking.readFacts();
+          booking.afterLiveRead(() => {
+            edits.moved(booking);
+            booking.changeInDotypos("CONFIRMED");
+          });
+
+          expect(await booking.cancel(seen)).toMatchObject({
+            failure: { reason: "confirmation_stale" },
+          });
+
+          expect((await booking.readState()).dotypos).toBe("CONFIRMED");
+          expect(booking.dotyposCancellations()).toBe(0);
+          expect(await booking.readClaim()).toBe("consumed");
+          expect(booking.mailed()).toHaveLength(0);
+
+          booking.afterLiveRead(() => {});
+          expect(await booking.cancel(await booking.readFacts())).toMatchObject(
+            { success: { outcome: "cancelled" } }
+          );
+        }));
+
+      test.each(["cancel", "restore"] as const)(
+        "isn't changed while Dotypos can't be read for a %s",
+        (change) =>
+          withBooking({}, async (booking) => {
+            if (change === "restore") await booking.cancel();
+            const seen = await booking.readFacts();
+            const mailed = booking.mailed().length;
+            const fail = () => booking.failDotyposReads(true);
+            booking.afterDetailsRead(fail);
+            booking.duringTableCheck(fail);
+
+            expect(await booking[change](seen)).toMatchObject({
+              failure: { reason: "details_unavailable" },
+            });
+
+            expect(await booking.readState()).toEqual(untouched[change]);
+            expect(booking.mailed()).toHaveLength(mailed);
+          })
+      );
+
+      test("is reported as restored to the second of two staff who confirm the same restore", () =>
+        withBooking({}, async (booking) => {
+          await booking.cancel();
+          const seen = await booking.readFacts();
+
+          const results = await Promise.all([
+            booking.restore(seen),
+            booking.restore(seen),
+          ]);
+
+          expect(
+            results
+              .map((result) =>
+                Result.isSuccess(result)
+                  ? result.success.outcome
+                  : result.failure.reason
+              )
+              .toSorted()
+          ).toEqual(["already_confirmed", "restored"]);
+          expect(booking.mailed()).toHaveLength(2);
+        }));
+    });
 
     test("a restored booking takes its entry again, each time", () =>
       withBooking({ usedBefore: 4 }, async (booking) => {

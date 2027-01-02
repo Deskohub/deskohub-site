@@ -10,7 +10,7 @@ import type { AdministrationActor } from "@deskohub/workspace-domain/features/ad
 import type { WorkspaceReservationId } from "@deskohub/workspace-domain/features/reservation/persistence-contracts";
 import { getWorkspaceDate } from "@deskohub/workspace-domain/features/reservation/reservation-date";
 import type { PlainDate } from "@deskohub/workspace-domain/shared/utils/temporal";
-import { Context, DateTime, Effect, Layer, Option, Result } from "effect";
+import { Context, Effect, Layer, Option, Result } from "effect";
 import {
   WorkspaceDatabase,
   WorkspaceTransaction,
@@ -50,12 +50,12 @@ import {
 } from "../reservation/backend/dotypos-cancellation";
 import { startReservationAudit } from "../reservation/backend/reservation-audit";
 import {
+  confirmationStale,
   ReservationCancellation,
   ReservationCancellationError,
   type ReservationCancellationFailureReason,
   type ReservationCancellationSteps,
 } from "../reservation/backend/reservation-cancellation.service";
-import { readReservationPaymentFacts } from "../reservation/backend/reservation-payment-facts";
 import { SeatingMapReleaseGate } from "../reservation/backend/seating-map-release-gate";
 import {
   type WorkspaceReservation,
@@ -76,7 +76,7 @@ import {
   recordOperatorCancellationClaim,
   recordOperatorCancellationFailure,
 } from "./reservation-cancellation-record";
-import { getReservationFactsVersion } from "./reservation-facts-version";
+import { requireConfirmedFacts } from "./reservation-facts-version";
 import {
   type ReservationRestorationInput,
   type ReservationRestorationResult,
@@ -318,37 +318,47 @@ export class ReservationAdministrationService extends Context.Service<
       });
 
       /**
-       * Refuses a booking whose customer, product, time or money changed since
-       * staff saw it. `details` were read from Dotypos for this cancellation.
+       * Refuses a booking that isn't what staff confirmed any more, and answers
+       * the version they did confirm; null for a caller that confirmed none.
        * Runs in the claim's transaction, after the claim settled the booking's
        * late payments, so the money it reads is what the completion marks as
        * owed.
        */
-      const checkConfirmedFacts = Effect.fnUntraced(function* (
-        confirmed: string | undefined,
-        details: WorkspaceReservationDetails,
-        input: Parameters<typeof readReservationPaymentFacts>[1]
-      ) {
-        if (!confirmed) return;
-        const { db: claimDb } = yield* WorkspaceTransaction;
-        const current = getReservationFactsVersion({
-          customer: details.customer,
-          interval: {
-            startsAt: details.reservedFrom,
-            endsAt: details.reservedUntil,
-          },
-          now: yield* DateTime.nowAsDate,
-          paymentFacts: yield* readReservationPaymentFacts(claimDb, input),
-          reservationDetails: details.reservationDetails,
-        });
-        if (current === confirmed) return;
-        return yield* new ReservationCancellationError({
-          code: "not_cancellable",
-          reason: "confirmation_stale",
-          message:
-            "The reservation or its payment changed since the cancellation was confirmed. Refresh and review its customer, product, time and amounts again.",
-        });
-      });
+      const checkConfirmedFacts = Effect.fnUntraced(
+        function* (
+          confirmedFactsVersion: string | undefined,
+          details: WorkspaceReservationDetails,
+          payment: Parameters<typeof requireConfirmedFacts>[2]["payment"]
+        ) {
+          if (!confirmedFactsVersion) return null;
+          const { db: claimDb } = yield* WorkspaceTransaction;
+          const { booking } = yield* requireConfirmedFacts(claimDb, dotypos, {
+            confirmedFactsVersion,
+            dotyposReservationId: details.dotyposReservationId,
+            payment,
+          });
+          // `details` said whether Dotypos still has to cancel it.
+          if (booking.status !== details.providerStatus) {
+            return yield* confirmationStale();
+          }
+          return { versionDate: booking.versionDate ?? null };
+        },
+        Effect.mapError((cause) => {
+          if (cause._tag === "ConfirmedFactsChanged")
+            return confirmationStale();
+          if (
+            cause._tag === "ReservationCancellationError" ||
+            isDatabaseQueryError(cause)
+          ) {
+            return cause;
+          }
+          return cancellationFailed(
+            "details_unavailable",
+            "The current reservation details could not be loaded.",
+            cause
+          );
+        })
+      );
 
       /**
        * Reads what the cancellation will do to the reservation's invoice. An

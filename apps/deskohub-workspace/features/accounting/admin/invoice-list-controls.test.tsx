@@ -51,11 +51,24 @@ test("keeps the filters chosen before the page runs, and the search beside them"
   expect(submitted(container)).toEqual({ customerId: "customer-7", ...early });
 });
 
-test("shows the filters that apply after a link changes them", () => {
-  const { container, rerender } = render(filters({ payment: "due" }));
-  expect(submitted(container)).toEqual({ payment: "due", delivery: "" });
-  rerender(filters({}));
-  expect(submitted(container)).toEqual({ payment: "", delivery: "" });
-  rerender(filters({ payment: "due" }));
-  expect(submitted(container)).toEqual({ payment: "due", delivery: "" });
+test("follows Apply, Back, Clear and Back again", () => {
+  const none = { payment: "", delivery: "" };
+  const applied = { payment: "due", delivery: "sent" };
+  const { container, rerender } = render(filters({}));
+  for (const [name, value] of Object.entries(applied)) {
+    const select = container.querySelector<HTMLSelectElement>(
+      `select[name=${name}]`
+    );
+    if (!select) throw new Error(`Expected the ${name} filter`);
+    select.value = value;
+  }
+  expect(submitted(container)).toEqual(applied);
+
+  // Each step renders the filters of the address it leads to.
+  for (const address of [applied, none, applied, none, applied]) {
+    rerender(
+      filters(address === applied ? { payment: "due", delivery: "sent" } : {})
+    );
+    expect(submitted(container)).toEqual(address);
+  }
 });

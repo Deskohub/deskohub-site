@@ -7,6 +7,7 @@ import { Search } from "lucide-react";
 import { type ReactNode, useLayoutEffect, useRef, useState } from "react";
 import { useForm } from "react-hook-form";
 import type { Locale } from "@/features/i18n";
+import { useClientReady } from "@/shared/browser/use-client-ready";
 import { Button } from "@/shared/components/ui/button";
 import {
   Form,
@@ -18,7 +19,6 @@ import {
 } from "@/shared/components/ui/form";
 import { Input } from "@/shared/components/ui/input";
 import { useRouteLocale } from "@/shared/i18n/route-locale";
-import { useHydrated } from "@/shared/utils/use-hydrated";
 import { useWorkspaceAction } from "@/shared/utils/use-workspace-action";
 import { searchAdministrationCustomers } from "./actions";
 import { AdministrationLink as Link } from "./admin-link";
@@ -115,7 +115,7 @@ export function CustomerSearch({
     }
   );
   const isSearching = isOpening || isExecuting;
-  const isReady = useHydrated();
+  const isReady = useClientReady();
   const formRef = useRef<HTMLFormElement>(null);
   // Takes over what was typed before the page ran.
   useLayoutEffect(() => {

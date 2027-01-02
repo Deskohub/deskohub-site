@@ -20,7 +20,6 @@ import { eq } from "drizzle-orm";
 import {
   Context,
   Data,
-  DateTime,
   Effect,
   Layer,
   Match,
@@ -54,7 +53,6 @@ import {
 import {
   isConfirmedRestorePayment,
   readReservationPaymentAmounts,
-  readReservationPaymentFacts,
 } from "../reservation/backend/reservation-payment-facts";
 import {
   type ReservationRecord,
@@ -75,7 +73,7 @@ import {
   ReservationAdministrationError,
   type ReservationRestorationFailureReason,
 } from "./reservation-administration-error";
-import { getReservationFactsVersion } from "./reservation-facts-version";
+import { requireConfirmedFacts } from "./reservation-facts-version";
 import {
   getRestorationRefund,
   type RestorationRefundAttempt,
@@ -471,46 +469,37 @@ export class ReservationRestorationService extends Context.Service<
         );
 
       /**
-       * Refuses a booking whose customer, product, time or money changed since
-       * staff saw it, before Dotypos is asked. Returns the confirmed money,
-       * which the restore's record checks once more.
+       * Refuses a booking that isn't what staff confirmed any more. Returns
+       * the confirmed money, which the restore's record checks once more; null
+       * for a caller that confirmed none.
        */
-      const checkConfirmedFacts = Effect.fnUntraced(
-        function* ({
-          confirmedFactsVersion,
-          reservation,
-        }: {
-          readonly confirmedFactsVersion?: string;
-          readonly reservation: WorkspaceReservation;
-        }) {
-          if (!confirmedFactsVersion) return null;
-          const details = yield* reservationDetails.getReservation(
-            reservation.id
-          );
-          const paymentFacts = yield* readReservationPaymentFacts(db, {
-            bookedDay: null,
-            dotyposCancellation: null,
-            reservation,
-          });
-          const current = getReservationFactsVersion({
-            customer: details.customer,
-            interval: {
-              startsAt: details.reservedFrom,
-              endsAt: details.reservedUntil,
-            },
-            now: yield* DateTime.nowAsDate,
-            paymentFacts,
-            reservationDetails: details.reservationDetails,
-          });
-          return current === confirmedFactsVersion
-            ? paymentFacts.amounts
-            : yield* restorationError("confirmation_stale");
-        },
-        Effect.catchIf(
-          (cause) => cause._tag !== "ReservationAdministrationError",
-          (cause) => Effect.fail(restorationError("details_unavailable", cause))
-        )
-      );
+      const checkConfirmedFacts = ({
+        cancellation,
+        confirmedFactsVersion,
+        reservation,
+      }: {
+        readonly cancellation: RestorableCancellation;
+        readonly confirmedFactsVersion?: string;
+        readonly reservation: WorkspaceReservation;
+      }): Effect.Effect<ConfirmedAmounts, ReservationAdministrationError> =>
+        confirmedFactsVersion
+          ? requireConfirmedFacts(db, dotypos, {
+              confirmedFactsVersion,
+              dotyposReservationId: cancellation.dotyposReservationId,
+              payment: {
+                bookedDay: null,
+                dotyposCancellation: null,
+                reservation,
+              },
+            }).pipe(
+              Effect.map(({ amounts }) => amounts),
+              Effect.mapError((cause) =>
+                cause._tag === "ConfirmedFactsChanged"
+                  ? restorationError("confirmation_stale")
+                  : restorationError("details_unavailable", cause)
+              )
+            )
+          : Effect.succeed(null);
 
       /** Refuses a restore whose table someone else booked since. */
       const requireTableAvailable = ({
@@ -910,6 +899,49 @@ export class ReservationRestorationService extends Context.Service<
           )
         );
 
+      /**
+       * Confirms the booking in Dotypos and records it, once it is still what
+       * staff confirmed. The money of a booking another restore finished while
+       * this one waited differs too, so that one is reported as restored.
+       */
+      const confirmInDotypos = (
+        input: Parameters<typeof checkConfirmedFacts>[0] &
+          Parameters<typeof restoreInDotypos>[0] &
+          Omit<
+            Parameters<typeof finalizeRestoration>[0],
+            "confirmedAmounts" | "dotyposRestore"
+          >
+      ) =>
+        checkConfirmedFacts(input).pipe(
+          Effect.matchEffect({
+            onFailure: (error) =>
+              error.reason === "confirmation_stale"
+                ? Effect.result(loadReservation(input.reservation.id)).pipe(
+                    Effect.flatMap(findFinishedRestore),
+                    Effect.flatMap(
+                      Option.match({
+                        onNone: () => Effect.fail(error),
+                        onSome: () =>
+                          Effect.succeed(
+                            RestorationRecording.AlreadyRestored()
+                          ),
+                      })
+                    )
+                  )
+                : Effect.fail(error),
+            onSuccess: (confirmedAmounts) =>
+              restoreInDotypos(input).pipe(
+                Effect.flatMap((dotyposRestore) =>
+                  finalizeRestoration({
+                    ...input,
+                    confirmedAmounts,
+                    dotyposRestore,
+                  })
+                )
+              ),
+          })
+        );
+
       const issueAccess = ({
         reservation,
         span,
@@ -1132,7 +1164,6 @@ export class ReservationRestorationService extends Context.Service<
           Effect.bind("span", getHeldSpan),
           Effect.bind("accessPlan", planRestoredAccess),
           Effect.tap(checkRefunds),
-          Effect.bind("confirmedAmounts", checkConfirmedFacts),
           Effect.flatMap((restoration) => {
             const performRestore = Effect.succeed(restoration).pipe(
               Effect.tap(({ reservation }) =>
@@ -1146,8 +1177,7 @@ export class ReservationRestorationService extends Context.Service<
               ),
               Effect.tap(requireTableAvailable),
               Effect.bind("audit", ({ actor }) => startReservationAudit(actor)),
-              Effect.bind("dotyposRestore", restoreInDotypos),
-              Effect.bind("recording", finalizeRestoration)
+              Effect.bind("recording", confirmInDotypos)
             );
             const restore = restoration.packId
               ? performRestore.pipe(

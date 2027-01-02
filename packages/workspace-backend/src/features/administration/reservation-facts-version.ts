@@ -1,8 +1,16 @@
 import { createHash } from "node:crypto";
-import type { DotyposCustomer } from "@deskohub/dotypos";
+import type {
+  DotyposCustomer,
+  DotyposReservationId,
+  DotyposService,
+} from "@deskohub/dotypos";
 import type { AdministrationReservationPaymentFactsType } from "@deskohub/workspace-admin-api";
 import { getAdministrationReservationProduct } from "@deskohub/workspace-domain/features/administration/reservation-product";
 import type { StoredWorkspaceReservationDetails } from "@deskohub/workspace-domain/features/reservation/persistence-contracts";
+import { Data, DateTime, Duration, Effect, Option } from "effect";
+import type { WorkspaceDatabaseClient } from "../../db/database.service";
+import { decodeBookedReservation } from "../reservation/backend/booked-reservation";
+import { readReservationPaymentFacts } from "../reservation/backend/reservation-payment-facts";
 import { nameAdministrationCustomer } from "./customer-identity";
 
 /**
@@ -57,3 +65,64 @@ export const getReservationFactsVersion = ({
     )
     .digest("base64url");
 };
+
+/** The booking or its money is no longer what staff confirmed. */
+export class ConfirmedFactsChanged extends Data.TaggedError(
+  "ConfirmedFactsChanged"
+)<Record<never, never>> {}
+
+/** A claim's transaction waits for the live read, so it never waits long. */
+const liveReadTimeout = Duration.seconds(10);
+
+/**
+ * Reads the live booking and its money, and refuses them unless they are what
+ * staff confirmed. Answers both, so the change can hold on to them.
+ *
+ * Every staff cancellation and restore runs it last, once it holds its locks
+ * and before it commits or asks Dotypos for anything, so whatever changed
+ * while it waited is refused and leaves nothing behind. Dotypos is then asked
+ * to act only on the booking read here, so a booking moved during that last
+ * request isn't acted on either; its claim ends as a failed cancellation.
+ *
+ * What the booking's version in Dotypos doesn't cover, the customer's name,
+ * can still change during that last request itself. Dotypos has no way to make
+ * a booking's write depend on its customer, so that can't be excluded.
+ */
+export const requireConfirmedFacts = Effect.fn("requireConfirmedFacts")(
+  function* (
+    db: WorkspaceDatabaseClient,
+    dotypos: Pick<DotyposService["Service"], "getReservation">,
+    {
+      confirmedFactsVersion,
+      dotyposReservationId,
+      payment,
+    }: {
+      readonly confirmedFactsVersion: string;
+      readonly dotyposReservationId: DotyposReservationId;
+      readonly payment: Parameters<typeof readReservationPaymentFacts>[1] & {
+        readonly reservation: {
+          readonly reservationDetails: StoredWorkspaceReservationDetails;
+        };
+      };
+    }
+  ) {
+    const { customer, reservation: booking } = yield* dotypos
+      .getReservation(dotyposReservationId)
+      .pipe(Effect.flatMap(Effect.fromOption), Effect.timeout(liveReadTimeout));
+    const { reservationDetails } = payment.reservation;
+    const paymentFacts = yield* readReservationPaymentFacts(db, payment);
+    const current = getReservationFactsVersion({
+      customer,
+      interval: Option.getOrNull(
+        decodeBookedReservation(booking, reservationDetails).interval
+      ),
+      now: yield* DateTime.nowAsDate,
+      paymentFacts,
+      reservationDetails,
+    });
+    if (current !== confirmedFactsVersion) {
+      return yield* new ConfirmedFactsChanged();
+    }
+    return { amounts: paymentFacts.amounts, booking };
+  }
+);

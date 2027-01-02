@@ -5,6 +5,7 @@ import { afterAll, describe, expect, mock, test } from "bun:test";
 import assert from "node:assert/strict";
 import {
   DotyposReservationIdSchema,
+  DotyposReservationSchema,
   DotyposService,
   DotyposUnavailable,
 } from "@deskohub/dotypos";
@@ -15,7 +16,7 @@ import { unpaidOutcomeColumns } from "@deskohub/workspace-backend/features/check
 import { readReservationPaymentFacts } from "@deskohub/workspace-backend/features/reservation/backend/reservation-payment-facts";
 import { WorkspaceReservationRepository } from "@deskohub/workspace-backend/features/reservation/backend/workspace-reservation.repository";
 import { eq } from "drizzle-orm";
-import { Effect, Layer } from "effect";
+import { Effect, Layer, Schema } from "effect";
 import { WorkspaceDatabase } from "@/db/database.service";
 import {
   latePaymentRecoveries,
@@ -134,6 +135,8 @@ const makeCancellation = (
     readonly decryptionKeyFails?: boolean;
     /** What Dotypos holds of the booking by now. */
     readonly booked?: Partial<WorkspaceReservationDetails>;
+    /** What it holds once the claim has its lock, when that changed since. */
+    readonly bookedUnderClaim?: Partial<WorkspaceReservationDetails>;
     /** Runs in the claim's transaction, just before the reservation is claimed. */
     readonly beforeClaim?: Effect.Effect<void>;
     /** Runs in the claim's transaction, after the claim, before it commits. */
@@ -165,6 +168,28 @@ const makeCancellation = (
   const cancelReservation = mock(
     () => options.duringProviderCancel ?? Effect.void
   );
+  /** The booking as Dotypos answers its live read. */
+  const readLiveBooking = () => {
+    const { customer, dotyposCustomerId, reservedFrom, reservedUntil } =
+      workspaceReservationDetailsFixture({
+        ...options.booked,
+        ...options.bookedUnderClaim,
+      });
+    return {
+      customer: requireValue(customer, "Expected the booking's customer"),
+      reservation: Schema.decodeSync(DotyposReservationSchema)({
+        id: "synthetic-booking",
+        _branchId: "branch",
+        _cloudId: "cloud",
+        _customerId: dotyposCustomerId,
+        _tableId: "table",
+        startDate: reservedFrom.toString(),
+        endDate: reservedUntil.toString(),
+        seats: "1",
+        status: "CONFIRMED",
+      }),
+    };
+  };
   const reservations = Layer.effect(
     WorkspaceReservationRepository,
     Effect.map(WorkspaceReservationRepository, (real) => ({
@@ -195,7 +220,16 @@ const makeCancellation = (
         repositories,
         reservations,
         invoiceCancellation,
-        Layer.mock(DotyposService, { cancelReservation }),
+        Layer.mock(DotyposService, {
+          cancelReservation,
+          getReservation: () =>
+            Effect.sync(readLiveBooking).pipe(Effect.asSome),
+          setReservationStatusIf: ({ check }) =>
+            Effect.sync(() => readLiveBooking().reservation).pipe(
+              Effect.tap(check),
+              Effect.tap(cancelReservation)
+            ),
+        }),
         Layer.mock(ReservationRestorationService, {}),
         Layer.mock(ReservationInvoiceService, {}),
         Layer.mock(PaidFulfillmentQueueService, {}),
@@ -602,14 +636,25 @@ const readPaymentFacts = (id: WorkspaceReservationId) =>
 
 /** The version the booking's page issues for what staff see on it. */
 const readFactsVersion = async (id: WorkspaceReservationId) => {
-  const { customer, reservationDetails, reservedFrom, reservedUntil } =
+  const { customer, reservedFrom, reservedUntil } =
     workspaceReservationDetailsFixture({ id });
+  const [reservation] = await requireKit().run(
+    Effect.flatMap(WorkspaceDatabase, ({ db }) =>
+      db
+        .select({
+          reservationDetails: workspaceReservations.reservationDetails,
+        })
+        .from(workspaceReservations)
+        .where(eq(workspaceReservations.id, id))
+    )
+  );
   return getReservationFactsVersion({
     customer,
     interval: { startsAt: reservedFrom, endsAt: reservedUntil },
     now: new Date(),
     paymentFacts: await readPaymentFacts(id),
-    reservationDetails,
+    reservationDetails: requireValue(reservation, "Expected the booking")
+      .reservationDetails,
   });
 };
 
@@ -744,6 +789,36 @@ describe.skipIf(!testDatabase)(
         expect(await readRefund(paymentAttemptId)).toBe("refunded");
       });
 
+      test("owes the rest of a refund that was only partly returned", async () => {
+        const { amount, paymentAttemptId, reservation } = await paidBooking(
+          "refund_state = 'required', refund_target_value = amount_value, refunded_amount_value = 1000, refunded_at = now()"
+        );
+        const confirmedFactsVersion = await readFactsVersion(reservation.id);
+        expect((await readPaymentFacts(reservation.id)).amounts).toEqual([
+          {
+            paid: czk(amount),
+            returned: czk(1000),
+            toReturn: czk(amount - 1000),
+            dropped: czk(0),
+          },
+        ]);
+
+        await makeCancellation().cancel({
+          ...(await cancellationInput(reservation.id)),
+          confirmedFactsVersion,
+        });
+
+        expect(await readRefund(paymentAttemptId)).toBe("required");
+        expect((await readPaymentFacts(reservation.id)).amounts).toEqual([
+          {
+            paid: czk(amount),
+            returned: czk(1000),
+            toReturn: czk(0),
+            dropped: czk(amount - 1000),
+          },
+        ]);
+      });
+
       test("says a booking that cost nothing is free", async () => {
         const { reservation } = await paidBooking(
           "provider = 'internal', provider_order_id = null, amount_value = 0"
@@ -840,6 +915,18 @@ describe.skipIf(!testDatabase)(
           },
         });
         expect(await moved.cancelInvoice(input)).toMatchObject(refused);
+        expect(await readState(reservation.id, invoice.id)).toEqual(untouched);
+
+        const movedMeanwhile = makeCancellation({
+          bookedUnderClaim: {
+            reservedFrom: Temporal.Instant.from("2099-06-02T08:00:00Z"),
+          },
+        });
+        expect(await movedMeanwhile.cancelInvoice(input)).toMatchObject(
+          refused
+        );
+        expect(movedMeanwhile.cancelReservation).not.toHaveBeenCalled();
+        expect(movedMeanwhile.deliver).not.toHaveBeenCalled();
         expect(await readState(reservation.id, invoice.id)).toEqual(untouched);
 
         const { cancelInvoice, cancelReservation } = makeCancellation();
@@ -2277,6 +2364,26 @@ describe.skipIf(!testDatabase)(
         reservationState: "cancelled",
         cancellationCause: "operator",
         paymentState: "paid",
+      });
+    });
+
+    test("owes what staff confirmed of a late payment still being recovered", async () => {
+      const order = await insertLatePayment({ state: "pending" });
+      const facts = await readPaymentFacts(order.reservationId);
+      const late = { value: 29_000, exponent: 2, currency: "CZK" };
+      expect(facts.amounts).toMatchObject([{ paid: late, toReturn: late }]);
+
+      expect(
+        await makeCancellation().cancel({
+          ...(await cancellationInput(order.reservationId)),
+          confirmedFactsVersion: await readFactsVersion(order.reservationId),
+        })
+      ).toMatchObject({ outcome: "cancelled" });
+
+      expect((await readLatePayment(order)).attempt).toMatchObject({
+        state: "paid",
+        refundState: "required",
+        amountValue: late.value,
       });
     });
 
