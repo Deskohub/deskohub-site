@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { Effect } from "effect";
+import { Effect, Layer } from "effect";
 import { TestClock } from "effect/testing";
 import { WorkspaceClock } from "./workspace-clock";
 
@@ -17,8 +17,9 @@ const withClock = <A>(
 ) =>
   Effect.runPromise(
     Effect.flatMap(Effect.service(WorkspaceClock), use).pipe(
-      Effect.provide(WorkspaceClock.Default),
-      Effect.provide(TestClock.layer())
+      Effect.provide(
+        WorkspaceClock.Default.pipe(Layer.provideMerge(TestClock.layer()))
+      )
     )
   );
 
