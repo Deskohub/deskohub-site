@@ -117,6 +117,7 @@ const paidAttemptRow: PaymentAttemptRow = {
   soleRefundAmountValue: null,
   soleRefundedAt: null,
   refundCheckedAt: null,
+  endedCheckedAt: null,
   amountValue: 30_000,
   amountExponent: 2,
   currency: "CZK",

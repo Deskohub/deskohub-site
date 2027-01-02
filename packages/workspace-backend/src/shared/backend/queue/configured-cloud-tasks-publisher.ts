@@ -26,18 +26,30 @@ import {
 import { QueueMessageSendError, QueuePublisher } from "./queue-publisher";
 import type { WorkspaceQueueTopic } from "./workspace-queue-topics";
 
+/** Only production containers have an approved recovery queue. */
+export const recoveryWakeEnabled = Config.all({
+  stage: Config.String("WORKSPACE_DEPLOYMENT_STAGE"),
+  project: Config.String("WORKSPACE_TASKS_PROJECT_ID"),
+}).pipe(
+  Effect.map(
+    ({ stage, project }) =>
+      stage === "production" && project === "deskohub-workspace-production"
+  ),
+  Effect.orElseSucceed(() => false)
+);
+
 const automationUnitTopic = "workspace-email-automation-unit";
 const cacheInvalidationTopic =
   "workspace-cache-invalidation" satisfies WorkspaceQueueTopic;
 
 /**
  * Topics the manual preview has no sandbox queue for. Fio polls need bank
- * access, and campaign sends would land on the shared default queue and wake
- * its workers, so the manual preview refuses both.
+ * access. Campaign sends and recovery wakes have no isolated destination.
  */
 const manualPreviewRefusedTopics: ReadonlySet<string> =
   new Set<WorkspaceQueueTopic>([
     "workspace-fio-account-poll",
+    "workspace-recovery-wake",
     "workspace-email-campaign-send",
   ]);
 
@@ -215,6 +227,12 @@ const taskDestination = Effect.fn("workspace.taskDestination")(function* (
  */
 export const ConfiguredCloudTasksPublisher = Layer.succeed(QueuePublisher, {
   publish: Effect.fn("workspace.publishCloudTask")(function* (publication) {
+    if (
+      publication.topic === "workspace-recovery-wake" &&
+      !(yield* recoveryWakeEnabled)
+    ) {
+      return yield* new QueueMessageSendError({ topic: publication.topic });
+    }
     const preview = yield* Effect.serviceOption(PreviewTaskPublication);
     if (Option.isSome(preview)) {
       return yield* publishPreviewTask(preview.value, publication);

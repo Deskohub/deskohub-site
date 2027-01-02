@@ -597,10 +597,16 @@ it(
     );
     // One lookup an hour, whether or not Nexi answers.
     expect(checks).toHaveLength(1);
+    // Also once an ordinary card would be due for its one-day follow-up.
+    await passHours(renewal, [26]);
+    await renewal.reconcile(
+      midnight(source.validUntil, { hours: 26, minutes: 20 })
+    );
+    expect(checks).toHaveLength(2);
     await passHours(renewal, [6 * 24]);
-    expect(checks).toHaveLength(2);
+    expect(checks).toHaveLength(3);
     await passHours(renewal, [7 * 24 + 1, 8 * 24]);
-    expect(checks).toHaveLength(2);
+    expect(checks).toHaveLength(3);
   })
 );
 

@@ -13,6 +13,7 @@ import { and, asc, eq, gt, isNull, notExists } from "drizzle-orm";
 import { Context, Effect, Layer, Result } from "effect";
 import { WorkspaceDatabase } from "../../../db/database.service";
 import { WorkspaceDatabaseAdvisoryLock } from "../../../db/postgres-advisory-lock";
+import { readNeeds, recoveryNeed } from "../../../db/recovery-need";
 import {
   openSpaceTableMoves,
   orders,
@@ -578,12 +579,7 @@ const makePassDayMoves = Effect.gen(function* () {
         workspaceReservations,
         eq(workspaceReservations.id, unlimitedPassDayMoves.reservationId)
       )
-      .where(
-        and(
-          isNull(unlimitedPassDayMoves.settledAt),
-          isNull(unlimitedPassDayMoves.ambiguousAt)
-        )
-      )
+      .where(unfinishedMoves)
       .orderBy(
         asc(unlimitedPassDayMoves.checkedAt),
         asc(unlimitedPassDayMoves.generation)
@@ -626,3 +622,26 @@ export class PassDayMoves extends Context.Service<
 >()("PassDayMoves") {
   static Default = Layer.effect(this, makePassDayMoves);
 }
+
+const unfinishedMoves = and(
+  isNull(unlimitedPassDayMoves.settledAt),
+  isNull(unlimitedPassDayMoves.ambiguousAt)
+);
+
+export const nextDayMoves = Effect.fn("nextDayMoves")(function* (
+  now: Temporal.Instant
+) {
+  const { db } = yield* WorkspaceDatabase;
+  return yield* readNeeds(
+    db
+      .select(
+        recoveryNeed(
+          now,
+          unlimitedPassDayMoves.requestedAt,
+          unlimitedPassDayMoves.requestedAt
+        )
+      )
+      .from(unlimitedPassDayMoves)
+      .where(unfinishedMoves)
+  );
+});

@@ -64,12 +64,28 @@ describe("queue contracts", () => {
     expect(expected).toEqual(previewQueueRetryConfigs);
   });
 
-  test("cover the legacy Vercel queues and the Cloud Tasks invalidation queue", () => {
-    expect(workspaceQueueContracts).toHaveLength(7);
+  test("one recovery wake can use the full HTTP deadline and scheduling horizon", () => {
+    const wake = workspaceQueueContracts.find(
+      ({ topic }) => topic === "workspace-recovery-wake"
+    );
+    if (!wake) throw new Error("Missing recovery queue");
+    expect(wake.dispatchDeadline).toEqual(cloudTasksLimits.httpAttemptDeadline);
+    expect(wake.maxScheduleDelay).toEqual(cloudTasksLimits.scheduleHorizon);
+    expect(queueProps(sandboxConfig, wake).rateLimits).toMatchObject({
+      maxConcurrentDispatches: 1,
+    });
+  });
+
+  test("cover the legacy Vercel queues plus invalidation and recovery", () => {
+    expect(workspaceQueueContracts).toHaveLength(8);
     expect(vercelQueues).toHaveLength(6);
     expect(
       workspaceQueueContracts
-        .filter(({ topic }) => topic !== "workspace-cache-invalidation")
+        .filter(
+          ({ topic }) =>
+            topic !== "workspace-cache-invalidation" &&
+            topic !== "workspace-recovery-wake"
+        )
         .map(({ topic, handlerPath }) => ({ topic, handlerPath }))
         .toSorted((a, b) => a.topic.localeCompare(b.topic))
     ).toEqual(vercelQueues.toSorted((a, b) => a.topic.localeCompare(b.topic)));
@@ -168,6 +184,13 @@ describe("queue contracts", () => {
       queueProps(sandboxConfig, contract)
     );
     expect(props.map((queue) => queue.retryConfig)).toEqual([
+      {
+        maxAttempts: -1,
+        maxRetryDuration: "86400s",
+        minBackoff: "60s",
+        maxBackoff: "900s",
+        maxDoublings: 4,
+      },
       {
         maxAttempts: -1,
         maxRetryDuration: "172800s",

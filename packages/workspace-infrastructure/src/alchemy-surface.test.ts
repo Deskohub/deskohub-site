@@ -11,6 +11,7 @@ import * as Storage from "@alchemy.run/gcp/Storage";
 import { testEmailAddress } from "@deskohub/test-email";
 import { isOutput } from "alchemy/Output";
 import * as DateTime from "effect/DateTime";
+import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as Redacted from "effect/Redacted";
@@ -196,6 +197,7 @@ describe("Alchemy beta.87 surface", () => {
       schedulerWorkerRuntime,
       webhooksRuntime,
     } = sandboxConfig.serviceAccounts;
+    const production = await enqueuers(productionConfig);
     const dormant = await enqueuers(sandboxConfig);
     expect(
       Object.fromEntries(
@@ -231,14 +233,17 @@ describe("Alchemy beta.87 surface", () => {
       cacheInvalidationFrontendOrigin: "https://frontend.workspace.test",
     });
     for (const [workload, account] of [
-      ["Api", apiRuntime],
-      ["TasksWorker", tasksWorkerRuntime],
-      ["SchedulerWorker", schedulerWorkerRuntime],
-      ["Webhooks", webhooksRuntime],
-    ]) {
+      ["Api", "apiRuntime"],
+      ["TasksWorker", "tasksWorkerRuntime"],
+      ["SchedulerWorker", "schedulerWorkerRuntime"],
+      ["Webhooks", "webhooksRuntime"],
+    ] as const) {
+      expect(
+        production[`WorkspaceRecoveryWakeEnqueuer${workload}`]?.Props.member
+      ).toBe(`serviceAccount:${productionConfig.serviceAccounts[account]}`);
       expect(
         enabled[`WorkspaceCacheInvalidationEnqueuer${workload}`]?.Props.member
-      ).toBe(`serviceAccount:${account}`);
+      ).toBe(`serviceAccount:${sandboxConfig.serviceAccounts[account]}`);
     }
     expect(Object.keys(enabled)).toHaveLength(Object.keys(dormant).length + 4);
   });
@@ -301,7 +306,7 @@ describe("Alchemy beta.87 surface", () => {
       // Mobile updates grants, one enqueuer grant per queue producer and one
       // tasks invoker actAs grant per queue publisher.
       "GCP.IAM.Member": 25,
-      "GCP.CloudTasks.Queue": 7,
+      "GCP.CloudTasks.Queue": 8,
       "GCP.CloudScheduler.Job": 11,
       "GCP.Logging.Metric": 1,
       "GCP.Monitoring.AlertPolicy": 6,
@@ -969,7 +974,7 @@ describe("Alchemy beta.87 surface", () => {
       ],
       template: {
         serviceAccount: sandboxConfig.serviceAccounts.tasksWorkerRuntime,
-        timeout: "300s",
+        timeout: "1800s",
         scaling: { minInstanceCount: 0, maxInstanceCount: 1 },
       },
     });
@@ -1069,6 +1074,18 @@ describe("Alchemy beta.87 surface", () => {
         },
       ],
     });
+  });
+
+  test("the production tasks worker covers the longest Cloud Tasks dispatch deadline", () => {
+    const worker = workerServiceProps(productionConfig, "tasks-worker", digest);
+    const timeout = worker.template?.timeout;
+    expect(timeout).toMatch(/^\d+s$/);
+    const longest = Math.max(
+      ...workspaceQueueContracts.map(({ dispatchDeadline }) =>
+        Duration.toSeconds(dispatchDeadline)
+      )
+    );
+    expect(Number(timeout?.slice(0, -1))).toBeGreaterThanOrEqual(longest);
   });
 
   test("workers accept the invokers their queues and schedules sign as", () => {

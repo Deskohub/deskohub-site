@@ -26,6 +26,7 @@ import { and, asc, eq, isNull } from "drizzle-orm";
 import { Context, Effect, Layer, Option, Result } from "effect";
 import { WorkspaceDatabase } from "../../../db/database.service";
 import { WorkspaceDatabaseAdvisoryLock } from "../../../db/postgres-advisory-lock";
+import { readNeeds, recoveryNeed } from "../../../db/recovery-need";
 import {
   openSpaceTableMoveBatches,
   openSpaceTableMoves,
@@ -782,12 +783,7 @@ const makeOpenSpaceTableMoves = Effect.gen(function* () {
         openSpaceTableMoveBatches,
         eq(openSpaceTableMoveBatches.id, openSpaceTableMoves.batchId)
       )
-      .where(
-        and(
-          isNull(openSpaceTableMoves.settledAt),
-          isNull(openSpaceTableMoves.ambiguousAt)
-        )
-      )
+      .where(unfinishedMoves)
       .orderBy(
         asc(openSpaceTableMoves.checkedAt),
         asc(openSpaceTableMoveBatches.id)
@@ -847,3 +843,30 @@ export class OpenSpaceTableMoves extends Context.Service<
 >()("OpenSpaceTableMoves") {
   static Default = Layer.effect(this, makeOpenSpaceTableMoves);
 }
+
+const unfinishedMoves = and(
+  isNull(openSpaceTableMoves.settledAt),
+  isNull(openSpaceTableMoves.ambiguousAt)
+);
+
+export const nextTableMoves = Effect.fn("nextTableMoves")(function* (
+  now: Temporal.Instant
+) {
+  const { db } = yield* WorkspaceDatabase;
+  return yield* readNeeds(
+    db
+      .select(
+        recoveryNeed(
+          now,
+          openSpaceTableMoveBatches.requestedAt,
+          openSpaceTableMoveBatches.requestedAt
+        )
+      )
+      .from(openSpaceTableMoves)
+      .innerJoin(
+        openSpaceTableMoveBatches,
+        eq(openSpaceTableMoveBatches.id, openSpaceTableMoves.batchId)
+      )
+      .where(unfinishedMoves)
+  );
+});

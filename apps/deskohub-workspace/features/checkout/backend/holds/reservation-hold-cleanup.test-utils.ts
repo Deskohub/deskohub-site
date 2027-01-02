@@ -27,6 +27,7 @@ export const pendingNexiAttemptFixture = (
     soleRefundAmountValue: null,
     soleRefundedAt: null,
     refundCheckedAt: null,
+    endedCheckedAt: null,
     amountValue: 29_000,
     amountExponent: 2,
     currency: "CZK",

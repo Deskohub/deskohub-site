@@ -20,12 +20,14 @@ import { Context, Effect, Layer } from "effect";
 import type { SqlError } from "effect/sql";
 import { WorkspaceDatabase } from "../../../../db/database.service";
 import { toStoredInstant } from "../../../../db/instant";
+import { readNeeds, recoveryNeed } from "../../../../db/recovery-need";
 import {
   type PaymentAttemptRow,
   paymentAttempts,
   workspaceReservations,
 } from "../../../../db/schema";
 import { orders } from "../../../../db/schema/orders";
+import { PaymentProviders } from "../payment/payment-provider";
 import {
   isProviderPaymentAttempt,
   type ProviderPaymentAttempt,
@@ -168,7 +170,7 @@ export class PaymentRefundRepository extends Context.Service<
                 and(
                   inArray(paymentAttempts.provider, input.providers),
                   or(
-                    eq(paymentAttempts.refundState, "required"),
+                    refundRequired,
                     and(
                       eq(paymentAttempts.state, "paid"),
                       gte(paymentAttempts.createdAt, input.recentPaymentsSince),
@@ -328,7 +330,7 @@ export class PaymentRefundRepository extends Context.Service<
                 eq(paymentAttempts.id, input.id),
                 ne(paymentAttempts.provider, "internal"),
                 eq(paymentAttempts.state, "paid"),
-                eq(paymentAttempts.refundState, "required"),
+                refundRequired,
                 gt(
                   paymentAttempts.refundTargetValue,
                   input.refundedAmountValue
@@ -418,3 +420,23 @@ export class PaymentRefundRepository extends Context.Service<
     })
   );
 }
+
+const refundRequired = eq(paymentAttempts.refundState, "required");
+/** Space checks even when the wake and scheduled sweep overlap. */
+export const refundRecheckInterval = { hours: 6 } as const;
+
+export const nextPaymentRefunds = Effect.fn("nextPaymentRefunds")(function* (
+  now: Temporal.Instant
+) {
+  const { db } = yield* WorkspaceDatabase;
+  const { activeProviders } = yield* PaymentProviders;
+  const due = sql`coalesce(${paymentAttempts.refundCheckedAt} + make_interval(hours => ${refundRecheckInterval.hours}), ${paymentAttempts.updatedAt})`;
+  return yield* readNeeds(
+    db
+      .select(recoveryNeed(now, due, paymentAttempts.updatedAt))
+      .from(paymentAttempts)
+      .where(
+        and(inArray(paymentAttempts.provider, activeProviders), refundRequired)
+      )
+  );
+});

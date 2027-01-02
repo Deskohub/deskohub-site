@@ -80,6 +80,7 @@ export const pendingAttempt = {
   soleRefundAmountValue: null,
   soleRefundedAt: null,
   refundCheckedAt: null,
+  endedCheckedAt: null,
   amount: { value: 35_000, exponent: 2, currency: "CZK" },
   securityToken: "security-token",
   providerRedirectUrl: "https://provider.example/pay",

@@ -56,15 +56,16 @@ export const recordUnsettledProviderMoney = (
   db
     .update(paymentAttempts)
     .set({
+      // Includes an open card displaced when QR settled its order.
+      endedCheckedAt: input.checkedAt,
       lastProviderStatus: input.problem
         ? unsettledProviderMoneyStatuses[input.problem]
-        : (input.providerStatus ?? null),
+        : sql`case when ${holdsUnsettledProviderMoney} then ${input.providerStatus ?? null} else ${paymentAttempts.lastProviderStatus} end`,
     })
     .where(
       and(
         eq(paymentAttempts.id, input.paymentAttemptId),
         eq(paymentAttempts.refundCheckedAt, input.checkedAt),
-        ne(paymentAttempts.state, "paid"),
-        input.problem ? undefined : holdsUnsettledProviderMoney
+        ne(paymentAttempts.state, "paid")
       )
     );

@@ -5,7 +5,7 @@ import {
   WorkerPassPurchaseReconciliationLive,
 } from "@deskohub/workspace-backend/workers/pass-purchase-reconciliation-live";
 import { Effect, Exit } from "effect";
-import { schedulerCronRoute } from "./worker-routes";
+import { defineSweep, schedulerCronRoute } from "./worker-routes";
 
 const passPurchaseBatchLimit = 15;
 
@@ -36,12 +36,12 @@ const reconcileWithWorkerServices = Effect.fnUntraced(function* (
  * expired Team Table holds and pass changes. Its layer, and with it every provider config, is built
  * per run.
  */
-export const passPurchasesRoute = (
+export const passPurchasesSweep = (
   reconcile: (
     input: ReconciliationInput
   ) => Effect.Effect<unknown, unknown> = reconcileWithWorkerServices
 ) =>
-  schedulerCronRoute({
+  defineSweep({
     path: "/api/cron/workspace/pass-purchases",
     failureMessage: "Pass purchase reconciliation failed",
     input: () => ({
@@ -51,3 +51,7 @@ export const passPurchasesRoute = (
     run: (input) =>
       reconcile(input).pipe(Effect.provide(WorkerCacheInvalidation)),
   });
+
+export const passPurchasesRoute = (
+  ...args: Parameters<typeof passPurchasesSweep>
+) => schedulerCronRoute(passPurchasesSweep(...args));

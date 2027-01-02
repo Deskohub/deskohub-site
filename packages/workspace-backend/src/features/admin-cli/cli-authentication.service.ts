@@ -43,6 +43,7 @@ import { Context, Data, Effect, Layer, Option, Schema } from "effect";
 import { Digest, SecureRandom } from "effect/crypto";
 import type { SqlError } from "effect/sql/SqlError";
 import { WorkspaceDatabase } from "../../db/database.service";
+import { withoutRecoveryWake } from "../../db/recovery-wake";
 import {
   type CliAuthenticationRequestRow,
   type CliSessionRow,
@@ -466,7 +467,8 @@ export class CliAuthentication extends Context.Service<
               lt(cliSessions.lastUsedAt, writeBefore)
             )
           )
-          .returning();
+          .returning()
+          .pipe(withoutRecoveryWake);
 
         return toCliSession(updated ?? session);
       });

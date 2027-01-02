@@ -30,19 +30,8 @@ import {
   isProviderPaymentAttempt,
   toPaymentAttempt,
 } from "../../checkout/backend/repositories/payment-attempt.repository";
-import { hasUnsettledNotification } from "../../checkout/backend/repositories/unsettled-payment-notification";
-import {
-  holdsUnsettledProviderMoney,
-  recordUnsettledProviderMoney,
-} from "../../checkout/backend/repositories/unsettled-provider-money";
+import { recordUnsettledProviderMoney } from "../../checkout/backend/repositories/unsettled-provider-money";
 
-/** How long after its creation an ended payment may still turn out paid. */
-const endedPaymentLookback = { hours: 7 * 24 } as const;
-/**
- * How often Nexi is asked whether staff settled a payment's money, and whether
- * a written-off renewal charge was paid after all.
- */
-const recheckAfter = { hours: 1 } as const;
 const verificationDeadline = Duration.seconds(8);
 
 /**
@@ -62,45 +51,28 @@ const isWrittenOffRenewalCharge = (db: WorkspaceDatabaseClient) =>
   );
 
 /**
- * A row condition on `payment_attempts`: the payment ended unpaid here, and
- * its provider reported on it without an answer to our lookup, or holds money
- * of it that staff have to settle. A payment page takes another card after a
- * refused one, so its payment can succeed after it ended here. A renewal's
- * charge that was written off is asked about on its own.
+ * A written-off renewal charge is asked about every hour for a week. Like held
+ * money, it never requests a wake of its own.
  */
-export const isEndedPaymentCheckDue = (
+export const isWrittenOffRenewalCheckDue = (
   db: WorkspaceDatabaseClient,
   now: Temporal.Instant
 ) =>
   and(
+    isWrittenOffRenewalCharge(db),
+    gt(paymentAttempts.createdAt, now.subtract({ hours: 7 * 24 })),
+    or(
+      isNull(paymentAttempts.refundCheckedAt),
+      lte(paymentAttempts.refundCheckedAt, now.subtract({ hours: 1 }))
+    )
+  );
+
+/** A pass payment that ended unpaid here and that its provider can look up. */
+export const isEndedPassPayment = (db: WorkspaceDatabaseClient) =>
+  and(
     inArray(paymentAttempts.state, ["failed", "cancelled", "expired"]),
     isNotNull(paymentAttempts.providerOrderId),
-    or(isNotNull(paymentAttempts.securityToken), isWrittenOffRenewalCharge(db)),
-    or(
-      and(
-        gt(paymentAttempts.createdAt, now.subtract(endedPaymentLookback)),
-        or(
-          and(
-            hasUnsettledNotification(db, { now }),
-            or(
-              isNull(paymentAttempts.refundCheckedAt),
-              hasUnsettledNotification(db, { now, sinceLastCheck: true })
-            )
-          ),
-          and(
-            isWrittenOffRenewalCharge(db),
-            or(
-              isNull(paymentAttempts.refundCheckedAt),
-              lte(paymentAttempts.refundCheckedAt, now.subtract(recheckAfter))
-            )
-          )
-        )
-      ),
-      and(
-        holdsUnsettledProviderMoney,
-        lte(paymentAttempts.refundCheckedAt, now.subtract(recheckAfter))
-      )
-    )
+    or(isNotNull(paymentAttempts.securityToken), isWrittenOffRenewalCharge(db))
   );
 
 /**
@@ -138,17 +110,6 @@ export const checkPassPayment = Effect.fn("passPurchase.checkPayment")(
       !(attempt.securityToken || row.isWrittenOffRenewal)
     )
       return undefined;
-    if (row.isWrittenOffRenewal) {
-      yield* db
-        .update(paymentAttempts)
-        .set({ refundCheckedAt: checkedAt })
-        .where(
-          and(
-            eq(paymentAttempts.id, paymentAttemptId),
-            ne(paymentAttempts.state, "paid")
-          )
-        );
-    }
     const verification = yield* providers.forAttempt(attempt.provider).verify({
       providerOrderId: attempt.providerOrderId,
       correlationId: row.correlationId,
@@ -183,15 +144,17 @@ export const checkPassPayment = Effect.fn("passPurchase.checkPayment")(
         { orderId, paymentAttemptId, problem, mismatches, providerStatus }
       );
     }
-    yield* db
-      .update(paymentAttempts)
-      .set({ refundCheckedAt: checkedAt })
-      .where(
-        and(
-          eq(paymentAttempts.id, paymentAttemptId),
-          ne(paymentAttempts.state, "paid")
-        )
-      );
+    // Ended cards already own a claim. Never overwrite a newer claimant.
+    if (attempt.state === "created" || attempt.state === "pending")
+      yield* db
+        .update(paymentAttempts)
+        .set({ refundCheckedAt: checkedAt })
+        .where(
+          and(
+            eq(paymentAttempts.id, paymentAttemptId),
+            ne(paymentAttempts.state, "paid")
+          )
+        );
     yield* recordUnsettledProviderMoney(db, {
       paymentAttemptId,
       checkedAt,

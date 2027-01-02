@@ -25,7 +25,10 @@ import {
   PaymentAttemptRepository,
 } from "@deskohub/workspace-backend/features/checkout/backend/repositories/payment-attempt.repository";
 import { PaymentRefundRepository } from "@deskohub/workspace-backend/features/checkout/backend/repositories/payment-refund.repository";
-import { UnreportedPaymentRepository } from "@deskohub/workspace-backend/features/checkout/backend/repositories/unreported-payment.repository";
+import {
+  nextUnreportedPayments,
+  UnreportedPaymentRepository,
+} from "@deskohub/workspace-backend/features/checkout/backend/repositories/unreported-payment.repository";
 import { WorkspaceReservationRepository } from "@deskohub/workspace-backend/features/reservation/backend/workspace-reservation.repository";
 import { and, eq } from "drizzle-orm";
 import { Effect, Layer, Schema } from "effect";
@@ -254,7 +257,9 @@ describe.skipIf(!database)("Late payments on disposable Postgres", () => {
   }) => {
     const id = paymentAttemptIdSchema.make(crypto.randomUUID());
     const provider = input.provider ?? "nexi";
-    const longAgo = Temporal.Now.instant().subtract({ minutes: 30 });
+    const longAgo = Temporal.Now.instant().subtract({
+      minutes: input.state === "pending" ? 30 : 24 * 60 + 1,
+    });
     await run(
       db.insert(paymentAttempts).values({
         id,
@@ -473,6 +478,29 @@ describe.skipIf(!database)("Late payments on disposable Postgres", () => {
       )
     );
 
+  /** A notification whose processing stopped this many minutes ago. */
+  const insertUnsettledNotification = (
+    attemptId: string,
+    state: "failed" | "received" = "failed",
+    minutesAgo = 3
+  ) => {
+    const eventId = crypto.randomUUID();
+    const at = Temporal.Now.instant().subtract({ minutes: minutesAgo });
+    return run(
+      db.insert(webhookEvents).values({
+        provider: "nexi",
+        eventId,
+        paymentAttemptId: paymentAttemptIdSchema.make(attemptId),
+        providerOrderId: `order-${attemptId}`,
+        receivedAt: at,
+        updatedAt: at,
+        state,
+        errorCode:
+          state === "failed" ? "nexi_webhook_verification_failed" : null,
+      })
+    );
+  };
+
   describe("when no notification ever arrives", () => {
     test("confirms a booking whose card was charged after a declined result", async () => {
       const payment = await insertEndedCard({
@@ -570,21 +598,49 @@ describe.skipIf(!database)("Late payments on disposable Postgres", () => {
       expect(cancelReservation).not.toHaveBeenCalled();
     });
 
-    test.each(["declined", "authorized", "wrong amount"] as const)(
-      "changes nothing while the provider reports the payment as %s, and asks again later",
+    test("a declined card gets one successful check after a day", async () => {
+      const payment = await insertEndedCard({ reservation: "cancelled" });
+      answers.set(`order-${payment.attemptId}`, "declined");
+      const before = await read(payment);
+      await sweep(-5);
+      expect(lookups).toHaveLength(0);
+      await sweep();
+      await sweep(61);
+      await sweep(60 * 24);
+      expect(lookups).toHaveLength(1);
+      expect(await read(payment)).toEqual(before);
+      expect(queue.published()).toEqual([]);
+    });
+
+    test("an old attempt waits for fresh notification evidence and an unanswered notification ages out", async () => {
+      const payment = await insertEndedCard({ reservation: "cancelled" });
+      const order = `order-${payment.attemptId}`;
+      answers.set(order, "unreachable");
+      await sweep(7 * 24 * 60);
+      expect(lookups).toHaveLength(0);
+      await insertUnsettledNotification(
+        payment.attemptId,
+        "failed",
+        -7 * 24 * 60
+      );
+      await sweep(7 * 24 * 60 + 3);
+      // A single unsuccessful provider check makes transport retries.
+      const calls = lookups.length;
+      expect(calls).toBeGreaterThan(0);
+      await sweep(14 * 24 * 60 + 3);
+      expect(lookups).toHaveLength(calls);
+    });
+
+    test.each(["authorized", "wrong amount"] as const)(
+      "rechecks a %s payment hourly, then recovers a capture without a notification",
       async (answer) => {
         const payment = await insertEndedCard({ reservation: "cancelled" });
         answers.set(`order-${payment.attemptId}`, answer);
-        const before = await read(payment);
-
         await sweep();
         await sweep(30);
         expect(lookups).toHaveLength(1);
         await sweep(61);
         expect(lookups).toHaveLength(2);
-        expect(await read(payment)).toEqual(before);
-        expect(queue.published()).toEqual([]);
-
         reportPaid(payment.attemptId);
         await sweep(122);
         await deliverRecoveries();
@@ -613,7 +669,6 @@ describe.skipIf(!database)("Late payments on disposable Postgres", () => {
         const item = { queued: true, group: "attention", problems: [problem] };
         expect(await readStaffItem(reservationId)).toEqual(item);
 
-        // It is asked about hourly however old it gets, or it would never clear.
         await pool.query(
           "update payment_attempts set created_at = now() - interval '30 days' where id = $1",
           [attemptId]
@@ -621,7 +676,6 @@ describe.skipIf(!database)("Late payments on disposable Postgres", () => {
         await sweep(61);
         expect(lookups).toHaveLength(2);
         expect(await readStaffItem(reservationId)).toEqual(item);
-
         answers.set(order, settledAnswer);
         await sweep(122);
         expect(await readStaffItem(reservationId)).toEqual(quiet);
@@ -637,6 +691,20 @@ describe.skipIf(!database)("Late payments on disposable Postgres", () => {
         expect(rows).toEqual([{ unpaid_outcome: "bank_step_unfinished" }]);
       }
     );
+
+    test("a fresh notification can reclaim a completed check after two minutes", async () => {
+      const payment = await insertEndedCard({ reservation: "cancelled" });
+      answers.set(`order-${payment.attemptId}`, "authorized");
+      await sweep();
+      await insertUnsettledNotification(payment.attemptId, "failed", -1);
+      reportPaid(payment.attemptId);
+      await sweep(2);
+      expect(lookups).toHaveLength(1);
+      await Promise.all([sweep(3), sweep(3)]);
+      expect(lookups).toHaveLength(2);
+      await deliverRecoveries();
+      expect(await read(payment)).toMatchObject(refunded);
+    });
 
     test("hands a held payment to its recovery once the provider reports it paid", async () => {
       const payment = await insertEndedCard({ reservation: "cancelled" });
@@ -674,6 +742,37 @@ describe.skipIf(!database)("Late payments on disposable Postgres", () => {
         reservation: "confirmed",
         payment: "paid",
       });
+    });
+
+    test("a QR-displaced card holding money waits for an hourly sweep unless a notification fails", async () => {
+      const { attemptId } = await insertSharedWindow({
+        reservation: "confirmed",
+        paidByQr: true,
+        cardState: "pending",
+      });
+      answers.set(`order-${attemptId}`, "authorized");
+      const need = () =>
+        run(
+          nextUnreportedPayments(Temporal.Now.instant()).pipe(
+            Effect.provide(services())
+          )
+        );
+      await sweep();
+      expect((await need()).due).toBeNull();
+      await sweep(59);
+      expect(lookups).toHaveLength(1);
+      await sweep(60);
+      expect(lookups).toHaveLength(2);
+      const before = Temporal.Now.instant().add({
+        minutes: 63,
+      }).epochMilliseconds;
+      await insertUnsettledNotification(attemptId, "failed", -61);
+      const due = (await need()).due;
+      expect(due).toBeGreaterThanOrEqual(before);
+      expect(due).toBeLessThan(before + 5000);
+      await sweep(63);
+      expect(lookups).toHaveLength(3);
+      expect((await need()).due).toBeNull();
     });
 
     test("leaves a payment that is still open to its own checks", async () => {
@@ -728,29 +827,6 @@ describe.skipIf(!database)("Late payments on disposable Postgres", () => {
         await activate(reservationId, attemptId);
       }
       return { reservationId, attemptId };
-    };
-
-    /** A notification whose processing stopped this many minutes ago. */
-    const insertUnsettledNotification = (
-      attemptId: string,
-      state: "failed" | "received" = "failed",
-      minutesAgo = 3
-    ) => {
-      const eventId = crypto.randomUUID();
-      const at = Temporal.Now.instant().subtract({ minutes: minutesAgo });
-      return run(
-        db.insert(webhookEvents).values({
-          provider: "nexi",
-          eventId,
-          paymentAttemptId: paymentAttemptIdSchema.make(attemptId),
-          providerOrderId: `order-${attemptId}`,
-          receivedAt: at,
-          updatedAt: at,
-          state,
-          errorCode:
-            state === "failed" ? "nexi_webhook_verification_failed" : null,
-        })
-      );
     };
 
     test.each([
@@ -831,8 +907,12 @@ describe.skipIf(!database)("Late payments on disposable Postgres", () => {
         problems: ["not_captured"],
       });
 
+      const calls = lookups.length;
+      expect(calls).toBeGreaterThan(1);
       answers.set(order, "voided");
       await sweep(66);
+      expect(lookups).toHaveLength(calls);
+      await sweep(122);
       expect(await readStaffItem(reservationId)).toMatchObject({
         queued: false,
         problems: [],

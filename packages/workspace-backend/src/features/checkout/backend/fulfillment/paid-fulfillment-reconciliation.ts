@@ -1,9 +1,9 @@
 import { Effect } from "effect";
-import { FulfillmentLedger } from "./fulfillment-ledger.repository";
+import {
+  FulfillmentLedger,
+  stalledAfter,
+} from "./fulfillment-ledger.repository";
 import { ReservationFulfillment } from "./reservation-fulfillment.service";
-
-/** Leaves recent orders to their queue message and the webhook. */
-const stalledAfter = { minutes: 5 };
 
 /**
  * Fallback for paid orders whose fulfillment message was never enqueued or

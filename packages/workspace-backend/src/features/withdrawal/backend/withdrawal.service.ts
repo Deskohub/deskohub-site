@@ -23,6 +23,7 @@ import type {
 import { WithdrawableContractFamilies } from "./withdrawable-contract-families";
 import {
   type ContractWithdrawal,
+  settlementClaimMinutes,
   WithdrawalRepository,
   type WithdrawalSettlementStep,
   withdrawalSettlementSteps,
@@ -532,7 +533,7 @@ class SettlementClaimLostError extends Data.TaggedError(
 ) {}
 
 /** How long a settlement run owns its claim before another may take over. */
-const settlementClaimLifetime = Duration.minutes(10);
+const settlementClaimLifetime = Duration.minutes(settlementClaimMinutes);
 
 /**
  * The failed attempt of a step after which staff are emailed about a pass

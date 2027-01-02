@@ -1,6 +1,7 @@
 import { eq, sql } from "drizzle-orm";
 import { Context, Effect, Layer } from "effect";
 import { WorkspaceTransaction } from "../../../../db/database.service";
+import { withoutRecoveryWake } from "../../../../db/recovery-wake";
 import { fioAccountPolls } from "../../../../db/schema/fio-account-polls";
 import type { DatabaseQueryError } from "../../../../db/sql-constraint";
 
@@ -31,6 +32,8 @@ interface IFioAccountPollRepository {
   ) => WithPollTransaction<void>;
 }
 
+// These rows track the poller's own delivery, coverage and read spacing.
+// QR demand and actual transfer settlements write through separate repositories.
 const initialize = Effect.fn("FioAccountPollRepository.initialize")(function* (
   accountKey: string
 ) {
@@ -42,7 +45,8 @@ const initialize = Effect.fn("FioAccountPollRepository.initialize")(function* (
       firstDemandDate: sql`(clock_timestamp() at time zone 'Europe/Prague')::date`,
     })
     .onConflictDoNothing()
-    .returning({ accountKey: fioAccountPolls.accountKey });
+    .returning({ accountKey: fioAccountPolls.accountKey })
+    .pipe(withoutRecoveryWake);
   return inserted !== undefined;
 });
 
@@ -78,7 +82,8 @@ export class FioAccountPollRepository extends Context.Service<
         const { db } = yield* WorkspaceTransaction;
         yield* db
           .delete(fioAccountPolls)
-          .where(eq(fioAccountPolls.accountKey, accountKey));
+          .where(eq(fioAccountPolls.accountKey, accountKey))
+          .pipe(withoutRecoveryWake);
         return undefined;
       }
     ),
@@ -103,7 +108,8 @@ export class FioAccountPollRepository extends Context.Service<
         yield* db
           .update(fioAccountPolls)
           .set(changes)
-          .where(eq(fioAccountPolls.accountKey, accountKey));
+          .where(eq(fioAccountPolls.accountKey, accountKey))
+          .pipe(withoutRecoveryWake);
       }
     ),
   });

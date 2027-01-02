@@ -12,9 +12,11 @@ import {
   ne,
   or,
   type SQL,
+  sql,
 } from "drizzle-orm";
 import { Context, Effect, Layer, Option } from "effect";
 import { WorkspaceDatabase } from "../../../../db/database.service";
+import { readNeeds, recoveryNeed } from "../../../../db/recovery-need";
 import {
   paymentAttempts,
   reservationPaymentWindows,
@@ -200,11 +202,36 @@ export class QrPaymentRepository extends Context.Service<QrPaymentRepository>()(
   static readonly Default = Layer.effect(this, this.make);
 }
 
-const mayStillReceiveTransfer = () => {
-  const now = Temporal.Now.instant();
+const mayStillReceiveTransfer = (
+  now = Temporal.Now.instant(),
+  includeFuture = false
+) => {
   return and(
     gt(reservationPaymentWindows.expiresAt, now.subtract(lateTransferLookback)),
-    lte(reservationPaymentWindows.expiresAt, now),
+    includeFuture ? undefined : lte(reservationPaymentWindows.expiresAt, now),
     ne(paymentAttempts.state, "paid")
   );
 };
+
+export const lateTransferReadSpacing = { hours: 1 } as const;
+
+export const nextLateTransfers = Effect.fn("nextLateTransfers")(function* (
+  now: Temporal.Instant
+) {
+  const { db } = yield* WorkspaceDatabase;
+  const due = sql`greatest(${reservationPaymentWindows.expiresAt}, ${fioAccountPolls.readNotBefore} + make_interval(hours => ${lateTransferReadSpacing.hours}))`;
+  return yield* readNeeds(
+    db
+      .select(recoveryNeed(now, due, reservationPaymentWindows.expiresAt))
+      .from(reservationPaymentWindows)
+      .innerJoin(
+        paymentAttempts,
+        eq(reservationPaymentWindows.qrAttemptId, paymentAttempts.id)
+      )
+      .leftJoin(
+        fioAccountPolls,
+        eq(fioAccountPolls.accountKey, reservationPaymentWindows.accountKey)
+      )
+      .where(mayStillReceiveTransfer(now, true))
+  );
+});

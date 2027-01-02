@@ -25,6 +25,7 @@ import {
   WorkspaceDatabase,
   WorkspaceTransaction,
 } from "../../../db/database.service";
+import { readNeeds, recoveryNeed } from "../../../db/recovery-need";
 import {
   orders,
   passAdministrationChanges,
@@ -831,3 +832,21 @@ export const reconcilePassChanges = Effect.fn("reconcilePassChanges")(
     return records.length;
   }
 );
+
+export const nextPassChanges = Effect.fn("nextPassChanges")(function* (
+  now: Temporal.Instant
+) {
+  const { db } = yield* WorkspaceDatabase;
+  return yield* readNeeds(
+    db
+      .select(
+        recoveryNeed(
+          now,
+          passAdministrationChanges.requestedAt,
+          passAdministrationChanges.requestedAt
+        )
+      )
+      .from(passAdministrationChanges)
+      .where(pendingPassChange)
+  );
+});

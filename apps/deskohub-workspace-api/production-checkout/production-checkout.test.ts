@@ -179,6 +179,14 @@ const expectations: Readonly<
     answers: { ended, released: ["CANCELLED"], webhook: 200, later: confirmed },
     records: recovered,
   }),
+  "paid after the hold ended, and the customer returns without Nexi's webhook":
+    () => ({
+      answers: {
+        returned: { status: "late_payment_checking" },
+        later: confirmed,
+      },
+      records: recovered,
+    }),
   "paid after the hold ended, and Nexi's webhook never arrives": () => ({
     answers: { sweep: 200, later: confirmed },
     records: recovered,

@@ -7,6 +7,7 @@ import { databaseClient, databasePostgresLayer } from "./database-client";
 import { databaseIdleCloseMillis } from "./database-pool-timeouts";
 import { attachDatabaseReleaseReporter } from "./database-release-reporter";
 import { WorkspaceDatabaseAdvisoryLock } from "./postgres-advisory-lock";
+import { configuredWriteWake } from "./recovery-wake";
 
 /**
  * Connections per function instance. With Better Auth's pool (2,
@@ -23,12 +24,15 @@ export const reportDatabaseRelease = attachDatabaseReleaseReporter(
 /** The Workspace's native pool, opened once per process. */
 const workspacePostgresPool = shareUntilShutdown(
   Layer.unwrap(
-    Effect.map(Config.Redacted("DATABASE_URL"), (url) =>
-      databasePostgresLayer({
-        connectionString: Redacted.value(url),
-        maxConnections: workspaceDatabaseConnections,
-        onRelease: reportDatabaseRelease,
-      })
+    Effect.map(
+      Effect.all([Config.Redacted("DATABASE_URL"), configuredWriteWake]),
+      ([url, writeWake]) =>
+        databasePostgresLayer({
+          writeWake,
+          connectionString: Redacted.value(url),
+          maxConnections: workspaceDatabaseConnections,
+          onRelease: reportDatabaseRelease,
+        })
     )
   ).pipe(Layer.orDie)
 );

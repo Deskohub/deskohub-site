@@ -12,6 +12,7 @@ import type { EffectDrizzleQueryError } from "drizzle-orm/effect-core";
 import { Context, Effect, Layer, Option } from "effect";
 import type { SqlError } from "effect/sql";
 import { WorkspaceDatabase } from "../../../db/database.service";
+import { readNeeds, recoveryNeed } from "../../../db/recovery-need";
 import {
   type ContractWithdrawalRow,
   contractWithdrawals,
@@ -344,7 +345,7 @@ export class WithdrawalRepository extends Context.Service<
                 .from(contractWithdrawals)
                 .where(
                   and(
-                    isNull(contractWithdrawals.settledAt),
+                    unsettledWithdrawal,
                     lte(contractWithdrawals.nextSettlementAt, input.now),
                     or(
                       isNull(contractWithdrawals.settlementClaimedAt),
@@ -389,7 +390,7 @@ export class WithdrawalRepository extends Context.Service<
               and(
                 eq(contractWithdrawals.contractKind, input.contract.kind),
                 eq(contractWithdrawals.contractId, input.contract.id),
-                isNull(contractWithdrawals.settledAt),
+                unsettledWithdrawal,
                 or(
                   isNull(contractWithdrawals.settlementClaimedAt),
                   lte(
@@ -583,3 +584,19 @@ export const toContractWithdrawal = (
     },
   };
 };
+
+const unsettledWithdrawal = isNull(contractWithdrawals.settledAt);
+export const settlementClaimMinutes = 10;
+
+export const nextWithdrawals = Effect.fn("nextWithdrawals")(function* (
+  now: Temporal.Instant
+) {
+  const { db } = yield* WorkspaceDatabase;
+  const due = sql`greatest(${contractWithdrawals.nextSettlementAt}, ${contractWithdrawals.settlementClaimedAt} + make_interval(mins => ${settlementClaimMinutes}))`;
+  return yield* readNeeds(
+    db
+      .select(recoveryNeed(now, due, contractWithdrawals.submittedAt))
+      .from(contractWithdrawals)
+      .where(unsettledWithdrawal)
+  );
+});

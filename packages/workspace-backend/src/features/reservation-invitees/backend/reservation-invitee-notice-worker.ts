@@ -8,6 +8,7 @@ import { and, asc, desc, eq, gte, isNull, lte } from "drizzle-orm";
 import { Context, Effect, Layer, Option, Redacted, Result } from "effect";
 import { WorkspaceDatabase } from "../../../db/database.service";
 import { WorkspaceDatabaseAdvisoryLock } from "../../../db/postgres-advisory-lock";
+import { readNeeds, recoveryNeed } from "../../../db/recovery-need";
 import {
   reservationAccessGrants,
   reservationInviteeNotices,
@@ -53,6 +54,8 @@ const resendUnavailable = () =>
     message: "The invitation could not be sent.",
   });
 
+const pending = isNull(reservationInviteeNotices.settledAt);
+
 const makeNoticeWorker = Effect.gen(function* () {
   const { db } = yield* WorkspaceDatabase;
   const locks = yield* WorkspaceDatabaseAdvisoryLock;
@@ -73,7 +76,6 @@ const makeNoticeWorker = Effect.gen(function* () {
     ...ring.slice(1).map(fingerprintKey),
   ];
 
-  const pending = isNull(reservationInviteeNotices.settledAt);
   const updateNotice = (
     id: string,
     values: Partial<typeof reservationInviteeNotices.$inferInsert>
@@ -494,3 +496,21 @@ export class ReservationInviteeNoticeWorker extends Context.Service<
 >()("@deskohub-workspace/ReservationInviteeNoticeWorker") {
   static Default = Layer.effect(this, makeNoticeWorker);
 }
+
+export const nextInviteeNotices = Effect.fn("nextInviteeNotices")(function* (
+  now: Temporal.Instant
+) {
+  const { db } = yield* WorkspaceDatabase;
+  return yield* readNeeds(
+    db
+      .select(
+        recoveryNeed(
+          now,
+          reservationInviteeNotices.nextAttemptAt,
+          reservationInviteeNotices.occurredAt
+        )
+      )
+      .from(reservationInviteeNotices)
+      .where(pending)
+  );
+});

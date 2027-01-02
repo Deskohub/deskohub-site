@@ -6,6 +6,7 @@ import type {
 import { currentInstant } from "@deskohub/workspace-domain/shared/utils/temporal";
 import type { EffectDrizzleQueryError } from "drizzle-orm/effect-core";
 import { Data, Effect, Exit, Match, Option, Ref } from "effect";
+import { withoutRecoveryWake } from "../../../db/recovery-wake";
 import type {
   DeliveryReportError,
   DeliveryReportOutcome,
@@ -16,6 +17,7 @@ import {
   type PostHogEmailFinalStatus,
 } from "./posthog-delivery-report";
 import {
+  activeDeliveryWindow,
   type PostHogEmailDeliveryClaim,
   PostHogEmailDeliveryRepository,
   type PostHogEmailDeliverySettlement,
@@ -24,9 +26,9 @@ import {
 
 /**
  * What asked for a poll: the PostHog webhook's signal that some email's
- * status changed, or the scheduled safety-net sweep.
+ * status changed, a recovery wake or the scheduled safety-net sweep.
  */
-export type PostHogEmailDeliveryPollTrigger = "signal" | "schedule";
+export type PostHogEmailDeliveryPollTrigger = "signal" | "schedule" | "wake";
 
 /** Why a poll stopped before reading every message it claimed. */
 export type PostHogEmailDeliveryPollStop = "rate-limited" | "unauthorized";
@@ -65,7 +67,7 @@ type PostHogFinalStatusReport = (delivery: {
 
 /** Status reads one poll keeps in flight. */
 const readConcurrency = 10;
-/** Minutes to a delivery's next read by its earlier reads; the last repeats. */
+/** Backoff during the first three hours. After that, wait six hours. */
 const backoffMinutes = [1, 2, 5, 15] as const;
 /** How long after sending a poll waits for PostHog to know an email. */
 const notFoundLimit = { hours: 24 } as const;
@@ -282,20 +284,28 @@ const reschedule = (
   }
 ) =>
   Effect.service(PostHogEmailDeliveryRepository).pipe(
-    Effect.flatMap((repository) =>
-      repository.recordPoll({
+    Effect.flatMap((repository) => {
+      const until = claim.sentAt.add(activeDeliveryWindow);
+      const nextPollAt = now.add({
+        minutes:
+          Temporal.Instant.compare(now, until) >= 0
+            ? 360
+            : backoffMinutes[
+                Math.min(claim.pollCount, backoffMinutes.length - 1)
+              ],
+      });
+      const record = repository.recordPoll({
         messageId: claim.messageId,
         polledAt: now,
         ...progress,
         pollCount: claim.pollCount + 1,
-        nextPollAt: now.add({
-          minutes:
-            backoffMinutes[
-              Math.min(claim.pollCount, backoffMinutes.length - 1)
-            ],
-        }),
-      })
-    ),
+        nextPollAt,
+      });
+      // A late signal may still poll, but its slow retry belongs to the net.
+      return Temporal.Instant.compare(nextPollAt, until) < 0
+        ? record
+        : withoutRecoveryWake(record);
+    }),
     Effect.as<DeliveryPollOutcome>("pending")
   );
 

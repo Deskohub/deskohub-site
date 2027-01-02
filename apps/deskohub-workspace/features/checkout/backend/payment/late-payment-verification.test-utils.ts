@@ -55,6 +55,7 @@ export const expiredAttempt: PaymentAttempt = {
   soleRefundAmountValue: null,
   soleRefundedAt: null,
   refundCheckedAt: null,
+  endedCheckedAt: null,
   amount: { value: 29_000, exponent: 2, currency: "CZK" },
   providerRedirectUrl: null,
   lastWebhookEventId: null,
