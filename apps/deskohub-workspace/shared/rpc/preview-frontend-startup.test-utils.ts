@@ -20,6 +20,7 @@ import {
   layerCallerContextClient,
   layerWorkspaceRpcProtocol,
   makeWorkspaceRpcClient,
+  RequirePassPageHost,
   RequireReservationPricingHost,
   WorkspaceRpcSerialization,
 } from "@deskohub/workspace-rpc";
@@ -95,6 +96,12 @@ export const previewCaller = {
 /** A stand-in API that answers prices without proving its host. */
 export const previewPricingHostLayer = Layer.succeed(
   RequireReservationPricingHost,
+  (call) => call
+);
+
+/** A stand-in API that answers pass pages without proving its host. */
+export const previewPassPageHostLayer = Layer.succeed(
+  RequirePassPageHost,
   (call) => call
 );
 

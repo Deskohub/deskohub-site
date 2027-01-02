@@ -12,6 +12,7 @@ import {
   PassCheckoutRefused,
   type PassCheckoutRequests,
   PassesCheckoutRpcs,
+  RequirePassPageHost,
 } from "@deskohub/workspace-rpc";
 import { Effect, Layer, Option, Predicate, Schema } from "effect";
 import { answerFailure } from "../../shared/answer-unavailable";
@@ -24,6 +25,7 @@ import {
   type RequestFollowUp,
   startRequestFollowUp,
 } from "../../shared/request-follow-up";
+import { requireProvenHost } from "../../shared/workspace-host";
 import {
   makePassPurchaseOrderPaymentHandler,
   makeRequestPassPurchaseOrderPaymentHandler,
@@ -450,7 +452,7 @@ export const PassesCheckoutRpcHandlers = PassesCheckoutRpcs.toLayer(
     "PassesCheckout.readPage": Effect.fnUntraced(function* (request) {
       const effects = yield* makeEffects;
       return yield* refused(
-        // Refuse a partial installation before the session or an order is read.
+        // The host is proven; an installation must also bind its test payments.
         onPaymentHost(
           Effect.fnUntraced(function* () {
             // Only a continued Unlimited purchase discloses a renewal, which
@@ -526,4 +528,7 @@ export const PassesCheckoutRpcHandlers = PassesCheckoutRpcs.toLayer(
       ).pipe(sendPaymentAnalytics(effects.analytics));
     }),
   })
-).pipe(Layer.provide(ConfiguredCloudTasksPublisher));
+).pipe(
+  Layer.provide(ConfiguredCloudTasksPublisher),
+  Layer.merge(Layer.effect(RequirePassPageHost, requireProvenHost(refused)))
+);

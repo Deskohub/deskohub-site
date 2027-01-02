@@ -2,6 +2,7 @@ import { expect } from "bun:test";
 import {
   AccountPageRpcHandlers,
   CallerContextLive,
+  PassesCheckoutRpcHandlers,
   PassesRpcHandlers,
   RequireCustomerLive,
   ReservationPricingRpcHandlers,
@@ -14,6 +15,7 @@ import { onlyReleased } from "@deskohub/workspace-backend/features/feature-flags
 import { ReviewAccounts } from "@deskohub/workspace-backend/features/review-accounts/backend/review-accounts.repository";
 import {
   AccountPageRpcs,
+  PassesCheckoutRpcs,
   PassesRpcs,
   ReservationPricingRpcs,
 } from "@deskohub/workspace-rpc";
@@ -26,6 +28,7 @@ const guardedReads = [
   ["Account.agentSession", null, "AccountAccessRefused"],
   ["Passes.coworkBookingPasses", {}, "PassesUnavailable"],
   ["Passes.entryPackGiftSignIn", { secret: "synthetic" }, "PassesUnavailable"],
+  ["PassesCheckout.readPage", { kind: "unlimited" }, "PassCheckoutRefused"],
   [
     "ReservationPricing.advertisedPrices",
     { requests: [{ locale: "en-US", reservation: { kind: "cowork" } }] },
@@ -61,12 +64,17 @@ export const guardedCustomerReads = async () => {
     RpcServer.layerHttp({
       ...workspaceRpcOptions,
       path,
-      group: AccountPageRpcs.merge(PassesRpcs, ReservationPricingRpcs),
+      group: AccountPageRpcs.merge(
+        PassesRpcs,
+        PassesCheckoutRpcs,
+        ReservationPricingRpcs
+      ),
     }).pipe(
       Layer.provide(
         Layer.mergeAll(
           AccountPageRpcHandlers,
           PassesRpcHandlers,
+          PassesCheckoutRpcHandlers,
           ReservationPricingRpcHandlers,
           CallerContextLive,
           RequireCustomerLive,

@@ -374,6 +374,7 @@ export {
   PassCheckoutRequests,
   PassCheckoutResults,
   PassesCheckoutRpcs,
+  RequirePassPageHost,
 } from "./passes-checkout";
 export {
   ReferralNoticeAccessRefused,
