@@ -186,7 +186,7 @@ const table = Schema.decodeUnknownSync(DotyposTableSchema)({
 const provider = makeInMemoryDotypos({ tables: [table] });
 const date = (day: Temporal.PlainDate) =>
   plainDateStringSchema.make(day.toString());
-const price = currencyCZK(599_000);
+const price = currencyCZK(459_000);
 
 const recordPurchase = (
   now: Temporal.Instant,
@@ -875,7 +875,7 @@ it("binds Unlimited renewal consent to the paid attempt and lets only the owner 
           "authorized automatic card payments every 30 days"
         );
         expect(receipt?.text).toContain("Stop renewal before");
-        expect(receipt?.text).toContain("5,990");
+        expect(receipt?.text).toContain("4,590");
         expect(receipt?.text).toContain("6,073.19");
         expect(receipt?.html).toContain("/account/passes");
         expect(receipt?.attachments?.[0]?.content.toString()).toContain(
