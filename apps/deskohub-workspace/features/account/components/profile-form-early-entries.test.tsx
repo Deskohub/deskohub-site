@@ -68,6 +68,9 @@ const savedAddress = {
   city: "Praha",
   zip: "110 00",
   country: "CZ",
+  companyId: null,
+  companyName: null,
+  vatId: null,
 };
 const savedProfile = {
   firstName: "Ada",
@@ -152,7 +155,6 @@ test("saves the business details shown, changed before the page was ready", asyn
           ...savedAddress,
           companyId: "12345678",
           companyName: "Original Company",
-          vatId: null,
         },
       }}
     />,
