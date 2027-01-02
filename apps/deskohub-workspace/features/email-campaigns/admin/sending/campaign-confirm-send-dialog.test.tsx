@@ -7,6 +7,7 @@ import {
   mock,
   test,
 } from "bun:test";
+import { testEmailAddress } from "@deskohub/test-email";
 import {
   act,
   cleanup,
@@ -72,7 +73,7 @@ const recipientsFixture = (count: number) => ({
   recipients: Array.from({ length: count }, (_, index) => ({
     customerId: `cust-${index + 1}`,
     locale: index % 2 === 0 ? "cs-CZ" : "en-US",
-    email: `synthetic-${index + 1}@deskohub.test`,
+    email: testEmailAddress(`synthetic-${index + 1}`),
   })),
   exclusions: [],
   duplicates: [],
@@ -163,7 +164,7 @@ describe("CampaignConfirmSendDialog", () => {
       )
     ).toBeTruthy();
     // Never renders individual recipient emails.
-    expect(dialog.textContent).not.toContain("synthetic-1@deskohub.test");
+    expect(dialog.textContent).not.toContain(testEmailAddress("synthetic-1"));
     expect(dialogSubmitButton(dialog).hasAttribute("disabled")).toBe(false);
     expect(dialogSubmitButton(dialog).textContent).toBe(
       m.emailCampaignsSendConfirmSubmitWithCount(
