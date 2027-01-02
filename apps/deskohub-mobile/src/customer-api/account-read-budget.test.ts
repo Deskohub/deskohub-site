@@ -74,7 +74,7 @@ describe("AccountReadBudget", () => {
 });
 
 describe("automatic door code reads", () => {
-  test("come freely at first, then minutes apart, and leave half of the 20 to the customer", async () => {
+  test("come freely at first, then minutes apart, and leave two of the 6 to the customer", async () => {
     const asked = await Effect.gen(function* () {
       const budget = yield* AccountReadBudget;
       const minutes: number[] = [];
@@ -94,15 +94,15 @@ describe("automatic door code reads", () => {
       Effect.runPromise
     );
 
-    expect(asked).toEqual([0, 0.5, 1, 1.5, 6.5, 11.5, 16.5, 21.5, 26.5]);
+    expect(asked).toEqual([0, 0.5, 1, 16]);
   });
 });
 
 describe("the account read allowance", () => {
   // The server's `account-read` budget in
   // apps/deskohub-workspace/features/customer-api/customer-request-budget.ts.
-  test("mirrors the server's account read budget: 40 reads per 30 minutes", () => {
-    expect(accountReadAllowance.reads).toBe(40);
+  test("mirrors the server's account read budget: 34 reads per 30 minutes", () => {
+    expect(accountReadAllowance.reads).toBe(34);
     expect(Duration.toMinutes(accountReadAllowance.window)).toBe(30);
   });
 

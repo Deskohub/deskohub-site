@@ -4,7 +4,11 @@ import { type Duration, Effect, Layer, Option, Result } from "effect";
 import { HttpClient, HttpClientResponse } from "effect/http";
 import { AsyncResult, Atom, AtomRegistry } from "effect/reactivity";
 import { TestClock } from "effect/testing";
-import { AccountReadBudget } from "../../../customer-api/account-read-budget";
+import {
+  AccountReadBudget,
+  accountReadAllowance,
+  automaticRefreshReserve,
+} from "../../../customer-api/account-read-budget";
 import {
   AccountExitFence,
   makeAccountExitFence,
@@ -203,7 +207,7 @@ test("reads the owned pass by UUID and locale, then polls only until settlement"
     await status.settled(3, "paid");
     await status.fromRuntime(TestClock.adjust("5 minutes"));
     expect(status.calls).toHaveLength(3);
-    expect(await status.remaining()).toBe(37);
+    expect(await status.remaining()).toBe(accountReadAllowance.reads - 3);
   } finally {
     status.dispose();
   }
@@ -362,10 +366,12 @@ test("backgrounding interrupts the wait and a low budget leaves manual refresh a
 
     await status.fromRuntime(
       Effect.flatMap(Effect.service(AccountReadBudget), (budget) =>
-        Effect.repeat(budget.spend, { times: 31 })
+        Effect.repeat(budget.spend, {
+          times: accountReadAllowance.reads - automaticRefreshReserve - 1,
+        })
       )
     );
-    expect(await status.remaining()).toBe(7);
+    expect(await status.remaining()).toBe(automaticRefreshReserve - 1);
     status.foreground(true);
     await status.fromRuntime(TestClock.adjust("5 minutes"));
     expect(status.calls).toHaveLength(1);

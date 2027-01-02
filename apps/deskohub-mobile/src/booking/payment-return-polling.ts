@@ -1,5 +1,6 @@
 import type { CustomerOrderStatus } from "@deskohub/workspace-customer-api";
 import { Duration, Option } from "effect";
+import { allowsAutomaticRefresh } from "../customer-api/account-read-budget";
 
 /**
  * The order statuses the site's status page refreshes on its own: payment or
@@ -16,12 +17,9 @@ export const paymentReturnPollingStatuses: ReadonlySet<CustomerOrderStatus> =
   ]);
 
 // Nine reads over about three minutes: frequent while the payment return is
-// usually settling, then sparser, so the 40 account reads the account,
-// history, status and access share per half hour keep room for the rest.
+// usually settling, then sparser, so the account reads the account, the
+// lists and the status share per half hour keep room for the rest.
 const delaysInSeconds = [3, 3, 5, 5, 10, 15, 20, 30, 60] as const;
-
-// Automatic refreshes leave this many reads for what the customer does next.
-const reservedReads = 8;
 
 /**
  * How long to wait before the next automatic status read after the customer
@@ -36,7 +34,7 @@ export const nextPaymentReturnPoll = (
 ): Option.Option<Duration.Duration> => {
   const delay = delaysInSeconds[attempt];
   return delay === undefined ||
-    remainingBudget < reservedReads ||
+    !allowsAutomaticRefresh(remainingBudget) ||
     !paymentReturnPollingStatuses.has(status)
     ? Option.none()
     : Option.some(Duration.seconds(delay));

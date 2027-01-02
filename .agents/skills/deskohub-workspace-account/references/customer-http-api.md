@@ -59,22 +59,28 @@ The app's client and data layer are in the `deskohub-mobile` skill
    and may reactivate an expired one). A GET the app repeats on every load,
    history visit or status poll (the account, the reservation history and
    the invited orders beside it, and an order's status) is
-   `account-read` (40 per 30 minutes);
-   an order's door code is `door-code` (20 per 30 minutes), so no repeated
-   read can leave a customer at the door without it;
+   `account-read` (34 per 30 minutes);
+   an order's door code is `door-code` (6 per 30 minutes), so no repeated
+   read can leave a customer at the door without it. The two stay at 40
+   together, so the code's protection takes nothing from other accounts'
+   share of Dotypos: raise one only by lowering the other
+   (`door-code-allowance.test.ts`);
    any other Dotypos-backed GET (consent, referrals, an order's invoice, the
    invoice list, an invoice's PDF and its credit note's, the data archive) is
    `dotypos-read` (20 per 30 minutes); any other method is `dotypos-mutation`
    (15 per 30 minutes, which account edits and checkout steps share; two
    bookings fit). Each has its own per-account budget so reads can't use up
    what edits, bookings and deletion need; the test checks the method.
-   Opening the app costs two account reads and a booking up to twelve (the
-   account, the status once plus up to nine payment-return polls, and
-   the history), so two bookings and a session's navigation (about 36)
-   fit; `customer-request-checks.test.ts` replays that session. The app's
+   Opening the app costs three account reads (the account, the history and
+   the invitations), a booking up to twelve (the history when its checkout
+   ends, the status once plus up to nine payment-return polls, and the
+   history) and coming back to a list two, so two bookings with a look at My
+   bookings after each (31) fit, beside three looks at each door code;
+   `customer-request-checks.test.ts` replays that day. The app's
    advisory counter (`apps/deskohub-mobile/src/customer-api/account-read-budget.ts`)
    mirrors the `account-read` budget and stops automatic status polling while
-   fewer than eight reads are left: change both together. The booking catalog's reads
+   fewer than seven reads are left: change both together. It also spaces the
+   door codes it asks for on its own, so two of the six stay the customer's. The booking catalog's reads
    (offerings, availability, meeting-room start times, quotes) are
    `catalog-read` (120 per 10 minutes): they read the shared snapshots, which
    call Dotypos only on a miss, and a booking compares several dates before it

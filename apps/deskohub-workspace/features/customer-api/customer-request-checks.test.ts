@@ -28,6 +28,10 @@ const listReservations: CustomerApiCall = {
   method: "GET",
   path: "/reservations",
 };
+const listInvitedReservations: CustomerApiCall = {
+  method: "GET",
+  path: "/reservations/invitations",
+};
 const getReservationStatus: CustomerApiCall = {
   method: "GET",
   path: `/reservations/${orderId}/status`,
@@ -257,11 +261,11 @@ describe("customer request budgets", () => {
     return statuses;
   };
 
-  test("refuses as rate limited once the account made 40 account reads, and still serves its other reads and its mutations", async () => {
+  test("refuses as rate limited once the account made 34 account reads, and still serves its other reads and its mutations", async () => {
     const api = makeCustomerApiTestServer({ services: linkedAccountServices });
 
-    expect(await statusesOf(api, getAccount, 41)).toEqual([
-      ...Array(40).fill(200),
+    expect(await statusesOf(api, getAccount, 35)).toEqual([
+      ...Array(34).fill(200),
       429,
     ]);
     expect(await statusesOf(api, getMarketingPreferences, 1)).not.toEqual([
@@ -270,19 +274,22 @@ describe("customer request budgets", () => {
     expect(await statusesOf(api, updateProfile, 1)).toEqual([200]);
   });
 
-  test("still serves the door code once every other read is spent, and bounds it on its own", async () => {
+  // An app version from before the split counts on 40 reads: the last ones get
+  // a wait, and its door code still opens.
+  test("still serves the door code once every other read is spent, and bounds both together to 40", async () => {
     const api = makeCustomerApiTestServer({ services: linkedAccountServices });
-    await statusesOf(api, getAccount, 41);
+    const reads = await statusesOf(api, getAccount, 40);
 
-    const statuses = await statusesOf(api, getReservationAccess, 21);
+    const codes = await statusesOf(api, getReservationAccess, 7);
 
-    expect(statuses.slice(0, 20)).not.toContain(429);
-    expect(statuses[20]).toBe(429);
+    expect(reads).toEqual([...Array(34).fill(200), ...Array(6).fill(429)]);
+    expect(codes.slice(0, 6)).not.toContain(429);
+    expect(codes[6]).toBe(429);
   });
 
   test("says how long to wait by the server's own clock", async () => {
     const api = makeCustomerApiTestServer({ services: linkedAccountServices });
-    await statusesOf(api, getAccount, 40);
+    await statusesOf(api, getAccount, 34);
 
     const response = await api.handle(customerApiRequest(getAccount));
     const { retryAt, retryAfterSeconds } = await response.json();
@@ -301,48 +308,40 @@ describe("customer request budgets", () => {
     expect(await statusesOf(api, updateProfile, 1)).toEqual([200]);
   });
 
-  // The per-flow cost the budget comment documents: opening the app reads
-  // the account and the history; a booking reads the account at the booking
-  // screen, the order's status once and then up to nine times while the
-  // payment return settles, and the history; its door code spends a budget of
-  // its own. Two bookings and a session's navigation stay under the budget. Navigation comes
-  // last, so both polling sequences run with the app's reserve still free.
-  test("spends 36 account reads on two bookings with full payment-return polling and a session's navigation, and refuses none of them", async () => {
+  // The day the budget comment counts, in the order the app reads: opening it
+  // reads the account, the history and the invitations; a booking reads the
+  // history when its checkout ends, the order once and up to nine times while
+  // the payment settles, then the history; coming back to My bookings reads
+  // both lists.
+  test("serves a day with two bookings, full payment-return polling, My bookings and three looks at each door code", async () => {
     const api = makeCustomerApiTestServer({ services: linkedAccountServices });
-    const booking = [
-      getAccount,
+    const bookingThenLists = [
+      listReservations,
       ...Array(10).fill(getReservationStatus),
       listReservations,
-      getReservationAccess,
+      listReservations,
+      listInvitedReservations,
     ];
-    const navigation = [
-      ...Array(5).fill(getAccount),
-      ...Array(5).fill(listReservations),
-    ];
-    const session = [
+    const day = [
       getAccount,
       listReservations,
-      ...booking,
-      ...booking,
-      ...navigation,
+      listInvitedReservations,
+      ...bookingThenLists,
+      ...bookingThenLists,
+      ...Array(6).fill(getReservationAccess),
     ];
 
     const statuses: number[] = [];
-    for (const call of session) {
+    for (const call of day) {
       statuses.push(...(await statusesOf(api, call, 1)));
     }
 
-    expect(session).toHaveLength(38);
     expect(statuses).not.toContain(429);
     expect(
       api.records.budgetSpends.filter(({ key }) =>
         key.startsWith("customer-api:account-read:")
       )
-    ).toHaveLength(36);
-    expect(await statusesOf(api, getAccount, 5)).toEqual([
-      ...Array(4).fill(200),
-      429,
-    ]);
+    ).toHaveLength(31);
   });
 
   test("refuses as rate limited once the account spent its Dotypos mutation budget, and still serves its reads", async () => {
@@ -358,7 +357,7 @@ describe("customer request budgets", () => {
   test("keeps serving catalog reads once the account spent its account read budget", async () => {
     const api = makeCustomerApiTestServer({ services: linkedAccountServices });
 
-    await statusesOf(api, getAccount, 40);
+    await statusesOf(api, getAccount, 34);
 
     expect(await statusesOf(api, getAccount, 1)).toEqual([429]);
     expect(await statusesOf(api, getAvailability, 1)).not.toEqual([429]);

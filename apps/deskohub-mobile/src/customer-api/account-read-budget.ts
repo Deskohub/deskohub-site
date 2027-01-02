@@ -6,32 +6,33 @@ import {
 } from "../platform/elapsed-time";
 
 /**
- * The server lets one account make 40 account reads per 30 minutes (the
- * account, the reservation history and an order's status share them) and
+ * The server lets one account make 34 account reads per 30 minutes (the
+ * account, the reservation lists and an order's status share them) and
  * answers 429 after that. Door codes, consent, referrals and the invoice spend
  * budgets of their own. The app keeps its own advisory count so automatic
  * refreshes stop well before the customer's own taps hit the limit.
  */
 export const accountReadAllowance = {
-  reads: 40,
+  reads: 34,
   window: Duration.minutes(30),
 } as const;
 
 /**
  * Automatic refreshes run only while at least this many reads are left, so
- * the last of them leaves one fewer to the customer's own taps.
+ * the last of them leaves one fewer to the customer's own taps. With seven, a
+ * day's second booking is still checked until its payment settles.
  */
-export const automaticRefreshReserve = 8;
+export const automaticRefreshReserve = 7;
 
 /**
- * The server answers 20 door code reads per account and 30 minutes. The app
- * asks on its own only while a PIN is about to show: freely for the first few
- * reads, then, as with a device clock that runs ahead, only every few
- * minutes. That takes at most about half and leaves the rest to the customer.
+ * The server answers 6 door code reads per account and 30 minutes. The app
+ * asks on its own only while a PIN is about to show: freely while fewer than
+ * three were spent, then, as with a device clock that runs ahead, only every
+ * quarter of an hour. That takes at most four and leaves two to the customer.
  */
 const automaticDoorCodeReads = {
-  free: 4,
-  spacing: Duration.minutes(5),
+  free: 3,
+  spacing: Duration.minutes(15),
 } as const;
 
 /** When each read in the current window was spent, oldest first. */

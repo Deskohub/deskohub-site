@@ -279,10 +279,10 @@ describe("a door code beside the account's other reads", () => {
   test("is left to the customer once the app asked on its own a few times", async () => {
     const { asked, askOnItsOwn, askByHand } = await open();
     for (let ask = 0; ask < 10; ask += 1) await askOnItsOwn();
-    expect(asked()).toBe(4);
+    expect(asked()).toBe(3);
 
     await askByHand();
-    expect(asked()).toBe(5);
+    expect(asked()).toBe(4);
   });
 });
 

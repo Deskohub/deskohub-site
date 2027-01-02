@@ -210,19 +210,23 @@ const catalogReadBudget = { limit: 120, window: Duration.minutes(10) };
  * neither the app's repeated reads nor its other sections can spend the
  * allowance its edits, its bookings and its deletion need.
  *
- * Account reads: the account, the reservation history and an order's status.
- * Opening the app costs two (the account and the history). A
- * booking costs up to twelve: the account at the booking screen, the
- * order's status once and up to nine times more while the payment return
- * settles, then the history. Two bookings and a session's
- * navigation (about ten more account and history loads) come to about 36,
- * so 40 leaves no room for a third booking's polling; the app stops polling
- * on its own while fewer than eight reads are left by its own count.
+ * Account reads: the account, the reservation history, the invitations and an
+ * order's status. Opening the app costs three (the account and both lists). A
+ * booking costs up to twelve: the history when its checkout ends, the order
+ * once and up to nine times more while the payment return settles, then the
+ * history. Coming back to a list costs two. A day with two bookings, each
+ * followed by a look at My bookings, comes to 31, so 34 leaves three spare.
+ * The app stops reading on its own while fewer than seven are left by its own
+ * count: the second booking's last check runs with exactly seven left.
  *
- * Door codes: an order's door code alone. The app refreshes the others on its
- * own, from every device of the account; this one it must always be able to
- * ask for. It asks on its own only while a code is about to show, for about
- * half of these at most.
+ * Door codes: an order's door code alone. The app repeats the other reads on
+ * its own, from every device of the account; the code it must always be able
+ * to ask for. Six are three looks at each of that day's two codes, since the
+ * app forgets a code when its screen closes.
+ *
+ * Both together stay at 40, so keeping the code apart never lets one account
+ * take more of the site's shared allowance, and with it another customer's
+ * door code: raise one only by lowering the other.
  *
  * Dotypos reads: consent, referrals and the invoice, which the app reads
  * only when their screen or action opens.
@@ -240,9 +244,9 @@ const catalogReadBudget = { limit: 120, window: Duration.minutes(10) };
  * referral overview reads each invitee's reservations, when a call is
  * retried (up to three times), and when resolving an unlinked account or
  * retrying a version conflict. An account that spends all four budgets at
- * two Dotypos requests each makes about 190 (40 account reads, 20 door codes,
+ * two Dotypos requests each makes about 150 (34 account reads, 6 door codes,
  * 20 Dotypos reads and 15 mutations): with every budget spent, one account can
- * take more than the whole allowance. Catalog reads call
+ * take the whole allowance. Catalog reads call
  * Dotypos only when a shared snapshot misses. These per-account budgets
  * bound what one account, such as a looping client, can take; they can't
  * keep the site within the shared allowance, since enough accounts each
@@ -250,8 +254,8 @@ const catalogReadBudget = { limit: 120, window: Duration.minutes(10) };
  * (`agentTools.spendSignedInCallBudgets`) and other accounts share the
  * rest.
  */
-const accountReadBudget = { limit: 40, window: Duration.minutes(30) };
-const doorCodeBudget = { limit: 20, window: Duration.minutes(30) };
+const accountReadBudget = { limit: 34, window: Duration.minutes(30) };
+const doorCodeBudget = { limit: 6, window: Duration.minutes(30) };
 const dotyposReadBudget = { limit: 20, window: Duration.minutes(30) };
 const dotyposMutationBudget = { limit: 15, window: Duration.minutes(30) };
 
