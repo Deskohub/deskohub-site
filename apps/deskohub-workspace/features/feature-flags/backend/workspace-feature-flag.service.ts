@@ -1,4 +1,8 @@
-import { registerWorkspaceFeatureFlagSources } from "@deskohub/workspace-backend/features/feature-flags/backend/workspace-feature-flag.service";
+import {
+  registerWorkspaceFeatureFlagSources,
+  WorkspaceFeatureFlagService,
+} from "@deskohub/workspace-backend/features/feature-flags/backend/workspace-feature-flag.service";
+import { Effect, Layer } from "effect";
 
 export {
   type IWorkspaceFeatureFlagService,
@@ -13,5 +17,14 @@ export {
 registerWorkspaceFeatureFlagSources(() =>
   import("./workspace-feature-flag-sources.server").then(
     ({ nextServerFeatureFlagSources }) => nextServerFeatureFlagSources
+  )
+);
+
+/** Cached releases and prices must refresh when their flag input does. */
+export const SharedSnapshotFeatureFlags = Layer.unwrap(
+  Effect.promise(() => import("./workspace-feature-flag-sources.server")).pipe(
+    Effect.map(({ snapshotFeatureFlagSources }) =>
+      WorkspaceFeatureFlagService.make(snapshotFeatureFlagSources)
+    )
   )
 );

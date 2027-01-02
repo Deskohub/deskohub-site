@@ -4,7 +4,10 @@ import type { PostHogFeatureFlagKey } from "@deskohub/workspace-domain/features/
 import { Effect } from "effect";
 import { readSharedSnapshot } from "@/shared/backend/shared-snapshot";
 import { type GlobalRelease, globalRelease } from "./global-release";
-import { WorkspaceFeatureFlagService } from "./workspace-feature-flag.service";
+import {
+  SharedSnapshotFeatureFlags,
+  WorkspaceFeatureFlagService,
+} from "./workspace-feature-flag.service";
 
 /**
  * Whether the flag is released for every visitor, read without the request,
@@ -25,7 +28,7 @@ export async function loadGlobalRelease(
       Effect.flatMap((featureFlags) => featureFlags.constantValue(flag)),
       Effect.map(globalRelease),
       Effect.annotateLogs({ flag }),
-      Effect.provide(WorkspaceFeatureFlagService.Default)
+      Effect.provide(SharedSnapshotFeatureFlags)
     ),
     {
       prerender: true,

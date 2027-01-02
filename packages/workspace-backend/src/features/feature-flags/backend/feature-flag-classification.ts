@@ -15,7 +15,7 @@ import {
   type PostHogFeatureFlagKey,
   postHogFeatureFlags,
 } from "@deskohub/workspace-domain/features/feature-flags/generated/contract";
-import { Clock, Duration, Effect } from "effect";
+import { Clock, Context, Duration, Effect, identity } from "effect";
 
 /** How old a generated snapshot may be and still stand in for PostHog. */
 export const featureFlagSnapshotMaxAge = Duration.days(7);
@@ -34,6 +34,33 @@ export const accountTargetFingerprint = (id: PostHogDistinctId) =>
 export type AccountFlagTargets = Readonly<
   Partial<Record<PostHogFeatureFlagKey, readonly string[]>>
 >;
+
+export type LiveFlagRead = Effect.Effect<
+  {
+    readonly accountTargets: AccountFlagTargets;
+    readonly constants: ConstantFeatureFlagValues;
+  },
+  PostHogFeatureFlagError
+>;
+
+/** A host can share a confirmed read before local fallback and overrides. */
+export const ShareLiveFeatureFlags = Context.Reference<
+  (read: LiveFlagRead) => LiveFlagRead
+>("@deskohub-workspace/feature-flags/ShareLiveFeatureFlags", {
+  defaultValue: () => identity,
+});
+
+const classifyDefinitions = (
+  definitions: readonly PostHogFeatureFlagDefinition[]
+) => ({
+  accountTargets: accountTargets(definitions),
+  constants: contractConstants(
+    definitions.map(({ constantEnabledValue, key }) => [
+      key,
+      constantEnabledValue,
+    ])
+  ),
+});
 
 const accountTargets = (
   definitions: readonly PostHogFeatureFlagDefinition[]
@@ -119,17 +146,11 @@ export const makeFeatureFlagClassifier = ({
     >;
     readonly overrides: ConstantFeatureFlagValues;
   }): Effect.Effect<FeatureFlagClassification> =>
-    definitions.pipe(
-      Effect.map((definitions) => ({
-        source: "live" as const,
-        accountTargets: accountTargets(definitions),
-        constants: contractConstants(
-          definitions.map(({ constantEnabledValue, key }) => [
-            key,
-            constantEnabledValue,
-          ])
-        ),
-      })),
+    ShareLiveFeatureFlags.pipe(
+      Effect.flatMap((share) =>
+        share(Effect.map(definitions, classifyDefinitions))
+      ),
+      Effect.map((flags) => ({ ...flags, source: "live" as const })),
       Effect.tap(({ constants }) =>
         Effect.sync(() => {
           lastKnown = constants;
