@@ -121,6 +121,14 @@ describe("prepareAuthLocation", () => {
     expect(address()).toBe(`${origin}/app/account?tab=passkeys`);
   });
 
+  test("strips the credential of a callback address that was cut off", () => {
+    const address = openPage(
+      `${origin}/app/auth/call?token=secret-token&utm_source=mail`
+    );
+    prepareAuthLocation();
+    expect(address()).toBe(`${origin}/app/auth/call?utm_source=mail`);
+  });
+
   test("keeps the app's request to start Google, and strips it", () => {
     const address = openPage(nativeSignInUrl(origin, request, "google"));
     prepareAuthLocation();

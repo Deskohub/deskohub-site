@@ -1,6 +1,5 @@
 export {
   type ReservationCancellationInput,
-  type ReservationLookupInput,
   type ReservationRestorationInput,
   type ReservationWithdrawalSettlementInput,
   reservationCancellationStandardSchema,

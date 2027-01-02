@@ -46,5 +46,20 @@ describe("localized route error boundary", () => {
       expect(retry).toHaveBeenCalledTimes(1);
       expect(reset).not.toHaveBeenCalled();
     });
+
+    test("leads away from a page that keeps failing", async () => {
+      const { default: ErrorPage } = await import("./error");
+      const { RouteLocaleProvider } = await import(
+        "@/shared/i18n/route-locale"
+      );
+      const view = render(
+        <RouteLocaleProvider locale="cs-CZ">
+          <ErrorPage error={routeError} reset={() => {}} retry={() => {}} />
+        </RouteLocaleProvider>
+      );
+      expect(
+        view.getAllByRole("link").map((link) => link.getAttribute("href"))
+      ).toEqual(["/cs-CZ", "/cs-CZ/contact"]);
+    });
   });
 });

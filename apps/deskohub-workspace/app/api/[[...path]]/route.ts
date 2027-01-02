@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { answerCutEmailLink } from "@/features/email-links/cut-email-link";
 
 /**
  * Answers a request to a path no API route serves with a JSON error, so an
@@ -15,9 +16,12 @@ const apiRouteNotFound = (request: Request) =>
     { status: 404 }
   );
 
+/** A person gets here with an email's link that was cut off in its path. */
+export const GET = (request: Request) =>
+  answerCutEmailLink(request) ?? apiRouteNotFound(request);
+
 export {
   apiRouteNotFound as DELETE,
-  apiRouteNotFound as GET,
   apiRouteNotFound as HEAD,
   apiRouteNotFound as OPTIONS,
   apiRouteNotFound as PATCH,

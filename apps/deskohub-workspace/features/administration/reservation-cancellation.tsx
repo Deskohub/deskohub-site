@@ -33,6 +33,8 @@ import {
   ReservationCancellationInTimeChoice,
   useReservationCancellationForm,
 } from "./reservation-cancellation-consequences";
+import { ReservationChangeFacts } from "./reservation-change-facts";
+import type { ReservationChangeSubject } from "./reservation-change-subject";
 
 /** The reservation's invoice as its cancellation dialog warns about it. */
 type ReservationCancellationInvoice = Pick<
@@ -50,12 +52,14 @@ export function ReservationCancellation({
   dotyposCancellation,
   invoice,
   reservationId,
+  subject,
 }: {
   readonly canCancel: boolean;
   readonly dotyposCancellation: DotyposCancellation | null;
   /** The reservation's latest invoice; `null` without one. */
   readonly invoice: ReservationCancellationInvoice | null;
   readonly reservationId: AdministrationWorkspaceReservationIdType;
+  readonly subject: ReservationChangeSubject;
 }) {
   const router = useRouter();
   const locale = useRouteLocale();
@@ -142,6 +146,7 @@ export function ReservationCancellation({
             });
           }}
           open={open}
+          subject={subject}
         />
       )}
       {message && (
@@ -167,6 +172,7 @@ function ReservationCancellationDialog({
   onOpenChange,
   onSubmit,
   open,
+  subject,
 }: {
   readonly error: string | null;
   readonly finishing: DotyposCancellation | null;
@@ -177,6 +183,7 @@ function ReservationCancellationDialog({
   readonly onOpenChange: (open: boolean) => void;
   readonly onSubmit: (values: ReservationCancellationFormValues) => void;
   readonly open: boolean;
+  readonly subject: ReservationChangeSubject;
 }) {
   const openLabel = (
     finishing
@@ -186,7 +193,7 @@ function ReservationCancellationDialog({
   return (
     <Dialog onOpenChange={onOpenChange} open={open}>
       <DialogTrigger asChild>
-        <Button type="button" variant="secondary">
+        <Button type="button" variant="secondary" wrap>
           {openLabel}
         </Button>
       </DialogTrigger>
@@ -208,12 +215,14 @@ function ReservationCancellationDialog({
             )}
           </DialogDescription>
         </DialogHeader>
+        <ReservationChangeFacts locale={locale} subject={subject} />
         <Form {...form}>
           <form
             aria-label={m.administrationReservationCancellationFormLabel(
               {},
               { locale }
             )}
+            className="space-y-3"
             noValidate
             onSubmit={(event) => {
               void form.handleSubmit(onSubmit)(event);
@@ -259,6 +268,7 @@ function ReservationCancellationDialog({
                   disabled={isExecuting}
                   type="button"
                   variant="secondary"
+                  wrap
                 >
                   {(finishing
                     ? m.administrationReservationCancellationFinishLater
@@ -272,6 +282,7 @@ function ReservationCancellationDialog({
                 disabled={isExecuting}
                 tone="burned-orange-ink"
                 type="submit"
+                wrap
               >
                 {isExecuting
                   ? m.administrationReservationCancellationSubmitting(

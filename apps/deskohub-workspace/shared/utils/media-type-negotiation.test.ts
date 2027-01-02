@@ -1,5 +1,8 @@
 import { describe, expect, test } from "bun:test";
-import { preferredMediaType } from "@deskohub/workspace-domain/shared/utils/media-type-negotiation";
+import {
+  namesMediaType,
+  preferredMediaType,
+} from "@deskohub/workspace-domain/shared/utils/media-type-negotiation";
 
 const offered = ["text/html", "text/markdown"] as const;
 
@@ -44,5 +47,22 @@ describe("preferredMediaType", () => {
   test("accepts none of the offers", () => {
     expect(preferredFor("application/json")).toBeUndefined();
     expect(preferredFor("text/markdown;q=0")).toBeUndefined();
+  });
+});
+
+describe("namesMediaType", () => {
+  test.each([
+    ["text/html", true],
+    ["application/json, Text/HTML;q=0.1", true],
+    ["text/html;q=0, */*", false],
+    ["text/*", false],
+    ["*/*", false],
+    ["", false],
+  ])("for %p", (accept, named) => {
+    expect(namesMediaType(new Headers({ accept }), "text/html")).toBe(named);
+  });
+
+  test("names nothing without an Accept header", () => {
+    expect(namesMediaType(new Headers(), "text/html")).toBe(false);
   });
 });

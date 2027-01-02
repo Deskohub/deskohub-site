@@ -27,6 +27,18 @@ describe("sanitizeAnalyticsUrl", () => {
       "https://deskohub.test/en-US/checkout/pay/return/synthetic-order-id?payState=synthetic-state",
       "https://deskohub.test/en-US/checkout/pay/return/[id]",
     ],
+    [
+      "https://deskohub.test/en-US/reservation/access/synthetic-reservation-id?invitationToken=synthetic-capability",
+      "https://deskohub.test/en-US/reservation/access/[id]",
+    ],
+    [
+      "https://deskohub.test/en-US/reservation/access/synthetic-order-id?passAccessToken=synthetic-capability",
+      "https://deskohub.test/en-US/reservation/access/[id]",
+    ],
+    [
+      "https://deskohub.test/en-US/contact?message=synthetic-order-id",
+      "https://deskohub.test/en-US/contact",
+    ],
   ])(
     "normalizes operational URLs without losing their route",
     (input, output) => {
