@@ -113,7 +113,8 @@ describe("ReservationCounts", () => {
     );
 
     expect(view.getByRole("link", { name: "Dnes" })).toBeDefined();
-    expect(view.getByText("Dokončeno: 1 z 2 rezervací")).toBeDefined();
+    const completion = view.getByText("Dokončeno: 1 z 2 rezervací");
+    expect(Boolean(completion.closest(".sr-only"))).toBe(false);
     expect(
       view.getByRole("link", { name: "Posledních 7 dní" }).getAttribute("href")
     ).toBe("/cs-CZ/admin/reservations?from=2026-08-05&to=2026-08-11");
