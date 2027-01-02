@@ -45,7 +45,7 @@ export const verifyReplacementOccupancyExclusion = Effect.fn(
   const { dotyposReservationId } = own;
   return {
     dotyposReservationId,
-    isPaidNow: payableCheckout.findOwnBooking(state).pipe(
+    isPaidNow: Effect.suspend(() => payableCheckout.findOwnBooking(state)).pipe(
       Effect.map(
         (current) =>
           current?.isPaid === true &&
