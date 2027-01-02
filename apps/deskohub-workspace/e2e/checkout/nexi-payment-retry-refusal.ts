@@ -23,7 +23,7 @@ export type FailedRequest = {
  */
 export const isNexiLookupOutage = (message: string) =>
   message.includes('message="Action failed"') &&
-  message.includes(`operation=${paymentRetryOperation}`) &&
+  message.split(" ").includes(`operation=${paymentRetryOperation}`) &&
   message.includes("PaymentRetryUnavailableError") &&
   message.includes("PaymentProviderError") &&
   classifyNexiAnswer(message) === "unavailable";

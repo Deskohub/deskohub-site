@@ -561,6 +561,9 @@ test.describe("pool", () => {
     }
     if (mode !== "recovered") throw workspaceE2EError("stopped", { diagnosticCode: "nexi_hosted_return_provider_error_page" });
   }));
+  test("cancelled order", () => continueAfterNexiSandboxFailure(test.info(), async () => {
+    if (mode === "blocked") throw workspaceE2EError("stopped", { diagnosticCode: "nexi_order_lookup_unavailable" });
+  }));
   test("after nexi", () => continueAfterNexiSandboxFailure(test.info(), async () => {
     if (mode === "broken") throw workspaceE2EError("ours", { diagnosticCode: "nexi_webhook_internal_error" });
   }));
@@ -659,12 +662,14 @@ export default defineConfig({
     expect(blocked).toMatchObject({
       codes: {
         [id("nexi")]: "nexi_hosted_return_provider_error_page",
+        [id("cancelled order")]: "nexi_order_lookup_unavailable",
       },
       exitCode: 0,
       groups: ["[ordered] › ordered.pw.ts"],
       outcomes: {
         [id("first")]: "passed",
         [id("nexi")]: "nexi-sandbox",
+        [id("cancelled order")]: "nexi-sandbox",
         [id("after nexi")]: "passed",
         [id("off here")]: "skipped",
         [id("last")]: "passed",
@@ -681,7 +686,10 @@ export default defineConfig({
         .filter(([, outcome]) => outcome !== "nexi-sandbox")
         .map(([test]) => test)
     );
-    expect(recovered.outcomes).toEqual({ [id("nexi")]: "passed" });
+    expect(recovered.outcomes).toEqual({
+      [id("nexi")]: "passed",
+      [id("cancelled order")]: "passed",
+    });
     expect(recovered.summarySaysPassed).toBe(true);
 
     const broken = await run("broken");

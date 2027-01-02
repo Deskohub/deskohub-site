@@ -1,8 +1,13 @@
-import { expect, type Page, test } from "@playwright/test";
+import {
+  expect,
+  type Page,
+  type PlaywrightWorkerOptions,
+  test,
+} from "@playwright/test";
 import { watchPageDiagnostics } from "../page-diagnostics";
 import { enablePreviewAccess } from "../preview-access";
-import { waitForReactClickHandler } from "../react-handlers";
 import { workspaceE2ETimeouts } from "../timeouts";
+import { pickCoworkCalendarDate } from "./temporal-runtime-calendar";
 
 // The `<head>` loader requests this only where Temporal is missing or
 // incomplete; see shared/polyfills/temporal-runtime.ts.
@@ -36,7 +41,10 @@ async function watchPolyfill(page: Page) {
  * errors, how its polyfill and app script requests ended, and whether
  * Temporal and the Next.js runtime are there.
  */
-async function pickCoworkDate(page: Page) {
+async function pickCoworkDate(
+  page: Page,
+  browserName: PlaywrightWorkerOptions["browserName"]
+) {
   const diagnostics = watchPageDiagnostics(page, {
     "Temporal polyfill": (url) => url.pathname === polyfillPathname,
     "App scripts": (url, resourceType) =>
@@ -44,29 +52,14 @@ async function pickCoworkDate(page: Page) {
   });
 
   await page.goto(coworkPath);
-  const calendarButton = page.getByRole("button", {
-    name: "Reservation date: choose from the calendar",
+  await pickCoworkCalendarDate(page, {
+    browserName,
+    onHydrationError: async (error) =>
+      new Error(
+        `The cowork form never hydrated: ${error instanceof Error ? error.message : String(error)}\n${await diagnostics.describe(["Temporal"])}`,
+        { cause: error }
+      ),
   });
-  try {
-    await waitForReactClickHandler(page, calendarButton);
-  } catch (error) {
-    throw new Error(
-      `The cowork form never hydrated: ${error instanceof Error ? error.message : String(error)}\n${await diagnostics.describe(["Temporal"])}`,
-      { cause: error }
-    );
-  }
-  await calendarButton.click();
-  const calendar = page.getByRole("dialog", { name: "Reservation date" });
-  await expect(calendar).toBeVisible();
-  // WebKit can stall waiting for stable animation frames inside the popover.
-  // Activate the visible day with a native keypress through the same form.
-  const day = calendar.locator("[data-day] button:enabled").last();
-  await expect(day).toBeVisible();
-  await day.press("Enter");
-  await expect(calendar).toBeHidden();
-  await expect(
-    page.getByRole("combobox", { name: "Reservation date" })
-  ).toHaveValue(/\d/);
 
   expect(
     diagnostics.pageErrors().filter((error) => error.includes("Temporal"))
@@ -88,7 +81,7 @@ test("serves the reservation form with this browser's Temporal", async ({
 }) => {
   const polyfillRequests = await watchPolyfill(page);
 
-  await pickCoworkDate(page);
+  await pickCoworkDate(page, browserName);
 
   // Chromium ships a complete Temporal, so it downloads nothing.
   if (browserName === "chromium") {
@@ -122,12 +115,13 @@ const forcedCases = [
 
 for (const { name, removeTemporal } of forcedCases) {
   test(`loads the polyfill before the app where Temporal is ${name}`, async ({
+    browserName,
     page,
   }) => {
     await page.addInitScript(removeTemporal);
     const polyfillRequests = await watchPolyfill(page);
 
-    await pickCoworkDate(page);
+    await pickCoworkDate(page, browserName);
 
     expect(polyfillRequests).toHaveLength(1);
     expect(await usesPolyfill(page)).toBe(true);

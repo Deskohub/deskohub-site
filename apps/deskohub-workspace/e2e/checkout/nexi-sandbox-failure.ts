@@ -13,10 +13,10 @@ export const nexiSandboxFailureAnnotation = "nexi-sandbox-failure";
  * own error page, its rejected card save, its hosted page stuck after a 5xx
  * from Nexi during this payment or blank without the script Nexi didn't
  * deliver, a payment session it answered with a 5xx without an error code or
- * never answered for, or a payment it rejected on its page but still reports
- * as under way or can't be asked about. Everything else, including a timeout without such proof, is
- * `undefined`. The case still has not passed; the code only lets
- * the run go on to its other cases.
+ * never answered for, a confirmed outage checking a previous payment, or a
+ * payment it rejected on its page but still reports as under way. Everything
+ * else, including a timeout without such proof, is `undefined`. The case still
+ * has not passed. The code only lets the run go on to its other cases.
  */
 export const findNexiSandboxFailure = (error: unknown): string | undefined => {
   if (
