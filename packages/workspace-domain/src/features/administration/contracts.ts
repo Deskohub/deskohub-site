@@ -57,5 +57,3 @@ export const reservationLookupStandardSchema = Schema.toStandardSchemaV1(
     },
   }
 );
-
-export type ReservationLookupInput = typeof reservationLookupSchema.Type;

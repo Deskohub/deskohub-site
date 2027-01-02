@@ -163,7 +163,7 @@ export function ReservationCancellationConsequences({
                   onCheckedChange={(checked) => onChange(checked === true)}
                 />
               </FormControl>
-              <span className="leading-6 text-navy-blue/70">
+              <span className="min-w-0 leading-6 text-navy-blue/70 wrap-anywhere">
                 {m.administrationReservationCancellationSendEmail(
                   {},
                   { locale }

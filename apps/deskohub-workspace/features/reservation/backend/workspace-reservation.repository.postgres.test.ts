@@ -19,6 +19,7 @@ import {
   recordOperatorCancellation,
   recordOperatorCancellationClaim,
 } from "@deskohub/workspace-backend/features/administration/reservation-cancellation-record";
+import { readReservationPaymentFacts } from "@deskohub/workspace-backend/features/reservation/backend/reservation-payment-facts";
 import { findSupersedableHold } from "@deskohub/workspace-backend/features/reservation/backend/reservation-supersession";
 import {
   WorkspaceReservationRepository,
@@ -39,6 +40,7 @@ import {
   reservationAccessGrants,
   reservationInviteeNotices,
   reservationInvitees,
+  reservationPaymentWindows,
   reservationStates,
   workspaceReservations,
 } from "@/db/schema";
@@ -52,6 +54,7 @@ import {
   type WorkspaceReservationId,
   workspaceReservationIdSchema,
 } from "@/features/reservation/persistence-contracts";
+import { standaloneReservationOrderId } from "@/features/reservation/reservation-order-id.test-utils";
 import { ReservationAccessService } from "@/features/reservation-access";
 import { ReservationAccessRepository } from "@/features/reservation-access/backend/reservation-access.repository";
 import { reservationInviteeKeyIdSchema } from "@/features/reservation-invitees/reservation-invitee";
@@ -1488,6 +1491,56 @@ describe.skipIf(!testDatabase)(
             ({ refundState }) => refundState === "required"
           )
         ).toEqual([]);
+      });
+
+      test("keeps owing the losing payment of a card and QR window, as staff are told", async () => {
+        const id = await insertRestorable();
+        const losing = await insertActivePaymentAttempt(id, {
+          amountValue: 12_000,
+          refundState: "required",
+        });
+        const winning = await insertActivePaymentAttempt(id, {
+          refundState: "required",
+        });
+        await Effect.runPromise(
+          testDatabase.db.insert(reservationPaymentWindows).values({
+            orderId: standaloneReservationOrderId(id),
+            accountKey: "synthetic-account",
+            expiresAt: at(20),
+            cardAttemptId: winning,
+          })
+        );
+        const reservation = await readReservation(id);
+        assert(reservation, "Expected the booking");
+        const seen = await Effect.runPromise(
+          readReservationPaymentFacts(testDatabase.db, {
+            bookedDay: null,
+            dotyposCancellation: null,
+            reservation,
+          })
+        );
+        const czk = (value: number) => ({
+          value,
+          exponent: 2,
+          currency: "CZK",
+        });
+
+        await restore(id);
+
+        expect(seen.amounts).toEqual([
+          {
+            paid: czk(41_000),
+            returned: czk(0),
+            toReturn: czk(12_000),
+            dropped: czk(29_000),
+          },
+        ]);
+        expect((await readPaymentAttempt(losing))?.refundState).toBe(
+          "required"
+        );
+        expect((await readPaymentAttempt(winning))?.refundState).toBe(
+          "not_required"
+        );
       });
 
       test.each<{

@@ -85,7 +85,11 @@ export async function AdministrationReservationList({
         }
         exportHref={input.then(reservationListQuery.exportHref)}
         label={m.administrationReservationListToolbarLabel({}, { locale })}
-        search={<ReservationLookup variant="toolbar" />}
+        search={
+          <Suspense fallback={null}>
+            <ReservationSearchContent input={input} />
+          </Suspense>
+        }
       />
       <Suspense
         fallback={
@@ -129,6 +133,14 @@ async function ReservationListAttention({
   readonly input: Promise<ReservationsData["input"]>;
 }) {
   return <ReservationAttention counts={counts} status={(await input).status} />;
+}
+
+async function ReservationSearchContent({
+  input,
+}: {
+  readonly input: Promise<ReservationsData["input"]>;
+}) {
+  return <ReservationLookup query={await input} variant="toolbar" />;
 }
 
 async function ReservationFiltersContent({

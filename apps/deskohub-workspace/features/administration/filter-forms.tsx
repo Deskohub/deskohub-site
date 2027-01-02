@@ -132,7 +132,7 @@ function ReservationDateShortcutLinks({
 const standaloneDateFieldClassName = "w-full sm:w-52";
 
 /** A list's apply button, beside a link clearing every filter once any is set. */
-function AdministrationFilterActions({
+export function AdministrationFilterActions({
   clearHref,
   filtered,
   hasDates = false,
@@ -147,7 +147,7 @@ function AdministrationFilterActions({
   return (
     <fieldset
       aria-label={m.administrationFilterActions({}, { locale })}
-      className="flex min-w-0 items-center justify-end gap-2 border-0 p-0"
+      className="flex min-w-0 flex-wrap items-center justify-end gap-2 border-0 p-0"
     >
       {filtered && (
         <Button asChild size="md" variant="ghost">

@@ -21,7 +21,7 @@ import {
 } from "@deskohub/workspace-backend/features/administration-agent-tools/administration-agent-tools";
 import { customerAgentCatalog } from "@deskohub/workspace-backend/features/agent-tools/customer-agent-catalog";
 import { AjvJsonSchemaValidator } from "@modelcontextprotocol/client/validators/ajv";
-import { Schema } from "effect";
+import { Effect, Schema } from "effect";
 import { HttpApi, HttpApiEndpoint, HttpApiGroup } from "effect/http-api";
 
 const agentTools = Array.from(administrationToolsByReference.values());
@@ -222,6 +222,25 @@ test("exposes optional accounting eventDate on invoice cancel and credit MCP too
       /"eventDate":\{[^}]*"description":"[^"]+"/
     );
   }
+});
+
+test("the invoice list tool passes its search and filters on", async () => {
+  const input = {
+    number: "2026-42",
+    customerId: "customer-7",
+    reservationId: "01980000-0000-7000-8000-00000000abcd",
+    passId: "01980000-0000-7000-8000-00000000000b",
+    payment: "issued",
+    delivery: "sent",
+  };
+  const tool = administrationOperationTools.find(
+    ({ name }) => name === "admin_list_invoices"
+  );
+  if (!tool) throw new Error("No invoice list tool.");
+  const request = await Effect.runPromise(
+    tool.toRequest(Schema.decodeUnknownSync(tool.input)(input))
+  );
+  expect(request.query).toMatchObject(input);
 });
 
 describe("administration agent tool derivation", () => {
