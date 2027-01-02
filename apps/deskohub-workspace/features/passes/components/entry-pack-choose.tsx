@@ -17,7 +17,8 @@ import {
   type PassTier,
   passTiers,
 } from "../pass-offer";
-import { formatPassDate } from "../pass-offer.i18n";
+import { formatPassDate, getEntryPackCoffeeCopy } from "../pass-offer.i18n";
+import { EntryPackBookingNotice } from "./entry-pack-booking-notice";
 import { PassCheckoutContinue } from "./pass-checkout-continue";
 
 const artwork = {
@@ -181,7 +182,7 @@ function EntryPackSeatFieldset({
               />
               <span
                 aria-hidden="true"
-                className="h-14 w-16 @min-[19rem]:h-18 @min-[19rem]:w-22 shrink-0 overflow-hidden rounded-xl sm:h-20 sm:w-26"
+                className="hidden h-14 w-16 @min-[16rem]:block @min-[19rem]:h-18 @min-[19rem]:w-22 shrink-0 overflow-hidden rounded-xl sm:h-20 sm:w-26"
               >
                 <Image
                   alt=""
@@ -201,6 +202,9 @@ function EntryPackSeatFieldset({
                     { price: formatMoney(dayPrice, locale) },
                     { locale }
                   )}
+                </span>
+                <span className="block text-sm text-navy-blue/75">
+                  {getEntryPackCoffeeCopy(option, locale)}
                 </span>
               </span>
               <SelectionRadioDot selected={isSelected} />
@@ -304,6 +308,7 @@ export function EntryPackChoose({
           product={product}
           onChange={onChange}
         />
+        <EntryPackBookingNotice locale={locale} />
         <EntryPackSeatFieldset
           locale={locale}
           product={product}

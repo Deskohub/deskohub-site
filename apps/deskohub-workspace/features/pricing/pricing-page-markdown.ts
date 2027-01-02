@@ -1,6 +1,11 @@
 import { Effect } from "effect";
 import { publicOfferingsMarkdown } from "@/features/checkout/public-offerings-markdown";
-import { getWorkspacePageUrl, type Locale, m } from "@/features/i18n";
+import {
+  getUnprefixedPagePath,
+  getWorkspacePageUrl,
+  type Locale,
+  m,
+} from "@/features/i18n";
 import {
   getEntryPackPricePerDay,
   getEntryPackPurchasePath,
@@ -11,13 +16,17 @@ import {
   unlimitedPassDays,
   unlimitedPassOffers,
 } from "@/features/passes/pass-offer";
-import { getPassTierName } from "@/features/passes/pass-offer.i18n";
+import {
+  getEntryPackCoffeeCopy,
+  getPassTierName,
+} from "@/features/passes/pass-offer.i18n";
 import { getUnlimitedPassPurchasePath } from "@/features/passes/unlimited-pass-discovery";
 import type { PublicPageMarkdownSources } from "@/features/public-pages/public-page-markdown";
 import { tableReservationPath } from "@/features/reservation/routes";
 import {
   type MarkdownBlocks,
   markdownHeading,
+  markdownInterpolate,
   markdownLink,
   markdownList,
   markdownListItem,
@@ -87,6 +96,15 @@ const passPricesMarkdown = (
 ): MarkdownBlocks => [
   markdownHeading(2, m.entryPackDiscoveryTitle({}, { locale })),
   markdownParagraph(m.entryPackDiscoveryIntro({}, { locale })),
+  markdownParagraph(
+    ...markdownInterpolate(m.coworkEntryPackBookingNotice({}, { locale }), {
+      contact: (content) =>
+        markdownLink(
+          getWorkspacePageUrl(getUnprefixedPagePath("/[locale]/contact")),
+          ...content
+        ),
+    })
+  ),
   ...passTiers.flatMap((tier) => {
     const name = getPassTierName(tier, locale);
     const description = {
@@ -97,8 +115,8 @@ const passPricesMarkdown = (
     return [
       markdownHeading(3, name),
       markdownParagraph(description),
-      markdownList(
-        entryPackOffers
+      markdownList([
+        ...entryPackOffers
           .filter(({ product }) => product.tier === tier)
           .map((offer) =>
             markdownListItem(
@@ -110,8 +128,9 @@ const passPricesMarkdown = (
                 { locale }
               )}.`
             )
-          )
-      ),
+          ),
+        markdownListItem(getEntryPackCoffeeCopy(tier, locale)),
+      ]),
       markdownParagraph(
         markdownLink(
           getWorkspacePageUrl(getEntryPackPurchasePath(locale, tier)),

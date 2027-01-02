@@ -257,6 +257,7 @@ const catalog: CustomerPassCatalog = {
     },
   ],
   unlimitedCoffeePrice: money(0),
+  entryPackCoffeePrice: money(5000),
 };
 
 const button = async (id: string) => {

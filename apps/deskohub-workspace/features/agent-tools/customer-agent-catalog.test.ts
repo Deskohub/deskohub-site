@@ -1,5 +1,6 @@
 import "@/shared/testing/workspace-test-env";
 import { describe, expect, test } from "bun:test";
+import { entryPackTerms } from "@deskohub/workspace-domain/features/passes/entry-pack-terms";
 import { Effect } from "effect";
 import { showBookingResultSchema } from "./show-booking.schema";
 
@@ -139,6 +140,13 @@ describe("customerAgentCatalog", () => {
       scope: "passes:manage",
       idempotent: true,
     });
+  });
+
+  test("tells an assistant a pack's validity and coffee price before it starts a purchase", () => {
+    const description = customerAgentCatalog
+      .forClient("claude", true)
+      .tools.find(({ name }) => name === "start_pass_purchase")?.description;
+    expect(description).toContain(entryPackTerms);
   });
 
   test.each(clients)(
