@@ -44,7 +44,7 @@ export function MenuSection({ products, category, emoji }: MenuSectionProps) {
               key={item.id}
               className="flex flex-wrap justify-between items-start gap-x-4 gap-y-2 bg-black/40 backdrop-blur-sm rounded-lg p-4 border border-green-400/20 hover:border-green-400/40 transition-colors"
             >
-              <div className="flex-1 min-w-0 break-words">
+              <div className="basis-[min(11rem,100%)] grow min-w-0 break-words">
                 <h3 className="text-xl font-semibold text-white mb-1">
                   {item.name}
                   {item.unit &&
