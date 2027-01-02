@@ -1,3 +1,5 @@
+import { emailAutomationTickMinutes } from "@deskohub/workspace-admin-api";
+import { automationTickAtOrBefore } from "@deskohub/workspace-domain/features/email-campaigns/automation/automation-ticks";
 import type { CustomerEventSweepSource } from "@deskohub/workspace-domain/shared/backend/customer-events/customer-event";
 import { workspaceSiteConstants } from "@deskohub/workspace-domain/shared/utils/site-constants";
 import { floorToWholeHour } from "@deskohub/workspace-domain/shared/utils/temporal";
@@ -32,6 +34,23 @@ const workspaceHourStart = (at: Temporal.Instant) =>
   floorToWholeHour(
     at.toZonedDateTimeISO(workspaceSiteConstants.location.timeZone)
   ).toInstant();
+
+/** First intake tick or local hour not covered by this cursor. */
+export const nextActivityCheck = (
+  source: CustomerEventSweepSource,
+  sweptUntil: Temporal.Instant,
+  acceptingSince: Temporal.Instant
+) => {
+  const afterCursor =
+    source === "reservation-activity"
+      ? automationTickAtOrBefore(sweptUntil).add({
+          minutes: emailAutomationTickMinutes,
+        })
+      : workspaceHourStart(sweptUntil).add({ hours: 1 });
+  return Temporal.Instant.compare(acceptingSince, afterCursor) > 0
+    ? acceptingSince
+    : afterCursor;
+};
 
 /**
  * Window bounds are whole milliseconds, so they survive storage and an ISO
@@ -71,10 +90,20 @@ export const dueReservationActivityWindow = (
         ? Option.some(window)
         : Option.none();
     }
-    case "reservation-activity-reconcile":
-      return Temporal.Instant.compare(sweptUntil, workspaceHourStart(at)) < 0
-        ? Option.some(storedWindow(at.subtract(reconcileLookback), at))
-        : Option.none();
+    case "reservation-activity-reconcile": {
+      const currentHour = workspaceHourStart(at);
+      if (Temporal.Instant.compare(sweptUntil, currentHour) >= 0)
+        return Option.none();
+      // The union of missed hourly windows is one continuous range. Keep
+      // the oldest edge even across the repeated Prague hour in autumn.
+      const firstMissed = workspaceHourStart(sweptUntil).add({ hours: 1 });
+      const oldest = at.subtract(longestWindow);
+      const bounded =
+        Temporal.Instant.compare(firstMissed, oldest) < 0
+          ? oldest
+          : firstMissed;
+      return Option.some(storedWindow(bounded.subtract(reconcileLookback), at));
+    }
   }
 };
 

@@ -2,6 +2,8 @@ import { Effect, Layer, Schema } from "effect";
 import type { WorkspaceDatabaseClient } from "@/db/database.service";
 import { WorkspaceDatabaseAdvisoryLock } from "@/db/postgres-advisory-lock";
 import { emailCampaignAutomationWorkUnits } from "@/db/schema";
+import type { ReservationVisits } from "@/features/reservation/backend/reservation-visits.service";
+import { reservationVisitsFake } from "@/features/reservation/backend/reservation-visits.test-utils";
 import { requireValue } from "@/shared/testing/require-value.test-utils";
 import type { WorkspacePostgresSuiteDatabase } from "@/shared/testing/workspace-postgres-test-database.test-utils";
 import type { AutomationWorkUnitStatus } from "../automation-work-units";
@@ -81,6 +83,7 @@ const idleSchedulePlanning = Layer.succeed(AutomationSchedulePlanning, {
  */
 export const automationEngineTestLayer = (input: {
   readonly database: WorkspacePostgresSuiteDatabase;
+  readonly visits?: Layer.Layer<ReservationVisits>;
   readonly queue: AutomationUnitQueueFake;
   readonly handlers: ReadonlyArray<RegisteredAutomationUnitHandler>;
   readonly limits?: { readonly total: number; readonly deliver: number };
@@ -93,6 +96,7 @@ export const automationEngineTestLayer = (input: {
 }) => {
   const capabilities = Layer.mergeAll(
     input.database.layer,
+    input.visits ?? reservationVisitsFake([]),
     WorkspaceDatabaseAdvisoryLock.makeLayer(input.database.databasePool),
     AutomationUnitHandlers.layer(Effect.succeed(input.handlers)),
     input.queue.layer,

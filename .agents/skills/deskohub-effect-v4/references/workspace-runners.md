@@ -50,6 +50,10 @@ To add a job, register a `RecoveryJob` in the API's `recovery-wake-route.ts`. Sh
 
 The consumer runs serially on one queue dispatch at a time. Review aggregate deadlines against 30 minutes and the eight-connection pool whenever adding a job. A failed job still gets a deadline read. Unknown deadlines or a failed successor publication request redelivery. Inspect `Recovery wake completed` for counts, failures, the requesting job and the next bucket before changing schedules.
 
+The tasks worker registers `emailAutomationJob(AutomationPlannerWorkerLive)`. Its `planDue` checks for an uncaptured visit before opening a window. The scheduler retains `plan` for preview history. Give the automation sweep 90 seconds. With seven other 165-second sweeps, the 280-second refund batch and nine 20-second deadline reads, the dispatch retains 95 seconds for cleanup and publication. Keep the tasks worker's planner settings and queue permissions aligned with the scheduler.
+
+Combine the email database deadlines and visit forecast with `combineNeeds`. Count aged-out work in both totals and leave its error log to the consumer. The visit forecast has eight seconds inside the deadline read. Provider failures use the shared 13-minute retry for at most a day and preserve earlier deadlines. An uncaptured visit stops extending the chain 24 hours after its intake tick. Keep the failure timestamp write under `withoutRecoveryWake`. See [email automation timing](../../deskohub-workspace-domain/references/email-campaigns.md).
+
 ## Shared runtime
 
 `NextEffect.make({ layer })` builds its Layer once per process, on the first run, and all server boundaries share it. Each run forks the runtime's memo map. Providing a Layer the runtime already built reuses its shared instance; any other Layer a handler provides with `Effect.provide` builds per run and never leaks between concurrent requests.

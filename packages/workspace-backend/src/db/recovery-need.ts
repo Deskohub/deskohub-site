@@ -17,7 +17,7 @@ export const noRecoveryNeeded: RecoveryNeed = {
 
 // Reserve a minute for ordinary sweep time and a minute for rounding to
 // the next Cloud Tasks bucket within the 15-minute retry target.
-const retryMinutes = 13;
+export const recoveryRetryMinutes = 13;
 
 /** Keep the initial grace period. Cron selection retains its claim timeout. */
 export const paymentRetryDue = (
@@ -27,7 +27,7 @@ export const paymentRetryDue = (
 ) => {
   const grace = sql`make_interval(mins => ${graceMinutes})`;
   return sql`${updated} + case when ${updated} >= ${origin} + ${grace}
-    then make_interval(mins => ${retryMinutes}) else ${grace} end`;
+    then make_interval(mins => ${recoveryRetryMinutes}) else ${grace} end`;
 };
 
 /**
@@ -48,7 +48,7 @@ export const recoveryNeed = (
     outstanding: count(),
     agedOut: sql<number>`count(*) filter (where ${old})`.mapWith(Number),
     due: sql<number | null>`ceil(extract(epoch from min(case
-      when ${due} <= ${now}::timestamptz then ${now.add({ minutes: retryMinutes })}::timestamptz
+      when ${due} <= ${now}::timestamptz then ${now.add({ minutes: recoveryRetryMinutes })}::timestamptz
       else ${due} end) filter (where not (${old}))) * 1000)`.mapWith(Number),
   };
 };

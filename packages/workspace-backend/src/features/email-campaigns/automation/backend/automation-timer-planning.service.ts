@@ -7,7 +7,7 @@ import type { AutomationRunPhase } from "@deskohub/workspace-domain/features/ema
 import { evaluateStep } from "@deskohub/workspace-domain/features/email-campaigns/automation/automation-step-evaluation";
 import { automationTickAtOrBefore } from "@deskohub/workspace-domain/features/email-campaigns/automation/automation-ticks";
 import type { CampaignId } from "@deskohub/workspace-domain/features/email-campaigns/campaign-identifiers";
-import { and, asc, eq, lte, or, sql } from "drizzle-orm";
+import { and, asc, eq, lte } from "drizzle-orm";
 import { Context, Effect, Layer, Match, Option } from "effect";
 import {
   WorkspaceDatabase,
@@ -20,6 +20,7 @@ import {
 } from "../../../../db/schema";
 import type { DatabaseQueryError } from "../../../../db/sql-constraint";
 import { lockAutomationForEngine } from "./automation-lifecycle-lock";
+import { timerRun } from "./automation-planner-selection";
 import { enterReachedWaits } from "./automation-reached-step";
 import {
   type AutomationRunPosition,
@@ -30,7 +31,6 @@ import {
 import { AutomationRunTransitions } from "./automation-run-transitions";
 
 import {
-  automationRunStepKind,
   automationStepPosition,
   loadAutomationVersionFlows,
 } from "./automation-version-flows";
@@ -156,18 +156,7 @@ const readDueRuns = (
     .from(runs)
     .innerJoin(campaigns, eq(campaigns.id, runs.campaignId))
     .innerJoin(versions, eq(versions.id, runs.versionId))
-    .where(
-      and(
-        eq(runs.status, "active"),
-        lte(runs.dueAt, automationTickAtOrBefore(at)),
-        sql`${runs.workUnitId} is null`,
-        eq(campaigns.status, "active"),
-        or(
-          eq(runs.phase, "waiting"),
-          sql`${automationRunStepKind} is distinct from 'Condition' and ${automationRunStepKind} is distinct from 'Send'`
-        )
-      )
-    )
+    .where(and(timerRun, lte(runs.dueAt, automationTickAtOrBefore(at))))
     .orderBy(asc(runs.dueAt), asc(runs.id))
     .limit(maxDueRuns)
     .pipe(

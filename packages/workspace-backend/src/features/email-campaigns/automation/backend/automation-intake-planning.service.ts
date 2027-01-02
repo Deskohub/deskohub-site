@@ -3,18 +3,7 @@ import type { AutomationRunId } from "@deskohub/workspace-domain/features/email-
 import { automationTickAtOrBefore } from "@deskohub/workspace-domain/features/email-campaigns/automation/automation-ticks";
 import type { CampaignId } from "@deskohub/workspace-domain/features/email-campaigns/campaign-identifiers";
 import type { WorkspaceReservationId } from "@deskohub/workspace-domain/features/reservation/persistence-contracts";
-import {
-  and,
-  asc,
-  eq,
-  inArray,
-  isNotNull,
-  isNull,
-  lte,
-  ne,
-  notExists,
-  or,
-} from "drizzle-orm";
+import { and, asc, inArray, isNull, lte, ne, notExists, or } from "drizzle-orm";
 import { Context, Effect, Layer, Option } from "effect";
 import { WorkspaceDatabase } from "../../../../db/database.service";
 import {
@@ -36,6 +25,14 @@ import {
   matchIntakeEvents,
 } from "./automation-intake-matching";
 import { lockAutomationForEngine } from "./automation-lifecycle-lock";
+import {
+  cancellationRun,
+  standingCancellation,
+  undoneCancellation,
+  unownedEvent,
+  unprocessedCancellation,
+  withdrawableRuns,
+} from "./automation-planner-selection";
 import { loadAutomationEntryVersions } from "./automation-run-entry";
 import { AutomationRunTransitions } from "./automation-run-transitions";
 import {
@@ -71,38 +68,6 @@ const intakeBatchSize = 2000;
  * a restore undid; the next planner run takes the rest.
  */
 const withdrawalBatchSize = 5000;
-
-/**
- * D28: the runs a `reservation-cancelled` event withdraws, its
- * reservation's `active` runs except those a cancellation triggered.
- */
-const withdrawableRuns = and(
-  eq(runs.triggerReservationId, customerEvents.workspaceReservationId),
-  eq(runs.status, "active"),
-  ne(runs.triggerKind, "reservation-cancelled")
-);
-
-/**
- * The event's reservation, while the event's cancellation stands: still
- * cancelled at the event's instant, so no restore has undone it.
- */
-const standingCancellation = and(
-  eq(workspaceReservations.id, customerEvents.workspaceReservationId),
-  eq(workspaceReservations.reservationCancelledAt, customerEvents.occurredAt)
-);
-
-/**
- * The triggering reservation of a run a cancellation triggered, once a
- * restore has undone that cancellation: the reservation is no longer
- * cancelled at the run's trigger instant.
- */
-const undoneCancellation = and(
-  eq(workspaceReservations.id, runs.triggerReservationId),
-  or(
-    isNull(workspaceReservations.reservationCancelledAt),
-    ne(workspaceReservations.reservationCancelledAt, runs.triggerAt)
-  )
-);
 
 interface IAutomationIntakePlanning {
   /**
@@ -187,12 +152,7 @@ export class AutomationIntakePlanning extends Context.Service<
           .from(runs)
           .innerJoin(customerEvents, withdrawableRuns)
           .innerJoin(workspaceReservations, standingCancellation)
-          .where(
-            and(
-              eq(customerEvents.kind, "reservation-cancelled"),
-              isNull(customerEvents.automationProcessedAt)
-            )
-          )
+          .where(unprocessedCancellation)
           .orderBy(asc(runs.campaignId), asc(runs.id))
           .limit(withdrawalBatchSize)
           .pipe(
@@ -235,13 +195,7 @@ export class AutomationIntakePlanning extends Context.Service<
           })
           .from(runs)
           .innerJoin(workspaceReservations, undoneCancellation)
-          .where(
-            and(
-              eq(runs.status, "active"),
-              eq(runs.triggerKind, "reservation-cancelled"),
-              isNotNull(runs.triggerReservationId)
-            )
-          )
+          .where(cancellationRun)
           .orderBy(asc(runs.campaignId), asc(runs.id))
           .limit(withdrawalBatchSize)
           .pipe(
@@ -392,8 +346,7 @@ export class AutomationIntakePlanning extends Context.Service<
                 .from(customerEvents)
                 .where(
                   and(
-                    isNull(customerEvents.automationProcessedAt),
-                    isNull(customerEvents.automationUnitId),
+                    unownedEvent,
                     // A late planner leaves events after its tick's instant
                     // to the next tick, so no run's waits count from a tick
                     // before its event, as in the dry run (D36).

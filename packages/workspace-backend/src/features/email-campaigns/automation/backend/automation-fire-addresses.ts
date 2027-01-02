@@ -389,7 +389,7 @@ export const sharedOneOffEmails = (
  * can't be read must not hold the others' emails; one entering later is
  * still judged against what was sent.
  */
-const entryWait = { hours: 1 } as const;
+export const entryWait = { hours: 1 } as const;
 
 /** Fires still entering customers whose sends still wait for them. */
 export const fireHoldsSends = (at: Temporal.Instant) =>
@@ -397,6 +397,13 @@ export const fireHoldsSends = (at: Temporal.Instant) =>
     eq(fires.status, "entering"),
     gt(fires.createdAt, at.subtract(entryWait))
   );
+
+export const enteringRunFire = and(
+  eq(fires.campaignId, runs.campaignId),
+  eq(fires.fireAt, runs.triggerAt),
+  eq(runs.triggerKind, "schedule"),
+  eq(fires.status, "entering")
+);
 
 /** The run's schedule fire, while it holds the run's send. */
 export const holdingFire = (
@@ -406,14 +413,7 @@ export const holdingFire = (
   db
     .select({ fireAt: fires.fireAt })
     .from(fires)
-    .where(
-      and(
-        eq(fires.campaignId, runs.campaignId),
-        eq(fires.fireAt, runs.triggerAt),
-        fireHoldsSends(at),
-        eq(runs.triggerKind, "schedule")
-      )
-    );
+    .where(and(enteringRunFire, fireHoldsSends(at)));
 
 /**
  * Deletes the addresses of fires that are over: everyone has entered, or

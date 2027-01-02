@@ -1,0 +1,1 @@
+ALTER TABLE "email_campaign_automation_engine" ADD COLUMN "visit_lookup_failed_at" timestamp with time zone;

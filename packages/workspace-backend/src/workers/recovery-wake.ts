@@ -7,7 +7,7 @@ import {
   recoveryWake,
 } from "../shared/backend/queue/recovery-wake";
 
-/** Independent, idempotent sweeps with a read-only, uncapped deadline query. */
+/** Independent, idempotent sweeps with an uncapped deadline query. */
 export interface RecoveryJob {
   readonly name: string;
   readonly run: Effect.Effect<unknown, unknown>;
@@ -18,19 +18,19 @@ export interface RecoveryJob {
 
 // One dispatch per queue. Run serially so the jobs' own concurrency and
 // advisory lock sections share the eight connections as in a cron run.
-// Seven 165s budgets plus the refund batch's 280s and eight 20s reads
-// leave over three minutes for cleanup and publication within 1800s.
+// Seven sweeps at 165s, refunds at 280s, email automations at 90s and
+// nine deadline reads at 20s total 1705s. Reserve the remaining 95s of
+// the 1800s dispatch for cleanup and successor publication.
+const runBudget = (name: string) => {
+  if (name === "payment-refunds") return "280 seconds";
+  if (name === "workspace-email-automations") return "90 seconds";
+  return "165 seconds";
+};
 export const consumeRecoveryWake = (jobs: readonly RecoveryJob[]) =>
   recoveryWake.consume(
     Effect.fnUntraced(function* ({ generation, dueBucket }) {
       const runs = yield* Effect.forEach(jobs, ({ name, run }) =>
-        Effect.exit(
-          run.pipe(
-            Effect.timeout(
-              name === "payment-refunds" ? "280 seconds" : "165 seconds"
-            )
-          )
-        )
+        Effect.exit(run.pipe(Effect.timeout(runBudget(name))))
       );
       // A late job may create work for an earlier one. Read every deadline
       // *after* the last sweep, including for failed and timed-out jobs.

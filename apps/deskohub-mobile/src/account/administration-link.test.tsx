@@ -27,7 +27,7 @@ const row = (label: string) =>
     (button) => button.textContent === label
   );
 
-test("the collapsed staff menu opens localized invoices without forwarding the app session", async () => {
+test("the collapsed staff menu opens localized invoices and campaigns without forwarding the app session", async () => {
   await render(
     <AppLocaleProvider locale="cs-CZ">
       <AdministrationLink />
@@ -38,6 +38,8 @@ test("the collapsed staff menu opens localized invoices without forwarding the a
   expect(open).not.toHaveBeenCalled();
   await act(async () => row("Faktury")?.click());
   expect(open).toHaveBeenCalledWith("/admin/invoices", "cs-CZ");
+  await act(async () => row("Kampaně")?.click());
+  expect(open).toHaveBeenLastCalledWith("/admin/email-campaigns", "cs-CZ");
   await act(async () => row("Skrýt pracovní postupy")?.click());
   expect(row("Faktury")).toBeUndefined();
 });

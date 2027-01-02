@@ -8,6 +8,7 @@ import { recordCustomerEvent } from "../../../shared/backend/customer-events/cus
 import {
   chainedReservationActivityWindow,
   dueReservationActivityWindow,
+  nextActivityCheck,
   type ReservationActivityPage,
   type ReservationActivityWindow,
 } from "./reservation-activity-sweep-window";
@@ -30,7 +31,8 @@ interface IReservationActivitySweep {
    * open a window once.
    */
   readonly duePages: (
-    at: Temporal.Instant
+    at: Temporal.Instant,
+    acceptingSince?: Temporal.Instant | null | "history"
   ) => Effect.Effect<
     ReadonlyArray<ReservationActivityPage>,
     EffectDrizzleQueryError,
@@ -76,11 +78,28 @@ export class ReservationActivitySweep extends Context.Service<
 >()("@deskohub-workspace/reservation/ReservationActivitySweep") {
   static Default = Layer.succeed(this, {
     duePages: Effect.fn("ReservationActivitySweep.duePages")(function* (
-      at: Temporal.Instant
+      at: Temporal.Instant,
+      acceptingSince: Temporal.Instant | null | "history" = "history"
     ) {
       const { db } = yield* WorkspaceTransaction;
       const cursors = yield* db.select().from(customerEventSweeps);
-      const pages = yield* Effect.forEach(cursors, (cursor) =>
+      // A unit write also arms a wake. Never let it open another window
+      // before a new tick, or history capture would keep the worker awake.
+      const due = cursors.filter(
+        (cursor) =>
+          cursor.nextPage !== null ||
+          acceptingSince === "history" ||
+          (acceptingSince !== null &&
+            Temporal.Instant.compare(
+              nextActivityCheck(
+                cursor.source,
+                cursor.sweptUntil,
+                acceptingSince
+              ),
+              at
+            ) <= 0)
+      );
+      const pages = yield* Effect.forEach(due, (cursor) =>
         cursor.windowStartsAt && cursor.windowEndsAt && cursor.nextPage
           ? Effect.succeed(
               Option.some<ReservationActivityPage>({
@@ -116,7 +135,15 @@ export class ReservationActivitySweep extends Context.Service<
       page: ReservationActivityPage
     ) {
       const visits = yield* ReservationVisits;
-      const fetched = yield* visits.activeDuring(page.window, page.page);
+      // Dotypos uses a strict start < end filter, while the cursor covers
+      // (start, end]. Include visits starting on the tick itself.
+      const fetched = yield* visits.activeDuring(
+        {
+          ...page.window,
+          endsAt: page.window.endsAt.add({ milliseconds: 1 }),
+        },
+        page.page
+      );
       return {
         visits: fetched.visits,
         hasNextPage: Option.isSome(fetched.nextPage),

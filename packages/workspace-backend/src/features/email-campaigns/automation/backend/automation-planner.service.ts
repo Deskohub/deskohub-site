@@ -4,7 +4,6 @@ import {
   eq,
   gt,
   inArray,
-  isNotNull,
   isNull,
   lt,
   lte,
@@ -15,6 +14,8 @@ import {
 import { Context, Effect, Layer } from "effect";
 import { WorkspaceDatabase } from "../../../../db/database.service";
 import { WorkspaceDatabaseAdvisoryLock } from "../../../../db/postgres-advisory-lock";
+import type { RecoveryNeed } from "../../../../db/recovery-need";
+import { withoutRecoveryWake } from "../../../../db/recovery-wake";
 import {
   customerEvents,
   emailCampaignAutomationEngine,
@@ -22,6 +23,9 @@ import {
   emailCampaignAutomationWorkUnits as units,
 } from "../../../../db/schema";
 import type { DatabaseQueryError } from "../../../../db/sql-constraint";
+import { WorkspaceDotyposLayer } from "../../../../shared/backend/config/dotypos.config";
+import type { RecoveryJob } from "../../../../workers/recovery-wake";
+import { ReservationVisits } from "../../../reservation/backend/reservation-visits.service";
 import {
   type AutomationConditionPlan,
   AutomationConditionPlanning,
@@ -31,6 +35,15 @@ import {
   type AutomationIntakePlan,
   AutomationIntakePlanning,
 } from "./automation-intake-planning.service";
+import { nextPlannerNeed } from "./automation-planner-demand";
+import {
+  claimedUnit,
+  enqueuedUnit,
+  markedForDrop,
+  recoverable,
+  supportedUnit,
+  unclaimedResendAfter,
+} from "./automation-planner-selection";
 import {
   type AutomationSchedulePlan,
   AutomationSchedulePlanning,
@@ -87,10 +100,13 @@ interface IAutomationPlanner {
    * transaction, so overlapping runs are harmless and need no lease.
    */
   readonly plan: Effect.Effect<AutomationPlanSummary, DatabaseQueryError>;
+  /** Write-armed runs leave speculative visit history capture to the cron. */
+  readonly planDue: Effect.Effect<AutomationPlanSummary, DatabaseQueryError>;
+  readonly nextNeed: (
+    at: Temporal.Instant
+  ) => Effect.Effect<RecoveryNeed, DatabaseQueryError>;
 }
 
-/** A message lost or expired before any claim is re-sent after this long. */
-const unclaimedResendAfter = { minutes: 10 } as const;
 const settledUnitRetention = { hours: 7 * 24 } as const;
 const previewRetention = { hours: 24 } as const;
 const customerEventRetention = { hours: 90 * 24 } as const;
@@ -106,6 +122,7 @@ export class AutomationPlanner extends Context.Service<
     Effect.gen(function* () {
       const { db, transaction } = yield* WorkspaceDatabase;
       const { supportedKinds } = yield* AutomationUnitHandlers;
+      const visits = yield* ReservationVisits;
       const sweepPlanning = yield* AutomationSweepPlanning;
       const intakePlanning = yield* AutomationIntakePlanning;
       const timerPlanning = yield* AutomationTimerPlanning;
@@ -119,27 +136,16 @@ export class AutomationPlanner extends Context.Service<
           .update(emailCampaignAutomationEngine)
           .set({ lastPlannedAt: at })
           .where(eq(emailCampaignAutomationEngine.id, 1))
-          .pipe(Effect.withSpan("automationPlanner.heartbeat"));
-
-      /** Marked units no live claimant holds. */
-      /**
-       * A unit with `send_id` owns a persisted batch, its only recovery path
-       * (§5.9), so a mark never drops it: the reaper requeues it instead.
-       */
-      const recoverable = or(
-        isNull(units.cancelRequestedAt),
-        isNotNull(units.sendId)
-      );
+          .pipe(
+            withoutRecoveryWake,
+            Effect.withSpan("automationPlanner.heartbeat")
+          );
 
       const droppable = (at: Temporal.Instant) =>
         and(
-          inArray(units.kind, supportedKinds),
-          isNotNull(units.cancelRequestedAt),
-          isNull(units.sendId),
-          or(
-            eq(units.status, "enqueued"),
-            and(eq(units.status, "claimed"), lte(units.claimExpiresAt, at))
-          )
+          supportedUnit(supportedKinds),
+          markedForDrop,
+          or(enqueuedUnit, and(claimedUnit, lte(units.claimExpiresAt, at)))
         );
 
       /**
@@ -191,9 +197,9 @@ export class AutomationPlanner extends Context.Service<
               })
               .where(
                 and(
-                  inArray(units.kind, supportedKinds),
+                  supportedUnit(supportedKinds),
                   recoverable,
-                  eq(units.status, "claimed"),
+                  claimedUnit,
                   lte(units.claimExpiresAt, at)
                 )
               )
@@ -209,9 +215,9 @@ export class AutomationPlanner extends Context.Service<
               })
               .where(
                 and(
-                  inArray(units.kind, supportedKinds),
+                  supportedUnit(supportedKinds),
                   recoverable,
-                  eq(units.status, "enqueued"),
+                  enqueuedUnit,
                   lt(units.enqueuedAt, at.subtract(unclaimedResendAfter))
                 )
               )
@@ -302,6 +308,7 @@ export class AutomationPlanner extends Context.Service<
             events: pruned.events.length,
             fireAddresses: pruned.fireAddresses.length,
           })),
+          withoutRecoveryWake,
           Effect.withSpan("automationPlanner.housekeeping")
         );
 
@@ -338,19 +345,20 @@ export class AutomationPlanner extends Context.Service<
           .set({ lastPlanSummary: summary })
           .where(eq(emailCampaignAutomationEngine.id, 1))
           .pipe(
+            withoutRecoveryWake,
             Effect.tap(() =>
               Effect.logInfo("Automation engine planned", { summary })
             )
           );
 
-      return {
-        plan: Effect.Do.pipe(
+      const plan = (source: "scheduled" | "wake") =>
+        Effect.Do.pipe(
           Effect.bind("at", () => currentInstant),
           Effect.tap(({ at }) => heartbeat(at)),
           Effect.bind("reaped", ({ at }) => reap(at)),
           Effect.bind("sweep", ({ at }) =>
             sweepPlanning
-              .plan(at)
+              .plan(at, source === "wake" ? visits : undefined)
               .pipe(Effect.withSpan("automationPlanner.sweep"))
           ),
           Effect.bind("intake", ({ at }) =>
@@ -417,7 +425,15 @@ export class AutomationPlanner extends Context.Service<
           ),
           Effect.tap(recordSummary),
           Effect.withSpan("automationPlanner.plan")
-        ),
+        );
+      return {
+        plan: plan("scheduled"),
+        planDue: plan("wake"),
+        nextNeed: (at: Temporal.Instant) =>
+          nextPlannerNeed(db, at, supportedKinds, visits).pipe(
+            withoutRecoveryWake,
+            Effect.withSpan("AutomationPlanner.nextNeed")
+          ),
       };
     })
   );
@@ -427,6 +443,11 @@ export class AutomationPlanner extends Context.Service<
     Layer.provide(
       Layer.mergeAll(
         WorkspaceDatabase.Default,
+        ReservationVisits.Default.pipe(
+          Layer.provide(
+            Layer.merge(WorkspaceDatabase.Default, WorkspaceDotyposLayer)
+          )
+        ),
         WorkspaceDatabaseAdvisoryLock.Default,
         AutomationUnitHandlers.Live,
         AutomationUnitQueue.Default,
@@ -440,3 +461,18 @@ export class AutomationPlanner extends Context.Service<
     )
   );
 }
+
+/** The cron also captures speculative history for previews. Only the
+ * recovery wake limits capture to due visits and resumes unfinished pages. */
+export const emailAutomationJob = (
+  layer: Layer.Layer<AutomationPlanner, unknown>
+): RecoveryJob => ({
+  name: "workspace-email-automations",
+  run: Effect.flatMap(AutomationPlanner, (planner) => planner.planDue).pipe(
+    Effect.provide(layer)
+  ),
+  nextNeed: (at) =>
+    Effect.flatMap(AutomationPlanner, (planner) => planner.nextNeed(at)).pipe(
+      Effect.provide(layer)
+    ),
+});

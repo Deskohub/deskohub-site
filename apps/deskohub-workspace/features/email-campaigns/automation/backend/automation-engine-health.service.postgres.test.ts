@@ -25,6 +25,10 @@ import { workspaceFixtures } from "@/shared/testing/workspace-fixtures.test-util
 import { createWorkspacePostgresSuiteDatabase } from "@/shared/testing/workspace-postgres-test-database.test-utils";
 import { seedAutomationUnit } from "./automation-engine.test-utils";
 import { AutomationEngineHealth } from "./automation-engine-health.service";
+import {
+  automationFlowOf,
+  seedFlowAutomation,
+} from "./automation-steps.test-utils";
 
 /**
  * The health report counts every unit and sweep cursor, so the suite runs
@@ -199,6 +203,14 @@ describe.skipIf(!testDatabase)(
       await deleteAutomatedCampaigns(db, campaignIds);
     });
 
+    test("an idle planner may sleep with old cursors", async () => {
+      await setHeartbeats({
+        lastPlannedAt: ago({ hours: 6 }),
+        sweptUntil: ago({ hours: 6 }),
+      });
+      expect((await health()).warnings).toEqual([]);
+    });
+
     test("reports every field of a keeping-pace engine without warnings", async () => {
       // One missed tick isn't stale.
       await setHeartbeats({
@@ -298,8 +310,8 @@ describe.skipIf(!testDatabase)(
 
       expect(report).toMatchObject({
         lastPlannedAt: ago({ minutes: 16 }).toString(),
-        sweepLagSeconds: 180,
-        reconcileLagSeconds: 180,
+        sweepLagSeconds: null,
+        reconcileLagSeconds: null,
         unitDurations: [
           { kind: "intake", samples: 2, meanSeconds: 15, maxSeconds: 20 },
         ],
@@ -350,7 +362,20 @@ describe.skipIf(!testDatabase)(
       });
     });
 
+    const expectVisits = async () => {
+      const { campaignId } = await seedFlowAutomation(db, {
+        flow: {
+          ...automationFlowOf(),
+          trigger: { _tag: "ReservationStarted" },
+        },
+        activatedAt: ago({ hours: 12 }),
+      });
+      campaignIds.push(campaignId);
+      await reservations(crypto.randomUUID(), ["confirmed"]);
+    };
+
     test("measures sweep lag by the clock sweep, not the hourly reconcile", async () => {
+      await expectVisits();
       await setHeartbeats({
         lastPlannedAt: ago({ minutes: 3 }),
         sweptUntil: ago({ minutes: 3 }),
@@ -369,9 +394,10 @@ describe.skipIf(!testDatabase)(
     });
 
     test("warns when the clock sweep lags behind a fresh reconcile", async () => {
+      await expectVisits();
       await setHeartbeats({
         lastPlannedAt: ago({ minutes: 3 }),
-        sweptUntil: ago({ minutes: 31 }),
+        sweptUntil: ago({ minutes: 391 }),
       });
       await pool.query(
         "update customer_event_sweeps set swept_until = $1 where source = 'reservation-activity-reconcile'",
@@ -380,8 +406,28 @@ describe.skipIf(!testDatabase)(
 
       const report = await health();
 
-      expect(report.sweepLagSeconds).toBe(31 * 60);
+      expect(report.sweepLagSeconds).toBe(391 * 60);
       expect(report.warnings).toContain("sweep-lagging");
+    });
+
+    test("a quiet visit automation can sleep until the net, then warns if it misses the net", async () => {
+      await expectVisits();
+      // Exclude missing booked and cancelled captures from other fixtures.
+      await pool.query(
+        "update workspace_reservations set reservation_confirmed_at=$1, reservation_cancelled_at=case when reservation_cancelled_at is not null then $1::timestamptz end",
+        [ago({ hours: 1000 }).toString()]
+      );
+      for (const minutes of [390, 391]) {
+        await setHeartbeats({
+          lastPlannedAt: ago({ minutes }),
+          sweptUntil: ago({ minutes }),
+        });
+        expect((await health()).warnings).toEqual(
+          minutes === 390
+            ? []
+            : ["planner-stale", "sweep-lagging", "reconcile-stalled"]
+        );
+      }
     });
 
     const setReconciledUntil = (reconciledUntil: Temporal.Instant) =>
@@ -391,6 +437,7 @@ describe.skipIf(!testDatabase)(
       );
 
     test("keeps a reconcile that completed within two hours and a tick", async () => {
+      await expectVisits();
       await setHeartbeats({
         lastPlannedAt: ago({ minutes: 3 }),
         sweptUntil: ago({ minutes: 3 }),
@@ -404,6 +451,7 @@ describe.skipIf(!testDatabase)(
     });
 
     test("warns when the reconcile's open window hasn't completed for longer, apart from the clock lag", async () => {
+      await expectVisits();
       await setHeartbeats({
         lastPlannedAt: ago({ minutes: 3 }),
         sweptUntil: ago({ minutes: 3 }),
@@ -411,7 +459,7 @@ describe.skipIf(!testDatabase)(
       await setReconciledUntil(ago({ minutes: 136 }));
       // The window that opened an hour later is stuck on its first page.
       await pool.query(
-        "update customer_event_sweeps set window_starts_at = $1, window_ends_at = $2, next_page = 1 where source = 'reservation-activity-reconcile'",
+        "update customer_event_sweeps set window_starts_at = $1, window_ends_at = $2, updated_at = $2, next_page = 1 where source = 'reservation-activity-reconcile'",
         [
           ago({ hours: 25, minutes: 16 }).toString(),
           ago({ minutes: 76 }).toString(),
@@ -432,6 +480,7 @@ describe.skipIf(!testDatabase)(
     });
 
     test("warns when the reconcile has no cursor to run from", async () => {
+      await expectVisits();
       await setHeartbeats({
         lastPlannedAt: ago({ minutes: 3 }),
         sweptUntil: ago({ minutes: 3 }),
@@ -454,6 +503,7 @@ describe.skipIf(!testDatabase)(
     });
 
     test("warns about a stale planner, backlogs and a schedule falling behind", async () => {
+      await expectVisits();
       await setHeartbeats({
         lastPlannedAt: ago({ minutes: 31 }),
         sweptUntil: ago({ minutes: 31 }),
@@ -513,7 +563,6 @@ describe.skipIf(!testDatabase)(
       });
       expect(report.warnings).toEqual([
         "planner-stale",
-        "sweep-lagging",
         "event-backlog",
         "unit-backlog",
         "schedule-lagging",

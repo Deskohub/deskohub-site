@@ -621,6 +621,8 @@ export const emailCampaignAutomationEngine = pgTable(
     id: smallint("id").primaryKey(),
     lastPlannedAt: instant("last_planned_at"),
     lastPlanSummary: jsonb("last_plan_summary"),
+    /** First unsuccessful visit forecast since the last complete read. */
+    visitLookupFailedAt: instant("visit_lookup_failed_at"),
   },
   (t) => [
     check("email_campaign_automation_engine_singleton_check", sql`${t.id} = 1`),

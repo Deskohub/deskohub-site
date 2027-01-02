@@ -2,6 +2,7 @@ import { WorkspaceDatabase } from "@deskohub/workspace-backend/db/database.servi
 import { noRecoveryNeeded } from "@deskohub/workspace-backend/db/recovery-need";
 import { nextPaidFulfillment } from "@deskohub/workspace-backend/features/checkout/backend/fulfillment/fulfillment-ledger.repository";
 import { nextPaymentRefunds } from "@deskohub/workspace-backend/features/checkout/backend/repositories/payment-refund.repository";
+import { emailAutomationJob } from "@deskohub/workspace-backend/features/email-campaigns/automation/backend/automation-planner.service";
 import { nextReservationHolds } from "@deskohub/workspace-backend/features/reservation/backend/workspace-reservation.repository";
 import { nextInviteeNotices } from "@deskohub/workspace-backend/features/reservation-invitees/backend/reservation-invitee-notice-worker";
 import { nextWithdrawals } from "@deskohub/workspace-backend/features/withdrawal/backend/withdrawal.repository";
@@ -12,6 +13,7 @@ import {
   recoveryWakeEnabled,
 } from "@deskohub/workspace-backend/shared/backend/queue/configured-cloud-tasks-publisher";
 import { recoveryWake } from "@deskohub/workspace-backend/shared/backend/queue/recovery-wake";
+import { AutomationPlannerWorkerLive } from "@deskohub/workspace-backend/workers/email-campaign-workers";
 import { WorkerPaymentProviders } from "@deskohub/workspace-backend/workers/payment-provider";
 import {
   nextLatePayments,
@@ -37,6 +39,7 @@ const payments = WorkerPaymentProviders.pipe(
 );
 
 const recoveryJobs: readonly RecoveryJob[] = [
+  emailAutomationJob(AutomationPlannerWorkerLive),
   {
     name: "reservation-invitee-notices",
     run: reservationInviteeNoticesSweep().runSweep,
