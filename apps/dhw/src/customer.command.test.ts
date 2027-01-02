@@ -1,6 +1,7 @@
 import { expect, test } from "bun:test";
 import { passHandoffs } from "@deskohub/workspace-ports";
 import { dhwRunTimeout, runDhw } from "./testing/dhw-process";
+import { servePublicApi } from "./testing/public-api-server";
 
 test(
   "customer sign-in hands off to the website and returns to the profile",
@@ -67,61 +68,10 @@ test(
   dhwRunTimeout
 );
 
-/** A Workspace whose anonymous public API answers `list_offerings` with `offerings`. */
-const servePublicOfferings = (offerings: Record<string, unknown>) => {
-  const calls: string[] = [];
-  const server = Bun.serve({
-    hostname: "127.0.0.1",
-    port: 0,
-    async fetch(request) {
-      if (
-        request.method !== "POST" ||
-        new URL(request.url).pathname !== "/api/mcp" ||
-        request.headers.has("authorization")
-      )
-        return new Response(null, { status: 403 });
-      const { id, method, params } = await request.json();
-      if (id === undefined) return new Response(null, { status: 202 });
-      if (method === "initialize")
-        return Response.json({
-          jsonrpc: "2.0",
-          id,
-          result: {
-            protocolVersion: params.protocolVersion,
-            capabilities: { tools: {} },
-            serverInfo: { name: "workspace", version: "1" },
-          },
-        });
-      if (method === "tools/list")
-        return Response.json({
-          jsonrpc: "2.0",
-          id,
-          result: {
-            tools: [
-              { name: "list_offerings", inputSchema: { type: "object" } },
-            ],
-          },
-        });
-      if (method !== "tools/call") return new Response(null, { status: 400 });
-      calls.push(params.name);
-      return Response.json({
-        jsonrpc: "2.0",
-        id,
-        result: { content: [], structuredContent: offerings },
-      });
-    },
-  });
-  return {
-    calls,
-    workspace: server.url.origin,
-    [Symbol.dispose]: () => void server.stop(true),
-  };
-};
-
 test(
   "reads public offerings at the selected Workspace without staff authorization",
   async () => {
-    using server = servePublicOfferings({ venue: "Test Workspace" });
+    using server = servePublicApi({ offerings: { venue: "Test Workspace" } });
     const run = await runDhw(["customer", "offerings", "--json"], {
       workspace: server.workspace,
     });
@@ -227,7 +177,7 @@ const { path: buyPackPath, instruction: buyPackInstruction } =
 test.each(["Coffee costs CZK 50 a day.", "Coffee costs CZK 60 a day."])(
   "buying a pack states what the selected Workspace offers now: %s",
   async (terms) => {
-    using server = servePublicOfferings({ entry_pack_terms: terms });
+    using server = servePublicApi({ offerings: { entry_pack_terms: terms } });
     const run = await runDhw(["customer", "passes", "buy-pack", "--json"], {
       workspace: server.workspace,
     });
@@ -246,7 +196,9 @@ test.each(["Coffee costs CZK 50 a day.", "Coffee costs CZK 60 a day."])(
 test(
   "buying a pack still links the page, without figures, when the Workspace gives no terms",
   async () => {
-    using withoutTerms = servePublicOfferings({ venue: "Test Workspace" });
+    using withoutTerms = servePublicApi({
+      offerings: { venue: "Test Workspace" },
+    });
     for (const workspace of [
       withoutTerms.workspace,
       // Nothing listens on the discard port.
@@ -261,6 +213,53 @@ test(
       expect(instruction.length).toBeGreaterThan(buyPackInstruction.length);
       expect(instruction).not.toMatch(/\d/);
     }
+  },
+  dhwRunTimeout
+);
+
+test.each([
+  ["a blank answer", "  "],
+  ["terminal controls", "sample\u001b[2K\rsecond line"],
+])(
+  "buying a pack replaces %s with the notice and keeps the link",
+  async (_, terms) => {
+    using server = servePublicApi({ offerings: { entry_pack_terms: terms } });
+    using withoutTerms = servePublicApi({});
+    for (const flags of [[], ["--json"]]) {
+      const buyPack = (workspace: string) =>
+        runDhw(["customer", "passes", "buy-pack", ...flags], { workspace });
+      const [run, expected] = await Promise.all([
+        buyPack(server.workspace),
+        buyPack(withoutTerms.workspace),
+      ]);
+      expect(run.exitCode).toBe(0);
+      expect(run.stdout).toBe(
+        expected.stdout.replace(withoutTerms.workspace, server.workspace)
+      );
+      expect(run.stdout).toContain(`${server.workspace}${buyPackPath}`);
+    }
+  },
+  dhwRunTimeout
+);
+
+test.each(["server/discover", "initialize", "tools/call"])(
+  "buying a pack exits with the link soon after a Workspace never answers %s",
+  async (held) => {
+    using server = servePublicApi({ held });
+    const running = runDhw(["customer", "passes", "buy-pack", "--json"], {
+      workspace: server.workspace,
+      publicApiTimeout: "1 second",
+    });
+    await server.heldReceived;
+    const heldAt = performance.now();
+    const run = await running;
+    // Far below the minute the MCP client waits by itself.
+    expect(performance.now() - heldAt).toBeLessThan(10_000);
+    await server.heldClosed;
+    expect(run.exitCode).toBe(0);
+    expect(JSON.parse(run.stdout).url).toBe(
+      `${server.workspace}${buyPackPath}`
+    );
   },
   dhwRunTimeout
 );

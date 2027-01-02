@@ -15,21 +15,24 @@ export const usePublicApi = <A>(
 ) =>
   Effect.gen(function* () {
     const { baseUrl } = yield* DhwConfig;
-    return yield* Effect.tryPromise(async (signal) => {
-      const client = new Client(
-        { name: "dhw", version: DHW_VERSION },
-        { versionNegotiation: { mode: "auto" } }
-      );
-      try {
-        await client.connect(
-          new StreamableHTTPClientTransport(new URL("/api/mcp", baseUrl)),
-          { signal }
-        );
-        return await use(client, signal);
-      } finally {
-        await client.close();
-      }
-    });
+    // The client doesn't pass a signal to the request that negotiates the
+    // protocol. Closing the transport ends every request, whenever `use` is
+    // interrupted, so nothing keeps the process running.
+    return yield* Effect.acquireUseRelease(
+      Effect.sync(
+        () => new StreamableHTTPClientTransport(new URL("/api/mcp", baseUrl))
+      ),
+      (transport) =>
+        Effect.tryPromise(async (signal) => {
+          const client = new Client(
+            { name: "dhw", version: DHW_VERSION },
+            { versionNegotiation: { mode: "auto" } }
+          );
+          await client.connect(transport, { signal });
+          return await use(client, signal);
+        }),
+      (transport) => Effect.promise(() => transport.close())
+    );
   });
 
 export const callPublicTool = async (
