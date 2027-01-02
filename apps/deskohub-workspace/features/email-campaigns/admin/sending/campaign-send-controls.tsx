@@ -18,6 +18,11 @@ export type CampaignSendControlsProps = {
    * null where campaign email isn't configured.
    */
   readonly adminInbox: string | null;
+  /**
+   * Presentation toggle for test-send and send dialogs; recipient preview
+   * remains available when false. Grants no authority.
+   */
+  readonly allowSending?: boolean;
   /** Locales the saved campaign has content for. */
   readonly contentLocales: readonly Locale[];
   /** The composer has edits the test send would not include yet. */
@@ -27,6 +32,7 @@ export type CampaignSendControlsProps = {
 /** Recipient preview, test send, and code-confirmed send for a Draft. */
 export function CampaignSendControls({
   adminInbox,
+  allowSending = true,
   campaignId,
   contentLocales,
   unsavedChanges,
@@ -45,16 +51,20 @@ export function CampaignSendControls({
           {m.emailCampaignsSendPreviewRecipients({}, { locale })}
         </Link>
       </Button>
-      <CampaignTestSendDialog
-        adminInbox={adminInbox}
-        campaignId={campaignId}
-        contentLocales={contentLocales}
-        unsavedChanges={unsavedChanges}
-      />
-      <CampaignConfirmSendDialog
-        campaignId={campaignId}
-        unsavedChanges={unsavedChanges}
-      />
+      {allowSending && (
+        <>
+          <CampaignTestSendDialog
+            adminInbox={adminInbox}
+            campaignId={campaignId}
+            contentLocales={contentLocales}
+            unsavedChanges={unsavedChanges}
+          />
+          <CampaignConfirmSendDialog
+            campaignId={campaignId}
+            unsavedChanges={unsavedChanges}
+          />
+        </>
+      )}
     </div>
   );
 }

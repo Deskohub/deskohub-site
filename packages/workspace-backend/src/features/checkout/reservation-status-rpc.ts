@@ -104,7 +104,9 @@ const checkoutStatusJson = Schema.fromJsonString(checkoutStatusSnapshotSchema);
 const jsonObject = Schema.fromJsonString(Schema.JsonObject);
 
 /** JSON serialization omits undefined optional properties before RPC validation. */
-const encodeStatus = (status: typeof checkoutStatusSnapshotSchema.Type) =>
+export const encodeStatus = (
+  status: typeof checkoutStatusSnapshotSchema.Type
+) =>
   Schema.encodeEffect(checkoutStatusJson)(status).pipe(
     Effect.flatMap(Schema.decodeEffect(jsonObject))
   );

@@ -6,7 +6,10 @@ import { getRequestLocale } from "@/features/i18n/server/request-locale";
 import { formatInstantDateTime } from "@/shared/utils/date-time-format";
 import { workspaceSiteConstants } from "@/shared/utils/site-constants";
 import { AdministratorRoster } from "../backend/administrator-roster.service";
-import { listAdministrators } from "../backend/administrator-roster-transport.server";
+import {
+  listAdministrators,
+  listInstalledAdministrators,
+} from "../backend/administrator-roster-transport.server";
 import { CurrentAdministrator } from "../backend/current-administrator";
 import { runAdministrationPage } from "../server/administration-request.server";
 
@@ -28,16 +31,23 @@ export type AdministratorsPageData = {
 
 export const loadAdministrators = async (): Promise<AdministratorsPageData> => {
   const locale = await getRequestLocale();
-  const { actor, grants } = await runAdministrationPage(
+  const { actorAccountId, grants } = await runAdministrationPage(
     "administrators.list",
     Effect.all({
-      actor: CurrentAdministrator,
+      actorAccountId: Effect.map(
+        CurrentAdministrator,
+        ({ accountId }) => accountId
+      ),
       grants: listAdministrators(locale),
     }),
-    AdministratorRoster.Live
+    AdministratorRoster.Live,
+    {
+      locale,
+      query: listInstalledAdministrators,
+    }
   );
   return {
-    actorAccountId: actor.accountId,
+    actorAccountId,
     administrators: grants.map(
       (grant): AdministratorListItem => ({
         accountId: grant.accountId,

@@ -41,6 +41,11 @@ export class RememberedReferral extends RememberedReferralService {
     nextCookieJar(),
     catchRecoverableCause
   );
+
+  /** Remembers a code remote checkout accepted in the site's browser cookie. */
+  static rememberInBrowser = RememberedReferralService.rememberInStorage(
+    nextCookieJar()
+  );
 }
 
 function nextCookieJar(): ReferralCodeJar {

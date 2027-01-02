@@ -95,7 +95,16 @@ const savedSteps = () =>
 
 const renderBuilder = (
   steps: readonly FlowStepValue[],
-  status: "draft" | "archived" = "draft"
+  status: "draft" | "archived" = "draft",
+  {
+    pendingChanges = false,
+    allowExecutionStateChanges = true,
+    language = locale,
+  }: {
+    readonly pendingChanges?: boolean;
+    readonly allowExecutionStateChanges?: boolean;
+    readonly language?: "en-US" | "cs-CZ";
+  } = {}
 ) => {
   const automation = Schema.decodeUnknownSync(AutomationDetail)({
     campaignId,
@@ -107,13 +116,14 @@ const renderBuilder = (
     },
     activeVersion: null,
     versionCount: 0,
-    pendingChanges: false,
+    pendingChanges,
     activation: { _tag: "PreviewRequired" },
     updatedAt: "2026-10-19T08:00:00Z",
   });
   const view = render(
-    <RouteLocaleProvider locale={locale}>
+    <RouteLocaleProvider locale={language}>
       <AutomationFlowBuilder
+        allowExecutionStateChanges={allowExecutionStateChanges}
         campaign={campaign}
         automation={automation}
         data={{ lookups: {}, savedAudiences: [], calendarPreviews: {} }}
@@ -153,6 +163,39 @@ const renderBuilder = (
 
 const isDisabled = (item: HTMLElement) =>
   item.getAttribute("aria-disabled") === "true";
+
+test.each(["en-US", "cs-CZ"] as const)(
+  "shows saved changes without instructions to publish on an installed site in %s",
+  (language) => {
+    const { view } = renderBuilder([send], "draft", {
+      allowExecutionStateChanges: false,
+      pendingChanges: true,
+      language,
+    });
+    expect(
+      view.getByText(m.emailsLibraryDraftSaved({}, { locale: language }))
+    ).toBeTruthy();
+    expect(
+      view.queryByRole("link", {
+        name: m.emailAutomationActivationPreviewAndActivate(
+          {},
+          { locale: language }
+        ),
+      })
+    ).toBeNull();
+  }
+);
+
+test("keeps the activation link for unpublished changes on ordinary hosts", () => {
+  const { view } = renderBuilder([send], "draft", { pendingChanges: true });
+  expect(
+    view
+      .getByRole("link", {
+        name: m.emailAutomationActivationPreviewAndActivate({}, { locale }),
+      })
+      .getAttribute("href")
+  ).toContain("/preview");
+});
 
 describe("insert points", () => {
   test("sit before every step, the send included, and never after it", () => {

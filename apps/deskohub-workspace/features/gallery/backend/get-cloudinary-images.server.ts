@@ -6,9 +6,12 @@ import {
   type SearchOptions,
   type UnnormalizedLogicalExpression,
 } from "@deskohub/cloudinary";
+import type { CnfExpression } from "@deskohub/cloudinary/expression";
 import type { GalleryTagTerm } from "@deskohub/workspace-rpc/gallery";
 import { cacheLife } from "next/cache";
 import { readSharedSnapshot } from "@/shared/backend/shared-snapshot";
+import { runWorkspaceEffectOrElse } from "@/shared/backend/workspace-effect";
+import { currentPreviewFrontendRequest } from "@/shared/rpc/preview-frontend-request-scope.server";
 import { cloudinaryTags } from "@/shared/utils/cache-tags";
 import { readGalleryImagesWithTransport } from "./gallery-transport.server";
 
@@ -38,7 +41,49 @@ interface GetCloudinaryImagesOptions extends SearchOptions {
   tags: UnnormalizedLogicalExpression<GalleryTagTerm>;
 }
 
-export async function getCloudinaryImages({
+const galleryLoad = "gallery.images.load";
+const galleryLoadFailure = {
+  code: "gallery.images.load_failed",
+  fallback: (): readonly CloudinaryAsset[] => [],
+};
+
+// Tag lists cannot answer empty or negative-only groups: they need a
+// positive tag to list from.
+const isListable = (expression: CnfExpression<GalleryTagTerm>) =>
+  expression.length > 0 &&
+  expression.every((group) => group.some((tag) => !tag.startsWith("!")));
+
+/**
+ * The photos matching `tags`, or none when the gallery is unavailable.
+ *
+ * An installed preview reads its own API on every request. The shared cache
+ * must not serve it: a hit answers before the transport can check the
+ * installation, and Next.js runs a miss outside the request's async context.
+ * A closed preview request stays out as well, so it shows no photos rather
+ * than the website's.
+ */
+export async function getCloudinaryImages(
+  options: GetCloudinaryImagesOptions
+): Promise<readonly CloudinaryAsset[]> {
+  if (currentPreviewFrontendRequest() === undefined) {
+    return await sharedCloudinaryImages(options);
+  }
+
+  const { tags, ...search } = options;
+  const expression = normalizeExpression(tags);
+  if (!isListable(expression)) return [];
+  return await readGalleryImagesWithTransport({
+    expression,
+    options: search,
+  }).pipe(
+    runWorkspaceEffectOrElse(galleryLoad, {
+      failureCode: galleryLoadFailure.code,
+      orElse: galleryLoadFailure.fallback,
+    })
+  );
+}
+
+async function sharedCloudinaryImages({
   tags,
   maxResults,
   sortBy,
@@ -48,12 +93,7 @@ export async function getCloudinaryImages({
   // instead of refetching it from Cloudinary.
   "use cache: remote";
   const expression = normalizeExpression(tags);
-  // Tag lists cannot answer empty or negative-only groups: they need a
-  // positive tag to list from.
-  if (
-    expression.length === 0 ||
-    expression.some((group) => !group.some((tag) => !tag.startsWith("!")))
-  ) {
+  if (!isListable(expression)) {
     cacheLife(cloudinaryGalleryCacheLife);
     return [];
   }
@@ -72,7 +112,7 @@ export async function getCloudinaryImages({
   // The provider logs the lookup failure; the reader logs the served
   // fallback under a stable code.
   return await readSharedSnapshot(
-    "gallery.images.load",
+    galleryLoad,
     readGalleryImagesWithTransport({
       expression,
       options: { maxResults, sortBy, sortDirection },
@@ -80,8 +120,8 @@ export async function getCloudinaryImages({
     {
       complete: { lifetime: cloudinaryGalleryCacheLife, tags: galleryTags },
       failure: {
-        failureCode: "gallery.images.load_failed",
-        fallback: (): readonly CloudinaryAsset[] => [],
+        failureCode: galleryLoadFailure.code,
+        fallback: galleryLoadFailure.fallback,
         lifetime: cloudinaryFailureCacheLife,
         tags: galleryTags,
       },

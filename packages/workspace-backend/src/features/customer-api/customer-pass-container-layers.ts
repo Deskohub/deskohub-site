@@ -179,10 +179,11 @@ const purchases = (database: Layer.Layer<WorkspaceDatabase>) =>
   passCheckoutServices({
     channel: {
       ...containerPaymentChannel,
-      passPurchase: Effect.flatMap(
-        makePassPurchaseFulfillment,
-        makeEntryPackOrderPaymentHandler
-      ).pipe(Effect.provide(documents)),
+      passPurchase: () =>
+        Effect.flatMap(
+          makePassPurchaseFulfillment,
+          makeEntryPackOrderPaymentHandler
+        ).pipe(Effect.provide(documents)),
     },
     buyer: accountDependencies,
     offer: Layer.mergeAll(documents, featureFlags, release, referrals).pipe(

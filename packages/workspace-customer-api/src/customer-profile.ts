@@ -208,47 +208,8 @@ export type CustomerProfileSave = CustomerProfileSchemas["save"]["Type"];
 export type CustomerProfileCompletionSave =
   CustomerProfileSchemas["completionSave"]["Type"];
 
-const storedText = Schema.NullOr(Schema.String);
-
-/** A customer's billing details as read from Dotypos. */
-export const CustomerProfileBilling = Schema.Struct({
-  kind: Schema.Literals(["personal", "business"]),
-  addressLine1: storedText,
-  addressLine2: storedText,
-  city: storedText,
-  zip: storedText,
-  country: storedText,
-  companyName: storedText,
-  companyId: storedText,
-  vatId: storedText,
-}).annotate({ identifier: "CustomerProfileBilling" });
-export type CustomerProfileBilling = typeof CustomerProfileBilling.Type;
-
-/** A customer's profile as read from Dotypos. */
-export const CustomerProfile = Schema.Struct({
-  firstName: Schema.String,
-  lastName: storedText,
-  phone: storedText,
-  billing: Schema.NullOr(CustomerProfileBilling),
-}).annotate({ identifier: "CustomerProfile" });
-export type CustomerProfile = typeof CustomerProfile.Type;
-
-/**
- * What happened to the referral code entered at first-time completion. A
- * pending code is retried on a later account visit.
- */
-export const ProfileCompletionReferralOutcome = Schema.Union([
-  Schema.Struct({ status: Schema.Literal("applied") }),
-  Schema.Struct({ status: Schema.Literal("pending") }),
-  Schema.Struct({
-    status: Schema.Literal("not-applied"),
-    reason: Schema.Literals([
-      "already-referred",
-      "not-eligible",
-      "code-unusable",
-      "profile-already-completed",
-    ]),
-  }),
-]).annotate({ identifier: "ProfileCompletionReferralOutcome" });
-export type ProfileCompletionReferralOutcome =
-  typeof ProfileCompletionReferralOutcome.Type;
+export {
+  CustomerProfile,
+  CustomerProfileBilling,
+  ProfileCompletionReferralOutcome,
+} from "./account-read-model";

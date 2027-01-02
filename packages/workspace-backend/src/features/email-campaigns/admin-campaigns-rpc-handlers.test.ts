@@ -40,7 +40,7 @@ import {
 import { AccountRoleGrants } from "../administrators/backend/account-role-grants.service";
 import { CurrentAdministrator } from "../administrators/backend/current-administrator";
 import { ReviewAccounts } from "../review-accounts/backend/review-accounts.repository";
-import { adminCampaignsRpcHandlersWith } from "./admin-campaigns-rpc-handlers";
+import { adminCampaignsRpcHandlersOver } from "./admin-campaigns-rpc-handlers";
 import { PublishedCampaignEmails } from "./backend/campaign-composer-options";
 import type { CampaignOperationAnswers } from "./backend/campaign-operation-wire";
 import {
@@ -48,20 +48,6 @@ import {
   type ICampaignOperations,
 } from "./backend/campaign-operations.service";
 import { OperationRequestLedger } from "./backend/operation-request-ledger.service";
-
-/** The handlers over the services each test provides. */
-const AdminCampaignsRpcHandlersOver = Layer.unwrap(
-  Effect.map(
-    Effect.context<
-      | CampaignOperations
-      | OperationRequestLedger
-      | DotyposService
-      | PublishedCampaignEmails
-    >(),
-    (port) =>
-      adminCampaignsRpcHandlersWith((effect) => Effect.provide(effect, port))
-  )
-);
 
 const actionLog = inMemoryAdministrationActionLog();
 
@@ -93,16 +79,16 @@ let publishedEmails: PublishedCampaignEmails["Service"]["list"] =
 
 const handlersAs = (session: Session, invoke: Invoke) =>
   Layer.mergeAll(
-    AdminCampaignsRpcHandlersOver.pipe(
-      Layer.provide(
-        Layer.mergeAll(
-          Layer.succeed(CampaignOperations, { invoke }),
-          OperationRequestLedger.unscoped,
-          DotyposServiceMock({ getDiscountGroups: () => discountGroups }),
-          Layer.succeed(PublishedCampaignEmails, { list: publishedEmails })
-        )
-      )
-    ),
+    adminCampaignsRpcHandlersOver({
+      operations: Layer.merge(
+        Layer.succeed(CampaignOperations, { invoke }),
+        OperationRequestLedger.unscoped
+      ),
+      publishedEmails: Layer.succeed(PublishedCampaignEmails, {
+        list: publishedEmails,
+      }),
+      dotypos: DotyposServiceMock({ getDiscountGroups: () => discountGroups }),
+    }),
     RequireAdministratorLive.pipe(
       Layer.provide(
         Layer.merge(

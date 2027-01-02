@@ -1,4 +1,8 @@
 export {
+  CustomerReservationWithdrawalAvailability,
+  ReferralAccountSummary,
+} from "./account-read-model";
+export {
   AccountPasskey,
   CustomerAccountApi,
   CustomerAccountDataExport,
@@ -40,7 +44,6 @@ export {
   profileCompletionSaveOf,
   profileUpdateSaveOf,
   ReferralAccountOverview,
-  ReferralAccountSummary,
   RemoveSavedCard,
   RequestCustomerAccountDeletion,
   SaveCustomerAnalyticsPreference,
@@ -230,7 +233,6 @@ export {
   CustomerReservationStatus,
   CustomerReservationSummary,
   CustomerReservationsApi,
-  CustomerReservationWithdrawalAvailability,
   CustomerWithdrawalNameRequired,
   CustomerWithdrawalQuote,
   CustomerWithdrawalReceipt,

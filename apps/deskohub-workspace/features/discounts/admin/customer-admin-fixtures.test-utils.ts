@@ -1,4 +1,7 @@
-import { DotyposCustomerIdSchema } from "@deskohub/dotypos";
+import {
+  DotyposCustomerIdSchema,
+  DotyposDiscountGroupIdSchema,
+} from "@deskohub/dotypos";
 import { testEmailAddress } from "@deskohub/test-email";
 import { paymentAttemptIdSchema } from "@/features/checkout/checkout-identifiers";
 import { workspaceReservationIdSchema } from "@/features/reservation/persistence-contracts";
@@ -132,4 +135,10 @@ export const adminCustomerProfile = (
   vouchers: [],
   voucherClaims: [],
   ...overrides,
+});
+
+export const adminCustomerDiscountGroup = () => ({
+  id: DotyposDiscountGroupIdSchema.make("synthetic-group"),
+  name: "Synthetic group",
+  basisPoints: 500,
 });

@@ -1,5 +1,6 @@
 import {
   AccountDataExportRpcHandlers,
+  AccountPageRpcHandlers,
   AccountRpcHandlers,
   AdminAccessRpcHandlers,
   AdminApiGatewayContainer,
@@ -67,6 +68,7 @@ export const applicationRpcRoutes =
       Layer.provide(
         Layer.mergeAll(
           WorkspaceRpcHandlers,
+          AccountPageRpcHandlers,
           AccountRpcHandlers,
           AccountDataExportRpcHandlers,
           AdminAccessRpcHandlers,

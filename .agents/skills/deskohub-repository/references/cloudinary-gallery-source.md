@@ -28,4 +28,6 @@ Workspace and Boardgame Bar get tag-based gallery lists through `getGalleryImage
 
 ## Freshness
 
-Cloudinary regenerates each list at most once a minute, so a refetch right after a webhook revalidation can read the previous list. Keep both the Workspace webhook's `cloudinaryTags.all()` revalidation and the bounded gallery cache profile in `apps/deskohub-workspace/features/gallery/backend/get-cloudinary-images.server.ts`; don't switch it to `max`. Failures cache an empty list with a short profile that expires within the 5-minute prerender threshold, so an outage never fails a prerender.
+When a verified Workspace preview serves a request, load venue photos through its paired `Gallery.images` API on each read. Check for the request before entering a shared cache. A hit can bypass the installation check, and Next.js clears the request context while computing a miss. If the request has ended or the paired API is unavailable, show no photos. Never fall back to another site's cached images.
+
+On the ordinary website, Cloudinary regenerates each list at most once a minute, so a refetch right after a webhook revalidation can read the previous list. Keep both the Workspace webhook's `cloudinaryTags.all()` revalidation and the bounded gallery cache profile in `apps/deskohub-workspace/features/gallery/backend/get-cloudinary-images.server.ts`; don't switch it to `max`. Failures cache an empty list with a short profile that expires within the 5-minute prerender threshold, so an outage never fails a prerender.

@@ -7,6 +7,7 @@ import { CurrentCustomerAccount } from "./backend/current-customer-account";
 import { peekLinkedCustomerAccount } from "./backend/linked-customer-account";
 import { SavedCardService } from "./backend/saved-card.service";
 import type { CustomerSavedCards } from "./contracts";
+import { hasInstalledPreviewWithoutSavedCards } from "./preview-saved-cards.server";
 
 /**
  * Loads the signed-in linked account's saved payment cards behind the
@@ -16,24 +17,30 @@ import type { CustomerSavedCards } from "./contracts";
  */
 export const loadCustomerSavedCards = cache(
   (
-    savedCards: Layer.Layer<SavedCardService, unknown> = SavedCardService.Live,
-    account: Layer.Layer<
-      CurrentCustomerAccount,
-      unknown
-    > = CurrentCustomerAccount.Live
+    savedCards?: Layer.Layer<SavedCardService, unknown>,
+    account?: Layer.Layer<CurrentCustomerAccount, unknown>
   ): Promise<CustomerSavedCards> =>
-    peekLinkedCustomerAccount.pipe(
-      Effect.flatMap((linked) =>
-        Effect.flatMap(SavedCardService, (service) =>
-          service.listCards(linked.accountId)
+    hasInstalledPreviewWithoutSavedCards()
+      ? Promise.resolve({ kind: "failed" })
+      : peekLinkedCustomerAccount.pipe(
+          Effect.flatMap((linked) =>
+            Effect.flatMap(SavedCardService, (service) =>
+              service.listCards(linked.accountId)
+            )
+          ),
+          Effect.map(
+            (cards): CustomerSavedCards => ({ kind: "loaded", cards })
+          ),
+          Effect.provide(
+            Layer.merge(
+              savedCards ?? SavedCardService.Live,
+              account ?? CurrentCustomerAccount.Live
+            )
+          ),
+          runWorkspaceEffectOrElse("account.saved-cards", {
+            boundary: "page",
+            failureCode: "account.saved-cards",
+            orElse: (): CustomerSavedCards => ({ kind: "failed" }),
+          })
         )
-      ),
-      Effect.map((cards): CustomerSavedCards => ({ kind: "loaded", cards })),
-      Effect.provide(Layer.merge(savedCards, account)),
-      runWorkspaceEffectOrElse("account.saved-cards", {
-        boundary: "page",
-        failureCode: "account.saved-cards",
-        orElse: (): CustomerSavedCards => ({ kind: "failed" }),
-      })
-    )
 );

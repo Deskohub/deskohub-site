@@ -7,6 +7,14 @@ import {
   OpenApi,
 } from "effect/http-api";
 import {
+  CustomerCoworkTier,
+  CustomerReservationOrderId,
+  CustomerReservationParty,
+  CustomerReservationStatus,
+  CustomerReservationWithdrawalAvailability,
+  isoInstant,
+} from "./account-read-model";
+import {
   CustomerAccountLinkRequired,
   CustomerFeatureUnavailable,
   Money,
@@ -38,9 +46,12 @@ export class CustomerReservationNotFound extends Schema.TaggedError<CustomerRese
   static schema = this.pipe(HttpApiSchema.status("NotFound"));
 }
 
-const isoInstant = Schema.String.annotate({
-  description: "ISO 8601 instant.",
-});
+export {
+  CustomerCoworkTier,
+  CustomerReservationOrderId,
+  CustomerReservationParty,
+  CustomerReservationStatus,
+} from "./account-read-model";
 
 /**
  * The order has no door code to show: it isn't paid and confirmed yet, or it
@@ -157,15 +168,6 @@ export class CustomerInvitationResendRefused extends Schema.TaggedError<Customer
 
 // Reservations
 
-/** An order the website booked: the ID its status and door code go by. */
-export const CustomerReservationOrderId = Schema.NonEmptyString.pipe(
-  Schema.brand("WorkspaceReservationId")
-).annotate({
-  identifier: "CustomerReservationOrderId",
-  description: "Opaque identifier of an order booked on the website.",
-});
-export type CustomerReservationOrderId = typeof CustomerReservationOrderId.Type;
-
 /** The kinds of space an order books. */
 export const CustomerReservationKind = Schema.Literals([
   "cowork",
@@ -173,16 +175,6 @@ export const CustomerReservationKind = Schema.Literals([
   "office",
 ]).annotate({ identifier: "CustomerReservationKind" });
 export type CustomerReservationKind = typeof CustomerReservationKind.Type;
-
-/** The cowork tiers a reservation can have, current and historical. */
-export const CustomerCoworkTier = Schema.Literals([
-  "basic",
-  "plus",
-  "profi",
-  "open-space",
-  "reserved-desk",
-]).annotate({ identifier: "CustomerCoworkTier" });
-export type CustomerCoworkTier = typeof CustomerCoworkTier.Type;
 
 /** What a reservation in the history books; `other` for any other product. */
 export const CustomerReservationProduct = Schema.Union([
@@ -209,33 +201,6 @@ export const CustomerReservationProduct = Schema.Union([
 export type CustomerReservationProduct = typeof CustomerReservationProduct.Type;
 
 /**
- * The other party of a reservation in the history: the customer the account
- * booked it for, or the account that booked it for the account's own
- * customer. A name that couldn't be read is null; a deleted author is never
- * named.
- */
-export const CustomerReservationParty = Schema.Union([
-  Schema.Struct({
-    kind: Schema.Literal("booked-for"),
-    customerName: Schema.NullOr(Schema.String),
-  }),
-  Schema.Struct({
-    kind: Schema.Literal("booked-by"),
-    authorName: Schema.NullOr(Schema.String),
-  }),
-  Schema.Struct({ kind: Schema.Literal("booked-by-deleted-account") }),
-]).annotate({ identifier: "CustomerReservationParty" });
-export type CustomerReservationParty = typeof CustomerReservationParty.Type;
-
-export const CustomerReservationStatus = Schema.Literals([
-  "cancelled",
-  "confirmed",
-  "pending",
-  "requires-attention",
-]).annotate({ identifier: "CustomerReservationStatus" });
-export type CustomerReservationStatus = typeof CustomerReservationStatus.Type;
-
-/**
  * The door code of a paid, confirmed order, and when the lock accepts it.
  */
 export const CustomerReservationAccess = Schema.Struct({
@@ -256,13 +221,6 @@ export const CustomerBookedSelection = Schema.Struct({
   earlySetup: Schema.optionalKey(Schema.Boolean),
 }).annotate({ identifier: "CustomerBookedSelection" });
 export type CustomerBookedSelection = typeof CustomerBookedSelection.Type;
-
-/** A reservation as the account page's history lists it. */
-/** Whether the customer can withdraw from an order now, and until when. */
-export const CustomerReservationWithdrawalAvailability = Schema.Struct({
-  eligible: Schema.Boolean,
-  periodEndsAt: isoInstant,
-}).annotate({ identifier: "CustomerReservationWithdrawalAvailability" });
 
 /**
  * The settlements the server produces, the current coverage of a visit's
@@ -287,6 +245,7 @@ const CustomerReservationSettlementValue = Schema.String.annotate({
   examples: [...customerReservationSettlements],
 });
 
+/** A reservation as the account page’s history lists it. */
 export const CustomerReservationSummary = Schema.Struct({
   /** Unique within the history; only for telling entries apart. */
   id: Schema.String,

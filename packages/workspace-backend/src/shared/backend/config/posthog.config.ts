@@ -27,8 +27,8 @@ export interface PostHogManagementConnection {
 const defaultIngestHost = "https://eu.i.posthog.com";
 
 /** A variable's trimmed value; none when unset or blank. */
-const optionalSetting = (name: string) =>
-  Config.option(Config.String(name)).pipe(
+export const optionalPostHogSetting = (setting: Config.Config<string>) =>
+  Config.option(setting).pipe(
     Config.map((value) =>
       value.pipe(
         Option.map((setting) => setting.trim()),
@@ -36,6 +36,9 @@ const optionalSetting = (name: string) =>
       )
     )
   );
+
+const optionalSetting = (name: string) =>
+  optionalPostHogSetting(Config.String(name));
 
 const settingOr = (name: string, fallback: string) =>
   optionalSetting(name).pipe(Config.map(Option.getOrElse(() => fallback)));

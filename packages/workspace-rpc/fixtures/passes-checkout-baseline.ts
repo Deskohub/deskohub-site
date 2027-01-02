@@ -451,10 +451,15 @@ const schemasByTag: Readonly<
     request: Schema.Struct({
       orderId,
       viewer: Schema.Literals(["buyer", "site"]),
+      includeRecordedWithdrawal: Schema.optionalKey(Schema.Literal(true)),
       provider: Schema.Literals(["nexi", "mock", "fallback"]),
     }),
     success: mutation(
-      Schema.Struct({ status: PassPurchaseStatus, ...PassPaymentEffects })
+      Schema.Struct({
+        status: PassPurchaseStatus,
+        recordedRefund: Schema.optionalKey(Money),
+        ...PassPaymentEffects,
+      })
     ),
   },
 };

@@ -1,5 +1,5 @@
 import { Schema } from "effect";
-import { Rpc, RpcGroup } from "effect/rpc";
+import { Rpc, RpcGroup, RpcMiddleware } from "effect/rpc";
 import { InvoiceBuyerAddress } from "./admin-invoices";
 import { CallerContext } from "./caller";
 
@@ -40,6 +40,14 @@ export const ReservationInvoiceManageOutcome = Schema.Union([
   Schema.Struct({ status: Schema.Literal("resent") }),
 ]);
 
+/** The last middleware runs first, before CallerContext reads a session. */
+export class RequireReservationInvoiceHost extends RpcMiddleware.Service<RequireReservationInvoiceHost>()(
+  "@deskohub/workspace-rpc/RequireReservationInvoiceHost",
+  {
+    error: ReservationInvoiceUnavailable,
+  }
+) {}
+
 export class ReservationInvoiceRpcs extends RpcGroup.make(
   Rpc.make("ReservationInvoice.state", {
     payload: ReservationInvoiceStateRequest,
@@ -51,4 +59,6 @@ export class ReservationInvoiceRpcs extends RpcGroup.make(
     success: ReservationInvoiceManageOutcome,
     error: ReservationInvoiceUnavailable,
   })
-).middleware(CallerContext) {}
+)
+  .middleware(CallerContext)
+  .middleware(RequireReservationInvoiceHost) {}

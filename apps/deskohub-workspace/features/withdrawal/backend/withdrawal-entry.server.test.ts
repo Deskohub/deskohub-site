@@ -45,20 +45,19 @@ type TestUser = {
   readonly deletionRequested: boolean;
 };
 let currentUser: TestUser | null = null;
-const Authentication = Context.Service<
+class Authentication extends Context.Service<
   Authentication,
   { readonly currentUser: Effect.Effect<TestUser | null> }
->()(CustomerAuthenticationCapability.key);
-Object.assign(Authentication, {
-  Default: Layer.effect(
-    Authentication,
+>()(CustomerAuthenticationCapability.key) {
+  static Default = Layer.effect(
+    this,
     Effect.succeed({
       get currentUser() {
         return Effect.succeed(currentUser);
       },
     })
-  ),
-});
+  );
+}
 mock.module(
   "@/features/account/backend/customer-authentication.service",
   () => ({ CustomerAuthentication: Authentication })
@@ -83,7 +82,7 @@ const calls: string[] = [];
 let recorded: typeof refund | "unreadable" | undefined;
 let quotable = true;
 
-Object.assign(WithdrawalRepository, {
+void Object.assign(WithdrawalRepository, {
   Live: Layer.mock(WithdrawalRepository, {
     findByContract: (contract) =>
       Effect.suspend(() => {
@@ -110,7 +109,7 @@ Object.assign(WithdrawalRepository, {
       }),
   }),
 });
-Object.assign(WithdrawalService, {
+void Object.assign(WithdrawalService, {
   Live: Layer.mock(WithdrawalService, {
     quote: (input) =>
       Effect.suspend(() => {
@@ -245,5 +244,62 @@ describe("readPassWithdrawalEntry", () => {
     currentUser = null;
     expect(await readPassEntry(false)).toEqual({ status: "none" });
     expect(calls).toEqual([`find ${id}`, `find ${id}`, `find ${id}`]);
+  });
+});
+describe("withdrawals on status pages served by an installed preview", () => {
+  beforeEach(reset);
+  const read = async (
+    contract: "reservation" | "entry-pack" | "unlimited-pass",
+    recordedRefund?: Money,
+    offerWithdrawal = true
+  ) => {
+    const { readInstalledWithdrawalEntry } = await import(
+      "./withdrawal-entry.server"
+    );
+    return Effect.runPromise(
+      readInstalledWithdrawalEntry({
+        locale: "en-US",
+        contract:
+          contract === "reservation"
+            ? { kind: "reservation", id: reservationId }
+            : {
+                kind: contract,
+                id: orderIdSchema.make("69d5301c-29a1-4f69-be0a-62c3827df505"),
+              },
+        offerWithdrawal,
+        recordedRefund,
+      })
+    );
+  };
+
+  test.each(["reservation", "entry-pack", "unlimited-pass"] as const)(
+    "shows only the authorized %s refund, even with both gates closed",
+    async (kind) => {
+      released = false;
+      passesReleased = false;
+      recorded = { ...refund, value: 129 };
+      expect(await read(kind, refund, false)).toEqual({
+        status: "withdrawn",
+        refundAmount: refund,
+      });
+      expect(await read(kind)).toEqual({ status: "none" });
+      expect(calls).toEqual([]);
+    }
+  );
+
+  test("a new offer still needs the applicable releases and a current quote", async () => {
+    passesReleased = false;
+    expect(await read("unlimited-pass")).toEqual({ status: "none" });
+    expect(await read("entry-pack")).toEqual({ status: "none" });
+    expect(await read("reservation", undefined, false)).toEqual({
+      status: "none",
+    });
+    expect(calls).toEqual([]);
+    expect(await read("reservation")).toEqual({ status: "offered" });
+    expect(calls).toEqual([`quote ${reservationId}`]);
+    passesReleased = true;
+    quotable = false;
+    expect(await read("entry-pack")).toEqual({ status: "none" });
+    expect(calls.filter((call) => call.startsWith("quote "))).toHaveLength(2);
   });
 });

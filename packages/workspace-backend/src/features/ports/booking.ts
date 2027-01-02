@@ -27,13 +27,16 @@ export type BookingJourneys = {
   "customer.booking.continuePayment": "Checkout.continueReservationPayment";
   "customer.booking.paymentState": "Checkout.openPayState";
   "customer.booking.paymentReturn": "Checkout.paymentReturnDestination";
-  "customer.booking.refreshStatus": "Checkout.refreshReservationStatus";
+  "customer.booking.refreshStatus":
+    | "Checkout.refreshReservationStatus"
+    | "Checkout.statusPage";
   "customer.booking.calendarLimitations": "ReservationAvailability.calendarLimitations";
   "customer.booking.officeSeatCapacity": "ReservationAvailability.officeSeatCapacity";
   "customer.booking.calendarDiscounts":
     | "ReservationPricing.calendarDiscounts"
     | "ReservationPricing.calendarSales"
-    | "ReservationPricing.calendarDefinitions";
+    | "ReservationPricing.calendarDefinitions"
+    | "ReservationPricing.advertisedPrices";
   "customer.booking.previewDiscountCode": "ReservationPricing.previewCode";
   "customer.booking.webQuote": "WebMcp.prepareQuote";
   "customer.teamTable.offerings": "teamTable.listOfferings";

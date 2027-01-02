@@ -7,9 +7,10 @@ import {
 import type { DeploymentStage } from "@deskohub/workspace-domain/shared/deployment/deployment-stage";
 import { Config, Effect, Layer, Match, Option } from "effect";
 import { FetchHttpClient } from "effect/http";
-import { WorkspaceDatabase } from "../../../db/database.service";
+import type { WorkspaceDatabase } from "../../../db/database.service";
 import { WorkspaceEmailConfigLayer } from "../../../shared/backend/config/email.config";
 import { type MagicLinkSendFunction, readMagicLinkLocale } from "./auth-server";
+import { onSignInHost } from "./container-sign-in";
 import { lookupMagicLinkDeliveryLocale } from "./customer-locale-preference";
 import { renderMagicLinkEmail } from "./magic-link-email";
 import { reportPreviewAuthDelivery } from "./preview-auth-delivery";
@@ -50,7 +51,7 @@ const emailLayer = (production: boolean) =>
   );
 
 export const containerSendMagicLink = (
-  database: WorkspaceDatabase["Service"],
+  environment: Layer.Layer<WorkspaceDatabase>,
   runEffect: RunAuthEffect,
   stage: DeploymentStage
 ): MagicLinkSendFunction => {
@@ -68,7 +69,6 @@ export const containerSendMagicLink = (
   return (data) =>
     runEffect("account.magic-link.deliver", { boundary: "task" })(
       lookupMagicLinkDeliveryLocale(data.email).pipe(
-        Effect.provideService(WorkspaceDatabase, database),
         Effect.orElseSucceed(() => ({ kind: "read-failed" }) as const),
         Effect.flatMap((result) =>
           Match.value(result).pipe(
@@ -92,7 +92,15 @@ export const containerSendMagicLink = (
                 .pipe(Effect.asVoid)
             )
           )
-        )
+        ),
+        onSignInHost(stage),
+        Effect.catch((_error: Config.ConfigError) =>
+          Effect.logWarning("Magic-link email delivery failed.", {
+            code: "account.magic-link.delivery-failed",
+          })
+        ),
+        Effect.withSpan("account.magic-link.deliver", { root: true }),
+        Effect.provide(environment)
       )
     );
 };

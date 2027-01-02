@@ -1,5 +1,8 @@
 import { CurrentAdministrationCaller } from "@deskohub/workspace-admin-api";
-import { customerAccountIdSchema } from "@deskohub/workspace-domain/features/account/customer-account";
+import {
+  type CustomerAccountId,
+  customerAccountIdSchema,
+} from "@deskohub/workspace-domain/features/account/customer-account";
 import {
   AdministratorAccountNotFound,
   AdministratorReviewAccount,
@@ -29,22 +32,29 @@ const orUnavailable = answerUnavailable(
   () => new AdministratorRosterUnavailable()
 );
 
-const toRosterEntry = (grant: AccountRoleGrant) => ({
+const toRosterEntry = (
+  grant: AccountRoleGrant,
+  actorAccountId: CustomerAccountId
+) => ({
   accountId: grant.accountId,
   email: grant.email,
   grantedBy: grant.grantedBy,
   grantedAt: grant.grantedAt.toString(),
+  isCurrentAccount: grant.accountId === actorAccountId,
 });
 
 /** The roster handlers over whichever roster the caller provides. */
 export const AdministratorRosterRpcHandlersOver =
   AdministratorRosterRpcs.toLayer(
     AdministratorRosterRpcs.of({
-      "AdminAccess.listAdministrators": () =>
-        Effect.flatMap(AdministratorRoster, (roster) => roster.list).pipe(
-          Effect.map((grants) => grants.map(toRosterEntry)),
-          orUnavailable
-        ),
+      "AdminAccess.listAdministrators": Effect.fn(
+        "AdminAccess.listAdministrators"
+      )(function* () {
+        const actor = yield* actingAdministrator;
+        const roster = yield* AdministratorRoster;
+        const grants = yield* roster.list;
+        return grants.map((grant) => toRosterEntry(grant, actor.accountId));
+      }, orUnavailable),
       "AdminAccess.grantAdministrator": Effect.fn(
         "AdminAccess.grantAdministrator"
       )(

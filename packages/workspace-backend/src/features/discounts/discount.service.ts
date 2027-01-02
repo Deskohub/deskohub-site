@@ -2,6 +2,7 @@ import type { DotyposCustomerId } from "@deskohub/dotypos";
 import type { SupportedLocale as Locale } from "@deskohub/i18n/locale-registry";
 import { getWorkspaceProductKey } from "@deskohub/workspace-domain/features/checkout/product-identity";
 import type { DiscountCalculationError } from "@deskohub/workspace-domain/features/discounts/discount-calculation-error";
+import { DiscountProviderError } from "@deskohub/workspace-domain/features/discounts/discount-provider-error";
 import { PromotionCodeUnavailableError } from "@deskohub/workspace-domain/features/discounts/promotion-code-unavailable";
 import {
   moneyWithValue,
@@ -158,23 +159,51 @@ export interface IDiscountService {
   ) => Effect.Effect<AppliedDiscountCodeQuote, DiscountResolutionError>;
 }
 
+/** Prices an advertisement under the release gates its operation decided. */
+type ReadAdvertisedDiscounts<A> = (
+  input: DiscountAdvertisementInput,
+  gates: DiscountReleaseGates
+) => Effect.Effect<A, DiscountCalculationError>;
+
+type ReadDiscountCodePreview<A> = (
+  input: PreviewDiscountCodeInput
+) => Effect.Effect<A, DiscountResolutionError>;
+
 export class DiscountService extends Context.Service<
   DiscountService,
   IDiscountService
 >()("@deskohub-workspace/discounts/DiscountService") {
+  /**
+   * The discounts of a host whose checkout runs on another Workspace backend.
+   * It reads prices through that backend and holds no discount provider, so
+   * the operations that settle a customer's price are unavailable here.
+   */
+  static withRemoteReads = (
+    readAdvertisedDiscounts: ReadAdvertisedDiscounts<DiscountAdvertisement>,
+    readDiscountCodePreview: ReadDiscountCodePreview<AppliedDiscountCodeQuote>
+  ) =>
+    Layer.effect(
+      DiscountService,
+      Effect.map(
+        DiscountReleaseGateService,
+        (releaseGates) =>
+          ({
+            ...remoteCheckoutOperations,
+            ...makeDiscountReads({
+              releaseGates,
+              readAdvertisedDiscounts,
+              readDiscountCodePreview,
+            }),
+          }) satisfies IDiscountService
+      )
+    );
+
   static withReadAdapters = (
-    readAdvertisedDiscounts?: (
-      input: DiscountAdvertisementInput,
-      gates: DiscountReleaseGates
-    ) => Effect.Effect<
-      DiscountAdvertisement | undefined,
-      DiscountCalculationError
+    readAdvertisedDiscounts?: ReadAdvertisedDiscounts<
+      DiscountAdvertisement | undefined
     >,
-    readDiscountCodePreview?: (
-      input: PreviewDiscountCodeInput
-    ) => Effect.Effect<
-      AppliedDiscountCodeQuote | undefined,
-      DiscountResolutionError
+    readDiscountCodePreview?: ReadDiscountCodePreview<
+      AppliedDiscountCodeQuote | undefined
     >
   ) =>
     Layer.effect(
@@ -405,12 +434,10 @@ export class DiscountService extends Context.Service<
           withServiceAnnotations("quote")
         );
 
-        const discoverAdvertisedDiscounts = Effect.fn(
-          "DiscountService.discoverAdvertisedDiscounts"
-        )(function* (input: DiscountAdvertisementInput) {
-          const release = yield* releaseGates.evaluate({
-            operation: "discover_advertised_discounts",
-          });
+        const priceAdvertisedDiscounts = Effect.fnUntraced(function* (
+          input: DiscountAdvertisementInput,
+          release: DiscountReleaseGates
+        ) {
           const remote = yield* readAdvertisedDiscounts?.(input, release) ??
             Effect.succeed(undefined);
           if (remote !== undefined) return remote;
@@ -430,7 +457,7 @@ export class DiscountService extends Context.Service<
             quote: makeDiscountAdvertisementQuote(calculation.quote),
             complete: resolution.complete,
           } satisfies DiscountAdvertisement;
-        }, withServiceAnnotations("discover_advertised_discounts"));
+        });
 
         const affirmAdvertisement = Effect.fn(
           "DiscountService.affirmAdvertisement"
@@ -602,14 +629,9 @@ export class DiscountService extends Context.Service<
           withServiceAnnotations("apply_customer_discount")
         );
 
-        const previewDiscountCode = Effect.fn(
-          "DiscountService.previewDiscountCode"
-        )(function* (input: PreviewDiscountCodeInput) {
-          const release = yield* releaseGates.evaluate({
-            operation: "apply_discount_code",
-          });
-          yield* requireDiscountCodesEnabled(release);
-          yield* requireEligibleSubtotal(input);
+        const priceDiscountCodePreview = Effect.fnUntraced(function* (
+          input: PreviewDiscountCodeInput
+        ) {
           const remote = yield* readDiscountCodePreview?.(input) ??
             Effect.succeed(undefined);
           if (remote !== undefined) return remote;
@@ -629,7 +651,7 @@ export class DiscountService extends Context.Service<
             quote,
           });
           return { application, quote };
-        }, withApplyDiscountCodeAnnotations);
+        });
 
         const affirmDisplayedDiscounts = Effect.fn(
           "DiscountService.affirmDisplayedDiscounts"
@@ -772,16 +794,98 @@ export class DiscountService extends Context.Service<
         return {
           quote,
           discoverActiveSales,
-          discoverAdvertisedDiscounts,
           affirmAdvertisement,
           applyCustomerDiscount,
-          previewDiscountCode,
           affirmDisplayedDiscounts,
           applyDiscountCode,
+          ...makeDiscountReads({
+            releaseGates,
+            readAdvertisedDiscounts: priceAdvertisedDiscounts,
+            readDiscountCodePreview: priceDiscountCodePreview,
+          }),
         } satisfies IDiscountService;
       })
     );
 }
+
+type DiscountReads = Pick<
+  IDiscountService,
+  "discoverAdvertisedDiscounts" | "previewDiscountCode"
+>;
+
+/** The anonymous price reads, behind each operation's own release decision. */
+const makeDiscountReads = ({
+  releaseGates,
+  readAdvertisedDiscounts,
+  readDiscountCodePreview,
+}: {
+  readonly releaseGates: DiscountReleaseGateService["Service"];
+  readonly readAdvertisedDiscounts: ReadAdvertisedDiscounts<DiscountAdvertisement>;
+  readonly readDiscountCodePreview: ReadDiscountCodePreview<AppliedDiscountCodeQuote>;
+}): DiscountReads => ({
+  discoverAdvertisedDiscounts: Effect.fn(
+    "DiscountService.discoverAdvertisedDiscounts"
+  )(function* (input: DiscountAdvertisementInput) {
+    const release = yield* releaseGates.evaluate({
+      operation: "discover_advertised_discounts",
+    });
+    return yield* readAdvertisedDiscounts(input, release);
+  }, withServiceAnnotations("discover_advertised_discounts")),
+  previewDiscountCode: Effect.fn("DiscountService.previewDiscountCode")(
+    function* (input: PreviewDiscountCodeInput) {
+      const release = yield* releaseGates.evaluate({
+        operation: "apply_discount_code",
+      });
+      yield* requireDiscountCodesEnabled(release);
+      yield* requireEligibleSubtotal(input);
+      return yield* readDiscountCodePreview(input);
+    },
+    withApplyDiscountCodeAnnotations
+  ),
+});
+
+const checkoutRunsRemotely = Effect.suspend(() =>
+  Effect.fail(
+    new DiscountProviderError({
+      reason: "provider_failure",
+      message: "The remote Workspace backend settles checkout discounts.",
+    })
+  )
+);
+
+const affirmationRunsRemotely = (discountIds: readonly DiscountId[]) =>
+  Effect.mapError(
+    checkoutRunsRemotely,
+    (cause) =>
+      new DiscountAffirmationUnavailableError({
+        message: cause.message,
+        discountIds,
+        cause,
+      })
+  );
+
+/**
+ * What a host without discount providers answers for the operations its
+ * remote backend's checkout owns. None returns a price or a commitment. A
+ * quote has no failure of its own, so asking for one here is a defect.
+ */
+const remoteCheckoutOperations: Omit<IDiscountService, keyof DiscountReads> = {
+  discoverActiveSales: () =>
+    recoverDiscountResolution(checkoutRunsRemotely, {
+      operation: "discover_active_sales",
+      provider: "calendar",
+    }).pipe(Effect.map(Option.getOrElse(() => []))),
+  quote: () => Effect.orDie(checkoutRunsRemotely),
+  affirmAdvertisement: ({ advertisedDiscountIds }) =>
+    affirmationRunsRemotely(advertisedDiscountIds),
+  applyCustomerDiscount: ({ affirmedAdvertisement }) =>
+    affirmationRunsRemotely(
+      affirmedAdvertisement.discounts.map(({ discount }) => discount.id)
+    ),
+  affirmDisplayedDiscounts: ({ displayedDiscountIds }) =>
+    affirmationRunsRemotely(displayedDiscountIds),
+  applyDiscountCode: () => checkoutRunsRemotely,
+};
 
 const recoverGatedDiscountResolution = <A>(input: {
   readonly enabled: boolean;

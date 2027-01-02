@@ -10,6 +10,7 @@ import { CoworkPassesReleaseGateRequest } from "@/features/passes/backend/cowork
 import type { WorkspaceReservationId } from "@/features/reservation/persistence-contracts";
 import type { WithdrawableContractRef } from "@/features/withdrawal/withdrawable-contract";
 import type { ContractWithdrawalEntry } from "@/features/withdrawal/withdrawal-read-model";
+import type { Money } from "@/shared/money/money";
 import { WithdrawalRepository } from "./withdrawal.repository";
 import { WithdrawalReleaseGate } from "./withdrawal-release-gate";
 import { WithdrawalReleaseGateRequest } from "./withdrawal-release-gate.server";
@@ -98,6 +99,25 @@ export const readReservationWithdrawalEntry = ({
     Effect.withSpan("withdrawal.entry.read")
   );
 };
+
+/**
+ * The preview's status reader has checked the visitor and read any refund.
+ * Only a new offer needs a release decision and a current quote.
+ */
+export const readInstalledWithdrawalEntry = Effect.fn(
+  "withdrawal.entry.installed"
+)(function* (input: {
+  readonly contract: WithdrawableContractRef;
+  readonly locale: Locale;
+  readonly offerWithdrawal: boolean;
+  readonly recordedRefund?: Money | undefined;
+}): Effect.fn.Return<ContractWithdrawalEntry> {
+  if (input.recordedRefund)
+    return { status: "withdrawn", refundAmount: input.recordedRefund };
+  if (input.offerWithdrawal && (yield* isWithdrawalOffered(input)))
+    return { status: "offered" };
+  return { status: "none" };
+});
 
 /** Called by the buyer's pass status page, after it authorizes the order. */
 export const readPassWithdrawalEntry = Effect.fn("withdrawal.entry.pass")(

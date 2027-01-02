@@ -1,6 +1,8 @@
 import "@/shared/testing/workspace-test-env";
 
-import { beforeEach, describe, expect, mock, test } from "bun:test";
+import { afterEach, beforeEach, describe, expect, mock, test } from "bun:test";
+import { NexiContractIdSchema, NexiOrderIdSchema } from "@deskohub/nexi";
+import { previewServiceOrigin } from "@deskohub/workspace-cloud-run/preview-generation";
 import { Data, Effect, Layer } from "effect";
 import { testLinkedAccount } from "@/features/account/backend/account-operations.test-utils";
 import { SavedPaymentMethodsReleaseGate } from "@/features/account/backend/account-release-gates";
@@ -20,6 +22,13 @@ import { CustomerAccountAccessError } from "@/features/account/customer-account"
 import { getAccountPath } from "@/features/account/routes";
 import { m } from "@/features/i18n";
 import { orderIdSchema } from "@/features/order";
+import { originOf } from "@/shared/rpc/preview-cache-receiver.test-utils";
+import { openScopedSession } from "@/shared/rpc/preview-frontend-request.test-utils";
+import { runWithPreviewFrontendRequest } from "@/shared/rpc/preview-frontend-request-scope.server";
+import {
+  frontendWorld,
+  own,
+} from "@/shared/rpc/preview-frontend-session.test-utils";
 import { mockWorkspaceActionRequest } from "@/shared/testing/workspace-action-request.test-utils";
 
 const revalidatePath = mock(
@@ -37,10 +46,10 @@ const request = await mockWorkspaceActionRequest();
 
 const en = { locale: "en-US" } as const;
 const { accountId } = testLinkedAccount;
-const contractId = "dhcardcontract0001";
+const contractId = NexiContractIdSchema.make("dhcardcontract0001");
 const hostedPage = "https://nexi.invalid/hosted/card-verification";
 const renewalOrderId = orderIdSchema.make(crypto.randomUUID());
-const replacementOrderId = "dhswap-test-order";
+const replacementOrderId = NexiOrderIdSchema.make("dhswap-test-order");
 
 type SavedCards = SavedCardService["Service"];
 
@@ -48,13 +57,25 @@ type SavedCards = SavedCardService["Service"];
 // only: resolving or requiring an active account dies, failing the test.
 let standing: PeekedStanding | CustomerAccountAccessError =
   testPeekedStandings.linked;
-Object.defineProperty(CurrentCustomerAccount, "Live", {
-  get: () => peeking(standing),
+let accountLiveReads = 0;
+let accountLayerBuilds = 0;
+let accountLayerOverride: Layer.Layer<CurrentCustomerAccount> | undefined;
+void Object.defineProperty(CurrentCustomerAccount, "Live", {
+  configurable: true,
+  get: () => {
+    accountLiveReads += 1;
+    return Layer.unwrap(
+      Effect.sync(() => {
+        accountLayerBuilds += 1;
+        return accountLayerOverride ?? peeking(standing);
+      })
+    );
+  },
 });
 
 // The saved-card service the actions build, recording each call.
 const startEnrollment = mock<SavedCards["startEnrollment"]>(() =>
-  Effect.succeed({ hostedPage })
+  Effect.succeed({ hostedPage, orderId: replacementOrderId })
 );
 const verifyEnrollment = mock<SavedCards["verifyEnrollment"]>(() =>
   Effect.succeed("confirmed")
@@ -81,8 +102,19 @@ const misconfiguredSavedCards = Layer.effect(
 );
 let savedCardsLive: Layer.Layer<SavedCardService, SyntheticConfigurationError> =
   savedCardsLayer;
-Object.defineProperty(SavedCardService, "Live", {
-  get: () => savedCardsLive,
+let savedCardLiveReads = 0;
+let savedCardLayerBuilds = 0;
+void Object.defineProperty(SavedCardService, "Live", {
+  configurable: true,
+  get: () => {
+    savedCardLiveReads += 1;
+    return Layer.unwrap(
+      Effect.sync(() => {
+        savedCardLayerBuilds += 1;
+        return savedCardsLive;
+      })
+    );
+  },
 });
 
 /**
@@ -116,11 +148,17 @@ const defects = [
 ] as const;
 
 let enabled = true;
+let gateEvaluations = 0;
 const gates = await import("./server/account-release-gates.server");
 mock.module("./server/account-release-gates.server", () => ({
   ...gates,
   SavedPaymentMethodsReleaseGateRequest:
-    SavedPaymentMethodsReleaseGate.fromEvaluation(Effect.sync(() => enabled)),
+    SavedPaymentMethodsReleaseGate.fromEvaluation(
+      Effect.sync(() => {
+        gateEvaluations += 1;
+        return enabled;
+      })
+    ),
 }));
 const {
   replaceUnlimitedRenewalCard,
@@ -129,14 +167,28 @@ const {
   removeSavedCard,
 } = await import("./saved-card-actions");
 
+const previewDisposables: (() => Promise<void>)[] = [];
+
+afterEach(async () => {
+  await Promise.all(previewDisposables.splice(0).map((dispose) => dispose()));
+});
+
 beforeEach(() => {
   enabled = true;
+  gateEvaluations = 0;
+  accountLiveReads = 0;
+  accountLayerBuilds = 0;
+  accountLayerOverride = undefined;
+  savedCardLiveReads = 0;
+  savedCardLayerBuilds = 0;
   request.reset();
   standing = testPeekedStandings.linked;
   savedCardsLive = savedCardsLayer;
   startEnrollment.mockClear();
   verifyEnrollment.mockClear();
-  startEnrollment.mockImplementation(() => Effect.succeed({ hostedPage }));
+  startEnrollment.mockImplementation(() =>
+    Effect.succeed({ hostedPage, orderId: replacementOrderId })
+  );
   removeCard.mockClear();
   removeCard.mockImplementation(() => Effect.void);
   revalidatePath.mockClear();
@@ -179,10 +231,11 @@ describe("replaceUnlimitedRenewalCard", () => {
   });
 
   test("rejects extra or malformed input before reaching the service", async () => {
-    const extra = await replaceUnlimitedRenewalCard({
+    const contaminated = {
       orderId: renewalOrderId,
       accountId: "attacker-selected-account",
-    });
+    };
+    const extra = await replaceUnlimitedRenewalCard(contaminated);
     const malformed = await replaceUnlimitedRenewalCard({
       orderId: "not-an-id",
     });
@@ -507,5 +560,152 @@ describe("saved-card actions in another locale", () => {
     expect(revalidatePath.mock.calls).toEqual([
       [getAccountPath("cs-CZ"), "layout"],
     ]);
+  });
+});
+
+describe("installed preview saved-card actions", () => {
+  const openInstalledPreview = async () => {
+    const world = frontendWorld(own);
+    const fixture = await openScopedSession(world);
+    previewDisposables.push(async () => {
+      await fixture.close();
+      await world.dispose();
+    });
+    return {
+      origin: originOf(own),
+      session: fixture.session,
+      close: fixture.close,
+    };
+  };
+
+  const runInInstalledPreview = async <A>(
+    preview: Awaited<ReturnType<typeof openInstalledPreview>>,
+    run: () => Promise<A>
+  ): Promise<A> => {
+    const pending = runWithPreviewFrontendRequest(
+      preview.session,
+      new Request(`${preview.origin}/en-US/account/billing`),
+      run
+    );
+    if (pending === undefined) {
+      throw new Error("Expected installed preview request scope to open");
+    }
+    return await pending;
+  };
+
+  const runInStalePreviewContinuation = async <A>(
+    preview: Awaited<ReturnType<typeof openInstalledPreview>>,
+    run: () => Promise<A>
+  ): Promise<A> => {
+    const trigger = Promise.withResolvers<void>();
+    let continuation: Promise<A> | undefined;
+    await runInInstalledPreview(preview, async () => {
+      continuation = trigger.promise.then(() => run());
+    });
+    trigger.resolve();
+    if (continuation === undefined) {
+      throw new Error("Expected stale preview continuation to be scheduled");
+    }
+    return await continuation;
+  };
+
+  const assertAllActionsUnavailable = async (locale: {
+    readonly locale: "en-US" | "cs-CZ";
+  }) => {
+    expect(await startSavedCardEnrollment({})).toEqual({
+      serverError: m.accountSavedCardGenericError({}, locale),
+    });
+    expect(await removeSavedCard({ contractId })).toEqual({
+      serverError: m.accountSavedCardRemovalRetry({}, locale),
+    });
+    expect(
+      await replaceUnlimitedRenewalCard({ orderId: renewalOrderId })
+    ).toEqual({
+      serverError: m.accountUnlimitedAutoRenewalCardReplacementError(
+        {},
+        locale
+      ),
+    });
+    expect(
+      await verifyUnlimitedRenewalCardReplacement({
+        orderId: replacementOrderId,
+      })
+    ).toEqual({
+      serverError: m.accountUnlimitedAutoRenewalCardReplacementError(
+        {},
+        locale
+      ),
+    });
+    expect(
+      await verifyUnlimitedRenewalCardReplacement({
+        orderId: "dhcard-not-replacement",
+      })
+    ).toEqual({
+      serverError: m.accountUnlimitedAutoRenewalCardReplacementError(
+        {},
+        locale
+      ),
+    });
+  };
+
+  test("refuses every saved-card and renewal replacement action in active, invalidated, and stale preview scopes without building ordinary services or evaluating gates", async () => {
+    const preview = await openInstalledPreview();
+    enabled = true;
+    savedCardsLive = misconfiguredSavedCards;
+    accountLayerOverride = Layer.unwrap(
+      Effect.die(new Error("Synthetic broken account layer"))
+    );
+
+    await runInInstalledPreview(preview, () => assertAllActionsUnavailable(en));
+
+    request.setReferer("https://deskohub.test/cs-CZ/account");
+    await runInStalePreviewContinuation(preview, () =>
+      assertAllActionsUnavailable({ locale: "cs-CZ" })
+    );
+
+    request.setReferer("https://deskohub.test/en-US/account");
+    await runInInstalledPreview(preview, async () => {
+      await preview.close();
+      await assertAllActionsUnavailable(en);
+    });
+
+    expect(accountLiveReads).toBe(0);
+    expect(accountLayerBuilds).toBe(0);
+    expect(savedCardLiveReads).toBe(0);
+    expect(savedCardLayerBuilds).toBe(0);
+    expect(gateEvaluations).toBe(0);
+    expect(startEnrollment).not.toHaveBeenCalled();
+    expect(verifyEnrollment).not.toHaveBeenCalled();
+    expect(removeCard).not.toHaveBeenCalled();
+    expect(revalidatePath).not.toHaveBeenCalled();
+  });
+
+  test("keeps normal action behavior outside the preview scope including manual preview hosts", async () => {
+    const previousVercelEnv = process.env.VERCEL_ENV;
+    const previousApiOrigin = process.env.WORKSPACE_API_ORIGIN;
+    process.env.VERCEL_ENV = "preview";
+    process.env.WORKSPACE_API_ORIGIN = previewServiceOrigin("api");
+    try {
+      expect(await startSavedCardEnrollment({})).toEqual({
+        data: { hostedPage },
+      });
+      expect(await removeSavedCard({ contractId })).toEqual({
+        data: { status: "removed" },
+      });
+      expect(
+        await replaceUnlimitedRenewalCard({ orderId: renewalOrderId })
+      ).toEqual({ data: { hostedPage } });
+      expect(
+        await verifyUnlimitedRenewalCardReplacement({
+          orderId: replacementOrderId,
+        })
+      ).toEqual({ data: { status: "confirmed" } });
+    } finally {
+      if (previousVercelEnv === undefined) delete process.env.VERCEL_ENV;
+      else process.env.VERCEL_ENV = previousVercelEnv;
+      if (previousApiOrigin === undefined)
+        delete process.env.WORKSPACE_API_ORIGIN;
+      else process.env.WORKSPACE_API_ORIGIN = previousApiOrigin;
+    }
   });
 });

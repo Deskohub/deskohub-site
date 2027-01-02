@@ -8,10 +8,17 @@ export type AccountJourneys = {
     | "account.startSavedCardEnrollment"
     | "account.verifySavedCardEnrollment";
   "customer.paymentMethods.remove": "account.removeSavedCard";
-  "customer.session.read": "auth.getSession";
+  "customer.session.read":
+    | "auth.getSession"
+    | "Account.isSignedIn"
+    | "Account.agentSession";
   "customer.session.signIn": "auth.googleSignInStatus";
   "customer.session.signOut": "auth.signOut";
-  "customer.profile.read": "Account.customerLink" | "account.getAccount";
+  "customer.profile.read":
+    | "Account.customerLink"
+    | "account.getAccount"
+    | "Account.page"
+    | "Account.reservationCheckout";
   "customer.profile.complete":
     | "Account.completeProfile"
     | "account.completeProfile";
@@ -27,7 +34,9 @@ export type AccountJourneys = {
   "customer.security.listPasskeys": "account.listPasskeys";
   "customer.security.renamePasskey": "auth.updatePasskey";
   "customer.security.removePasskey": "auth.deletePasskey";
-  "customer.assistants.list": "account.listAssistantConnections";
+  "customer.assistants.list":
+    | "account.listAssistantConnections"
+    | "Account.agentConsent";
   "customer.assistants.disconnect": "auth.deleteConsent";
   "customer.invoices.list": "CustomerInvoices.list" | "invoices.listInvoices";
   "customer.invoices.download":

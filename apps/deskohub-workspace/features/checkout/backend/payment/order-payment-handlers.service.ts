@@ -75,8 +75,10 @@ export const liveOrderPaymentHandlers = orderPaymentHandlers.pipe(
  * days, the gift invitation, and the buyer's receipt and invoice. A delivery
  * that fails waits for the pass-purchase reconciliation to retry it.
  */
-export const fulfillPassPurchases = (orderIds: readonly OrderId[]) =>
-  Effect.flatMap(makePassPurchaseFulfillment, (fulfill) =>
+export const fulfillPassPurchases = (orderIds: readonly OrderId[]) => {
+  // The API can deliver the pass itself. No website services are needed then.
+  if (orderIds.length === 0) return Effect.void;
+  return Effect.flatMap(makePassPurchaseFulfillment, (fulfill) =>
     Effect.forEach(
       orderIds,
       (orderId) =>
@@ -91,3 +93,4 @@ export const fulfillPassPurchases = (orderIds: readonly OrderId[]) =>
       { discard: true }
     )
   ).pipe(Effect.provide(passDelivery));
+};

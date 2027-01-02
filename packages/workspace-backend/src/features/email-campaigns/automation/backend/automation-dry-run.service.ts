@@ -63,12 +63,12 @@ import {
   emailCampaignAutomationPreviews as previews,
 } from "../../../../db/schema";
 import type { DatabaseQueryError } from "../../../../db/sql-constraint";
-import { WorkspaceDotyposLayer } from "../../../../shared/backend/config/dotypos.config";
 import {
   type ListDuePassReminders,
   PassReminderReads,
   passReminderPageSize,
 } from "../../../passes/backend/pass-reminder-reads.service";
+import { AdvisoryAvailabilityInventory } from "../../../reservation/backend/availability-inventory";
 import type { AudienceEvaluationContext } from "../../backend/audience-evaluation-context";
 import { CampaignCandidateRepository } from "../../backend/campaign-candidate.repository";
 import {
@@ -76,6 +76,12 @@ import {
   validatePublishedEmailForAutomationTrigger,
 } from "../../backend/campaign-published-email";
 import { renderCampaignEmailPreview } from "../../campaign-email";
+import {
+  type CustomerContactReader,
+  type HostDotyposSetupFailure,
+  hostCustomerContacts,
+  hostDotypos,
+} from "../../campaign-operation-providers";
 import type { AutomationDraftHash } from "../automation-draft-hash";
 import { readAutomationCustomerContacts } from "./automation-customer-contacts";
 import { AutomationEvaluationFacts } from "./automation-evaluation-facts.service";
@@ -116,7 +122,8 @@ type AutomationDryRunStartError =
   | AutomationArchived
   | AutomationCalendarNeverOccurs
   | AutomationConditionAudienceMissing
-  | DatabaseQueryError;
+  | DatabaseQueryError
+  | HostDotyposSetupFailure;
 
 type AutomationDryRunReadError =
   | AutomationPreviewNotFound
@@ -637,243 +644,275 @@ export class AutomationDryRun extends Context.Service<
         )
       );
 
-      /** Names, emails and lifecycles of the page's customers, read live and never stored. */
-      const hydrate = (
-        customers: readonly DotyposCustomerId[]
-      ): Effect.Effect<readonly AutomationDryRunCustomerWithLifecycle[]> =>
+      const get = yield* makeDryRunReader((customers) =>
         readAutomationCustomerContacts(customers).pipe(
-          Effect.provideService(DotyposService, dotypos),
-          Effect.map((contacts) =>
-            customers.map((customerId) => {
-              const contact = Option.getOrUndefined(contacts)?.get(customerId);
-              return {
-                customerId,
-                name: contact?.name ?? null,
-                email: contact?.email ?? null,
-                lifecycle: contact?.lifecycle ?? null,
-              };
-            })
-          )
-        );
-
-      /** Renders the working copy's email (published library email or inline content). */
-      const renderEmails = (
-        copy: Option.Option<AutomationWorkingCopy>,
-        preview: AutomationPreviewRow
-      ): Effect.Effect<
-        AutomationDryRunWithLifecycle["emails"],
-        | Effect.Error<ReturnType<typeof renderCampaignEmailPreview>>
-        | Effect.Error<ReturnType<typeof sampleCampaignEmailContent>>
-      > =>
-        Option.match(copy, {
-          onNone: () => Effect.succeed([]),
-          onSome: ({ campaign, publishedEmail }) => {
-            if (Option.isSome(publishedEmail)) {
-              const { document } = publishedEmail.value;
-              const locales = campaignLocales.filter((locale) =>
-                Object.hasOwn(document.translations, locale)
-              );
-              return Effect.forEach(locales, (locale) =>
-                sampleCampaignEmailContent(document, locale, {
-                  now: preview.asOf,
-                }).pipe(
-                  Effect.flatMap((content) =>
-                    renderCampaignEmailPreview({
-                      templateKey: document.templateKey,
-                      purpose: document.purpose,
-                      locale,
-                      content,
-                    }).pipe(
-                      Effect.map((email) => ({
-                        locale,
-                        ...email,
-                        ...previewLine(content.preheader),
-                      }))
-                    )
-                  )
-                )
-              );
-            }
-            const localizedContent = campaignLocaleEntries(
-              campaign.content,
-              campaignLocales
-            );
-            return Effect.forEach(localizedContent, ([locale, content]) =>
-              renderCampaignEmailPreview({
-                templateKey: campaign.templateKey,
-                purpose: campaign.purpose,
-                locale,
-                content,
-              }).pipe(
-                Effect.map((email) => ({
-                  locale,
-                  ...email,
-                  ...previewLine(content.preheader),
-                }))
-              )
-            );
-          },
-        });
-
-      const get: IAutomationDryRun["get"] = Effect.fn("AutomationDryRun.get")(
-        function* (input) {
-          const now = yield* currentInstant;
-          const limit = input.limit ?? maxPageRows;
-          const position = yield* Effect.transposeOption(
-            Option.map(Option.fromUndefinedOr(input.cursor), rowCursor.decode)
-          );
-          const { preview, rows, copy } = yield* transaction(
-            Effect.Do.pipe(
-              Effect.bind("stored", () =>
-                db
-                  .select()
-                  .from(previews)
-                  .where(eq(previews.id, input.previewId))
-                  .pipe(
-                    Effect.flatMap(([row]) =>
-                      row === undefined
-                        ? Effect.fail(
-                            new AutomationPreviewNotFound({
-                              previewId: input.previewId,
-                            })
-                          )
-                        : Effect.succeed(row)
-                    )
-                  )
-              ),
-              Effect.bind("preview", ({ stored }) =>
-                failStalledPreview(stored, now)
-              ),
-              Effect.bind("rows", ({ preview }) =>
-                db
-                  .select()
-                  .from(previewRows)
-                  .where(
-                    and(
-                      eq(previewRows.previewId, preview.id),
-                      Option.match(position, {
-                        onNone: () => undefined,
-                        onSome: ({ triggerAt, customerId }) => {
-                          const after = Temporal.Instant.from(triggerAt);
-                          return or(
-                            gt(previewRows.triggerAt, after),
-                            and(
-                              eq(previewRows.triggerAt, after),
-                              gt(previewRows.dotyposCustomerId, customerId)
-                            )
-                          );
-                        },
-                      })
-                    )
-                  )
-                  .orderBy(
-                    asc(previewRows.triggerAt),
-                    asc(previewRows.dotyposCustomerId)
-                  )
-                  .limit(limit + 1)
-              ),
-              Effect.bind("copy", ({ preview }) =>
-                loadAutomationWorkingCopy(preview.campaignId).pipe(
-                  Effect.map((copy) =>
-                    Option.filter(Option.some(copy), ({ draftHash }) =>
-                      Option.contains(draftHash, preview.draftHash)
-                    )
-                  ),
-                  Effect.catchTags({
-                    CampaignNotFound: () => Effect.succeed(Option.none()),
-                    CampaignDeliveryMismatch: () =>
-                      Effect.succeed(Option.none()),
-                    AutomationFlowInvalid: () => Effect.succeed(Option.none()),
-                  })
-                )
-              )
-            )
-          );
-          const page = rows.slice(0, limit);
-          const last = page.at(-1);
-          const schedule = Option.flatMap(copy, ({ flow }) =>
-            Option.filter(flow, ({ trigger }) => trigger._tag === "Schedule")
-          );
-          const passReminder = Option.exists(copy, ({ flow }) =>
-            Option.exists(flow, ({ trigger }) => isPassReminderTrigger(trigger))
-          );
-          const emails = yield* renderEmails(copy, preview).pipe(
-            Effect.tapError((error) =>
-              Effect.logError("Dry run email failed to render", error)
-            ),
-            Effect.orElseSucceed(() => [])
-          );
-          const customers = yield* hydrate([
-            ...new Set(page.map(({ dotyposCustomerId }) => dotyposCustomerId)),
-          ]);
-          const dryRun: AutomationDryRunWithLifecycle = {
-            ...previewStatus(preview),
-            nextFires: Option.match(schedule, {
-              onNone: () => (passReminder ? [preview.asOf.toString()] : []),
-              onSome: ({ trigger }) =>
-                trigger._tag === "Schedule"
-                  ? nextFires(trigger.calendar, now).map(String)
-                  : [],
-            }),
-            frequency: Option.match(schedule, {
-              onNone: () => null,
-              onSome: ({ trigger }) =>
-                automationTriggerSummary(trigger).frequency,
-            }),
-            counts: previewCounts(preview.counts),
-            eventsTotal: preview.eventsTotal,
-            truncated:
-              preview.eventsTotal !== null &&
-              preview.eventsTotal > replayEventLimit,
-            rows: page.map((row) => ({
-              triggerAt: row.triggerAt.toString(),
-              customerId: row.dotyposCustomerId,
-              customerEventId: row.customerEventId,
-              outcome: row.outcome,
-              stepId: row.stepId,
-              sendAt: row.sendAt?.toString() ?? null,
-              skipReason: row.skipReason,
-              projected: row.projected,
-              reservationStatusesApproximate:
-                row.reservationStatusesApproximate,
-            })),
-            nextCursor:
-              rows.length > limit && last !== undefined
-                ? rowCursor.encode({
-                    triggerAt: instantStringSchema.make(
-                      last.triggerAt.toString({ smallestUnit: "microsecond" })
-                    ),
-                    customerId: last.dotyposCustomerId,
-                  })
-                : null,
-            customers,
-            profileFactsAreCurrent: true,
-            emails,
-          };
-          return dryRun;
-        }
+          Effect.provideService(DotyposService, dotypos)
+        )
       );
 
       return { start, get } satisfies IAutomationDryRun;
     })
   );
 
-  static Live = this.Default.pipe(
-    Layer.provide(
-      Layer.mergeAll(
-        WorkspaceDatabase.Default,
-        AutomationEvaluationFacts.Live,
-        CampaignCandidateRepository.Live,
-        WorkspaceDotyposLayer,
-        PassReminderReads.Default.pipe(
-          Layer.provide(
-            Layer.merge(WorkspaceDatabase.Default, WorkspaceDotyposLayer)
+  /**
+   * Starting a dry run connects to the host's Dotypos, which its units read
+   * customers from, so a host without it refuses to start one. Reading a dry
+   * run connects only to name its customers.
+   */
+  static Live = Layer.effect(
+    this,
+    Effect.gen(function* () {
+      const database = Layer.succeed(
+        WorkspaceDatabase,
+        yield* WorkspaceDatabase
+      );
+      const inventory = Layer.succeed(
+        AdvisoryAvailabilityInventory,
+        yield* AdvisoryAvailabilityInventory
+      );
+      const dotypos = yield* hostDotypos;
+      const starting = AutomationDryRun.Default.pipe(
+        Layer.provide(
+          Layer.mergeAll(
+            AutomationEvaluationFacts.Default,
+            CampaignCandidateRepository.Default,
+            PassReminderReads.Default
+          )
+        ),
+        Layer.provide(Layer.mergeAll(database, dotypos, inventory))
+      );
+      return {
+        start: (campaignId) =>
+          AutomationDryRun.use((dryRuns) => dryRuns.start(campaignId)).pipe(
+            Effect.provide(starting)
+          ),
+        get: yield* makeDryRunReader(yield* hostCustomerContacts),
+      } satisfies IAutomationDryRun;
+    })
+  ).pipe(Layer.provide(WorkspaceDatabase.Default));
+}
+
+/** Reads dry runs from the database, naming customers with `readContacts`. */
+const makeDryRunReader = Effect.fnUntraced(function* (
+  readContacts: CustomerContactReader
+) {
+  const { db, transaction } = yield* WorkspaceDatabase;
+
+  /** Names, emails and lifecycles of the page's customers, read live and never stored. */
+  const hydrate = (
+    customers: readonly DotyposCustomerId[]
+  ): Effect.Effect<readonly AutomationDryRunCustomerWithLifecycle[]> =>
+    readContacts(customers).pipe(
+      Effect.map((contacts) =>
+        customers.map((customerId) => {
+          const contact = Option.getOrUndefined(contacts)?.get(customerId);
+          return {
+            customerId,
+            name: contact?.name ?? null,
+            email: contact?.email ?? null,
+            lifecycle: contact?.lifecycle ?? null,
+          };
+        })
+      )
+    );
+
+  /** Renders the working copy's email (published library email or inline content). */
+  const renderEmails = (
+    copy: Option.Option<AutomationWorkingCopy>,
+    preview: AutomationPreviewRow
+  ): Effect.Effect<
+    AutomationDryRunWithLifecycle["emails"],
+    | Effect.Error<ReturnType<typeof renderCampaignEmailPreview>>
+    | Effect.Error<ReturnType<typeof sampleCampaignEmailContent>>
+  > =>
+    Option.match(copy, {
+      onNone: () => Effect.succeed([]),
+      onSome: ({ campaign, publishedEmail }) => {
+        if (Option.isSome(publishedEmail)) {
+          const { document } = publishedEmail.value;
+          const locales = campaignLocales.filter((locale) =>
+            Object.hasOwn(document.translations, locale)
+          );
+          return Effect.forEach(locales, (locale) =>
+            sampleCampaignEmailContent(document, locale, {
+              now: preview.asOf,
+            }).pipe(
+              Effect.flatMap((content) =>
+                renderCampaignEmailPreview({
+                  templateKey: document.templateKey,
+                  purpose: document.purpose,
+                  locale,
+                  content,
+                }).pipe(
+                  Effect.map((email) => ({
+                    locale,
+                    ...email,
+                    ...previewLine(content.preheader),
+                  }))
+                )
+              )
+            )
+          );
+        }
+        const localizedContent = campaignLocaleEntries(
+          campaign.content,
+          campaignLocales
+        );
+        return Effect.forEach(localizedContent, ([locale, content]) =>
+          renderCampaignEmailPreview({
+            templateKey: campaign.templateKey,
+            purpose: campaign.purpose,
+            locale,
+            content,
+          }).pipe(
+            Effect.map((email) => ({
+              locale,
+              ...email,
+              ...previewLine(content.preheader),
+            }))
+          )
+        );
+      },
+    });
+
+  const get: IAutomationDryRun["get"] = Effect.fn("AutomationDryRun.get")(
+    function* (input) {
+      const now = yield* currentInstant;
+      const limit = input.limit ?? maxPageRows;
+      const position = yield* Effect.transposeOption(
+        Option.map(Option.fromUndefinedOr(input.cursor), rowCursor.decode)
+      );
+      const { preview, rows, copy } = yield* transaction(
+        Effect.Do.pipe(
+          Effect.bind("stored", () =>
+            db
+              .select()
+              .from(previews)
+              .where(eq(previews.id, input.previewId))
+              .pipe(
+                Effect.flatMap(([row]) =>
+                  row === undefined
+                    ? Effect.fail(
+                        new AutomationPreviewNotFound({
+                          previewId: input.previewId,
+                        })
+                      )
+                    : Effect.succeed(row)
+                )
+              )
+          ),
+          Effect.bind("preview", ({ stored }) =>
+            failStalledPreview(stored, now)
+          ),
+          Effect.bind("rows", ({ preview }) =>
+            db
+              .select()
+              .from(previewRows)
+              .where(
+                and(
+                  eq(previewRows.previewId, preview.id),
+                  Option.match(position, {
+                    onNone: () => undefined,
+                    onSome: ({ triggerAt, customerId }) => {
+                      const after = Temporal.Instant.from(triggerAt);
+                      return or(
+                        gt(previewRows.triggerAt, after),
+                        and(
+                          eq(previewRows.triggerAt, after),
+                          gt(previewRows.dotyposCustomerId, customerId)
+                        )
+                      );
+                    },
+                  })
+                )
+              )
+              .orderBy(
+                asc(previewRows.triggerAt),
+                asc(previewRows.dotyposCustomerId)
+              )
+              .limit(limit + 1)
+          ),
+          Effect.bind("copy", ({ preview }) =>
+            loadAutomationWorkingCopy(preview.campaignId).pipe(
+              Effect.map((copy) =>
+                Option.filter(Option.some(copy), ({ draftHash }) =>
+                  Option.contains(draftHash, preview.draftHash)
+                )
+              ),
+              Effect.catchTags({
+                CampaignNotFound: () => Effect.succeed(Option.none()),
+                CampaignDeliveryMismatch: () => Effect.succeed(Option.none()),
+                AutomationFlowInvalid: () => Effect.succeed(Option.none()),
+              })
+            )
           )
         )
-      )
-    )
+      );
+      const page = rows.slice(0, limit);
+      const last = page.at(-1);
+      const schedule = Option.flatMap(copy, ({ flow }) =>
+        Option.filter(flow, ({ trigger }) => trigger._tag === "Schedule")
+      );
+      const passReminder = Option.exists(copy, ({ flow }) =>
+        Option.exists(flow, ({ trigger }) => isPassReminderTrigger(trigger))
+      );
+      const emails = yield* renderEmails(copy, preview).pipe(
+        Effect.tapError((error) =>
+          Effect.logError("Dry run email failed to render", error)
+        ),
+        Effect.orElseSucceed(() => [])
+      );
+      const customers = yield* hydrate([
+        ...new Set(page.map(({ dotyposCustomerId }) => dotyposCustomerId)),
+      ]);
+      const dryRun: AutomationDryRunWithLifecycle = {
+        ...previewStatus(preview),
+        nextFires: Option.match(schedule, {
+          onNone: () => (passReminder ? [preview.asOf.toString()] : []),
+          onSome: ({ trigger }) =>
+            trigger._tag === "Schedule"
+              ? nextFires(trigger.calendar, now).map(String)
+              : [],
+        }),
+        frequency: Option.match(schedule, {
+          onNone: () => null,
+          onSome: ({ trigger }) => automationTriggerSummary(trigger).frequency,
+        }),
+        counts: previewCounts(preview.counts),
+        eventsTotal: preview.eventsTotal,
+        truncated:
+          preview.eventsTotal !== null &&
+          preview.eventsTotal > replayEventLimit,
+        rows: page.map((row) => ({
+          triggerAt: row.triggerAt.toString(),
+          customerId: row.dotyposCustomerId,
+          customerEventId: row.customerEventId,
+          outcome: row.outcome,
+          stepId: row.stepId,
+          sendAt: row.sendAt?.toString() ?? null,
+          skipReason: row.skipReason,
+          projected: row.projected,
+          reservationStatusesApproximate: row.reservationStatusesApproximate,
+        })),
+        nextCursor:
+          rows.length > limit && last !== undefined
+            ? rowCursor.encode({
+                triggerAt: instantStringSchema.make(
+                  last.triggerAt.toString({ smallestUnit: "microsecond" })
+                ),
+                customerId: last.dotyposCustomerId,
+              })
+            : null,
+        customers,
+        profileFactsAreCurrent: true,
+        emails,
+      };
+      return dryRun;
+    }
   );
-}
+
+  return get;
+});
 
 /** What a new dry run evaluates, before its row exists. */
 type PlannedPreview = {

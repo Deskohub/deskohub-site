@@ -223,6 +223,12 @@ const Detail = Schema.Struct({
 
 const schemasFor = (tag: string) => {
   switch (tag) {
+    case "AdminPasses.getAvailability":
+      return {
+        request: Schema.Undefined,
+        success: Schema.Boolean,
+        error: passesUnavailable,
+      };
     case "AdminPasses.listPasses":
       return {
         request: Schema.Struct({

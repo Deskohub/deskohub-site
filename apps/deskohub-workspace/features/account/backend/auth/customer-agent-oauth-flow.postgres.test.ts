@@ -49,6 +49,16 @@ import {
   claudeClientMetadata,
   claudeCodeClientMetadata,
 } from "./customer-agent-directory-clients.test-utils";
+import {
+  type AuthorizationRequest,
+  authorizationQuery,
+  CLIENT_NAME,
+  makeAgent,
+  makePkce,
+  readConsentResponse,
+  readTokenResponse,
+  type TokenResponse,
+} from "./customer-agent-oauth.test-utils";
 
 const RESOURCE = `https://${HOST}/api/mcp`;
 const ORIGIN = `https://${HOST}`;
@@ -60,40 +70,6 @@ const AGENT_SCOPE =
 const ALL_SCOPES =
   "offerings:read reservations:read reservations:create administration offline_access";
 const PASS_SCOPES = `${AGENT_SCOPE} passes:manage`;
-const CLIENT_NAME = "Example Agent";
-
-/** A synthetic agent that publishes its Client ID Metadata Document. */
-const makeAgent = (clientName = CLIENT_NAME) => {
-  const base = `https://client.example/${crypto.randomUUID()}`;
-  const clientId = `${base}/oauth-client.json`;
-  const redirectUri = `${base}/callback`;
-  const metadataRequests: string[] = [];
-  const document = {
-    client_id: clientId,
-    client_name: clientName,
-    redirect_uris: [redirectUri],
-    token_endpoint_auth_method: "none",
-    grant_types: ["authorization_code", "refresh_token"],
-    response_types: ["code"],
-  };
-  const clientMetadataTransport = async (input: RequestInfo | URL) => {
-    const url = input instanceof Request ? input.url : String(input);
-    metadataRequests.push(url);
-    return url === clientId
-      ? Response.json(document, {
-          headers: { "cache-control": "max-age=300" },
-        })
-      : new Response("not found", { status: 404 });
-  };
-  return {
-    clientId,
-    redirectUri,
-    document,
-    metadataRequests,
-    clientMetadataTransport,
-  };
-};
-
 type MetadataAnswer = (init?: RequestInit) => Response | Promise<Response>;
 
 /**
@@ -178,17 +154,6 @@ const ageStoredClient = async (clientId: string, hours: number) => {
   expect(aged.rowCount).toBe(1);
 };
 
-/** PKCE S256: a random verifier and its challenge. */
-const makePkce = async () => {
-  const verifier = Buffer.from(
-    crypto.getRandomValues(new Uint8Array(32))
-  ).toString("base64url");
-  const challenge = Buffer.from(
-    await crypto.subtle.digest("SHA-256", new TextEncoder().encode(verifier))
-  ).toString("base64url");
-  return { verifier, challenge };
-};
-
 /** Requests a path under the auth handler as a browser on its own IP. */
 const request = (
   auth: TestAuth,
@@ -248,28 +213,11 @@ const signIn = async (auth: TestAuth, sentLinks: CapturedMagicLink[]) => {
   };
 };
 
-type AuthorizationRequest = {
-  readonly clientId: string;
-  readonly redirectUri: string;
-  readonly challenge: string;
-  readonly state: string;
-  readonly scope?: string;
-  readonly prompt?: string;
-  readonly resource?: string;
-};
-
 const authorizePath = (authorization: AuthorizationRequest) => {
-  const query = new URLSearchParams({
-    response_type: "code",
-    client_id: authorization.clientId,
-    redirect_uri: authorization.redirectUri,
-    state: authorization.state,
-    code_challenge: authorization.challenge,
-    code_challenge_method: "S256",
+  const query = authorizationQuery({
+    ...authorization,
     resource: authorization.resource ?? RESOURCE,
   });
-  if (authorization.scope) query.set("scope", authorization.scope);
-  if (authorization.prompt) query.set("prompt", authorization.prompt);
   return `/oauth2/authorize?${query}`;
 };
 
@@ -318,32 +266,10 @@ const answerConsent = async (
     accept ? { accept, scope } : { accept }
   );
   expect(response.status).toBe(200);
-  const body = decodeConsentResponse(await response.json());
+  const body = await readConsentResponse(response);
   expect(body.redirect).toBe(true);
   return new URL(body.url);
 };
-
-const decodeConsentResponse = Schema.decodeUnknownSync(
-  Schema.Struct({ redirect: Schema.Boolean, url: Schema.String })
-);
-
-// Replay checks compare the whole response except for the remaining lifetime.
-const tokenResponseSchema = Schema.StructWithRest(
-  Schema.Struct({
-    access_token: Schema.String,
-    refresh_token: Schema.optionalKey(Schema.String),
-    token_type: Schema.String,
-    expires_in: Schema.Finite,
-    expires_at: Schema.optionalKey(Schema.Finite),
-    scope: Schema.optionalKey(Schema.String),
-  }),
-  [Schema.Record(Schema.String, Schema.Unknown)]
-);
-type TokenResponse = typeof tokenResponseSchema.Type;
-
-const decodeTokenResponse = Schema.decodeUnknownSync(tokenResponseSchema);
-const readTokenResponse = async (response: Response) =>
-  decodeTokenResponse(await response.json());
 
 const decodeTokenError = Schema.decodeUnknownSync(
   Schema.Struct({ error: Schema.String })
@@ -2842,6 +2768,7 @@ const makeClientSigningKey = async () => {
     ["sign", "verify"]
   );
   const { kty, n, e } = await crypto.subtle.exportKey("jwk", publicKey);
+  if (!kty || !n || !e) throw new Error("Missing RSA public key fields");
   const assertion = async (clientId: string) => {
     const now = Math.floor(Date.now() / 1000);
     const signingInput = `${base64UrlJson({ alg: "RS256", typ: "JWT", kid })}.${base64UrlJson(
@@ -2891,6 +2818,8 @@ const makeDirectoryClients = async () => {
   const chatGptCallbackClient = chatGptCallbackClientMetadata(
     crypto.randomUUID()
   );
+  const [callbackRedirect] = chatGptCallbackClient.redirect_uris;
+  if (!callbackRedirect) throw new Error("Missing test client redirect URI");
   const loopbackPort = 49_152 + Math.floor(Math.random() * 16_000);
   const signed =
     (clientId: string): DirectoryClient["authenticate"] =>
@@ -2913,7 +2842,7 @@ const makeDirectoryClients = async () => {
       clientId: chatGptCallbackClient.client_id,
       clientName: chatGptCallbackClient.client_name,
       host: "chatgpt.com",
-      redirectUri: chatGptCallbackClient.redirect_uris[0],
+      redirectUri: callbackRedirect,
       authenticate: signed(chatGptCallbackClient.client_id),
     },
     Claude: {

@@ -6,7 +6,7 @@ import assert from "node:assert/strict";
 import { testEmailAddress } from "@deskohub/test-email";
 import type { EntryPackStatus } from "@deskohub/workspace-backend/features/passes/backend/entry-pack-status";
 import type { OrderFulfillmentState } from "@deskohub/workspace-domain/features/order/order";
-import { Context, Effect, Layer, Schema } from "effect";
+import { Context, Data, Effect, Layer, Schema } from "effect";
 import type { ReactNode } from "react";
 import { prerender } from "react-dom/static";
 import type { CheckoutStatusViewModel } from "@/features/checkout/backend/checkout";
@@ -75,7 +75,8 @@ type StatusPageLoadInput = Parameters<
   typeof checkoutBackend.loadCheckoutStatusPage
 >[2];
 
-let loadResult: Effect.Effect<CheckoutStatusViewModel, Error>;
+class StatusReadFailed extends Data.TaggedError("StatusReadFailed") {}
+let loadResult: Effect.Effect<CheckoutStatusViewModel, StatusReadFailed>;
 const loadCalls: {
   readonly service: typeof statusService;
   readonly authorization: typeof authorizationService;
@@ -151,6 +152,8 @@ const withdrawalEntryReads: string[] = [];
 let passWithdrawal: ContractWithdrawalEntry = { status: "none" };
 const passWithdrawalReads: { kind: string; id: string; offer: boolean }[] = [];
 mock.module("@/features/withdrawal/backend/withdrawal-entry.server", () => ({
+  readInstalledWithdrawalEntry: () =>
+    Effect.die("Unexpected installed status reader"),
   readPassWithdrawalEntry: ({
     contract,
     offerWithdrawal,
@@ -822,7 +825,7 @@ describe("CheckoutStatusRoute", () => {
   });
 
   test("fails the render when the status can't load", async () => {
-    loadResult = Effect.fail(new Error("Status database unavailable."));
+    loadResult = Effect.fail(new StatusReadFailed());
     const logged = [
       spyOn(console, "error"),
       spyOn(console, "log"),

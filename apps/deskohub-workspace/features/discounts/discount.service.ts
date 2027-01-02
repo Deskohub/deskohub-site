@@ -3,12 +3,13 @@ import { DiscountService as BackendDiscountService } from "@deskohub/workspace-b
 export type { DisplayedDiscountAffirmationInput } from "@deskohub/workspace-backend/features/discounts/discount.service";
 
 import { shareAcrossRequests } from "@deskohub/workspace-backend/shared/share-across-requests";
-import { Layer } from "effect";
+import { Effect, Layer } from "effect";
 import { WorkspaceDatabase } from "@/db/database.service";
 import { ReferralService } from "@/features/referrals";
 import { CalendarResourceConfigLive } from "@/shared/backend/config/calendar-resource.config";
 import { WorkspaceDotyposLayer } from "@/shared/backend/config/dotypos.config";
 import { WorkspaceGoogleCalendarLayer } from "@/shared/backend/config/google-calendar.config";
+import { currentPreviewFrontendRequest } from "@/shared/rpc/preview-frontend-request-scope.server";
 import { CalendarDiscountProvider } from "./calendar-discount-provider.service";
 import { CustomerDiscountProvider } from "./customer-discount-provider.service";
 import { DiscountDefinitionRepository } from "./discount-definition.repository";
@@ -19,6 +20,8 @@ import {
 import {
   readAdvertisedDiscounts,
   readDiscountCodePreview,
+  readInstalledAdvertisedDiscounts,
+  readInstalledDiscountCodePreview,
 } from "./discount-transport.server";
 import { PromotionCodeRepository } from "./promotion-code.repository";
 import { PromotionCodeProvider } from "./promotion-code-provider.service";
@@ -68,25 +71,35 @@ export class DiscountService extends BackendDiscountService {
     });
 }
 
+const installedDiscounts = BackendDiscountService.withRemoteReads(
+  readInstalledAdvertisedDiscounts,
+  readInstalledDiscountCodePreview
+);
+
 /**
  * Builds the discount providers once per process, shared by every discount
  * service: they hold clients and configuration and read nothing from the
  * request. The release gates, the referral service and the discount service
  * over them are built per run, so each run sees its own request's decisions
  * (`DiscountReleaseGateService`, `ReferralReleaseGate`).
+ *
+ * Each build chooses for its own request. An installed preview's request,
+ * including one that already ended, gets the discounts of its paired API and
+ * builds neither these providers nor the referral service.
  */
 export function makeDiscountServiceLayer<E, R>(input: {
   readonly service: typeof DiscountService.Default;
   readonly releaseGates: Layer.Layer<DiscountReleaseGateService>;
   readonly referrals: Layer.Layer<ReferralService, E, R>;
 }) {
-  return input.service.pipe(
-    Layer.provide(
-      Layer.mergeAll(
-        processDiscountProviders,
-        input.releaseGates,
-        input.referrals
-      )
-    )
+  const ordinaryDiscounts = input.service.pipe(
+    Layer.provide(Layer.merge(processDiscountProviders, input.referrals))
   );
+  return Layer.unwrap(
+    Effect.sync(() =>
+      currentPreviewFrontendRequest() === undefined
+        ? ordinaryDiscounts
+        : installedDiscounts
+    )
+  ).pipe(Layer.provide(input.releaseGates));
 }

@@ -15,7 +15,12 @@ import { Effect, Layer, Option, Result, Schema } from "effect";
 import { RpcTest } from "effect/rpc";
 import { WorkspaceDatabase } from "../../../db/database.service";
 import { WorkspaceDatabaseAdvisoryLock } from "../../../db/postgres-advisory-lock";
-import { makeTestDatabaseClient } from "../../../db/recording-database.test-utils";
+import {
+  makeRecordingWorkspaceDatabase,
+  makeTestDatabaseClient,
+} from "../../../db/recording-database.test-utils";
+import { validTaskPublicationFor } from "../../../shared/preview-host-markers.test-utils";
+import { runtimeFor } from "../../../shared/preview-runtime.test-utils";
 import { inMemoryAdministrationActionLog } from "../../../shared/testing/administration-action-log-fixtures";
 import {
   capturedCloudLog,
@@ -50,6 +55,15 @@ const reservationId = workspaceReservationIdSchema.make(
 
 const makeClient = () => RpcTest.makeClient(AdminPassesRpcs, { flatten: true });
 
+// Any database read dies, as a broken connection would.
+const brokenDatabase = Layer.effect(
+  WorkspaceDatabase,
+  Effect.map(
+    makeTestDatabaseClient(Effect.die(crash())),
+    WorkspaceDatabase.make
+  )
+);
+
 const run = (
   caller: "administrator" | "customer",
   call: (
@@ -57,27 +71,24 @@ const run = (
   ) => Effect.Effect<unknown, unknown>,
   {
     passesReleased = true,
+    database = brokenDatabase,
+    installed = false,
     retryWithdrawal = () => Effect.die(crash()),
   }: {
     readonly passesReleased?: boolean;
+    readonly installed?: boolean;
+    readonly database?: Layer.Layer<WorkspaceDatabase>;
     readonly retryWithdrawal?: PassWithdrawalAdministration["Service"]["retry"];
   } = {}
 ) => {
   actionLog.reset();
-  // Any database read dies, as a broken connection would.
-  const database = Layer.effect(
-    WorkspaceDatabase,
-    Effect.map(
-      makeTestDatabaseClient(Effect.die(crash())),
-      WorkspaceDatabase.make
-    )
-  );
+  const release = CoworkPassesReleaseGate.fromDecision(passesReleased);
   const sources = Layer.merge(
     Layer.mock(AdministrationCustomerDirectory)({}),
     Layer.mock(DotyposService)({})
   );
   const changes = Layer.mergeAll(
-    CoworkPassesReleaseGate.fromDecision(passesReleased),
+    release,
     Layer.mock(DotyposService)({}),
     Layer.mock(WorkspaceDatabaseAdvisoryLock)({}),
     Layer.mock(GoogleCalendarWorkspaceLimitationsService)({}),
@@ -102,8 +113,15 @@ const run = (
     }),
   });
   const layer = Layer.mergeAll(
-    adminPassesRpcHandlersOver(sources, changes, withdrawals).pipe(
-      Layer.provide(database)
+    adminPassesRpcHandlersOver(release, sources, changes, withdrawals).pipe(
+      Layer.provide(
+        installed
+          ? Layer.merge(
+              database,
+              validTaskPublicationFor(runtimeFor(1878), "api")
+            )
+          : database
+      )
     ),
     RequireAdministratorLive.pipe(
       Layer.provide(
@@ -153,6 +171,35 @@ const run = (
   }));
 };
 
+test("checks access to pass views without loading the held-changes inbox", async () => {
+  for (const passesReleased of [true, false]) {
+    const { result } = await run(
+      "administrator",
+      (client) => client("AdminPasses.getAvailability", undefined),
+      { passesReleased }
+    );
+    expect(result).toEqual(Result.succeed(passesReleased));
+  }
+  const { result } = await run("customer", (client) =>
+    client("AdminPasses.getAvailability", undefined)
+  );
+  expect(result).toMatchObject({
+    _tag: "Failure",
+    failure: { _tag: "CallerForbidden" },
+  });
+});
+
+test("staff can still see held changes when pass views are closed", async () => {
+  const database = await makeRecordingWorkspaceDatabase();
+  database.setRows([[[0]], []]);
+  const { result } = await run(
+    "administrator",
+    (client) => client("AdminPasses.listHeldChanges", undefined),
+    { passesReleased: false, database: database.layer, installed: true }
+  );
+  expect(result).toEqual(Result.succeed({ total: 0, changes: [] }));
+});
+
 test("reads no reservation links for no reservations", async () => {
   const { result } = await run("administrator", (client) =>
     client("AdminPasses.listReservationPassLinks", { reservationIds: [] })
@@ -160,30 +207,58 @@ test("reads no reservation links for no reservations", async () => {
   expect(result).toEqual(Result.succeed([]));
 });
 
+type PassClient = Effect.Success<ReturnType<typeof makeClient>>;
+const passViews = [
+  [
+    "AdminPasses.listPasses",
+    (client: PassClient) =>
+      client("AdminPasses.listPasses", { query: "synthetic" }),
+  ],
+  [
+    "AdminPasses.getPass",
+    (client: PassClient) => client("AdminPasses.getPass", { passId }),
+  ],
+  [
+    "AdminPasses.listCustomerPasses",
+    (client: PassClient) =>
+      client("AdminPasses.listCustomerPasses", { customerId }),
+  ],
+  [
+    "AdminPasses.listReservationPassLinks",
+    (client: PassClient) =>
+      client("AdminPasses.listReservationPassLinks", {
+        reservationIds: [reservationId],
+      }),
+  ],
+] as const;
+
+test("closed preview views refuse direct staff reads before a pass query", async () => {
+  const database = await makeRecordingWorkspaceDatabase();
+  for (const [rpc, call] of passViews) {
+    const { result } = await run("administrator", call, {
+      passesReleased: false,
+      database: database.layer,
+      installed: true,
+    });
+    expect(result, rpc).toMatchObject({
+      _tag: "Failure",
+      failure: { _tag: "AdminPassesUnavailable" },
+    });
+    expect(database.statements, rpc).toEqual([]);
+  }
+  const { result } = await run(
+    "administrator",
+    (client) =>
+      client("AdminPasses.listReservationPassLinks", { reservationIds: [] }),
+    { passesReleased: true, database: database.layer, installed: true }
+  );
+  expect(result).toEqual(Result.succeed([]));
+});
+
 test("reads storage failures as the passes being unavailable", async () => {
-  type Client = Effect.Success<ReturnType<typeof makeClient>>;
+  type Client = PassClient;
   for (const [rpc, call] of [
-    [
-      "AdminPasses.listPasses",
-      (client: Client) =>
-        client("AdminPasses.listPasses", { query: "synthetic" }),
-    ],
-    [
-      "AdminPasses.getPass",
-      (client: Client) => client("AdminPasses.getPass", { passId }),
-    ],
-    [
-      "AdminPasses.listCustomerPasses",
-      (client: Client) =>
-        client("AdminPasses.listCustomerPasses", { customerId }),
-    ],
-    [
-      "AdminPasses.listReservationPassLinks",
-      (client: Client) =>
-        client("AdminPasses.listReservationPassLinks", {
-          reservationIds: [reservationId],
-        }),
-    ],
+    ...passViews,
     [
       "AdminPasses.listHeldChanges",
       (client: Client) => client("AdminPasses.listHeldChanges", undefined),

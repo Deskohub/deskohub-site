@@ -94,11 +94,13 @@ const composerElement = async (
   delivery: CampaignDelivery | undefined,
   locale: Locale = "en-US",
   {
+    allowSending,
     fields = initialFields,
     readOnly = false,
     automationTriggerKind,
     publishedEmails = [],
   }: {
+    readonly allowSending?: boolean;
     readonly fields?: CampaignComposerFields;
     readonly readOnly?: boolean;
     readonly automationTriggerKind?: AutomationTriggerKind | null;
@@ -110,6 +112,7 @@ const composerElement = async (
     <RouteLocaleProvider locale={locale}>
       <CampaignComposer
         adminInbox={null}
+        allowSending={allowSending}
         audiences={audiences}
         campaign={
           delivery === undefined
@@ -310,6 +313,67 @@ test("holds the form while a new campaign is created and its page opens", async 
     fireEvent.submit(composerForm);
   });
   expect(operations.requests("createCampaign")).toHaveLength(1);
+});
+
+test.each(["en-US", "cs-CZ"] as const)(
+  "keeps the automated email save control without activation instructions on an installed site in %s",
+  async (locale) => {
+    const view = await renderComposer("automated", locale, {
+      allowSending: false,
+    });
+    expect(
+      view.getByRole("button", {
+        name: m.emailAutomationsEmailSave({}, { locale }),
+      })
+    ).toBeTruthy();
+    expect(
+      view.queryByText(
+        m.emailAutomationsEmailUnpublishedNote({}, { locale })
+      ) === null
+    ).toBe(true);
+  }
+);
+
+test("explains ordinary automated email publication without changing the saved draft", async () => {
+  const view = await renderComposer("automated", "en-US");
+  expect(
+    view.queryByText(
+      m.emailAutomationsEmailUnpublishedNote({}, { locale: "en-US" })
+    ) !== null
+  ).toBe(true);
+});
+
+test("hides test-send and send controls when allowSending is false while keeping recipient preview, save, and delete", async () => {
+  operations.install();
+  const locale: Locale = "en-US";
+  const view = await renderComposer("once", locale, { allowSending: false });
+
+  expect(
+    view.queryByRole("button", {
+      name: m.emailCampaignsTestSendSubmit({}, { locale }),
+    }) !== null
+  ).toBe(false);
+  expect(
+    view.queryByRole("button", {
+      name: m.emailCampaignsSendConfirmSubmit({}, { locale }),
+    }) !== null
+  ).toBe(false);
+  expect(
+    view
+      .getByRole("link", {
+        name: m.emailCampaignsSendPreviewRecipients({}, { locale }),
+      })
+      .getAttribute("href")
+  ).toBe(`/${locale}/admin/email-campaigns/synthetic-campaign/recipients`);
+  expect(
+    view.getByRole("button", {
+      name: m.emailCampaignsDraftDelete({}, { locale }),
+    })
+  ).toBeTruthy();
+
+  await retitle(view, "Updated draft without send controls");
+  await submitComposer(view);
+  expect(operations.requests("updateCampaign")).toHaveLength(1);
 });
 
 test("an archived automated campaign offers no save and holds its form", async () => {

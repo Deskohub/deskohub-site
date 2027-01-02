@@ -1,13 +1,17 @@
-import { isMatchingSecret } from "@deskohub/secret-comparison";
 import {
   backendRevisionHeader,
   cloudRunRevisionHeader,
   previewGenerationHeader,
   previewServices,
 } from "@deskohub/workspace-cloud-run/preview-generation";
-import { Config, Effect, Option, Redacted, Schema } from "effect";
+import { previewCacheHeaders } from "@deskohub/workspace-cloud-run/preview-probe-response";
+import { Effect, Schema } from "effect";
 import { FetchHttpClient, HttpClient, HttpClientRequest } from "effect/http";
 import { defineWorkspaceRoute } from "@/shared/backend/workspace-route";
+import {
+  currentPreviewFrontendRequest,
+  readPreviewProbeAccess,
+} from "@/shared/rpc/preview-frontend-request-scope.server";
 import {
   failPreviewBackend,
   previewBackendTarget,
@@ -23,23 +27,8 @@ const notFound = () => new Response(null, { status: 404, headers: noStore });
 
 const unavailable = () => new Response(null, { status: 503, headers: noStore });
 
-const bypassSecret = Config.option(
-  Config.Redacted("VERCEL_AUTOMATION_BYPASS_SECRET")
-);
-
-const authorized = (request: Request) =>
-  bypassSecret.pipe(
-    Effect.map((configured) => {
-      const presented = request.headers.get("x-vercel-protection-bypass");
-      return (
-        presented !== null &&
-        presented.length > 0 &&
-        Option.isSome(configured) &&
-        isMatchingSecret(presented, Redacted.value(configured.value))
-      );
-    }),
-    Effect.orElseSucceed(() => false)
-  );
+const scopedUnavailable = () =>
+  new Response(null, { status: 503, headers: previewCacheHeaders });
 
 const decodeProof = Schema.decodeUnknownEffect(
   Schema.Struct({
@@ -119,8 +108,18 @@ export const GET = defineWorkspaceRoute(
     },
   },
   Effect.fn("backendPreview.read")(function* (request: Request) {
-    if (!(yield* authorized(request))) {
-      return notFound();
+    const scoped = currentPreviewFrontendRequest();
+    const authorized =
+      scoped?.record.probeAuthorized ?? (yield* readPreviewProbeAccess);
+    if (!authorized(request)) return notFound();
+    if (scoped !== undefined) {
+      if (!scoped.isActive()) {
+        return scopedUnavailable();
+      }
+      return yield* Effect.tryPromise({
+        try: (_signal) => scoped.record.session.probe(request),
+        catch: () => undefined,
+      }).pipe(Effect.orElseSucceed(scopedUnavailable));
     }
     const transport = yield* previewTransport.pipe(
       Effect.orElseSucceed(() => "unclassified-rpc")

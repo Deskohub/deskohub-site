@@ -4,6 +4,8 @@ import { checkoutStatusSnapshotSchema } from "@deskohub/workspace-domain/feature
 import { Effect, Schema } from "effect";
 import { capturePaymentAnalytics } from "@/features/checkout/backend/analytics/captured-payment-analytics.server";
 import { checkoutPaymentProviderMode } from "@/features/checkout/backend/payment/payment-provider-selection";
+import { ReferralReleaseGateRequest } from "@/features/referrals/referral-release-gate.server";
+import { RememberedReferral } from "@/features/referrals/remembered-referral.service";
 import { ReviewSandbox } from "@/features/review-accounts";
 import { revalidateInvalidatedTagsAfterResponse } from "@/shared/backend/cache-invalidation";
 import { withWorkspaceRequestContext } from "@/shared/backend/workspace-request-context";
@@ -12,7 +14,10 @@ import {
   RequestCaller,
   withWorkspaceRpcClient,
 } from "@/shared/rpc/workspace-rpc-client.server";
-import { withReviewSandboxStatus } from "./checkout-status.service";
+import {
+  withBookedSelections,
+  withReviewSandboxStatus,
+} from "./checkout-status.service";
 import type { CheckoutStatusPageInput } from "./checkout-status-page.server";
 
 type Preview = Effect.Success<typeof checkoutBackend>["preview"];
@@ -58,7 +63,59 @@ export const loadCheckoutStatusRemotely = Effect.fn(
   const status = yield* Schema.decodeUnknownEffect(
     checkoutStatusSnapshotSchema
   )(result.status);
+  if (status.status !== "not_found") return withBookedSelections(status);
   return yield* Effect.flatMap(ReviewSandbox, (reviewSandbox) =>
     withReviewSandboxStatus(reviewSandbox, { orderId, returnOutcome }, status)
   ).pipe(Effect.provide(ReviewSandbox.Live));
+});
+
+/** The installed API owns order routing, review accounts and the withdrawal ledger. */
+export const loadInstalledCheckoutStatus = Effect.fn(
+  "CheckoutStatusPage.loadInstalled"
+)(function* (
+  {
+    requestHeaders,
+    locale,
+    orderId,
+    returnOutcome,
+  }: Pick<
+    CheckoutStatusPageInput,
+    "requestHeaders" | "locale" | "orderId" | "returnOutcome"
+  >,
+  preview: NonNullable<Preview>
+) {
+  const provider = yield* checkoutPaymentProviderMode;
+  const referralCode = yield* RememberedReferral.browserCode.pipe(
+    Effect.provide(ReferralReleaseGateRequest)
+  );
+  const page = yield* withWorkspaceRpcClient(
+    RequestCaller.protectedReservation(requestHeaders, locale),
+    preview,
+    (client) =>
+      client.checkoutStatusPage({
+        orderId,
+        returnOutcome,
+        provider,
+        ...(referralCode !== undefined && { referralCode }),
+      }),
+    "protected-reservation"
+  ).pipe(revalidateInvalidatedTagsAfterResponse);
+  if (page.kind === "pass-purchase") return page;
+  yield* capturePaymentAnalytics(page.analytics).pipe(
+    withWorkspaceRequestContext(requestHeaders)
+  );
+  const snapshot = yield* Schema.decodeUnknownEffect(
+    checkoutStatusSnapshotSchema
+  )(page.status);
+  const status = withBookedSelections(snapshot);
+  return {
+    kind: page.kind,
+    signInRequired: page.signInRequired,
+    forgetReferral: page.forgetReferral === true,
+    recordedRefund: page.recordedRefund,
+    status:
+      page.reviewSandbox && status.status !== "not_found"
+        ? { ...status, reviewSandbox: true as const }
+        : status,
+  };
 });

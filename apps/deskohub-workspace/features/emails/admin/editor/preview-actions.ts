@@ -8,7 +8,10 @@ import {
 import { Effect, Layer, Schema, SchemaGetter } from "effect";
 import { administrationRpcChange } from "@/features/admin-cli/administration-action-record.server";
 import { defineAdministrationAction } from "@/features/administrators/server/administration-request.server";
-import { previewEmailDraft as renderEmailDraftPreview } from "@/features/emails/admin/email-administration-transport.server";
+import {
+  previewEmailDraftFromBackend,
+  previewEmailDraft as renderEmailDraftPreview,
+} from "@/features/emails/admin/email-administration-transport.server";
 import { type Locale, locales } from "@/features/i18n";
 import { emailsEditorActionFailureCopy } from "./editor-action-failure-copy";
 
@@ -51,6 +54,10 @@ const previewEmailDraftAction = defineAdministrationAction(
     schema: Schema.toStandardSchemaV1(EmailDraftPreviewInput),
     failureCopy: emailsEditorActionFailureCopy,
     capabilities: Layer.empty,
+    installed: (input, _context, client) =>
+      previewEmailDraftFromBackend(client, input).pipe(
+        Effect.map(({ subject, html }) => ({ subject, html }))
+      ),
   },
   Effect.fn("previewEmailDraft")(function* (
     input,

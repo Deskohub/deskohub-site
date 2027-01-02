@@ -1,7 +1,6 @@
 import "server-only";
 
 import { Effect, Option, Schema } from "effect";
-import { runAdministrationPage } from "@/features/administrators/server/administration-request.server";
 import type { CampaignPurpose } from "../../body/campaign-content";
 import type { CampaignId } from "../../campaign-identifiers";
 import {
@@ -12,10 +11,7 @@ import {
   isOnceCampaign,
   type OnceCampaignStatus,
 } from "../../campaign-states";
-import {
-  campaignOperationCapabilities,
-  invokeCampaignOperation,
-} from "../campaign-operation-query.server";
+import { runCampaignPage } from "../installed-campaigns.server";
 
 export type CampaignListItem = {
   readonly id: CampaignId;
@@ -52,12 +48,11 @@ export const loadCampaignListDelivery = async (
 export const loadCampaignList = (
   delivery: Promise<CampaignDelivery | undefined>
 ): Promise<readonly CampaignListItem[]> =>
-  runAdministrationPage(
-    "email-campaigns.admin.load-campaigns",
+  runCampaignPage("email-campaigns.admin.load-campaigns", (invoke) =>
     Effect.all(
       [
-        invokeCampaignOperation("listCampaigns", {}),
-        invokeCampaignOperation("listCampaignAudiences", {}),
+        invoke("listCampaigns", {}),
+        invoke("listCampaignAudiences", {}),
         Effect.promise(() => delivery),
       ],
       { concurrency: "unbounded" }
@@ -89,6 +84,5 @@ export const loadCampaignList = (
           return [];
         });
       })
-    ),
-    campaignOperationCapabilities
+    )
   );

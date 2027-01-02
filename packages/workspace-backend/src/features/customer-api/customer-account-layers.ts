@@ -20,7 +20,10 @@ import type { CurrentCustomerAccount } from "../account/backend/current-customer
 import type { CustomerAuthentication } from "../account/backend/customer-authentication.service";
 import type { CustomerInvoiceService } from "../account/backend/customer-invoice.service";
 import type { CustomerLocalePreference } from "../account/backend/customer-locale-preference.service";
-import type { SavedCardService } from "../account/backend/saved-card/saved-card.service";
+import type {
+  SavedCardError,
+  SavedCardService,
+} from "../account/backend/saved-card/saved-card.service";
 import type { AccountRoleGrants } from "../administrators/backend/account-role-grants.service";
 import type { AnalyticsConsentLedger } from "../legal/backend/analytics-consent-ledger";
 import type { MarketingPreferences } from "../legal/backend/marketing-preferences.service";
@@ -67,7 +70,7 @@ export type CustomerAccountServiceLayers = Omit<
   /** The signed-in customer's card contracts and hosted enrollment service. */
   readonly savedCards: Layer.Layer<
     SavedCardService,
-    Layer.Error<typeof SavedCardService.Default>,
+    Layer.Error<typeof SavedCardService.Default> | SavedCardError,
     CustomerAuthentication
   >;
   /** The account's locale preference, under the request's authentication. */
@@ -93,6 +96,12 @@ export type CustomerAccountHost = {
   readonly avatarUploadsDirectly: Effect.Effect<boolean>;
   /** The origin the account's referral links point at. */
   readonly callbackOrigin: Effect.Effect<URL, WorkspaceUrlConfigError>;
+  /**
+   * Whether this deployment supports Nexi saved payment cards. Installed PR
+   * previews have no Nexi card vault and answer false even when release
+   * settings enable the feature.
+   */
+  readonly savedCardsSupported: Effect.Effect<boolean>;
 };
 
 interface ICustomerAccountLayers {

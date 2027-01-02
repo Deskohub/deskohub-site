@@ -1,10 +1,9 @@
-import { Effect, Option } from "effect";
 import type { Metadata } from "next";
 import { redirect } from "next/navigation";
 import { connection } from "next/server";
-import { CustomerAgentClientDirectory } from "@/features/account/backend/auth/customer-agent-client-directory.service";
 import { AuthPageShell } from "@/features/account/components/auth-card";
 import { CustomerAgentConsent } from "@/features/account/components/customer-agent-consent";
+import { readCustomerAgentConsentDecision } from "@/features/account/components/customer-agent-consent.server";
 import { CustomerAgentNotice } from "@/features/account/components/customer-agent-notice";
 import { readCustomerAgentSession } from "@/features/account/components/customer-agent-session.server";
 import {
@@ -12,12 +11,9 @@ import {
   readCustomerAgentConsentRequest,
 } from "@/features/account/customer-agent-routes";
 import { getAccountSignInPath } from "@/features/account/routes";
-import { currentAdministratorAccess } from "@/features/administrators/backend/current-administrator";
-import { administratorAccessLayer } from "@/features/administrators/server/administrator-access-layer.server";
 import { type Locale, m } from "@/features/i18n";
 import { getLocalizedPagePath } from "@/features/i18n/routing";
 import { runWithRequestLocale } from "@/features/i18n/server/request-locale";
-import { runWorkspaceEffectOrElse } from "@/shared/backend/workspace-effect";
 import {
   type SearchParamsRecord,
   toURLSearchParams,
@@ -40,50 +36,37 @@ export async function generateMetadata(): Promise<Metadata> {
   }));
 }
 
-/**
- * Whether the signed-in account holds the administrator grant now, read only
- * when the assistant asks for administration.
- */
-const readAdministrator = (requested: boolean) =>
-  requested
-    ? currentAdministratorAccess.pipe(
-        Effect.map(({ kind }) => kind === "administrator"),
-        Effect.provide(administratorAccessLayer),
-        runWorkspaceEffectOrElse("account.agent-consent.administrator", {
-          boundary: "page",
-          failureCode: "customer_agent_administrator_unavailable",
-          orElse: () => "unavailable" as const,
-        })
-      )
-    : Promise.resolve(false);
-
-/** The agent's client the request names, read for the signed-in customer. */
-const readConsentClient = (clientId: string) =>
-  Effect.flatMap(CustomerAgentClientDirectory, (directory) =>
-    directory.find(clientId)
-  ).pipe(
-    Effect.provide(CustomerAgentClientDirectory.Default),
-    Effect.map(Option.getOrUndefined),
-    runWorkspaceEffectOrElse("account.agent-consent.client", {
-      boundary: "page",
-      failureCode: "customer_agent_client_unavailable",
-      orElse: () => "unavailable" as const,
-    })
+const redirectToSignIn = (locale: Locale, query: URLSearchParams): never => {
+  const consentPath = getLocalizedPagePath(locale, "/[locale]/auth/consent");
+  redirect(
+    getAccountSignInPath(locale, `${consentPath}?${query}`, "assistant")
   );
+};
 
 /** The signed-in customer's decision on a pending request, or why not. */
 const renderConsentDecision = async (
   locale: Locale,
+  query: URLSearchParams,
   request: PendingCustomerAgentConsentRequest
 ) => {
-  const [client, administrator] = await Promise.all([
-    readConsentClient(request.clientId),
-    readAdministrator(request.administration),
-  ]);
+  const decision = await readCustomerAgentConsentDecision({
+    clientId: request.clientId,
+    administration: request.administration,
+  });
+  if (decision.status === "signed-out") {
+    return redirectToSignIn(locale, query);
+  }
+  if (decision.status !== "ready") {
+    return (
+      <AuthPageShell>
+        <CustomerAgentNotice locale={locale} notice={decision.status} />
+      </AuthPageShell>
+    );
+  }
   const outcome = resolveCustomerAgentConsentOutcome({
     request,
-    client,
-    administrator,
+    client: decision.client,
+    administrator: decision.administrator,
   });
   return (
     <AuthPageShell>
@@ -131,13 +114,7 @@ export default async function CustomerAgentConsentPage({
       );
     }
     if (session === "signed-out") {
-      const consentPath = getLocalizedPagePath(
-        locale,
-        "/[locale]/auth/consent"
-      );
-      redirect(
-        getAccountSignInPath(locale, `${consentPath}?${query}`, "assistant")
-      );
+      return redirectToSignIn(locale, query);
     }
     if (session !== "signed-in") {
       return (
@@ -146,6 +123,6 @@ export default async function CustomerAgentConsentPage({
         </AuthPageShell>
       );
     }
-    return renderConsentDecision(locale, request);
+    return renderConsentDecision(locale, query, request);
   });
 }

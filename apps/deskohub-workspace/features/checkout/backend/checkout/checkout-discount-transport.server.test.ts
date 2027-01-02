@@ -8,7 +8,7 @@ import {
   workspaceCacheTags,
 } from "@deskohub/workspace-rpc";
 import { Effect, Layer, Result, type Schema } from "effect";
-import { RememberedReferral } from "@/features/referrals/remembered-referral.service";
+import { ReferralReleaseGate } from "@/features/referrals/referral-release-gate";
 import { CurrentWorkspaceRequestHeaders } from "@/shared/backend/workspace-request-context";
 import { suppliedWorkspaceRpcClient } from "@/shared/testing/workspace-rpc-client.test-utils";
 
@@ -41,11 +41,14 @@ const changes = {
 };
 const run = (change: keyof typeof changes) =>
   Effect.runPromise(
-    Effect.result(changes[change]).pipe(
+    Effect.gen(function* () {
+      return yield* changes[change];
+    }).pipe(
+      Effect.result,
       Effect.provideService(CurrentWorkspaceRequestHeaders, new Headers()),
       Effect.provide(
         Layer.mergeAll(
-          Layer.mock(RememberedReferral, {}),
+          ReferralReleaseGate.fromDecision(true),
           suppliedWorkspaceRpcClient({
             applyDiscountCode: () => answer,
             clearDiscountCode: () => answer,

@@ -15,7 +15,7 @@ import { SharedAvailabilityInventoryLive } from "@/features/reservation/backend/
 import { OvernightStayReleaseGateForRun } from "@/features/reservation/backend/overnight-stay-release-gate-run";
 import {
   hostWorkspaceAvailabilityLoads,
-  WorkspaceAvailabilityLoaderLive,
+  localAvailabilityServices,
 } from "@/features/reservation/backend/workspace-availability-loader";
 import { TeamTableReleaseGateForRun } from "@/features/team-table/backend/team-table-release-gate-run";
 import { SealedStateKeys } from "@/shared/backend/sealed-state-keys.service";
@@ -29,7 +29,7 @@ const liveCatalogLayers: CustomerBookingCatalogLayerSet = {
    */
   inventory: SharedAvailabilityInventoryLive,
   /** Availability and the replacement hold it may ignore. */
-  availability: WorkspaceAvailabilityLoaderLive,
+  availability: localAvailabilityServices,
   /** Availability reads, over the backend transport the site reads through. */
   availabilityLoads: hostWorkspaceAvailabilityLoads,
   /** Seals the quote a checkout starts from. */

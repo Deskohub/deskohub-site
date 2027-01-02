@@ -9,9 +9,10 @@ import {
   test,
 } from "bun:test";
 import assert from "node:assert/strict";
-import type {
-  AutomationDetail,
-  AutomationDryRun,
+import {
+  type AutomationDetail,
+  type AutomationDryRun,
+  AutomationPreviewId,
 } from "@deskohub/workspace-admin-api";
 import { cleanup, fireEvent, render } from "@testing-library/react";
 import { m } from "@/features/administration/i18n";
@@ -25,6 +26,10 @@ import {
   unregisterWorkspaceComponentTestEnv,
 } from "@/shared/testing/workspace-component-test-env";
 import { describeCampaignOperationFailure } from "../../campaign-operation-failure";
+import {
+  createInstalledPreviewScope,
+  withManualPreviewEnv,
+} from "../../installed-campaign-controls.test-utils";
 import {
   activeVersionFixture,
   automatedCampaignFixture,
@@ -55,6 +60,7 @@ mock.module("../../campaign-operations.actions", () => ({
 registerWorkspaceComponentTestEnv();
 
 const { AutomationPreviewPage } = await import("./automation-preview-page");
+const previewScope = createInstalledPreviewScope();
 
 const execute = mock<WorkspaceActionExecute>();
 const label = {
@@ -87,13 +93,17 @@ const controls = (view: Awaited<ReturnType<typeof renderPage>>) => ({
   polling: view.queryByTestId("dry-run-polling"),
 });
 
-const ready = { _tag: "Ready", previewId: "preview-ready", draftHash: "hash" };
+const ready = {
+  _tag: "Ready",
+  previewId: AutomationPreviewId.make("preview-ready"),
+  draftHash: "hash",
+} satisfies AutomationDetail["activation"];
 const running = {
   _tag: "PreviewRunning",
-  previewId: "preview-running",
+  previewId: AutomationPreviewId.make("preview-running"),
   unitsDone: 3,
   unitsTotal: 10,
-};
+} satisfies AutomationDetail["activation"];
 
 describe("AutomationPreviewPage activation gate", () => {
   beforeEach(() => {
@@ -106,7 +116,10 @@ describe("AutomationPreviewPage activation gate", () => {
       isExecuting: false,
     }));
   });
-  afterEach(() => cleanup());
+  afterEach(async () => {
+    cleanup();
+    await previewScope.dispose();
+  });
   afterAll(() => unregisterWorkspaceComponentTestEnv());
 
   test("asks for a dry run before Activate", async () => {
@@ -406,5 +419,132 @@ describe("AutomationPreviewPage activation gate", () => {
     assert(bar instanceof HTMLElement, "Expected a progress indicator");
 
     expect(bar.style.width).toBe("30%");
+  });
+
+  test("hides dry-run and activation controls on a verified installed preview while preserving saved results", async () => {
+    const preview = await previewScope.open();
+    const path = `/${locale}/admin/email-campaigns/${fixtureCampaignId}/preview`;
+    loadAutomationDryRun.mockImplementation(async () =>
+      automationDryRunFixture({ nextCursor: "cursor-2" })
+    );
+
+    const readyView = await preview.run(path, () =>
+      renderPage(
+        automationDetailFixture({
+          activation: ready,
+          trigger: { kind: "entry-pack-expiring", frequency: null },
+        })
+      )
+    );
+    expect(
+      readyView.queryAllByRole("button").map((button) => button.textContent)
+    ).toEqual([]);
+    expect(
+      readyView.queryByText(m.emailAutomationActivationReady({}, { locale }))
+    ).toBeNull();
+    expect(
+      readyView.getByText(
+        m.emailAutomationActivationReadyAnnouncement({}, { locale })
+      )
+    ).toBeTruthy();
+    expect(
+      readyView.getByText(
+        m.emailAutomationActivationResultsTitle({}, { locale })
+      )
+    ).toBeTruthy();
+    expect(
+      readyView.getByRole("link", {
+        name: m.emailAutomationActivationNextPage({}, { locale }),
+      })
+    ).toBeTruthy();
+    cleanup();
+
+    const publishView = await preview.run(path, () =>
+      renderPage(
+        automationDetailFixture({
+          status: "active",
+          activeVersion: activeVersionFixture(),
+          versionCount: 1,
+          pendingChanges: true,
+          activation: ready,
+        })
+      )
+    );
+    expect(
+      publishView.queryByText(
+        m.emailAutomationActivationReadyChanges({}, { locale })
+      )
+    ).toBeNull();
+    expect(
+      publishView.queryAllByRole("button").map((button) => button.textContent)
+    ).toEqual([]);
+    cleanup();
+
+    loadAutomationDryRun.mockImplementation(async () => undefined);
+    const requiredView = await preview.run(path, () =>
+      renderPage(automationDetailFixture())
+    );
+    expect(
+      requiredView.queryAllByRole("button").map((button) => button.textContent)
+    ).toEqual([]);
+    cleanup();
+
+    const runningView = await preview.run(path, () =>
+      renderPage(automationDetailFixture({ activation: running }))
+    );
+    expect(
+      runningView.queryAllByRole("button").map((button) => button.textContent)
+    ).toEqual([]);
+    expect(controls(runningView).progress !== null).toBe(true);
+    expect(controls(runningView).polling !== null).toBe(true);
+    cleanup();
+
+    loadAutomationDryRun.mockImplementation(async () => ({
+      status: "failed",
+      errorCode: "preview-stalled",
+    }));
+    const failedView = await preview.run(path, () =>
+      renderPage(automationDetailFixture({ activation: running }))
+    );
+    expect(
+      failedView.queryAllByRole("button").map((button) => button.textContent)
+    ).toEqual([]);
+    expect(
+      failedView.getByText(m.emailAutomationActivationJobFailed({}, { locale }))
+    ).toBeTruthy();
+  });
+
+  test("keeps dry-run and activation controls hidden on stale and closed installed preview scopes", async () => {
+    const preview = await previewScope.open();
+    const path = `/${locale}/admin/email-campaigns/${fixtureCampaignId}/preview`;
+    const draft = automationDetailFixture({ activation: ready });
+
+    const stale = await preview.runInStaleContinuation(path, () =>
+      renderPage(draft)
+    );
+    expect(
+      stale.queryAllByRole("button").map((button) => button.textContent)
+    ).toEqual([]);
+    cleanup();
+
+    const closed = await preview.runAfterClose(path, () => renderPage(draft));
+    expect(
+      closed.queryAllByRole("button").map((button) => button.textContent)
+    ).toEqual([]);
+  });
+
+  test("keeps dry-run and activation controls on ordinary hosts including manual preview env", async () => {
+    const view = await withManualPreviewEnv(() =>
+      renderPage(
+        automationDetailFixture({
+          activation: ready,
+          trigger: { kind: "entry-pack-expiring", frequency: null },
+        })
+      )
+    );
+    const shown = controls(view);
+
+    expect(shown.activate?.hasAttribute("disabled")).toBe(false);
+    expect(shown.runAgain).not.toBeNull();
   });
 });

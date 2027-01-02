@@ -37,6 +37,22 @@ export const updated = previewTarget({
 
 const localSigner = await makeGoogleSigner();
 
+/** The provider policies a deployment's own requests depend on. */
+export interface PreviewAccessPolicies {
+  /** Whether this deployment may mint an ID token as the account. */
+  readonly mayMint: (serviceAccount: string) => boolean;
+  /** Whether the account named by an ID token may invoke the API. */
+  readonly mayInvoke: (serviceAccount: string) => boolean;
+}
+
+const mintedAccount = (url: string) => {
+  const account = /\/serviceAccounts\/([^/]+):generateIdToken$/.exec(
+    new URL(url).pathname
+  )?.[1];
+  if (!account) throw new Error("Unexpected synthetic identity request");
+  return decodeURIComponent(account);
+};
+
 export const frontendWorld = (
   expected: PreviewProofTarget = own,
   exchange?: () => Effect.Effect<Response>
@@ -55,17 +71,23 @@ export const frontendWorld = (
   }[] = [];
   const target = originOf(expected) + previewProbePath;
   let issued: string | undefined;
+  let issuedTo: string | undefined;
   let issue = 0;
+  let policies: PreviewAccessPolicies | undefined;
   const provider = {
     enabled: true,
     answer: (request: Request) => api.api.handler(request),
   };
 
-  const { client: httpClient } = fakeGoogle((phase) => {
+  const { client: httpClient } = fakeGoogle((phase, request) => {
     stages.push(phase === "sts" ? "exchange" : "identity");
     if (!provider.enabled)
       return Effect.succeed(new Response(null, { status: 403 }));
     if (phase === "sts") return exchange?.();
+    const account = mintedAccount(request.url);
+    if (policies && !policies.mayMint(account))
+      return Effect.succeed(new Response(null, { status: 403 }));
+    issuedTo = account;
     issued = idTokenFor(++issue, expected.deploymentId);
     return Effect.succeed(Response.json({ token: issued }));
   });
@@ -94,6 +116,8 @@ export const frontendWorld = (
         authorized,
       });
       if (!authorized || !bound || !privateRequest)
+        return new Response(null, { status: 403 });
+      if (policies && !(issuedTo && policies.mayInvoke(issuedTo)))
         return new Response(null, { status: 403 });
       return provider.answer(request);
     },
@@ -131,6 +155,10 @@ export const frontendWorld = (
     dependencies,
     api,
     provider,
+    /** Decide each later mint and API request from these live policies. */
+    enforce: (live: PreviewAccessPolicies) => {
+      policies = live;
+    },
     envelopes,
     stages,
     expiry,

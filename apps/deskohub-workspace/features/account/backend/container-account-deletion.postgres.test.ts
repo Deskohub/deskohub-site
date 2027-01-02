@@ -144,7 +144,7 @@ describe.skipIf(!testDatabase)(
           service.requestDeletion(accountId)
         ).pipe(
           Effect.provide(
-            makeContainerAccountDeletion(providers).pipe(
+            makeContainerAccountDeletion(() => providers).pipe(
               Layer.provide(databaseLayer())
             )
           ),
@@ -208,7 +208,7 @@ describe.skipIf(!testDatabase)(
             service.requestDeletion(accountId)
           ).pipe(
             Effect.provide(
-              makeContainerAccountDeletion(providers).pipe(
+              makeContainerAccountDeletion(() => providers).pipe(
                 Layer.provide(databaseLayer())
               )
             ),
@@ -294,7 +294,7 @@ describe.skipIf(!testDatabase)(
               deletion.requestDeletion(accountId)
             ).pipe(
               Effect.provide(
-                makeContainerAccountDeletion(providers).pipe(
+                makeContainerAccountDeletion(() => providers).pipe(
                   Layer.provide(databaseLayer())
                 )
               ),
@@ -354,9 +354,9 @@ describe.skipIf(!testDatabase)(
               deletion.requestDeletion(accountId)
             ).pipe(
               Effect.provide(
-                makeContainerAccountDeletion(stubProviders(destroyed)).pipe(
-                  Layer.provide(databaseLayer())
-                )
+                makeContainerAccountDeletion(() =>
+                  stubProviders(destroyed)
+                ).pipe(Layer.provide(databaseLayer()))
               ),
               Effect.provide(previewContainerConfig)
             )

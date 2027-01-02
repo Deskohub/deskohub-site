@@ -1,15 +1,14 @@
-import { PostHogProjectId } from "@deskohub/analytics-posthog/identifiers";
 import { describeCalendarExpression } from "@deskohub/workspace-domain/features/email-campaigns/admin/calendar-expression-phrases";
 import { CalendarExpressionPhrasing } from "@deskohub/workspace-domain/features/email-campaigns/automation/automation-calendar-preview";
 import { NodeFileSystem, NodePath } from "@effect/platform-node";
-import { Config, Effect, Layer, Option } from "effect";
-import { FetchHttpClient } from "effect/http";
+import { Layer } from "effect";
+
 import type { WorkspaceDatabase } from "../../db/database.service";
 import type { WorkspaceDatabaseAdvisoryLock } from "../../db/postgres-advisory-lock";
 import { WorkspaceServerAnalyticsLayer } from "../../shared/backend/analytics/workspace-server-analytics";
 import { WorkspaceEmailLayer } from "../../shared/backend/config/email.config";
 import { WorkspaceNexiLayer } from "../../shared/backend/config/nexi.config";
-import { postHogRuntimeConfig } from "../../shared/backend/config/posthog.config";
+
 import { ConfiguredCloudTasksPublisher } from "../../shared/backend/queue/configured-cloud-tasks-publisher";
 import { ContainerAvailabilityInventory } from "../../shared/container-availability-inventory";
 import {
@@ -44,10 +43,8 @@ import {
   HostedPaymentRefunds,
   withPreviewLocalPaymentAdministration,
 } from "../administration/payment-administration-provider";
-import {
-  PostHogHistoryRuntimeConfig,
-  PostHogReservationHistory,
-} from "../administration/posthog-reservation-history";
+import { postHogReservationHistory } from "../administration/posthog-history-config";
+
 import { ReservationAccessAdministration } from "../administration/reservation-access-administration.service";
 import { ReservationAdministrationService } from "../administration/reservation-administration.service";
 import { AccountRoleGrants } from "../administrators/backend/account-role-grants.service";
@@ -208,39 +205,14 @@ const paymentAdministration = withPreviewLocalPaymentAdministration(
   PaymentAdministrationService.Default.pipe(Layer.provide(WorkspaceNexiLayer))
 );
 
-const postHogHistoryConfig = Layer.effect(
-  PostHogHistoryRuntimeConfig,
-  Effect.gen(function* () {
-    const { environment, serviceName } = yield* postHogRuntimeConfig;
-    const optional = (name: string) =>
-      Config.option(Config.NonEmptyString(name)).pipe(
-        Effect.map(Option.getOrUndefined)
-      );
-    const apiKey = yield* optional("POSTHOG_API_KEY");
-    const host = yield* optional("POSTHOG_API_HOST");
-    const projectId = yield* Config.option(
-      Config.schema(PostHogProjectId, "POSTHOG_PROJECT_ID")
-    ).pipe(Effect.map(Option.getOrUndefined));
-    return {
-      environment,
-      serviceName,
-      ...(apiKey && { apiKey }),
-      ...(host && { host }),
-      ...(projectId && { projectId }),
-    };
-  }).pipe(Effect.orDie)
-);
-
 const administration = AdministrationService.Default.pipe(
   Layer.provide(
     Layer.mergeAll(
       ContainerDotypos,
       WorkspaceReservationRepository.Default,
       paymentAdministration,
-      PostHogReservationHistory.Default.pipe(
-        Layer.provide(postHogHistoryConfig),
-        Layer.provide(FetchHttpClient.layer)
-      ),
+      postHogReservationHistory.pipe(Layer.orDie),
+
       ReservationAuthorDirectory.Default,
       RestoredInvoicePlans.Default.pipe(Layer.provide(AccountingStorage.Live))
     )
