@@ -4,6 +4,7 @@ import {
   previewCacheInvalidationQueue,
   previewTopicQueues,
 } from "@deskohub/workspace-cloud-run/preview-generation";
+import { accountingSnapshotKeySetting } from "@deskohub/workspace-domain/features/accounting/accounting-document-snapshot";
 import ts from "typescript";
 
 const repository = resolve(import.meta.dir, "../../..");
@@ -109,6 +110,9 @@ const listedReads: Readonly<Record<string, ReadonlyArray<string>>> = {
     [previewCacheInvalidationQueue, ...Object.values(previewTopicQueues)].map(
       ({ variable }) => variable
     ),
+  // One key for each id, by the rule the service itself uses.
+  "packages/workspace-backend/src/features/accounting/accounting-snapshot-key.service.ts:accountingSnapshotKeySetting(id)":
+    [accountingSnapshotKeySetting("*")],
   // `readEnvSchema` itself: its callers name the schema.
   "packages/workspace-backend/src/shared/env/env-schema-config.ts:name": [],
 };
@@ -374,16 +378,16 @@ export const readSettings = (
       }
       return;
     }
-    if (!ts.isIdentifier(argument)) {
-      giveUp(call);
-      return;
-    }
     const file = argument.getSourceFile();
-    const list = `${file.fileName}:${argument.text}`;
+    const list = `${file.fileName}:${argument.getText()}`;
     const listed = listedReads[list];
     if (listed && !usedLists.has(list)) {
       usedLists.add(list);
       for (const name of listed) read(name, argument);
+      return;
+    }
+    if (!ts.isIdentifier(argument)) {
+      giveUp(call);
       return;
     }
     const helper = helperOf(argument);

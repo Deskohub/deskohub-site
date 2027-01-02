@@ -1,23 +1,16 @@
 import { createWorkspaceEnv as createHostEnv } from "@deskohub/workspace-backend/shared/env/workspace-env";
 import type { backendEnvSchema } from "@deskohub/workspace-backend/shared/env/workspace-server-env.schema";
+import { accountingSnapshotKeySetting } from "@deskohub/workspace-domain/features/accounting/accounting-document-snapshot";
 import { Schema } from "effect";
 import type { workspaceClientEnvSchema } from "./client-env.schema";
 import {
+  type AccountingSnapshotKeys,
   type BackendEnv,
   createEnvironmentSchema,
   type WebsiteEnv,
   type websiteServerEnvSchema,
 } from "./env.schema";
 import { selectDeploymentStageSetting } from "./shared/deployment/deployment-stage-setting.js";
-
-// Next only transforms statically named environment accesses. Key rotation is
-// additive: configure the new variable, add its direct access here, deploy,
-// and only then change the active key ID.
-const accountingDocumentSnapshotSecrets: Readonly<
-  Record<string, string | undefined>
-> = {
-  K202608: process.env.ACCOUNTING_DOCUMENT_SNAPSHOT_KEY_K202608,
-};
 
 // The Vercel stage identifies its host even when Workspace sets another stage.
 export const vercelHostStage = process.env.VERCEL_ENV;
@@ -32,17 +25,46 @@ export type WorkspaceRuntimeEnv = Readonly<
   >
 >;
 
+export const getAccountingDocumentSnapshotSecret = (keyId: string) =>
+  process.env[accountingSnapshotKeySetting(keyId)];
+
+/**
+ * Every snapshot key this deployment holds, and the active one even when it is
+ * missing, by its environment variable name. Rotation adds a variable and
+ * needs no change here.
+ */
+export const readAccountingDocumentSnapshotSecrets =
+  (): AccountingSnapshotKeys => {
+    const activeKeyId = process.env.ACCOUNTING_DOCUMENT_SNAPSHOT_ACTIVE_KEY_ID;
+    const names = new Set(
+      Object.keys(process.env).filter((name) =>
+        name.startsWith(accountingSnapshotKeySetting(""))
+      )
+    );
+    if (activeKeyId) names.add(accountingSnapshotKeySetting(activeKeyId));
+    return Object.fromEntries(
+      [...names].sort().map((name) => [name, process.env[name]])
+    );
+  };
+
 /**
  * Validates a runtime environment for its deployment stage, reporting failures
  * without echoing configured values.
  */
 export const createWorkspaceEnv = (
   runtimeEnv: WorkspaceRuntimeEnv,
-  { building = false }: { readonly building?: boolean } = {}
+  {
+    accountingSnapshotKeys = readAccountingDocumentSnapshotSecrets(),
+    building = false,
+  }: {
+    readonly accountingSnapshotKeys?: AccountingSnapshotKeys;
+    readonly building?: boolean;
+  } = {}
 ) =>
   createHostEnv({
     environmentSchema: Schema.toStandardSchemaV1(
       createEnvironmentSchema({
+        accountingSnapshotKeys,
         building,
         host: runtimeEnv.WORKSPACE_RUNTIME_HOST,
         stage: runtimeEnv.VERCEL_ENV,
@@ -223,8 +245,9 @@ export const env: WebsiteEnv = workspaceEnv;
 export const backendEnv: BackendEnv = workspaceEnv;
 
 /**
- * Secrets no code reads, which the Secrets page lists while a deployment still
- * holds them.
+ * Secrets no website code reads, which the Secrets page lists while a
+ * deployment still holds them. So startup doesn't check them either;
+ * `drizzle.config.ts` checks the unpooled URL itself when it migrates.
  */
 const unreadSecrets = {
   CHECKOUT_RETURN_STATE_TOKEN_SECRET:
@@ -240,17 +263,3 @@ const unreadSecrets = {
 export const readConfiguredSetting = (
   name: keyof WorkspaceRuntimeEnv | keyof typeof unreadSecrets
 ): string | undefined => ({ ...runtimeEnv, ...unreadSecrets })[name];
-
-export const getAccountingDocumentSnapshotSecret = (keyId: string) =>
-  accountingDocumentSnapshotSecrets[keyId];
-
-/** Every configured snapshot key, by its environment variable name. */
-export const readAccountingDocumentSnapshotSecrets = (): Readonly<
-  Record<string, string | undefined>
-> =>
-  Object.fromEntries(
-    Object.entries(accountingDocumentSnapshotSecrets).map(([keyId, value]) => [
-      `ACCOUNTING_DOCUMENT_SNAPSHOT_KEY_${keyId}`,
-      value,
-    ])
-  );

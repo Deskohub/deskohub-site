@@ -8,15 +8,18 @@ type BackendSetting = keyof typeof backendEnvSchema.fields;
  */
 interface RemainingBackendUse {
   readonly use: string;
-  /** The website code that does it, from the app's root. */
+  /** The website modules that do it, from the app's root. */
   readonly code: readonly string[];
-  /** Production refuses to start without these. */
+  /**
+   * What these modules read or lead to, apart from what they only reach
+   * through modules another entry lists for it. Production refuses to start
+   * without these.
+   */
   readonly settings: readonly BackendSetting[];
   /** Read too, but production may leave these unset. */
   readonly optional?: readonly BackendSetting[];
 }
 
-const session = ["DATABASE_URL", "BETTER_AUTH_SECRETS"] as const;
 const dotypos = {
   settings: [
     "DOTYPOS_API_URL",
@@ -45,35 +48,50 @@ const cloudinary = ["CLOUDINARY_API_KEY", "CLOUDINARY_API_SECRET"] as const;
  * Every backend setting the production website still needs, by the use that
  * needs it. Production startup on Vercel requires exactly these beside the
  * website's own contract; anywhere else the website runs all backend code and
- * needs the whole backend contract. A change that moves a use to the backend deletes its entry,
- * and a setting no entry names can then leave production Vercel. Once the list
- * is empty, delete it together with `backendEnv`.
+ * needs the whole backend contract. A change that moves a use to the backend
+ * deletes its entry, and a setting no entry names can then leave production
+ * Vercel. Once the list is empty, delete it together with `backendEnv`.
  *
- * `backend-settings.repository-wide.test.ts` checks the list against the code.
+ * `ACCOUNTING_DOCUMENT_SNAPSHOT_ACTIVE_KEY_ID` stands for the key it names
+ * too, which production also refuses to start without. Stored records may need
+ * older `ACCOUNTING_DOCUMENT_SNAPSHOT_KEY_*` keys. Nothing here can tell which,
+ * so before you remove one, check that no record uses it.
+ *
+ * `backend-settings.repository-wide.test.ts` compares the list with the code,
+ * both ways.
  */
 export const remainingBackendUses = [
   {
     use: "Recognising the signed-in customer or administrator",
     code: [
+      "features/account/server/auth.server.ts",
       "features/account/backend/auth/auth-server.ts",
       "features/account/backend/customer-authentication.service.ts",
-      "features/administrators/server/administrator-authorization.server.ts",
+      "features/administrators/server/administrator-access-layer.server.ts",
+      "features/administrators/backend/current-administrator.ts",
     ],
-    settings: session,
+    settings: ["DATABASE_URL", "BETTER_AUTH_SECRETS"],
   },
   {
     use: "Account pages and profile",
     code: [
       "features/account/page-data.server.ts",
       "features/account/actions.ts",
+      "features/account/backend/current-customer-account.ts",
     ],
-    settings: [...session, ...dotypos.settings, ...cloudinary],
-    optional: dotypos.optional,
+    settings: [
+      "DATABASE_URL",
+      ...dotypos.settings,
+      ...googleCalendar,
+      ...cloudinary,
+    ],
+    optional: [...dotypos.optional],
   },
   {
     use: "Avatar upload",
     code: ["features/account/avatar-actions.ts"],
-    settings: [...session, ...cloudinary],
+    settings: ["DATABASE_URL", ...dotypos.settings, ...cloudinary],
+    optional: [...dotypos.optional],
   },
   {
     use: "Saved cards and the renewal card",
@@ -83,14 +101,24 @@ export const remainingBackendUses = [
       "features/account/saved-card-return-route.server.ts",
       "features/account/saved-card-webhook-route.server.ts",
     ],
-    settings: [...session, ...nexi.settings],
-    optional: nexi.optional,
+    settings: ["DATABASE_URL", ...nexi.settings],
+    optional: [...nexi.optional],
+  },
+  {
+    use: "Pass gift sign-in",
+    code: ["features/account/actions/continue-entry-pack-gift-sign-in.ts"],
+    settings: ["DATABASE_URL", "CHECKOUT_PAY_STATE_KEYS"],
   },
   {
     use: "Settling a recorded withdrawal",
     code: ["features/withdrawal/backend/withdrawal-transport.server.ts"],
-    settings: [...session, ...dotypos.settings, "EMAIL_API_KEY"],
-    optional: dotypos.optional,
+    settings: [
+      "DATABASE_URL",
+      ...dotypos.settings,
+      "EMAIL_API_KEY",
+      "ACCOUNTING_DOCUMENT_SNAPSHOT_ACTIVE_KEY_ID",
+    ],
+    optional: [...dotypos.optional],
   },
   {
     use: "Deleting a customer's PostHog person",
@@ -103,8 +131,16 @@ export const remainingBackendUses = [
       "features/reservation/backend/reservation-existing-customer.server.ts",
       "features/cowork/components/cowork-reservation-page.tsx",
     ],
-    settings: [...session, ...dotypos.settings],
-    optional: dotypos.optional,
+    settings: ["DATABASE_URL", ...dotypos.settings],
+    optional: [...dotypos.optional],
+  },
+  {
+    use: "Booking analytics and referral while a checkout is prepared",
+    code: [
+      "features/reservation/actions/prepare-pay-state-transport.server.ts",
+    ],
+    settings: ["DATABASE_URL", ...dotypos.settings],
+    optional: [...dotypos.optional],
   },
   {
     use: "Sealing and opening checkout drafts",
@@ -112,33 +148,40 @@ export const remainingBackendUses = [
       "features/reservation/actions/seal-checkout-contact.ts",
       "features/reservation/components/create-reservation-page.server.tsx",
     ],
-    settings: ["CHECKOUT_PAY_STATE_KEYS"],
+    settings: ["DATABASE_URL", "CHECKOUT_PAY_STATE_KEYS"],
   },
   {
     use: "Payment page",
     code: ["app/[locale]/(site)/(minimal-header)/checkout/pay/page.tsx"],
     settings: [
-      ...session,
+      "DATABASE_URL",
+      ...dotypos.settings,
+      "CHECKOUT_PAY_STATE_KEYS",
+      "FIO_RECEIVING_ACCOUNTS",
+    ],
+    optional: [...dotypos.optional],
+  },
+  {
+    use: "Order status page",
+    code: ["features/checkout/components/checkout-status-route.tsx"],
+    settings: [
+      "DATABASE_URL",
       ...dotypos.settings,
       ...nexi.settings,
-      "CHECKOUT_PAY_STATE_KEYS",
       "FIO_RECEIVING_ACCOUNTS",
     ],
     optional: [...dotypos.optional, ...nexi.optional],
   },
   {
-    use: "Order status page",
-    code: ["features/checkout/components/checkout-status-route.tsx"],
-    settings: [...session, "FIO_RECEIVING_ACCOUNTS"],
-  },
-  {
     use: "Language of a payment or reservation link",
     code: ["features/i18n/server/page-locale-preference.server.ts"],
     settings: [
-      ...session,
+      "DATABASE_URL",
+      ...dotypos.settings,
       "CHECKOUT_PAY_STATE_KEYS",
       "RESERVATION_ACCESS_TOKEN_SECRET",
     ],
+    optional: [...dotypos.optional],
   },
   {
     use: "Pass purchase pages",
@@ -147,64 +190,88 @@ export const remainingBackendUses = [
       "app/[locale]/(site)/(minimal-header)/passes/unlimited/page.tsx",
     ],
     settings: [
-      ...session,
+      "DATABASE_URL",
       ...dotypos.settings,
       "CHECKOUT_PAY_STATE_KEYS",
       "ACCOUNTING_DOCUMENT_SNAPSHOT_ACTIVE_KEY_ID",
     ],
-    optional: dotypos.optional,
+    optional: [...dotypos.optional],
   },
   {
     // Recovery can confirm a reservation, so its services include door access.
     use: "Late payment recovery on the entry pack payment step",
     code: ["app/[locale]/(site)/(minimal-header)/passes/entry-pack/page.tsx"],
     settings: [
-      ...dotypos.settings,
       ...nexi.settings,
       ...googleCalendar,
-      "CHECKOUT_PAY_STATE_KEYS",
-      "DATABASE_URL",
       "EMAIL_API_KEY",
       "IGLOOHOME_ALGOPIN_TARGET_DEVICE_ID",
       "IGLOOHOME_CLIENT_ID",
       "IGLOOHOME_CLIENT_SECRET",
+      "RESERVATION_ACCESS_TOKEN_SECRET",
     ],
     optional: [
-      ...dotypos.optional,
       ...nexi.optional,
       "IGLOOHOME_API_TIMEOUT",
       "IGLOOHOME_API_URL",
       "IGLOOHOME_AUTH_URL",
-      "WORKSPACE_PAYMENT_PROVIDER",
     ],
   },
   {
     use: "Delivering a paid pass",
     code: ["features/passes/backend/pass-checkout-transport.server.ts"],
     settings: [
-      ...dotypos.settings,
       "ACCOUNTING_DOCUMENT_SNAPSHOT_ACTIVE_KEY_ID",
-      "DATABASE_URL",
       "EMAIL_API_KEY",
+      "CHECKOUT_PAY_STATE_KEYS",
+      "RESERVATION_ACCESS_TOKEN_SECRET",
     ],
-    optional: dotypos.optional,
   },
   {
-    use: "Prices, sales, discount codes and availability",
+    use: "Choosing the payment provider",
     code: [
-      "features/pricing/backend/price-list.server.ts",
-      "features/discounts/active-public-sales.server.ts",
-      "features/reservation/backend/advertised-prices.server.ts",
-      "features/reservation/backend/workspace-availability-loader.ts",
-      "features/passes/entry-pack-checkout-actions.ts",
+      "features/checkout/backend/payment/payment-provider-selection.ts",
+      "features/checkout/backend/payment/mock-payment-provider.ts",
     ],
-    settings: ["DATABASE_URL", ...googleCalendar],
+    settings: [],
+    optional: ["WORKSPACE_PAYMENT_PROVIDER"],
   },
   {
     use: "Time limit of the checkout form",
     code: ["features/checkout/backend/checkout/checkout-submit-deadline.ts"],
     settings: [],
-    optional: dotypos.optional,
+    optional: [...dotypos.optional],
+  },
+  {
+    use: "Prices, sales and discount codes",
+    code: [
+      "features/pricing/backend/price-list.server.ts",
+      "features/discounts/active-public-sales.server.ts",
+      "features/discounts/calendar-discount-source.server.ts",
+      "features/public-pages/backend/public-page-markdown.server.ts",
+      "features/reservation/actions/get-advertised-price.ts",
+      "features/reservation/backend/advertised-prices.server.ts",
+      "features/passes/entry-pack-checkout-actions.ts",
+    ],
+    settings: [
+      "DATABASE_URL",
+      ...dotypos.settings,
+      ...googleCalendar,
+      "CHECKOUT_PAY_STATE_KEYS",
+    ],
+    optional: [...dotypos.optional],
+  },
+  {
+    use: "Team Table capacities",
+    code: ["features/team-table/backend/team-table-capacity-preload.server.ts"],
+    settings: ["DATABASE_URL", ...dotypos.settings],
+    optional: [...dotypos.optional],
+  },
+  {
+    use: "Occupancy figures in the FAQ",
+    code: ["features/faq/backend/faq-occupancy.server.ts"],
+    settings: ["DATABASE_URL", ...dotypos.settings],
+    optional: [...dotypos.optional],
   },
   {
     use: "Administration pages",
@@ -212,7 +279,7 @@ export const remainingBackendUses = [
       "features/administration/page-data.server.ts",
       "features/passes/admin/pass-administration-actions.server.tsx",
     ],
-    settings: session,
+    settings: ["DATABASE_URL", "ACCOUNTING_DOCUMENT_SNAPSHOT_ACTIVE_KEY_ID"],
   },
   {
     use: "Administration pages building the customer and payment services",
@@ -224,7 +291,7 @@ export const remainingBackendUses = [
     // The build sees no transport setting, so it lists photos itself.
     use: "Photos on pages the build prerenders",
     code: ["features/gallery/backend/get-cloudinary-images.server.ts"],
-    settings: cloudinary,
+    settings: [...cloudinary],
   },
 ] as const satisfies readonly RemainingBackendUse[];
 

@@ -169,7 +169,6 @@ export const dotyposEnvSchema = Schema.Struct({
   DOTYPOS_CLOUD_ID: nonEmptyStringSchema,
   DOTYPOS_EMPLOYEE_ID: nonEmptyStringSchema,
   DOTYPOS_REFRESH_TOKEN: nonEmptyStringSchema,
-  DOTYPOS_RESERVATION_WEBHOOK_SECRET: optionalNonEmptyStringSchema,
 });
 
 /** The Google Calendar connection and calendar variables. */
@@ -238,6 +237,8 @@ export const createBackendEnvSchema = <const Key extends string>(
     DATABASE_URL: urlEnvSchema,
     BETTER_AUTH_SECRETS: toEnvSchema(Schema.optional(Schema.NonEmptyString)),
     ...dotyposEnvSchema.fields,
+    // Apart from the connection: only the reservation webhook reads it.
+    DOTYPOS_RESERVATION_WEBHOOK_SECRET: optionalNonEmptyStringSchema,
     EMAIL_API_KEY: optionalStringSchema,
     EMAIL_CAMPAIGN_ADMIN_INBOX: optionalEmailAddressSchema,
     EMAIL_CAMPAIGN_FROM: optionalEmailAddressSchema,

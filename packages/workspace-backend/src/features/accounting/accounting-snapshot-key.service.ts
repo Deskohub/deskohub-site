@@ -1,6 +1,7 @@
 import {
   type AccountingSnapshotKeyId,
   accountingSnapshotKeyIdSchema,
+  accountingSnapshotKeySetting,
 } from "@deskohub/workspace-domain/features/accounting/accounting-document-snapshot";
 import { Config, Context, Data, Effect, Layer } from "effect";
 
@@ -27,7 +28,7 @@ export interface IAccountingSnapshotKeyService {
 }
 
 const readKey = (id: AccountingSnapshotKeyId) =>
-  Config.NonEmptyString(`ACCOUNTING_DOCUMENT_SNAPSHOT_KEY_${id}`).pipe(
+  Config.NonEmptyString(accountingSnapshotKeySetting(id)).pipe(
     Effect.map((secret) => ({ id, secret })),
     Effect.mapError(
       () =>

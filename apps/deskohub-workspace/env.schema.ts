@@ -3,6 +3,7 @@ import {
   backendEnvSchema,
 } from "@deskohub/workspace-backend/shared/env/workspace-server-env.schema";
 import { signingCertificateFingerprintSchema } from "@deskohub/workspace-domain/features/account/native-app";
+import { accountingSnapshotKeySetting } from "@deskohub/workspace-domain/features/accounting/accounting-document-snapshot";
 import { trustedClientAddressHeaderSchema } from "@deskohub/workspace-domain/shared/deployment/trusted-client-address";
 import {
   optionalStringSchema,
@@ -236,6 +237,35 @@ const remainingBackendUsesCheck = Schema.makeFilter<
     }))
 );
 
+/** The accounting snapshot keys a deployment holds, by setting name. */
+export type AccountingSnapshotKeys = Readonly<
+  Record<string, string | undefined>
+>;
+
+/**
+ * The active key id is no use without the key it names, whose setting no
+ * contract can list because its name contains the id. Stored records may still
+ * need older keys; which ones, only the records know, so nothing here can ask
+ * for those.
+ */
+const activeSnapshotKeyCheck = (keys: AccountingSnapshotKeys) =>
+  Schema.makeFilter<
+    Readonly<
+      Partial<
+        Pick<BackendContract, "ACCOUNTING_DOCUMENT_SNAPSHOT_ACTIVE_KEY_ID">
+      >
+    >
+  >(({ ACCOUNTING_DOCUMENT_SNAPSHOT_ACTIVE_KEY_ID: id }) => {
+    if (!id) return undefined;
+    const name = accountingSnapshotKeySetting(id);
+    return keys[name]?.trim()
+      ? undefined
+      : {
+          path: [name],
+          issue: `${name} is required in production: ACCOUNTING_DOCUMENT_SNAPSHOT_ACTIVE_KEY_ID names it.`,
+        };
+  });
+
 export type WebsiteEnv = typeof websiteServerEnvSchema.Type &
   typeof workspaceClientEnvSchema.Type;
 
@@ -253,10 +283,12 @@ export type BackendEnv = Pick<BackendContract, RemainingBackendSetting> &
  * website and needs the backend's contract too.
  */
 export const createEnvironmentSchema = ({
+  accountingSnapshotKeys,
   building,
   host,
   stage,
 }: {
+  readonly accountingSnapshotKeys: AccountingSnapshotKeys;
   /**
    * Whether this is the production build. Turbo passes it no connection
    * setting, so only a running deployment can check those.
@@ -284,6 +316,7 @@ export const createEnvironmentSchema = ({
     return stage === "production"
       ? everything.check(
           remainingBackendUsesCheck,
+          activeSnapshotKeyCheck(accountingSnapshotKeys),
           backendEnvironmentChecks.betterAuthSecretsProduction,
           containerBackendCheck
         )
@@ -296,6 +329,7 @@ export const createEnvironmentSchema = ({
     postHogBrowserEnvironmentCheck,
     deploymentHostEnvironmentCheck,
     remainingBackendUsesCheck,
+    activeSnapshotKeyCheck(accountingSnapshotKeys),
     backendEnvironmentChecks.betterAuthSecretsProduction,
     backendEnvironmentChecks.paymentProvider,
     backendEnvironmentChecks.featureFlagOverrides

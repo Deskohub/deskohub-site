@@ -10,3 +10,7 @@ export const accountingSnapshotKeyIdSchema = Schema.NonEmptyString.check(
   });
 
 export type AccountingSnapshotKeyId = typeof accountingSnapshotKeyIdSchema.Type;
+
+/** The setting that holds the key an id names. */
+export const accountingSnapshotKeySetting = <const Id extends string>(id: Id) =>
+  `ACCOUNTING_DOCUMENT_SNAPSHOT_KEY_${id}` as const;
