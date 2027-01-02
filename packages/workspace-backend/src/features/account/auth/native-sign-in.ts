@@ -56,7 +56,7 @@ const isNativeAppCallback = (callback: string, origin: string) => {
  * built the URL. Links that name a new-user or error callback keep the
  * verification URL, so those callbacks still apply.
  */
-export const nativeAppLinkFor = (verificationURL: string): string => {
+const nativeAppLinkFor = (verificationURL: string): string => {
   const url = new URL(verificationURL);
   const token = url.searchParams.get("token");
   const callback = url.searchParams.get("callbackURL");
@@ -74,6 +74,21 @@ export const nativeAppLinkFor = (verificationURL: string): string => {
   const link = new URL(nativeAppCallbackPath, url.origin);
   link.searchParams.set("token", token);
   return link.toString();
+};
+
+/**
+ * The link a sign-in email carries for a verification URL. Opening a link
+ * uses it up, so the token comes last: a link that an email program cut off
+ * holds no token or an incomplete one, which matches nothing, and the whole
+ * link in the email still works.
+ */
+export const signInEmailLinkFor = (verificationURL: string): string => {
+  const url = new URL(nativeAppLinkFor(verificationURL));
+  const token = url.searchParams.get("token");
+  if (token === null) return verificationURL;
+  url.searchParams.delete("token");
+  url.searchParams.set("token", token);
+  return url.toString();
 };
 
 const signInEmailCallbacks = Schema.Struct({

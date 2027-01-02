@@ -13,6 +13,12 @@ import {
 import { Effect, Layer, Option } from "effect";
 import { HttpRouter, HttpServer } from "effect/http";
 import { RpcServer } from "effect/rpc";
+import {
+  acceptInit,
+  browserAcceptHeaders,
+  programAcceptHeaders,
+} from "@/features/email-links/accept-headers.test-utils";
+import { localeCookieName } from "@/features/i18n/routing";
 
 const apiOrigin = "https://workspace-api.test";
 const googleProject = "example-sandbox";
@@ -179,6 +185,41 @@ test("answers 400 before dispatch for a malformed token", async () => {
   expect(requests).toHaveLength(0);
 });
 
+test("gives a person a page for a link that doesn't work", async () => {
+  const response = await GET(
+    unsubscribeRequest("malformed", {
+      headers: {
+        accept: "text/html,*/*;q=0.8",
+        cookie: `${localeCookieName}=uk-UA`,
+      },
+    })
+  );
+
+  expect(response.status).toBe(303);
+  expect(response.headers.get("location")).toBe(
+    "https://workspace.deskohub.test/uk-UA/link-problem/email-settings"
+  );
+  expect(response.headers.get("referrer-policy")).toBe("no-referrer");
+});
+
+test("gives a person a page without the link while preferences can't open", async () => {
+  unavailable = true;
+  try {
+    const response = await GET(
+      unsubscribeRequest(signedToken, {
+        headers: { accept: "text/html", "accept-language": "sk-SK" },
+      })
+    );
+
+    expect(response.status).toBe(303);
+    expect(response.headers.get("location")).toBe(
+      "https://workspace.deskohub.test/sk-SK/link-unavailable/outage"
+    );
+  } finally {
+    unavailable = false;
+  }
+});
+
 test("marks a rejection returned by the backend RPC", async () => {
   requests = [];
   const marker = signedToken.replace(/\.[^.]+$/, `.${"A".repeat(43)}`);
@@ -264,3 +305,24 @@ test("hides the backend preview probe on a non-preview deployment", async () => 
   expect(response.headers.get("cache-control")).toBe("no-store");
   expect(requests).toHaveLength(0);
 });
+
+test.each(browserAcceptHeaders)(
+  "opens a page for the browser header %p",
+  async (accept) => {
+    const response = await GET(
+      unsubscribeRequest("malformed", acceptInit(accept))
+    );
+    expect(response.status).toBe(303);
+  }
+);
+
+test.each(programAcceptHeaders)(
+  "keeps the JSON reason for the program header %p",
+  async (accept) => {
+    const response = await GET(
+      unsubscribeRequest("malformed", acceptInit(accept))
+    );
+    expect(response.status).toBe(400);
+    expect(response.headers.get("content-type")).toContain("application/json");
+  }
+);

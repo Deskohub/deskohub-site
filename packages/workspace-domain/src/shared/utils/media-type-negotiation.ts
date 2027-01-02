@@ -16,3 +16,12 @@ export const preferredMediaType = <const MediaType extends string>(
   }).mediaType([...offered]);
   return offered.find((mediaType) => mediaType === preferred);
 };
+
+/**
+ * Whether the `Accept` header names the media type itself, rather than only
+ * covering it with a wildcard such as `text/*`.
+ */
+export const namesMediaType = (headers: Headers, mediaType: string): boolean =>
+  new Negotiator({ headers: { accept: headers.get("accept") ?? "" } })
+    .mediaTypes()
+    .some((accepted) => accepted.toLowerCase() === mediaType);

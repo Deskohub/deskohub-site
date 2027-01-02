@@ -72,11 +72,11 @@ import type { GoogleSignInCredentials } from "./google-sign-in-configuration";
 import { LoginLifecycleRecords } from "./login-lifecycle-records.service";
 import {
   appSignInLocale,
-  nativeAppLinkFor,
   nativeSignIn,
   refuseMagicLinkAccountSwitch,
   refuseUnsupportedAppLocale,
   sendsNativeAppLink,
+  signInEmailLinkFor,
 } from "./native-sign-in";
 import {
   findReviewAccountCredential,
@@ -1419,7 +1419,7 @@ export const makeWorkspaceAuth = (config: WorkspaceAuthConfig) => {
           })(
             sendSignInEmail({
               sendMagicLink: config.sendMagicLink,
-              email: { ...data, url: nativeAppLinkFor(data.url) },
+              email: { ...data, url: signInEmailLinkFor(data.url) },
               context: ctx?.context,
               createSignInCode: (email) =>
                 createSignInCode(email, ctx?.request),
