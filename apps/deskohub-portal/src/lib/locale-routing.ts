@@ -1,13 +1,13 @@
-import { baseLocale, type Locale } from "../../features/i18n";
+import { resolvePreferredLocale } from "@deskohub/i18n/core";
+import { baseLocale, type Locale, locales } from "../../features/i18n";
 import {
   assertIsLocale,
   cookieMaxAge,
   cookieName,
-  extractLocaleFromHeader,
   isLocale,
 } from "../../features/i18n/paraglide/runtime.js";
 
-const redirectCacheControl = "private, no-store, max-age=0";
+export const redirectCacheControl = "private, no-store, max-age=0";
 
 export function createLocaleRedirectResponse(request: Request): Response {
   const requestUrl = new URL(request.url);
@@ -37,13 +37,22 @@ export function resolveRequestLocale(request: Request): Locale {
     return cookieLocale;
   }
 
-  const headerLocale = extractLocaleFromHeader(request);
+  return (
+    resolvePreferredLocale({
+      headerValue: request.headers.get("accept-language"),
+      locales,
+    }) ?? baseLocale
+  );
+}
 
-  if (headerLocale && isLocale(headerLocale)) {
-    return assertIsLocale(headerLocale);
+export function resolveNotFoundLocale(request: Request): Locale {
+  const firstSegment = new URL(request.url).pathname.split("/").find(Boolean);
+
+  if (firstSegment && isLocale(firstSegment)) {
+    return assertIsLocale(firstSegment);
   }
 
-  return baseLocale;
+  return resolveRequestLocale(request);
 }
 
 function getLocaleFromCookie(cookieHeader: string | null): Locale | null {
