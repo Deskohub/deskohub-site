@@ -19,6 +19,7 @@ import { makeAdministrationReadCore } from "./administration-read-core";
 import { makeAdministrationReservationReads } from "./administration-reservation-reads";
 import { AdministrationCustomerDirectory } from "./customer-directory.service";
 import { PaymentAdministrationService } from "./payment-administration.service";
+import { withPreviewLocalPaymentAdministration } from "./payment-administration-provider";
 import {
   PostHogHistoryRuntimeConfig,
   PostHogReservationHistory,
@@ -77,7 +78,7 @@ export class AdministrationReservationReads extends Context.Service<
             Layer.provide(postHogHistoryRuntimeConfigLayer),
             Layer.provide(FetchHttpClient.layer)
           ),
-          payments,
+          withPreviewLocalPaymentAdministration(payments),
           ReservationAuthorDirectory.Default,
           WorkspaceReservationRepository.Default,
           RestoredInvoicePlans.Default.pipe(

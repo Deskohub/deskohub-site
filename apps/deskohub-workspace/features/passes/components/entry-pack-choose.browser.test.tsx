@@ -1,4 +1,5 @@
 import { expect, mock, test } from "bun:test";
+import { supportedLocales } from "@deskohub/i18n/locale-registry";
 import { chromium } from "@playwright/test";
 import { renderToStaticMarkup } from "react-dom/server";
 import { CheckoutFlowLayout } from "@/features/checkout/components/checkout-flow-layout";
@@ -8,14 +9,14 @@ import { compileWorkspaceAppStyles } from "@/shared/testing/workspace-app-styles
 mock.module("next/image", () => ({ default: () => null }));
 const { EntryPackChoose } = await import("./entry-pack-choose");
 
-test.skipIf(!(await playwrightChromiumAvailable()))(
-  "the pack footer leaves focused seats visible and scrolls away at high zoom",
-  async () => {
+test.skipIf(!(await playwrightChromiumAvailable())).each(supportedLocales)(
+  "the pack footer leaves focused seats visible and scrolls away at high zoom in %s",
+  async (locale) => {
     const css = await compileWorkspaceAppStyles();
     const html = renderToStaticMarkup(
-      <CheckoutFlowLayout activeStepKey="chooseSpace" locale="en-US">
+      <CheckoutFlowLayout activeStepKey="chooseSpace" locale={locale}>
         <EntryPackChoose
-          locale="en-US"
+          locale={locale}
           product={{ kind: "entry-pack", tier: "open-space", size: 5 }}
           validity={{ 5: "2027-02-15" }}
           onChange={() => {}}

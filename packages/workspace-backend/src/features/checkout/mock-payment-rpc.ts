@@ -6,7 +6,10 @@ import {
   type NexiWebhookRequest,
 } from "@deskohub/workspace-rpc";
 import { Effect, Layer } from "effect";
-import { answerFailure } from "../../shared/answer-unavailable";
+import {
+  answerFailure,
+  logUnavailableFailure,
+} from "../../shared/answer-unavailable";
 import { collectCacheInvalidationQueuingFailures } from "../../shared/frontend-invalidation-queue";
 import {
   paymentAnalytics,
@@ -21,17 +24,29 @@ import {
   MockPaymentWebhookError,
   MockPaymentWebhookService,
 } from "./backend/payment/mock-payment-webhook.service";
-import { testPaymentsAllowed } from "./backend/payment/payment-provider-selection";
 import { PaymentRefundService } from "./backend/payment/payment-refund.service";
 import { PaymentRefundRepository } from "./backend/repositories/payment-refund.repository";
 import { WebhookEventRepository } from "./backend/repositories/webhook-event.repository";
+import { checkoutPaymentSelection } from "./checkout-payment-lookup";
 import { paymentSettlementRuntime } from "./checkout-payment-runtime";
 import { answerWebhookFailure, webhookFailure } from "./webhook-failure";
+
+/**
+ * Whether this host may serve mock payment capabilities, decisions or
+ * webhooks. Enforces verified installed preview checkout selection when
+ * present and preserves ordinary test-stage selection otherwise.
+ */
+const mockPaymentsAllowed = checkoutPaymentSelection("mock").pipe(
+  Effect.map(({ mode }) => mode === "mock"),
+  Effect.catch((error) =>
+    Effect.as(logUnavailableFailure("mock-payments-off", error), false)
+  )
+);
 
 export const authorizeMockPaymentRpc = (
   capability: typeof MockPaymentCapability.Type
 ) =>
-  authorizeMockPaymentSession(testPaymentsAllowed, capability).pipe(
+  authorizeMockPaymentSession(mockPaymentsAllowed, capability).pipe(
     answerFailure(() => new MockPaymentUnavailable())
   );
 
@@ -40,7 +55,7 @@ export const decideMockPaymentRpc = Effect.fnUntraced(function* ({
   ...capability
 }: typeof MockPaymentDecision.Type) {
   const returnUrl = yield* decideMockPaymentSession(
-    testPaymentsAllowed,
+    mockPaymentsAllowed,
     capability,
     decision
   ).pipe(answerFailure(() => new MockPaymentUnavailable()));
@@ -50,14 +65,14 @@ export const decideMockPaymentRpc = Effect.fnUntraced(function* ({
 export const processMockPaymentWebhookRpc = Effect.fnUntraced(function* (
   input: typeof NexiWebhookRequest.Type
 ) {
-  if (!(yield* testPaymentsAllowed)) {
+  if (!(yield* mockPaymentsAllowed)) {
     return yield* new MockPaymentWebhookRefused({
       failure: "inactive_provider",
       analytics: [],
     });
   }
   const analytics: RecordedPaymentAnalytics[] = [];
-  const webhook = MockPaymentWebhookService.layer(testPaymentsAllowed).pipe(
+  const webhook = MockPaymentWebhookService.layer(mockPaymentsAllowed).pipe(
     Layer.provide(
       Layer.mergeAll(
         WebhookEventRepository.Default,

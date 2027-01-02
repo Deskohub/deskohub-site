@@ -58,6 +58,7 @@ const catalog: CustomerPassCatalog = {
     },
   ],
   unlimitedCoffeePrice: czk(680),
+  entryPackCoffeePrice: czk(50),
 };
 
 const dates: CustomerUnlimitedStartDates = {

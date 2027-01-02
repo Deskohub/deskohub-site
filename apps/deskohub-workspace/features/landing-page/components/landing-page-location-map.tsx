@@ -56,7 +56,7 @@ export function LandingPageLocationMap({
   return (
     <section
       aria-label={label}
-      className="pointer-events-auto absolute inset-0 isolate z-0 overflow-hidden bg-page-warm"
+      className="@container pointer-events-auto absolute inset-0 isolate z-0 overflow-hidden bg-page-warm"
     >
       {staticMapShown && <LandingPageStaticLocationMap />}
       {requested && (
@@ -86,9 +86,12 @@ export function LandingPageLocationMap({
             onFocus={preloadInteractiveMap}
             onPointerEnter={preloadInteractiveMapForPointer}
           >
-            <span className="absolute right-3 bottom-8 inline-flex items-center gap-2 rounded-full border border-navy-blue/15 bg-white/90 px-4 py-2 text-sm font-semibold text-navy-blue shadow-float transition-colors group-hover:bg-white group-focus-visible:outline-2 group-focus-visible:outline-offset-2 group-focus-visible:outline-navy-blue">
-              <Move aria-hidden="true" className="size-4" />
-              {activateLabel}
+            <span className="absolute right-3 bottom-8 inline-flex items-center gap-2 rounded-full border border-navy-blue/15 bg-white/90 px-4 py-2 text-sm font-semibold text-navy-blue shadow-float transition-colors group-hover:bg-white group-focus-visible:outline-2 group-focus-visible:outline-offset-2 group-focus-visible:outline-navy-blue @max-[18rem]:bottom-12 @max-[18rem]:left-3 @max-[18rem]:justify-center @max-[18rem]:rounded-2xl @max-[18rem]:px-3 @max-[18rem]:py-1.5 @max-[18rem]:text-xs @max-[18rem]:leading-snug @max-[18rem]:hyphens-auto @max-[18rem]:wrap-break-word">
+              <Move
+                aria-hidden="true"
+                className="size-4 shrink-0 @max-[18rem]:size-3.5"
+              />
+              <span className="min-w-0">{activateLabel}</span>
             </span>
           </UnstyledButton>
           {/* Leaflet shows its own attribution once the map is mounted. */}
