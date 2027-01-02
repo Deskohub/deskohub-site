@@ -9,7 +9,7 @@ import type {
 } from "@deskohub/workspace-backend/features/checkout/backend/payment/payment-webhook-processor";
 import { processMockPaymentWebhookRpc } from "@deskohub/workspace-backend/features/checkout/mock-payment-rpc";
 import { processNexiWebhookRpc } from "@deskohub/workspace-backend/features/checkout/nexi-webhook-rpc";
-import { readJsonBody } from "@deskohub/workspace-backend/shared/backend/queue/cloud-tasks-delivery";
+import { readJsonBody } from "@deskohub/workspace-backend/shared/backend/read-json-body";
 import type { WebhookReceipt } from "@deskohub/workspace-backend/shared/backend/webhook-disposition";
 import { CacheInvalidation } from "@deskohub/workspace-backend/shared/cache-invalidation";
 import { StandaloneBackendHost } from "@deskohub/workspace-backend/standalone-backend-host";
