@@ -29,7 +29,9 @@ export function LandingPageLocationMapSection({
     <section
       id={locationMapSectionId}
       style={vars}
-      className={cn("relative overflow-hidden bg-page-warm text-navy-blue")}
+      className={cn(
+        "@container relative overflow-hidden bg-page-warm text-navy-blue"
+      )}
     >
       <div
         className="pointer-events-none absolute bg-location-separator mask-luminance mask-bottom mask-no-repeat mask-size-[100%_100%] top-0 left-0 right-0 h-(--separator-height) z-10"
@@ -47,12 +49,12 @@ export function LandingPageLocationMapSection({
         />
         <div className="pointer-events-none absolute inset-0 bg-location-scrim lg:bg-location-scrim-wide" />
 
-        <Container className="pointer-events-none relative z-10 flex min-h-184 items-start pt-8 pb-72 lg:min-h-136 lg:items-end lg:py-10">
+        <Container className="pointer-events-none relative z-10 flex min-h-184 items-start pt-8 pb-72 @max-[18rem]:px-2 lg:min-h-136 lg:items-end lg:py-10">
           <div className="pointer-events-auto w-full max-w-xl overflow-hidden rounded-4xl border border-white/45 shadow-panel-sm">
             {/* The radius sits inside the 1px border of the 2rem frame. */}
             <GlassCard optics={{ frost: 2 }} radius={31}>
-              <div className="p-6 sm:p-8">
-                <h2 className="text-4xl leading-tight text-balance sm:text-5xl">
+              <div className="p-6 @max-[18rem]:p-3 @max-[18rem]:hyphens-auto @max-[18rem]:wrap-break-word sm:p-8">
+                <h2 className="text-4xl leading-tight text-balance @max-[18rem]:text-2xl sm:text-5xl">
                   {m.landingLocationMapTitle({}, { locale })}
                 </h2>
                 <address className="mt-6 not-italic text-lg font-semibold leading-7">
@@ -73,15 +75,15 @@ export function LandingPageLocationMapSection({
                   ].map((step, index) => (
                     <li
                       key={step}
-                      className="grid grid-cols-[1.75rem_minmax(0,1fr)] gap-2"
+                      className="grid grid-cols-[1.75rem_minmax(0,1fr)] gap-2 @max-[18rem]:grid-cols-[1.25rem_minmax(0,1fr)]"
                     >
                       <span
                         aria-hidden="true"
-                        className="grid size-7 place-items-center rounded-full bg-navy-blue text-sm font-semibold text-white"
+                        className="grid size-7 place-items-center rounded-full bg-navy-blue text-sm font-semibold text-white @max-[18rem]:size-5 @max-[18rem]:text-xs"
                       >
                         {index + 1}
                       </span>
-                      <span className="pt-0.5">{step}</span>
+                      <span className="min-w-0 pt-0.5">{step}</span>
                     </li>
                   ))}
                 </ol>

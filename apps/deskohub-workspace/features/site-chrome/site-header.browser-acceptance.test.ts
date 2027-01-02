@@ -187,6 +187,10 @@ afterAll(async () => {
 type SiteHeaderPageOptions = {
   // A signed-in administrator also gets the admin entry.
   readonly administrator?: boolean;
+  // Mounts a real focusable control after the header to test Tab exit.
+  readonly afterControl?: boolean;
+  // Enables touch input on the browser page for tap checks.
+  readonly hasTouch?: boolean;
   // A long desktop page reserves a classic scrollbar, so the header is
   // narrower than the media queries' viewport width.
   readonly scrollbar?: boolean;
@@ -203,6 +207,8 @@ const openSiteHeader = async (
   viewport: { readonly height: number; readonly width: number },
   {
     administrator = false,
+    afterControl = false,
+    hasTouch = false,
     scrollbar = false,
     session = "signed-out",
     teamTableEnabled = true,
@@ -211,12 +217,16 @@ const openSiteHeader = async (
   }: SiteHeaderPageOptions = {}
 ) => {
   if (!browser) throw new Error("The SiteHeader browser has not launched.");
-  const page = await browser.newPage({ reducedMotion: "reduce", viewport });
+  const page = await browser.newPage({
+    hasTouch,
+    reducedMotion: "reduce",
+    viewport,
+  });
   // The header reads the current page from the URL, so the harness is served
   // at the page it stands in for.
   await page.route(`${harnessOrigin}/**`, (route) =>
     route.fulfill({
-      body: `<!doctype html><html lang="${locale}" style="${localeFontStyle(locale)}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"></head><body><div id="site-header-test-root" data-locale="${locale}" data-administrator="${administrator}" data-session="${session}" data-team-table-enabled="${teamTableEnabled}" data-variant="${variant}"></div></body></html>`,
+      body: `<!doctype html><html lang="${locale}" style="${localeFontStyle(locale)}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"></head><body><div id="site-header-test-root" data-locale="${locale}" data-administrator="${administrator}" data-after-control="${afterControl}" data-session="${session}" data-team-table-enabled="${teamTableEnabled}" data-variant="${variant}"></div></body></html>`,
       contentType: "text/html",
     })
   );
@@ -983,4 +993,117 @@ for (const locale of locales) {
       }
     );
   }
+}
+
+for (const { locale, textScale, width } of [
+  { locale: "en-US", textScale: 200, width: 360 },
+  { locale: "uk-UA", textScale: 200, width: 360 },
+  { locale: "en-US", textScale: 100, width: 320 },
+  { locale: "uk-UA", textScale: 100, width: 320 },
+] as const) {
+  test.skipIf(!chromiumAvailable)(
+    `closes the mobile menu on Tab exit and Escape while keeping portal and touch usable at ${width}px / ${textScale}% (${locale})`,
+    async () => {
+      const page = await openSiteHeader(
+        locale,
+        { height: 740, width },
+        { afterControl: true, hasTouch: true, textScale }
+      );
+      try {
+        const toggle = page.locator(
+          '[aria-controls="site-header-mobile-menu"]'
+        );
+        await toggle.focus();
+        await page.keyboard.press("Enter");
+        await page
+          .locator("#site-header-mobile-menu a:visible")
+          .first()
+          .waitFor();
+        expect(await toggle.getAttribute("aria-expanded")).toBe("true");
+
+        // Shift+Tab from the first menu item returns to the toggle and keeps the menu open.
+        await page.keyboard.press("Tab");
+        expect(
+          await page.evaluate(
+            () =>
+              document.activeElement?.closest("#site-header-mobile-menu") !==
+              null
+          )
+        ).toBe(true);
+        await page.keyboard.press("Shift+Tab");
+        expect(await toggle.getAttribute("aria-expanded")).toBe("true");
+        expect(
+          await toggle.evaluate((node) => document.activeElement === node)
+        ).toBe(true);
+
+        // Moving focus into the portaled language menu does not close the mobile menu.
+        await languageMenuTrigger(page).click();
+        const languageMenu = page.locator("[data-locale-switcher]");
+        await languageMenu.waitFor();
+        expect(await toggle.getAttribute("aria-expanded")).toBe("true");
+
+        // First Escape closes the language menu and returns focus to its trigger;
+        // second closes the mobile menu and focuses the menu toggle.
+        await page.keyboard.press("Escape");
+        await languageMenu.waitFor({ state: "detached" });
+        await page.waitForFunction(() =>
+          Boolean(
+            document.activeElement?.hasAttribute("data-language-menu-trigger")
+          )
+        );
+        expect(await toggle.getAttribute("aria-expanded")).toBe("true");
+
+        await page.keyboard.press("Escape");
+        expect(await toggle.getAttribute("aria-expanded")).toBe("false");
+        expect(
+          await toggle.evaluate((node) => document.activeElement === node)
+        ).toBe(true);
+
+        // Re-open with Enter, then Tab past the last menu link to the page control after the header.
+        await page.keyboard.press("Enter");
+        await page
+          .locator("#site-header-mobile-menu a:visible")
+          .first()
+          .waitFor();
+        const menuLinkCount = await page
+          .locator("#site-header-mobile-menu a:visible")
+          .count();
+        for (let step = 0; step <= menuLinkCount; step += 1) {
+          await page.keyboard.press("Tab");
+        }
+
+        expect(await toggle.getAttribute("aria-expanded")).toBe("false");
+        const focusedState = await page.evaluate(() => {
+          const active = document.activeElement;
+          if (!(active instanceof HTMLElement)) return null;
+          const rect = active.getBoundingClientRect();
+          const hit = document.elementFromPoint(
+            rect.left + rect.width / 2,
+            rect.top + rect.height / 2
+          );
+          return {
+            focusVisible: active.matches(":focus-visible"),
+            hitByMenu: hit?.closest("#site-header-mobile-menu") !== null,
+            hitMatchesActive:
+              hit === active || (hit !== null && active.contains(hit)),
+            id: active.id,
+          };
+        });
+        expect(focusedState).toEqual({
+          focusVisible: true,
+          hitByMenu: false,
+          hitMatchesActive: true,
+          id: "after-header-control",
+        });
+
+        // Touch tap still opens and closes the mobile menu cleanly.
+        await toggle.tap();
+        expect(await toggle.getAttribute("aria-expanded")).toBe("true");
+        await toggle.tap();
+        expect(await toggle.getAttribute("aria-expanded")).toBe("false");
+      } finally {
+        await page.close();
+      }
+    }
+  );
 }

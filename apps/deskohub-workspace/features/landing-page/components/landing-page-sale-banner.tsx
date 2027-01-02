@@ -34,13 +34,13 @@ export function LandingPageSaleBanner({
   return (
     <aside
       aria-label={content.statusLabel}
-      className="relative z-20 mx-auto mt-6 w-[calc(100%-2rem)] max-w-4xl text-left text-navy-blue drop-shadow-banner"
+      className="@container relative z-20 mx-auto mt-6 w-[calc(100%-2rem)] max-w-4xl text-left text-navy-blue drop-shadow-banner"
     >
       <div
-        className="grid grid-cols-[1fr_auto] items-center gap-3 rounded-3xl bg-page-warm mask-no-repeat mask-position-[left_center,right_center] mask-size-[51%_100%] px-7 py-3 sm:px-9"
+        className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-3 rounded-3xl bg-page-warm mask-no-repeat mask-position-[left_center,right_center] mask-size-[51%_100%] px-7 py-3 @max-[18rem]:px-4 sm:px-9"
         style={{ maskImage: ticketMask, WebkitMaskImage: ticketMask }}
       >
-        <div className="flex min-w-0 items-center gap-3">
+        <div className="flex min-w-0 items-center gap-3 @max-[18rem]:gap-2">
           {
             {
               fixed: (
@@ -57,7 +57,7 @@ export function LandingPageSaleBanner({
               ),
             }[content.adjustmentKind]
           }
-          <div>
+          <div className="min-w-0 @max-[18rem]:hyphens-auto @max-[18rem]:wrap-break-word">
             <p className="text-sm font-semibold leading-6 sm:text-base">
               <Interpolate
                 string={content.label.template}
@@ -66,7 +66,7 @@ export function LandingPageSaleBanner({
                   adjustment: content.label.adjustment,
                   discount: (value) => (
                     <span
-                      className="whitespace-nowrap font-bold text-sunset-yellow-ink"
+                      className="whitespace-nowrap font-bold text-sunset-yellow-ink @max-[18rem]:whitespace-normal"
                       data-landing-sale-discount-value
                     >
                       {value}

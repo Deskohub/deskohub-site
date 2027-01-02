@@ -32,7 +32,7 @@ export async function PublicSiteFooter({
   const companyAddress = `${workspaceSiteConstants.location.address.street}, ${workspaceSiteConstants.location.address.postalCode} ${workspaceSiteConstants.location.address.city} - ${workspaceSiteConstants.location.address.cityDistrict}`;
 
   return (
-    <footer className="border-t border-white/12 bg-navy-blue text-white">
+    <footer className="@container border-t border-white/12 bg-navy-blue text-white">
       <Container className="py-10 sm:py-14">
         <div className="grid grid-cols-1 gap-10 lg:grid-cols-[1.4fr_1fr_1fr]">
           <div className="min-w-0 space-y-4">

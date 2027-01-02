@@ -1,10 +1,12 @@
 import { afterAll, beforeAll, expect, mock, test } from "bun:test";
 import { readFile } from "node:fs/promises";
 import { join, resolve } from "node:path";
-import { type Browser, chromium } from "@playwright/test";
+import { type Browser, chromium, type Page } from "@playwright/test";
+import { Schema } from "effect";
 import type { ComponentProps, ReactNode } from "react";
 import { prerender } from "react-dom/static";
-import { type Locale, locales } from "@/features/i18n";
+import { discountIdSchema } from "@/features/discounts/contracts";
+import { type Locale, locales, m } from "@/features/i18n";
 import {
   nextFontLocal,
   nextFontLocalFaces,
@@ -20,6 +22,10 @@ mock.module("server-only", () => ({}));
 mock.module("next/server", () => ({
   ...nextServer,
   connection: () => Promise.resolve(),
+}));
+mock.module("next/image", () => ({
+  default: () => null,
+  getImageProps: () => ({ props: { src: "" } }),
 }));
 mock.module("next/link", () => ({
   default: ({
@@ -73,8 +79,23 @@ mock.module("./landing-page-location-map", () => ({
 }));
 mock.module("next/font/local", () => nextFontLocal);
 
+const { AgentBookingHeroLink } = await import(
+  "@/features/ai-assistants/components/agent-booking-hero-link"
+);
 const { getLocaleFontStyle, languageNameFontStyle } = await import(
   "@/features/i18n/locale-fonts"
+);
+const { LandingPageAmenitiesSection } = await import(
+  "./landing-page-amenities-section"
+);
+const { LandingPageContactSection } = await import(
+  "./landing-page-contact-section"
+);
+const { LandingPageFaqTeaserSection } = await import(
+  "./landing-page-faq-teaser-section"
+);
+const { LandingPageHeroSection, landingPageHeroVars } = await import(
+  "./landing-page-hero-section"
 );
 const { LandingPageLocationMapSection } = await import(
   "./landing-page-location-map-section"
@@ -82,6 +103,7 @@ const { LandingPageLocationMapSection } = await import(
 const { LandingPageOfferingSection } = await import(
   "./landing-page-offering-section"
 );
+const { LandingPageSaleBanner } = await import("./landing-page-sale-banner");
 
 const localeFontStyle = (locale: Locale) =>
   Object.entries({
@@ -94,8 +116,16 @@ const localeFontStyle = (locale: Locale) =>
     )
     .join("; ");
 
+const viewports = [
+  { fontSize: 16, width: 320 },
+  { fontSize: 32, width: 360 },
+  { fontSize: 16, width: 360 },
+  { fontSize: 16, width: 390 },
+] as const;
+
 const chromiumAvailable = await playwrightChromiumAvailable();
 let browser: Browser | undefined;
+let sharedPage: Page | undefined;
 let appStyles = "";
 
 beforeAll(async () => {
@@ -116,154 +146,223 @@ ${localeFaces.join("\n")}
 :root { --font-sculpin: "Sculpin"; }
 ${await compileWorkspaceAppStyles()}`;
   browser = await chromium.launch({ headless: true });
+  sharedPage = await browser.newPage({
+    reducedMotion: "reduce",
+    viewport: { height: 844, width: 360 },
+  });
 });
 
 afterAll(async () => {
+  await sharedPage?.close();
   await browser?.close();
 });
 
 for (const locale of locales) {
-  for (const width of [360, 390] as const) {
-    test.skipIf(!chromiumAvailable)(
-      `clips no offering text or booking and maps buttons at ${width}px (${locale})`,
-      async () => {
-        if (!browser) throw new Error("Browser failed to launch.");
-        const offering = await LandingPageOfferingSection({ locale });
-        const { prelude } = await prerender(
-          <main className="overflow-x-clip bg-navy-blue">
-            <LandingPageLocationMapSection
-              locale={locale}
-              locationMapSectionId="location-map"
-            />
-            {offering}
-          </main>
+  test.skipIf(!chromiumAvailable)(
+    `keeps the whole home page inside bounds and button padding across narrow and enlarged viewports (${locale})`,
+    async () => {
+      if (!sharedPage) throw new Error("Browser failed to launch.");
+      const offering = await LandingPageOfferingSection({ locale });
+      const { prelude } = await prerender(
+        <main
+          className="overflow-x-clip bg-navy-blue"
+          style={landingPageHeroVars}
+        >
+          <LandingPageHeroSection
+            agentBookingEntry={
+              <AgentBookingHeroLink className="-mt-10" locale={locale} />
+            }
+            locale={locale}
+            meetingRoomPageEnabled={true}
+            overviewSectionId="overview"
+            saleBanner={
+              <div data-landing-page-sale-banner="">
+                <LandingPageSaleBanner
+                  content={{
+                    adjustmentKind: "percentage",
+                    click: {
+                      discountId: Schema.decodeSync(discountIdSchema)("sale-1"),
+                      locale,
+                      reservationKind: "cowork",
+                    },
+                    ctaLabel: m.landingSaleBannerCta({}, { locale }),
+                    href: `/${locale}/reservation/cowork`,
+                    label: {
+                      adjustment: "20%",
+                      template: "{title}: <discount>{adjustment}</discount>",
+                      title: m.landingOfferingCoworkTitle({}, { locale }),
+                    },
+                    statusLabel: m.landingSaleBannerStatus({}, { locale }),
+                  }}
+                />
+              </div>
+            }
+          />
+          <LandingPageLocationMapSection
+            locale={locale}
+            locationMapSectionId="location-map"
+          />
+          {offering}
+          <LandingPageAmenitiesSection locale={locale} />
+          <LandingPageFaqTeaserSection locale={locale} />
+          <LandingPageContactSection
+            contactHref={`/${locale}/contact`}
+            locale={locale}
+          />
+        </main>
+      );
+      const html = await new Response(prelude).text();
+
+      for (const { fontSize, width } of viewports) {
+        await sharedPage.setViewportSize({ height: 844, width });
+        await sharedPage.setContent(
+          `<!doctype html><html lang="${locale}" style="${localeFontStyle(locale)}"><head><meta charset="utf-8"><style>${appStyles}
+          html { font-size: ${fontSize}px !important; }</style></head><body>${html}</body></html>`
         );
-        const html = await new Response(prelude).text();
-
-        const page = await browser.newPage({
-          reducedMotion: "reduce",
-          viewport: { height: 844, width },
+        await sharedPage.evaluate(async () => {
+          await document.fonts.ready;
         });
-        try {
-          await page.setContent(
-            `<!doctype html><html lang="${locale}" style="${localeFontStyle(locale)}"><head><meta charset="utf-8"><style>${appStyles}</style></head><body>${html}</body></html>`
-          );
-          await page.evaluate(async () => {
-            await document.fonts.ready;
-          });
 
-          const clipped = await page.evaluate(() => {
-            const viewportWidth = document.documentElement.clientWidth;
-            const problems: string[] = [];
+        const clipped = await sharedPage.evaluate(() => {
+          const viewportWidth = document.documentElement.clientWidth;
+          const problems: string[] = [];
 
-            const checkBounds = (
-              element: Element,
-              left: number,
-              right: number
-            ) => {
-              if (left < -1.5 || right > viewportWidth + 1.5) {
-                problems.push(
-                  `viewport:${element.tagName.toLowerCase()}:${Math.round(Math.max(right - viewportWidth, -left))}:${element.textContent?.trim().slice(0, 30) ?? ""}`
-                );
-              }
-              for (
-                let parent = element.parentElement;
-                parent && parent !== document.body;
-                parent = parent.parentElement
-              ) {
-                if (!/hidden|clip/.test(getComputedStyle(parent).overflowX)) {
-                  continue;
-                }
-                const box = parent.getBoundingClientRect();
-                if (left < box.left - 2 || right > box.right + 2) {
-                  problems.push(
-                    `clip:${element.tagName.toLowerCase()}:${Math.round(Math.max(right - box.right, box.left - left))}:${element.textContent?.trim().slice(0, 30) ?? ""}`
-                  );
-                }
-                break;
-              }
-            };
-
-            for (const element of document.querySelectorAll("main *")) {
+          const checkBounds = (
+            element: Element,
+            left: number,
+            right: number,
+            sample: string
+          ) => {
+            if (left < -1.5 || right > viewportWidth + 1.5) {
+              problems.push(
+                `viewport:${element.tagName.toLowerCase()}:${Math.round(Math.max(right - viewportWidth, -left))}:${sample}`
+              );
+            }
+            for (
+              let parent = element.parentElement;
+              parent && parent !== document.body;
+              parent = parent.parentElement
+            ) {
               if (
-                !element.checkVisibility({ visibilityProperty: true }) ||
-                element.closest(".sr-only,[aria-hidden=true]")
+                !/hidden|clip|auto|scroll/.test(
+                  getComputedStyle(parent).overflowX
+                )
               ) {
                 continue;
               }
-              if (/^(A|BUTTON)$/.test(element.tagName)) {
-                const rect = element.getBoundingClientRect();
-                if (rect.width > 1 && rect.height > 1) {
-                  checkBounds(element, rect.left, rect.right);
-                  const style = getComputedStyle(element);
-                  const contentLeft =
-                    rect.left +
-                    Number.parseFloat(style.borderLeftWidth) +
-                    Number.parseFloat(style.paddingLeft);
-                  const contentRight =
-                    rect.right -
-                    Number.parseFloat(style.borderRightWidth) -
-                    Number.parseFloat(style.paddingRight);
-                  const walker = document.createTreeWalker(
-                    element,
-                    NodeFilter.SHOW_TEXT
-                  );
-                  for (
-                    let node = walker.nextNode();
-                    node !== null;
-                    node = walker.nextNode()
-                  ) {
-                    const text = node.textContent?.trim();
-                    if (!text) continue;
-                    const owner = node.parentElement;
-                    if (
-                      !owner ||
-                      owner.closest(".sr-only,[aria-hidden=true]")
-                    ) {
-                      continue;
-                    }
-                    const range = document.createRange();
-                    range.selectNodeContents(node);
-                    const textRect = range.getBoundingClientRect();
-                    if (textRect.width <= 0) continue;
-                    const over = Math.max(
-                      contentLeft - textRect.left,
-                      textRect.right - contentRight
-                    );
-                    if (over > 1.5) {
-                      problems.push(
-                        `padding:${element.tagName.toLowerCase()}:${Math.round(over)}:${text.slice(0, 30)}`
-                      );
-                    }
-                  }
-                }
+              const box = parent.getBoundingClientRect();
+              if (left < box.left - 2 || right > box.right + 2) {
+                problems.push(
+                  `clip:${element.tagName.toLowerCase()}:${Math.round(Math.max(right - box.right, box.left - left))}:${sample}`
+                );
               }
-              const textNodes = [...element.childNodes].filter(
-                (node) => node.nodeType === 3 && node.textContent?.trim()
+              break;
+            }
+          };
+
+          for (const element of document.querySelectorAll(
+            "main a, main button"
+          )) {
+            if (
+              !element.checkVisibility({ visibilityProperty: true }) ||
+              element.closest(".sr-only,[aria-hidden=true]")
+            ) {
+              continue;
+            }
+            const rect = element.getBoundingClientRect();
+            if (rect.width <= 1 || rect.height <= 1) continue;
+            checkBounds(
+              element,
+              rect.left,
+              rect.right,
+              element.textContent?.trim().slice(0, 30) ?? ""
+            );
+            const style = getComputedStyle(element);
+            const contentLeft =
+              rect.left +
+              Number.parseFloat(style.borderLeftWidth) +
+              Number.parseFloat(style.paddingLeft);
+            const contentRight =
+              rect.right -
+              Number.parseFloat(style.borderRightWidth) -
+              Number.parseFloat(style.paddingRight);
+            const walker = document.createTreeWalker(
+              element,
+              NodeFilter.SHOW_TEXT
+            );
+            for (
+              let node = walker.nextNode();
+              node !== null;
+              node = walker.nextNode()
+            ) {
+              const text = node.textContent?.trim();
+              if (!text) continue;
+              const owner = node.parentElement;
+              if (!owner || owner.closest(".sr-only,[aria-hidden=true]")) {
+                continue;
+              }
+              const range = document.createRange();
+              range.selectNodeContents(node);
+              const textRect = range.getBoundingClientRect();
+              if (textRect.width <= 0) continue;
+              const over = Math.max(
+                contentLeft - textRect.left,
+                textRect.right - contentRight
               );
-              if (textNodes.length > 0) {
-                const rects = textNodes.map((node) => {
-                  const range = document.createRange();
-                  range.selectNodeContents(node);
-                  return range.getBoundingClientRect();
-                });
-                const left = Math.min(...rects.map((rect) => rect.left));
-                const right = Math.max(...rects.map((rect) => rect.right));
-                checkBounds(element, left, right);
+              if (over > 1.5) {
+                problems.push(
+                  `padding:${element.tagName.toLowerCase()}:${Math.round(over)}:${text.slice(0, 30)}`
+                );
               }
             }
+          }
 
-            return {
-              docOverflow: document.documentElement.scrollWidth - viewportWidth,
-              problems: problems.slice(0, 8),
-            };
-          });
+          const main = document.querySelector("main");
+          if (main) {
+            const walker = document.createTreeWalker(
+              main,
+              NodeFilter.SHOW_TEXT
+            );
+            for (
+              let node = walker.nextNode();
+              node !== null;
+              node = walker.nextNode()
+            ) {
+              const text = node.textContent?.trim();
+              if (!text) continue;
+              const owner = node.parentElement;
+              if (
+                !owner?.checkVisibility({ visibilityProperty: true }) ||
+                owner.closest(".sr-only,[aria-hidden=true]")
+              ) {
+                continue;
+              }
+              const range = document.createRange();
+              range.selectNodeContents(node);
+              const textRect = range.getBoundingClientRect();
+              if (textRect.width <= 0 || textRect.height <= 0) continue;
+              checkBounds(
+                owner,
+                textRect.left,
+                textRect.right,
+                text.slice(0, 30)
+              );
+            }
+          }
 
-          expect(clipped).toEqual({ docOverflow: 0, problems: [] });
-        } finally {
-          await page.close();
-        }
+          return {
+            docOverflow: document.documentElement.scrollWidth - viewportWidth,
+            problems: problems.slice(0, 10),
+          };
+        });
+
+        expect({ fontSize, width, ...clipped }).toEqual({
+          docOverflow: 0,
+          fontSize,
+          problems: [],
+          width,
+        });
       }
-    );
-  }
+    }
+  );
 }

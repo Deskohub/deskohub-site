@@ -2,7 +2,7 @@
 
 import { ChevronDown, Menu, UserRound, X } from "lucide-react";
 import { usePathname } from "next/navigation";
-import { Suspense, use, useState } from "react";
+import { Suspense, use, useEffect, useRef, useState } from "react";
 import type { LocalePreferenceSaving } from "@/features/account/switch-locale";
 import type { Locale } from "@/features/i18n";
 import { LanguageMenu } from "@/features/site-chrome/locale-switcher";
@@ -248,11 +248,47 @@ export function SiteHeader({
   primaryNavigationLabel,
 }: SiteHeaderProps) {
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+  const headerRef = useRef<HTMLElement>(null);
+  const mobileMenuToggleRef = useRef<HTMLButtonElement>(null);
 
   const closeMenu = () => setMobileMenuOpen(false);
 
+  useEffect(() => {
+    if (!mobileMenuOpen) return;
+
+    const handleFocusIn = (event: FocusEvent) => {
+      const target = event.target;
+      if (!(target instanceof Node)) return;
+      if (headerRef.current?.contains(target)) return;
+      if (
+        target instanceof Element &&
+        target.closest("[data-locale-switcher]")
+      ) {
+        return;
+      }
+      setMobileMenuOpen(false);
+    };
+
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key !== "Escape" || event.defaultPrevented) return;
+      if (document.querySelector("[data-locale-switcher]")) return;
+      setMobileMenuOpen(false);
+      mobileMenuToggleRef.current?.focus();
+    };
+
+    document.addEventListener("focusin", handleFocusIn);
+    document.addEventListener("keydown", handleKeyDown);
+    return () => {
+      document.removeEventListener("focusin", handleFocusIn);
+      document.removeEventListener("keydown", handleKeyDown);
+    };
+  }, [mobileMenuOpen]);
+
   return (
-    <header className="@container fixed inset-x-0 top-0 z-50 h-(--site-header-height) border-b border-white/10 bg-navy-blue/92 text-white backdrop-blur-md">
+    <header
+      ref={headerRef}
+      className="@container fixed inset-x-0 top-0 z-50 h-(--site-header-height) border-b border-white/10 bg-navy-blue/92 text-white backdrop-blur-md"
+    >
       <div className="mx-auto flex size-full max-w-9xl items-center justify-between gap-3 px-3 sm:gap-4 sm:px-6 lg:px-8 xl:gap-2 xl:px-4 2xl:gap-3 2xl:px-6 min-[1728px]:gap-6 min-[1728px]:px-8">
         <Link
           href={`/${currentLocale}`}
@@ -318,6 +354,7 @@ export function SiteHeader({
           />
 
           <Button
+            ref={mobileMenuToggleRef}
             type="button"
             variant="ghost"
             tone="inverse"
@@ -347,7 +384,7 @@ export function SiteHeader({
           "bg-navy-blue/98 transition-[max-height,visibility] duration-300 motion-reduce:transition-none xl:hidden",
           mobileMenuOpen
             ? "visible max-h-[calc(100dvh-var(--site-header-height))] overflow-y-auto overscroll-contain border-t border-white/10"
-            : "invisible max-h-0 overflow-hidden"
+            : "pointer-events-none invisible max-h-0 overflow-hidden"
         )}
       >
         <div className="mx-auto flex max-w-7xl flex-col gap-4 px-4 py-5 @max-[18rem]:px-2 sm:px-6 lg:px-8">
