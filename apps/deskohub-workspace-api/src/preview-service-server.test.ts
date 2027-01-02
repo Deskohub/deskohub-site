@@ -407,8 +407,11 @@ describe("previewServiceServer serves over ephemeral IPv4 loopback HTTP", () => 
     const releases: boolean[] = [];
     const consume: QueueConsumer<never> = () =>
       CoworkPassesReleaseGate.isOpen.pipe(
-        Effect.provide(CoworkPassesReleaseGateForReminders),
-        Effect.provide(StandaloneHostFeatureFlagSources),
+        Effect.provide(
+          CoworkPassesReleaseGateForReminders.pipe(
+            Layer.provide(StandaloneHostFeatureFlagSources)
+          )
+        ),
         Effect.tap((open) => Effect.sync(() => releases.push(open))),
         Effect.as({ _tag: "Handled" } as const)
       );

@@ -2,16 +2,21 @@ import { expect } from "bun:test";
 import {
   AccountPageRpcHandlers,
   CallerContextLive,
-  PassesRpcHandlers,
   RequireCustomerLive,
-  ReservationPricingRpcHandlers,
 } from "@deskohub/workspace-backend";
+import {
+  type WorkspaceRpcPath,
+  workspaceRpcOptions,
+} from "@deskohub/workspace-backend/application-rpc-options";
 import { makeRecordingAdvisoryLock } from "@deskohub/workspace-backend/db/postgres-advisory-lock.test-utils";
 import { makeRecordingWorkspaceDatabase } from "@deskohub/workspace-backend/db/recording-database.test-utils";
 import { ContainerAccountReaders } from "@deskohub/workspace-backend/features/account/auth/container-auth";
 import { WorkspaceSessionAuthority } from "@deskohub/workspace-backend/features/account/auth/rpc-session";
 import { onlyReleased } from "@deskohub/workspace-backend/features/feature-flags/backend/fixed-release-switches.test-utils";
+import { PassesRpcHandlers } from "@deskohub/workspace-backend/features/passes/passes-rpc-handlers";
+import { ReservationPricingRpcHandlers } from "@deskohub/workspace-backend/features/reservation/pricing-rpc-handlers";
 import { ReviewAccounts } from "@deskohub/workspace-backend/features/review-accounts/backend/review-accounts.repository";
+import { collectQueuePublications } from "@deskohub/workspace-backend/shared/backend/queue/collected-queue-publisher";
 import {
   AccountPageRpcs,
   PassesRpcs,
@@ -19,7 +24,6 @@ import {
 } from "@deskohub/workspace-rpc";
 import { Effect, Layer } from "effect";
 import { RpcSerialization, RpcServer } from "effect/rpc";
-import { type WorkspaceRpcPath, workspaceRpcOptions } from "./rpc-options";
 
 /** One read of each guarded kind, with the error its contract refuses with. */
 const guardedReads = [
@@ -45,6 +49,7 @@ export const guardedCustomerReads = async () => {
   const services = Layer.mergeAll(
     database.layer,
     makeRecordingAdvisoryLock().layer,
+    collectQueuePublications([]),
     Layer.mock(ReviewAccounts)({
       isReviewAccount: () => Effect.succeed(false),
     }),

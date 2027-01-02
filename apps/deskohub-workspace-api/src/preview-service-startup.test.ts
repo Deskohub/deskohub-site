@@ -1914,8 +1914,11 @@ describe("previewServiceStartup feature flags", () => {
       cowork: yield* CoworkPassesReleaseGate.isOpen,
       coworkRelease: yield* CoworkPassesReleaseGate.release,
       reminder: yield* CoworkPassesReleaseGate.isOpen.pipe(
-        Effect.provide(CoworkPassesReleaseGateForReminders),
-        Effect.provide(StandaloneHostFeatureFlagSources)
+        Effect.provide(
+          CoworkPassesReleaseGateForReminders.pipe(
+            Layer.provide(StandaloneHostFeatureFlagSources)
+          )
+        )
       ),
       discount: yield* flags.isEnabled("discount_codes"),
       office: yield* OfficeReleaseGate.isOpen,
