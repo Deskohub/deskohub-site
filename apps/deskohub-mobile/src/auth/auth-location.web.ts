@@ -62,7 +62,18 @@ export const prepareAuthLocation = (): void => {
     );
     return;
   }
-  if (!location.pathname.endsWith("/sign-in")) return;
+  if (!location.pathname.endsWith("/sign-in")) {
+    // No other route reads a credential, but a link that was cut off may
+    // still hold one.
+    if (search.size > 0) {
+      history.replaceState(
+        history.state,
+        "",
+        withoutCallbackCredentials(location.href)
+      );
+    }
+    return;
+  }
   if (search.has("native")) {
     const request = readNativeHandoffRequest(search, location.origin);
     Option.map(request, (found) => saveNativeHandoffRequest(found, Date.now()));

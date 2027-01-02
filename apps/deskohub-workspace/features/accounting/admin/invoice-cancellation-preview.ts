@@ -6,6 +6,10 @@ import { InvoiceCancellationError } from "@/features/accounting/invoice-cancella
 import { AdministrationService } from "@/features/administration/administration.service";
 import { formatAdministrationReservationDate } from "@/features/administration/formatters";
 import { m } from "@/features/administration/i18n";
+import {
+  getReservationChangeSubject,
+  type ReservationChangeSubject,
+} from "@/features/administration/reservation-change-subject";
 import { getAdministrationReservationProductTitle } from "@/features/administration/reservation-product";
 import type { Locale } from "@/features/i18n";
 import {
@@ -18,6 +22,8 @@ type InvoiceCancellationReservation = {
   readonly reservationId: AdministrationWorkspaceReservationIdType;
   /** The reservation's product and date, worded for the operator. */
   readonly label: string;
+  /** What cancelling the reservation itself shows before it is confirmed. */
+  readonly subject: ReservationChangeSubject;
 };
 
 /**
@@ -99,6 +105,7 @@ const readCancelledReservation = Effect.fn(
   return {
     reservationId,
     label: toCancelledReservationLabel(detail.reservation, locale),
+    subject: getReservationChangeSubject(detail, locale),
   } satisfies InvoiceCancellationReservation;
 });
 

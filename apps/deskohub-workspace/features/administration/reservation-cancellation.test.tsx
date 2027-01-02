@@ -8,6 +8,7 @@ import {
   mock,
   test,
 } from "bun:test";
+import assert from "node:assert/strict";
 import {
   act,
   cleanup,
@@ -16,6 +17,7 @@ import {
   within,
 } from "@testing-library/react";
 import { RouteLocaleProvider } from "@/shared/i18n/route-locale";
+import { formatMoney } from "@/shared/money/money";
 import {
   submittedActionInput,
   type WorkspaceActionExecute,
@@ -28,6 +30,7 @@ import {
   unregisterWorkspaceComponentTestEnv,
 } from "@/shared/testing/workspace-component-test-env";
 import { m } from "./i18n";
+import type { ReservationChangeSubject } from "./reservation-change-subject";
 
 type CancelAction = typeof import("./actions").cancelAdministrationReservation;
 type CancelActionData = Awaited<ReturnType<CancelAction>>["data"];
@@ -77,6 +80,25 @@ afterAll(async () => {
 
 const fixtureReservationId = "01980000-0000-7000-8000-00000000abcd";
 
+/** A paid booking whose whole payment a cancellation leaves to return. */
+const subject: ReservationChangeSubject = {
+  customer: "Synthetic Customer",
+  product: "Open Space",
+  when: "June 1, 2099",
+  paymentFacts: {
+    funding: "paid",
+    amounts: [
+      {
+        paid: { value: 45_000, exponent: 2, currency: "CZK" },
+        returned: { value: 0, exponent: 2, currency: "CZK" },
+        toReturn: { value: 45_000, exponent: 2, currency: "CZK" },
+        dropped: { value: 0, exponent: 2, currency: "CZK" },
+      },
+    ],
+    passEntry: null,
+  },
+};
+
 const renderCancellation = async (
   props?: Partial<{
     canCancel: boolean;
@@ -85,6 +107,7 @@ const renderCancellation = async (
       asksCancelledInTime: boolean;
     } | null;
     reservationId: string;
+    subject: ReservationChangeSubject;
     invoice: {
       invoiceNumber: string;
       state: "live" | "cancelled";
@@ -103,6 +126,7 @@ const renderCancellation = async (
         dotyposCancellation={null}
         invoice={null}
         reservationId={fixtureReservationId}
+        subject={subject}
         {...current}
       />
     </RouteLocaleProvider>
@@ -155,6 +179,84 @@ describe("ReservationCancellation", () => {
       reservationId: fixtureReservationId,
       sendCancellationEmail: true,
     });
+  });
+
+  test("names the booking and its amounts, each currency on its own", async () => {
+    const { paymentFacts } = subject;
+    assert(paymentFacts, "Expected amounts");
+    const returned = { value: 12_300, exponent: 2, currency: "EUR" };
+    const view = await renderCancellation({
+      subject: {
+        ...subject,
+        paymentFacts: {
+          ...paymentFacts,
+          amounts: paymentFacts.amounts.flatMap((amount) => [
+            amount,
+            { ...amount, returned },
+          ]),
+        },
+      },
+    });
+    await openDialog(view);
+    const dialog = within(view.getByRole("dialog"));
+    for (const fact of [subject.customer, subject.product, subject.when]) {
+      expect(dialog.getByText(fact)).toBeDefined();
+    }
+    expect(view.getByRole("dialog").textContent).toContain(
+      formatMoney(returned, "en-US")
+    );
+  });
+
+  test.each(["free", "pass", "unpaid"] as const)(
+    "shows no amounts for a %s booking",
+    async (funding) => {
+      const view = await renderCancellation({
+        subject: {
+          ...subject,
+          paymentFacts: { funding, amounts: [], passEntry: null },
+        },
+      });
+      await openDialog(view);
+      expect(view.getByRole("dialog").textContent).not.toContain("CZK");
+    }
+  );
+
+  test("says the payment couldn't be read, and still cancels", async () => {
+    withActionOptions();
+    const view = await renderCancellation({
+      subject: {
+        ...subject,
+        paymentFacts: { funding: "unavailable", amounts: [], passEntry: null },
+      },
+    });
+    await openDialog(view);
+    const dialog = within(view.getByRole("dialog"));
+    expect(
+      dialog.getByText(
+        m.administrationReservationChangePaymentUnavailable(
+          {},
+          { locale: "en-US" }
+        )
+      )
+    ).toBeDefined();
+    expect(
+      dialog.queryByText(
+        m.administrationReservationChangeUnpaid({}, { locale: "en-US" })
+      )
+    ).toBeNull();
+
+    await submitDialog(view);
+    expect(execute).toHaveBeenCalledTimes(1);
+  });
+
+  test("still names the booking when an older backend reports no payment", async () => {
+    const view = await renderCancellation({
+      subject: { ...subject, paymentFacts: null },
+    });
+    await openDialog(view);
+    const dialog = within(view.getByRole("dialog"));
+    expect(dialog.getByText(subject.customer)).toBeDefined();
+    expect(view.getByRole("dialog").textContent).not.toContain("CZK");
   });
 
   describe("a booking already cancelled in Dotypos", () => {
