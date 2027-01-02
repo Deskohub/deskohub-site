@@ -350,7 +350,7 @@ export function SiteHeader({
             : "invisible max-h-0 overflow-hidden"
         )}
       >
-        <div className="mx-auto flex max-w-7xl flex-col gap-4 px-4 py-5 sm:px-6 lg:px-8">
+        <div className="mx-auto flex max-w-7xl flex-col gap-4 px-4 py-5 @max-[18rem]:px-2 sm:px-6 lg:px-8">
           {/* Narrow viewports and large text move the booking button into the menu. */}
           <Button
             asChild

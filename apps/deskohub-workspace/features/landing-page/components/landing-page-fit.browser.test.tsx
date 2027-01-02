@@ -195,6 +195,47 @@ for (const locale of locales) {
                 const rect = element.getBoundingClientRect();
                 if (rect.width > 1 && rect.height > 1) {
                   checkBounds(element, rect.left, rect.right);
+                  const style = getComputedStyle(element);
+                  const contentLeft =
+                    rect.left +
+                    Number.parseFloat(style.borderLeftWidth) +
+                    Number.parseFloat(style.paddingLeft);
+                  const contentRight =
+                    rect.right -
+                    Number.parseFloat(style.borderRightWidth) -
+                    Number.parseFloat(style.paddingRight);
+                  const walker = document.createTreeWalker(
+                    element,
+                    NodeFilter.SHOW_TEXT
+                  );
+                  for (
+                    let node = walker.nextNode();
+                    node !== null;
+                    node = walker.nextNode()
+                  ) {
+                    const text = node.textContent?.trim();
+                    if (!text) continue;
+                    const owner = node.parentElement;
+                    if (
+                      !owner ||
+                      owner.closest(".sr-only,[aria-hidden=true]")
+                    ) {
+                      continue;
+                    }
+                    const range = document.createRange();
+                    range.selectNodeContents(node);
+                    const textRect = range.getBoundingClientRect();
+                    if (textRect.width <= 0) continue;
+                    const over = Math.max(
+                      contentLeft - textRect.left,
+                      textRect.right - contentRight
+                    );
+                    if (over > 1.5) {
+                      problems.push(
+                        `padding:${element.tagName.toLowerCase()}:${Math.round(over)}:${text.slice(0, 30)}`
+                      );
+                    }
+                  }
                 }
               }
               const textNodes = [...element.childNodes].filter(

@@ -309,6 +309,57 @@ const expectNoHorizontalOverflow = async (
   expect(overflow.documentOverflow).toBeLessThanOrEqual(0);
 };
 
+// Every visible label inside a header control, mobile menu item, or language
+// menu item has to stay inside its control's content box (inside padding and
+// border), not only inside the viewport.
+const readLabelPaddingOverflows = (page: Page, selector: string) =>
+  page.evaluate((selector) => {
+    const violations: string[] = [];
+    for (const control of document.querySelectorAll(selector)) {
+      if (!control.checkVisibility({ visibilityProperty: true })) continue;
+      const box = control.getBoundingClientRect();
+      if (box.width <= 1 || box.height <= 1) continue;
+      const style = getComputedStyle(control);
+      const contentLeft =
+        box.left +
+        Number.parseFloat(style.borderLeftWidth) +
+        Number.parseFloat(style.paddingLeft);
+      const contentRight =
+        box.right -
+        Number.parseFloat(style.borderRightWidth) -
+        Number.parseFloat(style.paddingRight);
+
+      const walker = document.createTreeWalker(control, NodeFilter.SHOW_TEXT);
+      for (
+        let node = walker.nextNode();
+        node !== null;
+        node = walker.nextNode()
+      ) {
+        const text = node.textContent?.trim();
+        if (!text) continue;
+        const owner = node.parentElement;
+        if (!owner || owner.closest(".sr-only,[aria-hidden=true]")) continue;
+        if (!owner.checkVisibility({ visibilityProperty: true })) continue;
+        const range = document.createRange();
+        range.selectNodeContents(node);
+        const textRect = range.getBoundingClientRect();
+        if (textRect.width <= 0) continue;
+        const leftOver = contentLeft - textRect.left;
+        const rightOver = textRect.right - contentRight;
+        if (leftOver > 1.5 || rightOver > 1.5) {
+          violations.push(
+            `${control.tagName.toLowerCase()}:${Math.round(Math.max(leftOver, rightOver))}px:${text.slice(0, 30)}`
+          );
+        }
+      }
+    }
+    return violations;
+  }, selector);
+
+const expectLabelsInsidePadding = async (page: Page, selector: string) => {
+  expect(await readLabelPaddingOverflows(page, selector)).toEqual([]);
+};
+
 const languageMenuTrigger = (page: Page) =>
   page.getByRole("banner").locator("[data-language-menu-trigger]");
 
@@ -406,6 +457,7 @@ for (const locale of locales) {
             // The language menu stays in the bar at every width.
             expect(await languageMenuTrigger(page).isVisible()).toBe(true);
             await expectNoHorizontalOverflow(page);
+            await expectLabelsInsidePadding(page, "header a, header button");
           } finally {
             await page.close();
           }
@@ -768,6 +820,7 @@ for (const locale of locales) {
             expect(right).toBeLessThanOrEqual(width);
           }
           await expectNoHorizontalOverflow(page);
+          await expectLabelsInsidePadding(page, "header a, header button");
         } finally {
           await page.close();
         }
@@ -875,6 +928,7 @@ for (const locale of locales) {
 
           expect(await languageMenuTrigger(page).isVisible()).toBe(true);
           await expectNoHorizontalOverflow(page);
+          await expectLabelsInsidePadding(page, "header a, header button");
 
           if (variant === "full") {
             expect(await readVisibleContactLinks(page, locale)).toEqual([]);
@@ -898,6 +952,7 @@ for (const locale of locales) {
               expect(right).toBeLessThanOrEqual(360);
             }
             await expectNoHorizontalOverflow(page);
+            await expectLabelsInsidePadding(page, "header a, header button");
 
             await page
               .getByRole("button", {
@@ -917,6 +972,10 @@ for (const locale of locales) {
           expect(languageMenuBox.x).toBeGreaterThanOrEqual(0);
           expect(languageMenuBox.x + languageMenuBox.width).toBeLessThanOrEqual(
             360.5
+          );
+          await expectLabelsInsidePadding(
+            page,
+            '[data-locale-switcher] [role="menuitem"]'
           );
         } finally {
           await page.close();
