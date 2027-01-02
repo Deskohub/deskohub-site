@@ -71,7 +71,7 @@ export const publicPageDefinitions: Readonly<
   "/": {
     title: m.landingMetadataTitle,
     description: m.landingMetadataDescription,
-    contentDate: "2026-12-28",
+    contentDate: "2027-01-02",
   },
   "/coworking": {
     title: m.coworkingMetadataTitle,
@@ -86,7 +86,7 @@ export const publicPageDefinitions: Readonly<
   "/faq": {
     title: m.faqMetadataTitle,
     description: m.faqMetadataDescription,
-    contentDate: "2026-12-28",
+    contentDate: "2027-01-02",
   },
   "/ai-assistants": {
     title: m.aiAssistantsMetadataTitle,
@@ -102,7 +102,7 @@ export const publicPageDefinitions: Readonly<
   "/android": {
     title: m.androidPageMetadataTitle,
     description: m.androidPageMetadataDescription,
-    contentDate: "2026-11-07",
+    contentDate: "2027-01-02",
   },
   "/pricing": {
     title: m.pricingMetadataTitle,
@@ -112,7 +112,7 @@ export const publicPageDefinitions: Readonly<
   "/meeting-room": {
     title: m.meetingRoomMetadataTitle,
     description: m.meetingRoomMetadataDescription,
-    contentDate: "2026-12-17",
+    contentDate: "2027-01-02",
     releaseGate: "meeting-room-page",
   },
   "/team": {
@@ -128,7 +128,7 @@ export const publicPageDefinitions: Readonly<
   "/ttrpg-room": {
     title: m.ttrpgRoomMetadataTitle,
     description: m.ttrpgRoomMetadataDescription,
-    contentDate: "2026-12-28",
+    contentDate: "2027-01-02",
   },
   "/terms-and-conditions": legalPage("terms-and-conditions", "2026-12-07"),
   "/privacy-policy": legalPage("privacy-policy", "2026-12-30"),
@@ -151,7 +151,7 @@ export const publicPageDefinitions: Readonly<
   "/reservation/office": {
     title: m.reservationOfficeMetadataTitle,
     description: m.reservationOfficeMetadataDescription,
-    contentDate: "2026-12-01",
+    contentDate: "2027-01-02",
     releaseGate: "office-page",
   },
   "/reservation/table": {

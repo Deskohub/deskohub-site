@@ -1,4 +1,11 @@
+import { formatDisjunctiveList } from "@deskohub/i18n";
 import type { FaqOccupancyStats } from "@deskohub/workspace-backend/features/faq/backend/faq-occupancy";
+import {
+  entryPackSizes,
+  unlimitedPassDays,
+} from "@deskohub/workspace-domain/features/passes/pass-offer";
+import { getOvernightStayTimes } from "@deskohub/workspace-domain/features/reservation/cowork-stay";
+import { joinSentences } from "@deskohub/workspace-domain/shared/utils/sentences";
 import { getWorkspaceProductByTier } from "@/features/checkout/product-catalog";
 import { type Locale, m } from "@/features/i18n";
 import {
@@ -47,18 +54,29 @@ export interface FaqFacts {
   readonly occupancy: FaqOccupancyStats | undefined;
   /** Private offices can be booked, so the page doesn't say they can't. */
   readonly officesOffered: boolean;
+  /** Overnight stays are released for every visitor. */
+  readonly overnightStaysOffered: boolean;
+  /** Entry packs and Unlimited memberships are released for every visitor. */
+  readonly passesOffered: boolean;
 }
 
 /** The FAQ questions the home page previews, answered on the FAQ page. */
-export const getFaqQuestions = (locale: Locale) =>
-  [
-    m.faqQuestionDesks({}, { locale }),
-    m.faqQuestionHowItWorks({}, { locale }),
-    m.faqQuestionPrice({}, { locale }),
-    m.faqQuestionInternet({}, { locale }),
-    m.faqQuestionCalls({}, { locale }),
-    m.faqQuestionLocation({}, { locale }),
-  ] as const;
+export const getFaqQuestions = (
+  locale: Locale
+): ReadonlyArray<Pick<FaqEntry, "value" | "question">> => [
+  { value: "desks", question: m.faqQuestionDesks({}, { locale }) },
+  {
+    value: "how-it-works",
+    question: m.faqQuestionHowItWorks({}, { locale }),
+  },
+  { value: "price", question: m.faqQuestionPrice({}, { locale }) },
+  { value: "internet", question: m.faqQuestionInternet({}, { locale }) },
+  { value: "calls", question: m.faqQuestionCalls({}, { locale }) },
+  { value: "location", question: m.faqQuestionLocation({}, { locale }) },
+];
+
+/** The id of a question's answer on the FAQ page, for links straight to it. */
+export const getFaqAnswerId = (value: string) => `answer-${value}`;
 
 const paragraph = (
   value: string,
@@ -93,7 +111,7 @@ const busynessEntry = (
  */
 export const getFaqGroups = (
   locale: Locale,
-  { occupancy, officesOffered }: FaqFacts
+  { occupancy, officesOffered, overnightStaysOffered, passesOffered }: FaqFacts
 ): ReadonlyArray<FaqGroup> => {
   const { address } = workspaceSiteConstants.location;
   const dayPrice = (tier: "open-space" | "reserved-desk") =>
@@ -128,7 +146,24 @@ export const getFaqGroups = (
         paragraph(
           "several-days",
           m.faqQuestionSeveralDays({}, { locale }),
-          m.faqAnswerSeveralDays({}, { locale })
+          joinSentences(
+            m.faqAnswerSeveralDays({}, { locale }),
+            overnightStaysOffered &&
+              m.faqAnswerSeveralDaysOvernight(getOvernightStayTimes(), {
+                locale,
+              }),
+            passesOffered &&
+              m.faqAnswerSeveralDaysPasses(
+                {
+                  sizes: formatDisjunctiveList(
+                    entryPackSizes.map(String),
+                    locale
+                  ),
+                  days: unlimitedPassDays,
+                },
+                { locale }
+              )
+          )
         ),
         paragraph(
           "coffee",
@@ -185,7 +220,11 @@ export const getFaqGroups = (
         paragraph(
           "sales",
           m.faqQuestionSales({}, { locale }),
-          m.faqAnswerSales({}, { locale })
+          joinSentences(
+            m.faqAnswerSales({}, { locale }),
+            passesOffered &&
+              m.faqAnswerSalesPasses({ days: unlimitedPassDays }, { locale })
+          )
         ),
         paragraph(
           "ai-assistants",

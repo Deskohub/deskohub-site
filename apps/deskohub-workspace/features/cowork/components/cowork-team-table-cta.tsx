@@ -1,4 +1,5 @@
 import { formatDisjunctiveList } from "@deskohub/i18n";
+import { tableMinimumSeats } from "@deskohub/workspace-domain/features/reservation/table-reservation-product";
 import { ArrowRight } from "lucide-react";
 import Image from "next/image";
 import Link from "next/link";
@@ -44,22 +45,10 @@ export const buildCoworkTeamTableOffer = (
   ].sort((a, b) => a - b);
   if (seatCounts.length === 0) return undefined;
 
-  let minBookingAmount: Money | undefined;
-  for (const seats of seatCounts) {
-    const amount = getTableBaseAmount(seats);
-    if (amount.value <= 0) continue;
-    if (
-      minBookingAmount === undefined ||
-      amount.value < minBookingAmount.value
-    ) {
-      minBookingAmount = amount;
-    }
-  }
-  if (minBookingAmount === undefined) return undefined;
-
   return {
     seatCounts,
-    minBookingAmount,
+    // The smallest group may take any table and pays for its own seats.
+    minBookingAmount: getTableBaseAmount(tableMinimumSeats),
   };
 };
 

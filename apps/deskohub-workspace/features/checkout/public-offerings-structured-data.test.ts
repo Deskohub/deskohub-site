@@ -2,8 +2,7 @@ import { describe, expect, test } from "bun:test";
 import { getPublicCatalogOfferings } from "@deskohub/workspace-domain/features/checkout/public-offerings";
 import { workspaceMeetingRoomProductsByDurationKey } from "@/features/checkout/meeting-room-product-catalog";
 import {
-  getWorkspaceOfficeAccessPrice,
-  getWorkspaceOfficeSeatPrice,
+  getWorkspaceOfficePrice,
   getWorkspaceProductByTier,
   workspaceProductWorkstationAddonPrice,
 } from "@/features/checkout/product-catalog";
@@ -198,19 +197,15 @@ describe("getPublicOfferingsStructuredData", () => {
     expect(getServices()[2]?.offers.price).toBe(350);
   });
 
-  test("prices the office per day plus each reserved seat per day", () => {
+  test("prices the office at the least anyone can book, one day with one seat", () => {
     const office = getService(
       m.reservationOfficeProductTitle({}, { locale: "en-US" })
     );
 
     expect(office.offers).toMatchObject({
-      price: 530,
+      price: 845,
       priceSpecification: [
-        unitPrice(getWorkspaceOfficeAccessPrice(1), "DAY"),
-        {
-          ...unitPrice(getWorkspaceOfficeSeatPrice(1), "DAY"),
-          name: m.publicOfferingOfficeSeatPrice({}, { locale: "en-US" }),
-        },
+        unitPrice(getWorkspaceOfficePrice({ seats: 1, dayCount: 1 }), "DAY"),
       ],
     });
     expect(office.offers).not.toHaveProperty("addOn");

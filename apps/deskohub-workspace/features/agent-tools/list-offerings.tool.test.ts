@@ -215,6 +215,7 @@ describe("list_offerings", () => {
     expect(byName("office")).toMatchObject({
       price: czk(530),
       seat_price: czk(315),
+      starting_price: czk(845),
       advertised_price: czk(422.5),
       discount: czk(422.5),
     });

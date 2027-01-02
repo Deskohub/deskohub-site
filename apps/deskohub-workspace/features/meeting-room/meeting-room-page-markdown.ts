@@ -1,3 +1,4 @@
+import type { PublicOffering } from "@deskohub/workspace-domain/features/checkout/public-offerings";
 import { Effect } from "effect";
 import {
   getUnprefixedPagePath,
@@ -5,6 +6,7 @@ import {
   type Locale,
   m,
 } from "@/features/i18n";
+import type { PublicPageMarkdownSources } from "@/features/public-pages/public-page-markdown";
 import { meetingRoomReservationPath } from "@/features/reservation/routes";
 import {
   type MarkdownBlocks,
@@ -14,18 +16,40 @@ import {
   markdownList,
   markdownListItem,
   markdownParagraph,
+  markdownStrong,
 } from "@/shared/markdown/markdown";
+import { getMeetingRoomPrices } from "./meeting-room-prices";
 import { getMeetingRoomSpecifications } from "./meeting-room-specifications";
+
+const meetingRoomPricesMarkdown = (
+  locale: Locale,
+  offerings: ReadonlyArray<PublicOffering>
+): MarkdownBlocks => {
+  const prices = getMeetingRoomPrices(offerings, locale);
+  return prices.length > 0
+    ? [
+        markdownList(
+          prices.map(({ duration, price, sale }) =>
+            markdownListItem(
+              markdownStrong(duration),
+              `: ${price}${sale ? `. ${sale}` : ""}`
+            )
+          )
+        ),
+      ]
+    : [];
+};
 
 /**
  * The meeting room page's facts as Markdown: the hero, the specifications
- * and the closing booking section. The gallery is images only, so it stays
+ * and the closing booking section with its prices. The gallery is images only, so it stays
  * out.
  */
 export const meetingRoomPageMarkdown = (
-  locale: Locale
+  locale: Locale,
+  { offerings }: Pick<PublicPageMarkdownSources, "offerings">
 ): Effect.Effect<MarkdownBlocks> =>
-  Effect.succeed([
+  Effect.map(offerings, (loaded) => [
     markdownHeading(
       1,
       m.meetingRoomHeroTitle({}, { locale }),
@@ -50,6 +74,7 @@ export const meetingRoomPageMarkdown = (
       markdownParagraph(specification.text),
     ]),
     markdownHeading(2, m.meetingRoomBookingTitle({}, { locale })),
+    ...meetingRoomPricesMarkdown(locale, loaded),
     markdownParagraph(
       ...markdownInterpolate(m.meetingRoomBookingText({}, { locale }), {
         pricing: (content) =>

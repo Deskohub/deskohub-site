@@ -6,6 +6,7 @@ import type { ReactNode } from "react";
 import { type Locale, m } from "@/features/i18n";
 import type { AndroidRelease } from "@/features/mobile-releases/backend/latest-android-release.server";
 import { Container } from "@/shared/components/container";
+import { CopyableCode } from "@/shared/components/copyable-code";
 import { Button } from "@/shared/components/ui/button";
 import { textLink } from "@/shared/components/ui/text-link";
 import {
@@ -76,9 +77,12 @@ export function AndroidDownloadPage({
           </ol>
         </section>
 
-        <section aria-labelledby="android-certificate" className="mt-14">
+        <section
+          aria-labelledby="android-certificate"
+          className="@container mt-14"
+        >
           <h2
-            className="text-2xl text-sunset-yellow sm:text-3xl"
+            className="text-2xl text-sunset-yellow @max-[18rem]:hyphens-auto @max-[18rem]:wrap-break-word sm:text-3xl"
             id="android-certificate"
           >
             {m.androidPageCertificateHeading({}, { locale })}
@@ -86,9 +90,15 @@ export function AndroidDownloadPage({
           <p className="mt-4 text-base leading-7 text-white/76">
             {m.androidPageCertificateBody({}, { locale })}
           </p>
-          <code className="mt-4 block break-all rounded-xl bg-black/30 p-4 font-mono text-sm leading-6 text-white">
-            {nativeApp.androidReleaseCertificate}
-          </code>
+          <div className="mt-4">
+            <CopyableCode
+              copiedMessage={m.androidPageCertificateCopied({}, { locale })}
+              copyLabel={m.androidPageCertificateCopy({}, { locale })}
+              failedMessage={m.agentBookingCopyFailed({}, { locale })}
+              tone="dark"
+              value={nativeApp.androidReleaseCertificate}
+            />
+          </div>
         </section>
       </Container>
     </main>

@@ -11,6 +11,7 @@ export {
   getOfficeReservationSelection,
   type OfficeReservationDetails,
   officeAdvertisedPriceReservationSchema,
+  officeReservationMaximumDays,
   officeReservationMaximumDurationHours,
 } from "./office-reservation-pricing";
 

@@ -142,6 +142,7 @@ const toAgentOffering = (offering: PublicOffering) =>
             price_unit: "day",
             ...getAdvertisedPrice(office),
             seat_price: toAgentToolMoney(office.seatPrice),
+            starting_price: toAgentToolMoney(office.startingPrice),
             ...(office.maximumSeats !== undefined && {
               max_seats: office.maximumSeats,
             }),

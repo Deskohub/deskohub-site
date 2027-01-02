@@ -1,5 +1,16 @@
 import { describe, expect, test } from "bun:test";
-import { locales } from "@/features/i18n";
+import { formatDisjunctiveList } from "@deskohub/i18n";
+import {
+  entryPackOffers,
+  entryPackSizes,
+  unlimitedPassDays,
+} from "@deskohub/workspace-domain/features/passes/pass-offer";
+import { getOvernightStayTimes } from "@deskohub/workspace-domain/features/reservation/cowork-stay";
+import {
+  getWorkspaceProductByTier,
+  workspaceProductWorkstationAddonPrice,
+} from "@/features/checkout/product-catalog";
+import { locales, m } from "@/features/i18n";
 import { isPublicPagePathname } from "@/features/public-pages/public-pages";
 import {
   faqAnswerLinkPaths,
@@ -10,6 +21,8 @@ import {
 const facts = {
   occupancy: { averageReservationsPerDay: 1.2, coworkSeatCapacity: 28 },
   officesOffered: false,
+  overnightStaysOffered: true,
+  passesOffered: true,
 };
 
 describe.each(locales)("getFaqGroups in %s", (locale) => {
@@ -43,11 +56,44 @@ describe.each(locales)("getFaqGroups in %s", (locale) => {
   });
 
   test("previews only questions the page answers", () => {
-    const questions = entries.map(({ question }) => question);
-
-    for (const question of getFaqQuestions(locale)) {
-      expect(questions).toContain(question);
+    for (const previewed of getFaqQuestions(locale)) {
+      expect(entries).toContainEqual(expect.objectContaining(previewed));
     }
+  });
+
+  test("mentions overnight stays and passes only while each is released", () => {
+    const answer = (
+      value: string,
+      released: Partial<Record<"overnightStaysOffered" | "passesOffered", true>>
+    ) =>
+      getFaqGroups(locale, {
+        ...facts,
+        overnightStaysOffered: false,
+        passesOffered: false,
+        ...released,
+      })
+        .flatMap((group) => group.entries)
+        .find((entry) => entry.value === value)?.answer;
+    const overnight = m.faqAnswerSeveralDaysOvernight(getOvernightStayTimes(), {
+      locale,
+    });
+    const day = m.faqAnswerSeveralDays({}, { locale });
+    const sales = m.faqAnswerSales({}, { locale });
+
+    expect(answer("several-days", {})).toBe(day);
+    expect(answer("several-days", { overnightStaysOffered: true })).toBe(
+      `${day} ${overnight}`
+    );
+    const withPasses = answer("several-days", { passesOffered: true });
+    expect(withPasses).toStartWith(`${day} `);
+    expect(withPasses).not.toContain(overnight);
+    expect(withPasses).toContain(
+      formatDisjunctiveList(entryPackSizes.map(String), locale)
+    );
+    expect(withPasses).toContain(String(unlimitedPassDays));
+
+    expect(answer("sales", { overnightStaysOffered: true })).toBe(sales);
+    expect(answer("sales", { passesOffered: true })).toStartWith(`${sales} `);
   });
 
   test("leaves out the busyness question while last month's occupancy is unknown", () => {
@@ -62,6 +108,20 @@ describe.each(locales)("getFaqGroups in %s", (locale) => {
     expect(withoutOccupancy).not.toContain("busyness");
     expect(withoutOccupancy).toHaveLength(entries.length - 1);
   });
+});
+
+test("a day with any Entry pack costs less than the same desk's regular day", () => {
+  const regularDay = {
+    "open-space": getWorkspaceProductByTier("open-space").price.value,
+    "reserved-desk": getWorkspaceProductByTier("reserved-desk").price.value,
+    "reserved-desk-workstation":
+      getWorkspaceProductByTier("reserved-desk").price.value +
+      workspaceProductWorkstationAddonPrice.value,
+  };
+
+  for (const { product, price } of entryPackOffers) {
+    expect(price.value / product.size).toBeLessThan(regularDay[product.tier]);
+  }
 });
 
 test("links answers to public pages", () => {

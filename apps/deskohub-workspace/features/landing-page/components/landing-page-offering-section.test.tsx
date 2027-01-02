@@ -8,12 +8,21 @@ import {
   test,
 } from "bun:test";
 import { prerender } from "react-dom/static";
+import { advertisedCatalogOfferings } from "@/features/checkout/public-offerings.test-utils";
 import type { GlobalRelease } from "@/features/feature-flags/backend/global-release";
-import { locales, m } from "@/features/i18n";
+import { type Locale, locales, m } from "@/features/i18n";
+import type { PriceList } from "@/features/pricing/backend/price-list.server";
+import {
+  getFamilyStartingPrice,
+  getStartingPriceLines,
+  getTeamTableStartingPrice,
+} from "@/features/pricing/starting-price";
 import {
   getCoworkReservationPath,
   getMeetingRoomReservationPath,
+  getReservationStartPath,
 } from "@/features/reservation/routes";
+import { currencyCZK } from "@/shared/money/currencies";
 import {
   registerWorkspaceComponentTestEnv,
   unregisterWorkspaceComponentTestEnv,
@@ -62,6 +71,18 @@ const officeReleaseGate = await import(
 mock.module("@/features/office/backend/office-release-gate.server", () => ({
   ...officeReleaseGate,
   isOfficePageEnabled,
+}));
+
+let priceList: (locale: Locale) => PriceList = () => emptyPriceList;
+const emptyPriceList: PriceList = {
+  catalog: { offerings: [], complete: true },
+  tables: { prices: [], complete: true },
+};
+mock.module("@/features/pricing/backend/price-list.server", () => ({
+  loadSharedPriceList: async (locale: Locale) => ({
+    ...priceList(locale),
+    variesByVisitor: false,
+  }),
 }));
 
 const { LandingPageOfferingSection } = await import(
@@ -117,6 +138,7 @@ describe.each(locales)("LandingPageOfferingSection in %s", (locale) => {
     isOfficePageEnabled.mockReset();
     releasedFlags.length = 0;
     passesRelease = "off";
+    priceList = () => emptyPriceList;
     isCoworkPassesPageOpenAfterConnection.mockReset();
     isCoworkPassesPageOpenAfterConnection.mockResolvedValue(false);
   });
@@ -133,6 +155,7 @@ describe.each(locales)("LandingPageOfferingSection in %s", (locale) => {
       `/${locale}/coworking`,
       getMeetingRoomReservationPath(locale),
       `/${locale}/meeting-room`,
+      `/${locale}/reservation/office`,
       `/${locale}/ttrpg-room`,
       `/${locale}/contact`,
     ]);
@@ -148,6 +171,52 @@ describe.each(locales)("LandingPageOfferingSection in %s", (locale) => {
     expect(hrefs(container)).toContain(getMeetingRoomReservationPath(locale));
   });
 
+  test("starts each offer with its price and sale from the price list", async () => {
+    const offerings = advertisedCatalogOfferings({
+      discountValue: 5_000,
+      locale,
+      office: {},
+    });
+    const tables = [{ seats: 4, base: currencyCZK(40_000) }];
+    priceList = () => ({
+      catalog: { offerings, complete: true },
+      tables: { prices: tables, complete: true },
+    });
+    const container = await renderSection(locale, {
+      meetingRoomPage: true,
+      officePage: true,
+      teamTablePage: true,
+    });
+    const prices = Array.from(container.querySelectorAll("h3"), (title) =>
+      Array.from(
+        title.parentElement?.querySelectorAll("p") ?? [],
+        (line) => line.textContent
+      )
+    );
+    const family = (kind: "cowork" | "meeting-room" | "office") =>
+      getStartingPriceLines(getFamilyStartingPrice(offerings, kind, locale));
+
+    expect(prices).toEqual([
+      [...family("cowork")],
+      [...getStartingPriceLines(getTeamTableStartingPrice(tables, locale))],
+      [...family("meeting-room")],
+      [...family("office")],
+      [...family("meeting-room")],
+    ]);
+  });
+
+  test("still shows and links every offer when no price could be read", async () => {
+    const container = await renderSection(locale, {
+      meetingRoomPage: true,
+      officePage: true,
+      teamTablePage: true,
+    });
+
+    expect(container.querySelectorAll("h3")).toHaveLength(5);
+    expect(container.textContent).not.toContain("CZK");
+    expect(hrefs(container)).toContain(getCoworkReservationPath(locale));
+  });
+
   test("mentions private offices only while the office page is off", async () => {
     const offices = m.landingOfferingOffices({}, { locale });
     const withOfficePage = await renderSection(locale, {
@@ -159,6 +228,9 @@ describe.each(locales)("LandingPageOfferingSection in %s", (locale) => {
       officePage: false,
     });
 
+    const bookingPath = getReservationStartPath(locale, "office");
+    expect(hrefs(withOfficePage)).toContain(bookingPath);
+    expect(hrefs(withoutOfficePage)).not.toContain(bookingPath);
     expect(withOfficePage.textContent).not.toContain(offices);
     expect(withoutOfficePage.textContent).toContain(offices);
   });

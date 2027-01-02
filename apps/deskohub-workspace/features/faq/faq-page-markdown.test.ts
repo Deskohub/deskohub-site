@@ -17,6 +17,7 @@ import type {
 } from "@deskohub/dotypos/generated";
 import { Effect, Layer } from "effect";
 import { locales, m } from "@/features/i18n";
+import type { PublicPageMarkdownSources } from "@/features/public-pages/public-page-markdown";
 import { serializeMarkdown } from "@/shared/markdown/markdown";
 import {
   markdownLinkUrls,
@@ -76,13 +77,15 @@ const formattedOccupancy = {
 
 const renderMarkdown = async (
   locale: (typeof locales)[number],
-  officePublished = false
+  officePublished = false,
+  releases: Pick<PublicPageMarkdownSources, "overnightStays" | "passes"> = {}
 ) =>
   serializeMarkdown(
     await Effect.runPromise(
       faqPageMarkdown(locale, {
         isPublished: (pathname) =>
           officePublished || pathname !== "/reservation/office",
+        ...releases,
       })
     )
   );
@@ -95,6 +98,8 @@ describe.each(locales)("faqPageMarkdown in %s", (locale) => {
     const groups = getFaqGroups(locale, {
       occupancy: { averageReservationsPerDay: 0.6, coworkSeatCapacity: 4 },
       officesOffered: false,
+      overnightStaysOffered: false,
+      passesOffered: false,
     });
 
     expect(markdownPlainText(markdown)).toBe(
@@ -117,6 +122,37 @@ describe.each(locales)("faqPageMarkdown in %s", (locale) => {
     );
     expect(markdown).toContain(
       m.faqAnswerBusyness(formattedOccupancy[locale], { locale })
+    );
+  });
+
+  test("mentions overnight stays and passes while each is released", async () => {
+    const answer = (facts: {
+      readonly overnightStaysOffered: boolean;
+      readonly passesOffered: boolean;
+    }) =>
+      messagePlainText(
+        getFaqGroups(locale, {
+          occupancy: undefined,
+          officesOffered: false,
+          ...facts,
+        })
+          .flatMap(({ entries }) => entries)
+          .find(({ value }) => value === "several-days")?.answer ?? ""
+      );
+    const overnight = markdownPlainText(
+      await renderMarkdown(locale, false, { overnightStays: true })
+    );
+    const passes = markdownPlainText(
+      await renderMarkdown(locale, false, {
+        passes: { offersAutoRenewal: false },
+      })
+    );
+
+    expect(overnight).toContain(
+      answer({ overnightStaysOffered: true, passesOffered: false })
+    );
+    expect(passes).toContain(
+      answer({ overnightStaysOffered: false, passesOffered: true })
     );
   });
 

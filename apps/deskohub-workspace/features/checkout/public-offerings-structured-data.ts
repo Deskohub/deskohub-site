@@ -4,7 +4,7 @@ import type {
 } from "@deskohub/workspace-domain/features/checkout/public-offerings";
 import { Match } from "effect";
 import { getWorkspaceMeetingRoomDurationTitle } from "@/features/checkout/product-catalog.i18n";
-import { getWorkspacePageUrl, type Locale, m } from "@/features/i18n";
+import { getWorkspacePageUrl, type Locale } from "@/features/i18n";
 import { isMeetingRoomWholeDayReservationDuration } from "@/features/reservation/meeting-room-reservation-duration";
 import { getShareableReservationStartPath } from "@/features/reservation/routes";
 import {
@@ -166,17 +166,12 @@ const getOfferingService = (
         getService({
           name: office.name,
           offering: office,
-          // The advertised price is one day with one seat.
+          // Both prices are one day with one seat, the least anyone can book.
           price: getOfferPrice({
             advertisedPrice: office.advertisedPrice,
-            regularPrice: office.price,
+            regularPrice: office.startingPrice,
             regularPriceSpecification: [
-              getUnitPriceSpecification(office.price, day),
-              getUnitPriceSpecification(
-                office.seatPrice,
-                day,
-                m.publicOfferingOfficeSeatPrice({}, { locale })
-              ),
+              getUnitPriceSpecification(office.startingPrice, day),
             ],
             unit: day,
           }),

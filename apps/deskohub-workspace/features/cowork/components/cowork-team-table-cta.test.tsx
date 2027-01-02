@@ -41,14 +41,14 @@ describe("buildCoworkTeamTableOffer", () => {
     expect(buildCoworkTeamTableOffer([0, -2])).toBeUndefined();
   });
 
-  test("deduplicates, sorts seat counts, and computes the lowest first-hour price", () => {
+  test("deduplicates, sorts seat counts, and keeps the two-person price whatever the table sizes", () => {
     const offer24 = buildCoworkTeamTableOffer([4, 2, 4]);
     expect(offer24?.seatCounts).toEqual([2, 4]);
     expect(offer24?.minBookingAmount.value).toBe(20_000);
 
     const offer46 = buildCoworkTeamTableOffer([6, 4]);
     expect(offer46?.seatCounts).toEqual([4, 6]);
-    expect(offer46?.minBookingAmount.value).toBe(40_000);
+    expect(offer46?.minBookingAmount.value).toBe(20_000);
   });
 });
 

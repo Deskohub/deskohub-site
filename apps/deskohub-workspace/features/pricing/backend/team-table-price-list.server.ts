@@ -3,7 +3,7 @@ import "server-only";
 import { loadAdvisoryTeamTableSeatCapacities } from "@deskohub/workspace-backend/features/team-table/backend/team-table-advisory-capacity";
 import { catchRecoverableCause } from "@deskohub/workspace-backend/shared/recoverable-cause";
 import { getPublicOfferingAdvertisedPrice } from "@deskohub/workspace-domain/features/checkout/public-offerings";
-import { getTableAdvertisedPriceReservation } from "@deskohub/workspace-domain/features/reservation/table-reservation";
+import { getTableOfferAdvertisedPriceRequest } from "@deskohub/workspace-domain/features/reservation/table-advertised-price";
 import { Effect } from "effect";
 import { workspaceStatementConcurrency } from "@/db/database.service";
 import { CheckoutPricingService } from "@/features/checkout/backend/checkout/checkout-pricing.service";
@@ -11,7 +11,6 @@ import { getTableBaseAmount } from "@/features/checkout/table-product-catalog";
 import type { Locale } from "@/features/i18n";
 import { pagePreloadDeadline } from "@/features/reservation/backend/page-preload";
 import { getCurrentWorkspaceDate } from "@/features/reservation/reservation-date";
-import { getTableReservationInterval } from "@/features/reservation/table-reservation-time";
 import { TeamTableReleaseGate } from "@/features/team-table/backend/team-table-release-gate";
 import { currentInstant } from "@/shared/utils/temporal";
 import type { TeamTablePrice } from "../team-table-price";
@@ -27,18 +26,16 @@ const advertiseBooking = Effect.fn("pricing.advertiseTeamTableBooking")(
     date: Temporal.PlainDate,
     locale: Locale
   ) {
-    const interval = yield* Effect.fromNullishOr(
-      getTableReservationInterval(date.toString(), "09:00", "10:00")
+    const request = yield* Effect.fromNullishOr(
+      getTableOfferAdvertisedPriceRequest({
+        date: date.toString(),
+        locale,
+        seats: regular.seats,
+      })
     );
     const pricing = yield* CheckoutPricingService;
-    const { quote, discountsComplete } = yield* pricing.quoteAdvertisement({
-      reservation: getTableAdvertisedPriceReservation({
-        kind: "table",
-        seats: regular.seats,
-        ...interval,
-      }),
-      locale,
-    });
+    const { quote, discountsComplete } =
+      yield* pricing.quoteAdvertisement(request);
 
     return {
       price: {

@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { getPublicOpeningHours } from "@deskohub/workspace-domain/features/checkout/public-offerings";
-import { officeReservationMaximumDurationHours } from "@deskohub/workspace-domain/features/reservation/office-reservation.i18n";
+import { officeReservationMaximumDays } from "@deskohub/workspace-domain/features/reservation/office-reservation.i18n";
 import {
   advertisedCatalogOfferings,
   catalogPriceLines,
@@ -42,7 +42,10 @@ const pageFacts = (locale: Locale) => [
   m.reservationOfficeProductTitle({}, { locale }),
   m.publicOfferingOfficeDescription({}, { locale }),
   m.publicOfferingOfficeUsage(
-    { hours: officeReservationMaximumDurationHours },
+    {
+      days: officeReservationMaximumDays.usual,
+      clockChangeDays: officeReservationMaximumDays.whenClocksGoBack,
+    },
     { locale }
   ),
   m.reservationOfficeFormTitle({}, { locale }),

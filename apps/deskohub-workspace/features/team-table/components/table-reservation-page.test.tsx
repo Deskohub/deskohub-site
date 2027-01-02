@@ -6,6 +6,7 @@ import { defaultReservationBillingSelection } from "@deskohub/workspace-domain/f
 import { normalizedTableReservationOrderSchema } from "@deskohub/workspace-domain/features/reservation/table-reservation";
 import { Effect } from "effect";
 import { checkoutSessionIdSchema } from "@/features/checkout/checkout-identifiers";
+import { getTeamTableOfferPriceRequests } from "@/features/pricing/team-table-offer-prices";
 import { recordReservationPagePreloads } from "@/features/reservation/backend/reservation-page-preloads.service.mock";
 import { getCurrentWorkspaceDate } from "@/features/reservation/reservation-date";
 import { getTableReservationInterval } from "@/features/reservation/table-reservation-time";
@@ -87,6 +88,10 @@ test("preloads the linked party size's six-month calendar and exact price reques
         },
       },
     },
+    ...getTeamTableOfferPriceRequests([4, 6], {
+      date: today.toString(),
+      locale,
+    }),
   ]);
 });
 

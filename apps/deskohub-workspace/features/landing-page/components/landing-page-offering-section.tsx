@@ -3,6 +3,7 @@ import Link from "next/link";
 import type { ReactNode } from "react";
 import {
   getWorkspaceMeetingRoomProductTitle,
+  getWorkspaceOfficeProductTitle,
   getWorkspaceProductTierTitle,
 } from "@/features/checkout/product-catalog.i18n";
 import { GlobalReleaseGate } from "@/features/feature-flags/components/global-release-gate";
@@ -11,6 +12,13 @@ import { isMeetingRoomPageEnabled } from "@/features/meeting-room/backend/meetin
 import { isOfficePageEnabled } from "@/features/office/backend/office-release-gate.server";
 import { isCoworkPassesPageOpenAfterConnection } from "@/features/passes/backend/cowork-passes-release-gate.server";
 import { PassProductMarks } from "@/features/passes/components/pass-product-marks";
+import { loadSharedPriceList } from "@/features/pricing/backend/price-list.server";
+import { priceSections } from "@/features/pricing/components/public-prices";
+import {
+  getFamilyStartingPrice,
+  getTeamTableStartingPrice,
+  type StartingPrice,
+} from "@/features/pricing/starting-price";
 import { isTeamTablePageEnabled } from "@/features/public-pages/backend/team-table-public-release.server";
 import {
   getCoworkReservationPath,
@@ -22,20 +30,33 @@ import { Button } from "@/shared/components/ui/button";
 import { textLink } from "@/shared/components/ui/text-link";
 
 /**
- * What a visitor can book, each with its booking or detail link. Events and
- * private offices are mentioned but never offered as bookable.
+ * What a visitor can book, each with its starting price from the price list
+ * and its booking or detail link. Events are mentioned but never offered as
+ * bookable, and so are private offices until their booking page is released.
  */
 export async function LandingPageOfferingSection({
   locale,
 }: {
   locale: Locale;
 }) {
-  const [meetingRoomPageEnabled, officePageEnabled, teamTablePageEnabled] =
-    await Promise.all([
-      isMeetingRoomPageEnabled(),
-      isOfficePageEnabled(),
-      isTeamTablePageEnabled(),
-    ]);
+  const [
+    meetingRoomPageEnabled,
+    officePageEnabled,
+    teamTablePageEnabled,
+    priceList,
+  ] = await Promise.all([
+    isMeetingRoomPageEnabled(),
+    isOfficePageEnabled(),
+    isTeamTablePageEnabled(),
+    loadSharedPriceList(locale),
+  ]);
+  const renderPrices = priceSections({ locale, priceList });
+  const familyPrice = (kind: "cowork" | "meeting-room" | "office") =>
+    renderPrices("catalog", ({ offerings }) => (
+      <OfferingPrice
+        startingPrice={getFamilyStartingPrice(offerings, kind, locale)}
+      />
+    ));
   const localePath = `/${locale}`;
 
   return (
@@ -67,7 +88,10 @@ export async function LandingPageOfferingSection({
 
         <div className="min-w-0">
           <ul className="border-t border-navy-blue/18">
-            <OfferingRow title={m.landingOfferingCoworkTitle({}, { locale })}>
+            <OfferingRow
+              price={familyPrice("cowork")}
+              title={m.landingOfferingCoworkTitle({}, { locale })}
+            >
               <p>
                 <strong className="font-semibold text-navy-blue">
                   {getWorkspaceProductTierTitle("open-space", locale)}:
@@ -116,6 +140,11 @@ export async function LandingPageOfferingSection({
 
             {teamTablePageEnabled && (
               <OfferingRow
+                price={renderPrices("tables", ({ prices }) => (
+                  <OfferingPrice
+                    startingPrice={getTeamTableStartingPrice(prices, locale)}
+                  />
+                ))}
                 title={m.reservationTableProductTitle({}, { locale })}
               >
                 <p>{m.landingOfferingTeamTableText({}, { locale })}</p>
@@ -129,7 +158,10 @@ export async function LandingPageOfferingSection({
               </OfferingRow>
             )}
 
-            <OfferingRow title={getWorkspaceMeetingRoomProductTitle(locale)}>
+            <OfferingRow
+              price={familyPrice("meeting-room")}
+              title={getWorkspaceMeetingRoomProductTitle(locale)}
+            >
               <p>{m.landingOfferingMeetingRoomText({}, { locale })}</p>
               <OfferingActions>
                 <Button asChild size="lg" caps wrap>
@@ -148,7 +180,27 @@ export async function LandingPageOfferingSection({
               </OfferingActions>
             </OfferingRow>
 
-            <OfferingRow title={m.landingOfferingTtrpgTitle({}, { locale })}>
+            {officePageEnabled && (
+              <OfferingRow
+                price={familyPrice("office")}
+                title={getWorkspaceOfficeProductTitle(locale)}
+              >
+                <p>{m.publicOfferingOfficeDescription({}, { locale })}</p>
+                <OfferingActions>
+                  <Button asChild size="lg" caps wrap>
+                    <Link href={getReservationStartPath(locale, "office")}>
+                      {m.landingOfferingOfficeBookingLink({}, { locale })}
+                    </Link>
+                  </Button>
+                </OfferingActions>
+              </OfferingRow>
+            )}
+
+            {/* The TTRPG room is the meeting room, at the same price. */}
+            <OfferingRow
+              price={familyPrice("meeting-room")}
+              title={m.landingOfferingTtrpgTitle({}, { locale })}
+            >
               <p>{m.landingOfferingTtrpgText({}, { locale })}</p>
               <OfferingActions>
                 <Link
@@ -182,18 +234,40 @@ export async function LandingPageOfferingSection({
   );
 }
 
+function OfferingPrice({
+  startingPrice,
+}: {
+  startingPrice: StartingPrice | undefined;
+}) {
+  if (!startingPrice) return null;
+
+  return (
+    <div className="mt-3 leading-6">
+      <p className="font-semibold text-balance">{startingPrice.price}</p>
+      {startingPrice.sale && (
+        <p className="mt-1 text-sm text-navy-blue/74">{startingPrice.sale}</p>
+      )}
+    </div>
+  );
+}
+
 function OfferingRow({
+  price,
   title,
   children,
 }: {
+  price: ReactNode;
   title: string;
   children: ReactNode;
 }) {
   return (
-    <li className="grid grid-cols-1 gap-4 border-b border-navy-blue/18 py-8 sm:grid-cols-[minmax(9rem,0.6fr)_minmax(0,1.4fr)] sm:gap-8">
-      <h3 className="min-w-0 text-2xl leading-tight tracking-[-0.02em] @max-[18rem]:hyphens-auto @max-[18rem]:wrap-break-word sm:text-3xl">
-        {title}
-      </h3>
+    <li className="grid grid-cols-1 gap-4 border-b border-navy-blue/18 py-8 sm:grid-cols-[minmax(9rem,0.6fr)_minmax(0,1.4fr)] sm:gap-8 lg:grid-cols-[minmax(13rem,0.6fr)_minmax(0,1.4fr)]">
+      <div className="min-w-0 @max-[18rem]:hyphens-auto @max-[18rem]:wrap-break-word">
+        <h3 className="text-2xl leading-tight tracking-[-0.02em] sm:text-3xl">
+          {title}
+        </h3>
+        {price}
+      </div>
       <div className="min-w-0 space-y-3 leading-7 text-navy-blue/74 @max-[18rem]:hyphens-auto @max-[18rem]:wrap-break-word">
         {children}
       </div>

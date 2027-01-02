@@ -50,6 +50,12 @@ export const agentOfferingSchema = Schema.Struct({
         "Regular price of one seat: per person for the whole booking for a Team Table, per seat and day for an office.",
     })
   ),
+  starting_price: Schema.optionalKey(
+    agentToolMoneySchema.annotate({
+      description:
+        "Office only: the regular price of the smallest booking, one day with one seat. Quote this as the starting price, because price leaves out the seat every booking needs.",
+    })
+  ),
   max_seats: Schema.optionalKey(Schema.Int),
   max_duration_hours: Schema.optionalKey(Schema.Int),
   add_ons: Schema.Array(

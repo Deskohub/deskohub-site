@@ -1,8 +1,11 @@
 import { defaultReservationBillingSelection } from "@deskohub/workspace-domain/features/accounting/reservation-billing-selection.i18n";
 import { tableSelectionLink } from "@deskohub/workspace-domain/features/reservation/table-selection-link";
 import { Effect } from "effect";
-import { getTableBaseAmount } from "@/features/checkout/table-product-catalog";
 import { TeamTableOffersStructuredData } from "@/features/pricing/components/team-table-offers-structured-data";
+import {
+  getTeamTableOfferPriceRequests,
+  getTeamTableOfferPrices,
+} from "@/features/pricing/team-table-offer-prices";
 import {
   createReservationPage,
   type ReservationPageRestoration,
@@ -101,16 +104,21 @@ export const tableReservationPage = createReservationPage({
         : [],
     };
   },
+  offeringPrices: (_values, { locale, pageData, today }) =>
+    getTeamTableOfferPriceRequests(pageData ?? [], { date: today, locale }),
+  // The Team Table's offers are one per size, which only this page's own
+  // structured data lists.
   offerings: () => [],
   renderForm: ({ checkoutPeopleSelection, pageData, ...form }) =>
     pageData?.length ? (
       <>
         <TeamTableOffersStructuredData
           locale={form.locale}
-          prices={pageData.map((seats) => ({
-            seats,
-            base: getTableBaseAmount(seats),
-          }))}
+          prices={getTeamTableOfferPrices(
+            pageData,
+            form.initialAdvertisedPrices,
+            { date: form.today, locale: form.locale }
+          )}
         />
         <TableReservationForm
           {...form}

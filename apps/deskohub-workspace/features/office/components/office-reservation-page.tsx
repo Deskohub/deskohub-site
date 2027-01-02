@@ -1,4 +1,7 @@
-import { getOfficeSeatAdvertisedPriceRequests } from "@deskohub/workspace-domain/features/reservation/office-advertised-price";
+import {
+  getOfficeOfferAdvertisedPriceRequest,
+  getOfficeSeatAdvertisedPriceRequests,
+} from "@deskohub/workspace-domain/features/reservation/office-advertised-price";
 import {
   getOfficeReservationDayCount,
   getOfficeReservationDefaultValues,
@@ -85,17 +88,19 @@ export const officeReservationPage = createReservationPage({
     }),
     availability: [getOfficeAvailabilityQuery(today)],
   }),
+  offeringPrices: (_values, { locale, today }) => [
+    getOfficeOfferAdvertisedPriceRequest({ date: today, locale }),
+  ],
   offerings: (
-    values,
+    _values,
     advertisedPrices,
-    { locale, pageData: seatCapacity, submittedCode }
+    { locale, pageData: seatCapacity, today }
   ) =>
     getOfficePageOfferings({
       advertisedPrices,
+      date: today,
       locale,
       seatCapacity,
-      selection: { ...getOfficeSelectionDates(values), seats: values.seats },
-      submittedCode,
     }),
   renderForm: (form) => (
     <OfficeReservationForm

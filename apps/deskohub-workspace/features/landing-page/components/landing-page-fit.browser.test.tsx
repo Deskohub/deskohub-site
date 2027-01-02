@@ -3,9 +3,11 @@ import { type Browser, chromium, type Page } from "@playwright/test";
 import { Schema } from "effect";
 import type { ComponentProps, ReactNode } from "react";
 import { prerender } from "react-dom/static";
+import { advertisedCatalogOfferings } from "@/features/checkout/public-offerings.test-utils";
 import { discountIdSchema } from "@/features/discounts/contracts";
 import { workspaceReservationProductFamilies } from "@/features/discounts/product-target";
 import { type Locale, locales, m } from "@/features/i18n";
+import { currencyCZK } from "@/shared/money/currencies";
 import {
   formatHtmlStyle,
   loadWorkspaceBrowserStyles,
@@ -69,7 +71,25 @@ const officeRelease = await import(
 );
 mock.module("@/features/office/backend/office-release-gate.server", () => ({
   ...officeRelease,
-  isOfficePageEnabled: async () => false,
+  isOfficePageEnabled: async () => true,
+}));
+// Every offer with a price and a sale is the longest the section gets.
+mock.module("@/features/pricing/backend/price-list.server", () => ({
+  loadSharedPriceList: async (locale: Locale) => ({
+    catalog: {
+      offerings: advertisedCatalogOfferings({
+        discountValue: 5_000,
+        locale,
+        office: {},
+      }),
+      complete: true,
+    },
+    tables: {
+      prices: [{ seats: 4, base: currencyCZK(40_000) }],
+      complete: true,
+    },
+    variesByVisitor: false,
+  }),
 }));
 mock.module("next/font/local", () => nextFontLocal);
 

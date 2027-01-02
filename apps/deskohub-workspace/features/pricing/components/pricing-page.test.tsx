@@ -257,7 +257,7 @@ describe("PricingPage", () => {
       (script) => JSON.parse(script.textContent ?? "{}")["@graph"] ?? []
     );
     expect(services.map((service) => service.offers.price)).toEqual([
-      232, 410, 350, 980, 1820, 530,
+      232, 410, 350, 980, 1820, 845,
     ]);
     expect(visibleText(html)).toContain(
       formatMoney(currencyCZK(23_200), "en-US")
@@ -298,7 +298,7 @@ describe("PricingPage", () => {
       services
         .filter((service) => service["@type"] === "Service")
         .map((service) => service.offers?.price)
-    ).toEqual([232, 410, 350, 980, 1820, 530]);
+    ).toEqual([232, 410, 350, 980, 1820, 845]);
     expect(passOffers(html)).toHaveLength(9);
     expect(recover.mock.calls).toEqual([["en-US"]]);
     expect(loadVisitorPriceList).not.toHaveBeenCalled();
@@ -632,7 +632,8 @@ describe("PricingPage", () => {
         price(35_000),
         price(98_000),
         price(182_000),
-        m.pricingPerDay({ price: price(53_000) }, { locale }),
+        m.pricingPerDay({ price: price(84_500) }, { locale }),
+        m.pricingOfficeBasePrice({ price: price(53_000) }, { locale }),
         m.pricingOfficeSeatPrice({ price: price(31_500) }, { locale }),
       ]) {
         expect(text).toContain(expected);

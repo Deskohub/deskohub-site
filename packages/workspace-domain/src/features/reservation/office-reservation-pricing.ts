@@ -21,6 +21,17 @@ const millisecondsPerHour = 60 * 60 * 1000;
 
 export const officeReservationMaximumDurationHours = 672;
 
+/**
+ * The longest office reservation in whole days. The hour the clocks go back
+ * in autumn makes a stay that includes it one day shorter.
+ */
+export const officeReservationMaximumDays = {
+  usual: Math.floor(officeReservationMaximumDurationHours / 24),
+  whenClocksGoBack: Math.floor(
+    (officeReservationMaximumDurationHours - 1) / 24
+  ),
+} as const;
+
 export type OfficeReservationDetails =
   typeof officeReservationDetailsSchema.Type;
 

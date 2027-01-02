@@ -1,30 +1,21 @@
 import { beforeEach, describe, expect, mock, test } from "bun:test";
 import { testEmailAddress } from "@deskohub/test-email";
-import {
-  type AdvertisedPriceRequest,
-  isOfficeAdvertisedPrice,
-  type OfficeAdvertisedPriceRequest,
-  type PreloadedAdvertisedPrice,
+import type {
+  AdvertisedPriceRequest,
+  OfficeAdvertisedPriceRequest,
+  PreloadedAdvertisedPrice,
 } from "@deskohub/workspace-domain/features/checkout/advertised-price";
 import { normalizedOfficeReservationOrderSchema } from "@deskohub/workspace-domain/features/reservation/normalized-reservation-order";
-import { getOfficeSeatAdvertisedPriceRequests } from "@deskohub/workspace-domain/features/reservation/office-advertised-price";
+import {
+  getOfficeOfferAdvertisedPriceRequest,
+  getOfficeSeatAdvertisedPriceRequests,
+} from "@deskohub/workspace-domain/features/reservation/office-advertised-price";
 import type { NormalizedOfficeReservationOrder } from "@deskohub/workspace-domain/features/reservation/office-reservation.i18n";
 import { Effect } from "effect";
-import { getOfficeCheckoutSummary } from "@/features/checkout/checkout-summary-office";
-import { getWorkspaceOfficeAccessPrice } from "@/features/checkout/product-catalog";
-import { getPublicOfferingsStructuredData } from "@/features/checkout/public-offerings-structured-data";
-import { buildOfficeReservationQuote } from "@/features/checkout/reservation-quote-office";
-import { m } from "@/features/i18n";
 import { advertiseOffice } from "@/features/reservation/advertised-price.test-utils";
 import { recordReservationPagePreloads } from "@/features/reservation/backend/reservation-page-preloads.service.mock";
 import { officeReservationKind } from "@/features/reservation/reservation-kind";
 import { getOfficeAvailabilityQuery } from "@/features/reservation/workspace-availability";
-import { currencyCZK } from "@/shared/money/currencies";
-import {
-  type Money,
-  moneyMajorAmount,
-  moneyWithValue,
-} from "@/shared/money/money";
 
 mock.module("next/root-params", () => ({
   locale: () => Promise.resolve("en-US"),
@@ -124,15 +115,18 @@ test("prefills safe office shape on a fresh date and quote", async () => {
     });
     // The page shell loads the capacity alongside the existing customer.
     expect(loadOfficeReservationSeatCapacity).not.toHaveBeenCalled();
-    expect(preloads.advertisedPriceRequests[0]).toEqual(
-      getOfficeSeatAdvertisedPriceRequests({
+    expect(preloads.advertisedPriceRequests[0]).toEqual([
+      ...getOfficeSeatAdvertisedPriceRequests({
         locale: "en-US",
         seatCapacity: 5,
         startsOn: "2099-07-30",
         endsOn: "2099-08-01",
-      })
-    );
-    expect(preloads.advertisedPriceRequests[0]).toHaveLength(5);
+      }),
+      getOfficeOfferAdvertisedPriceRequest({
+        date: "2099-07-30",
+        locale: "en-US",
+      }),
+    ]);
     expect(preloads.advertisedPriceRequests[0]).toContainEqual({
       locale: "en-US",
       reservation: {
@@ -145,7 +139,7 @@ test("prefills safe office shape on a fresh date and quote", async () => {
         },
       },
     });
-    expect(form.initialAdvertisedPrices).toHaveLength(5);
+    expect(form.initialAdvertisedPrices).toHaveLength(6);
     expect(preloads.availabilityPreloads[0]).toEqual({
       queries: [getOfficeAvailabilityQuery("2099-07-30")],
       replacementToken: undefined,
@@ -153,88 +147,6 @@ test("prefills safe office shape on a fresh date and quote", async () => {
     expect(form.initialAvailability?.map(({ query }) => query)).toEqual([
       getOfficeAvailabilityQuery("2099-07-30"),
     ]);
-  } finally {
-    Temporal.Now.instant = originalNow;
-  }
-});
-
-test("prices the office offer at the amounts shown for the URL selection", async () => {
-  const originalNow = Temporal.Now.instant;
-  Temporal.Now.instant = () => Temporal.Instant.from("2099-07-30T13:01:00Z");
-  const halve = (money: Money) => currencyCZK(money.value / 2);
-  // A sale halves every preloaded amount, so catalog prices cannot match.
-  loadAdvertisedPrices.mockImplementationOnce((requests) =>
-    Effect.succeed(
-      officeRequestsOf(requests).map((request) => {
-        const quote = Effect.runSync(
-          buildOfficeReservationQuote(request.reservation.details)
-        );
-        const [item] = quote.items;
-        const saleQuote = {
-          ...quote,
-          items: [
-            {
-              ...item,
-              accessAmount: halve(item.accessAmount),
-              seatAmount: halve(item.seatAmount),
-            },
-          ],
-        } satisfies typeof quote;
-        return {
-          request,
-          advertisedPrice: {
-            kind: "office" as const,
-            quote: saleQuote,
-            summary: getOfficeCheckoutSummary(saleQuote),
-            advertisedPriceToken: "sealed",
-          },
-        };
-      })
-    )
-  );
-
-  try {
-    const { form, offerings } = await loadOfficeReservationContent({
-      locale: "en-US",
-      pageData: 5,
-      searchParams: { dayCount: "2", seats: "3", startsOn: "2099-08-10" },
-    });
-    const office = getPublicOfferingsStructuredData({
-      locale: "en-US",
-      offerings,
-    })["@graph"].find(
-      (service: { readonly name: string }) =>
-        service.name ===
-        m.reservationOfficeProductTitle({}, { locale: "en-US" })
-    );
-    const displayed = form.initialAdvertisedPrices?.find(
-      ({ request }) =>
-        request.reservation.kind === "office" &&
-        request.reservation.details.seats === 3
-    )?.advertisedPrice;
-    const displayedItem =
-      displayed && isOfficeAdvertisedPrice(displayed)
-        ? displayed.quote.items[0]
-        : undefined;
-    if (!displayedItem) throw new Error("Expected the selection's price");
-    const perDay = (money: Money) =>
-      moneyMajorAmount(
-        moneyWithValue(money.value / displayedItem.dayCount, money)
-      );
-
-    expect(form.initialValues).toMatchObject({
-      startsOn: "2099-08-10",
-      dayCount: 2,
-      seats: 3,
-    });
-    expect(displayedItem.dayCount).toBe(2);
-    expect(office.offers.priceSpecification).toMatchObject([
-      { price: perDay(displayedItem.accessAmount) },
-      { price: perDay(displayedItem.seatAmount) },
-    ]);
-    expect(office.offers.priceSpecification[0].price).not.toBe(
-      moneyMajorAmount(getWorkspaceOfficeAccessPrice(1))
-    );
   } finally {
     Temporal.Now.instant = originalNow;
   }

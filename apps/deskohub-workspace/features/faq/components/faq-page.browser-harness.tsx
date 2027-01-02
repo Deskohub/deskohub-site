@@ -12,5 +12,7 @@ createRoot(mountPoint).render(
     locale="en-US"
     occupancy={{ averageReservationsPerDay: 2.36, coworkSeatCapacity: 17 }}
     officesOffered={false}
+    overnightStaysOffered
+    passesOffered
   />
 );

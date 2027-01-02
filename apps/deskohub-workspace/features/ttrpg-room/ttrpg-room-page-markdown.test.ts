@@ -37,6 +37,7 @@ describe.each(locales)("ttrpgRoomPageMarkdown in %s", (locale) => {
         m.ttrpgRoomWorkspaceRoomLabel({}, { locale }),
         m.ttrpgRoomWorkspaceCapacity({}, { locale }),
         m.ttrpgRoomWorkspaceChoiceText({}, { locale }),
+        messagePlainText(m.ttrpgRoomPricingNote({}, { locale })),
         m.ttrpgRoomWorkspaceCta({}, { locale }),
         m.ttrpgRoomGalleryTitle({}, { locale }),
         m.ttrpgRoomGalleryText({}, { locale }),
@@ -47,8 +48,9 @@ describe.each(locales)("ttrpgRoomPageMarkdown in %s", (locale) => {
     expect(markdown).toStartWith(`# ${m.ttrpgRoomHeroTitle({}, { locale })}`);
   });
 
-  test("links the room to booking and the notes to contact and the meeting room", async () => {
+  test("links the room to its prices and booking and the notes to contact and the meeting room", async () => {
     expect(markdownLinkUrls(await render(locale))).toEqual([
+      "https://workspace.deskohub.cz/pricing",
       "https://workspace.deskohub.cz/reservation/meeting-room",
       "https://workspace.deskohub.cz/contact",
       "https://workspace.deskohub.cz/meeting-room",

@@ -12,6 +12,7 @@ import {
   getOfficeSeatOptions,
   type NormalizedOfficeReservationOrder,
 } from "@deskohub/workspace-domain/features/reservation/office-reservation.i18n";
+import { plainDateStringSchema } from "@deskohub/workspace-domain/shared/utils/temporal";
 
 export const getOfficeAdvertisedPriceRequest = (
   reservation: Pick<
@@ -28,6 +29,26 @@ export const getOfficeAdvertisedPriceRequest = (
   }),
   reservation: getOfficeAdvertisedPriceReservation(reservation),
 });
+
+/**
+ * The public price request for the least anyone can book: one day with one
+ * seat, without any submitted code.
+ */
+export const getOfficeOfferAdvertisedPriceRequest = ({
+  date,
+  locale,
+}: {
+  readonly date: string;
+  readonly locale: Locale;
+}) => {
+  const day = plainDateStringSchema.make(date);
+  return getOfficeAdvertisedPriceRequest({
+    locale,
+    startsOn: day,
+    endsOn: day,
+    seats: 1,
+  });
+};
 
 export const getOfficeSeatAdvertisedPriceRequests = (
   reservation: Pick<NormalizedOfficeReservationOrder, "startsOn" | "endsOn"> & {
