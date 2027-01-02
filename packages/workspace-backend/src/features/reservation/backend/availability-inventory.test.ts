@@ -1,5 +1,10 @@
 import { describe, expect, test } from "bun:test";
-import { DotyposService, DotyposTableSchema } from "@deskohub/dotypos";
+import {
+  DotyposReservationSchema,
+  DotyposService,
+  DotyposTableSchema,
+  DotyposUnavailable,
+} from "@deskohub/dotypos";
 import { GoogleCalendarAPIError } from "@deskohub/google-calendar";
 import { instantStringSchema } from "@deskohub/workspace-domain/shared/utils/temporal";
 import { Deferred, Effect, Fiber, Layer, Schema } from "effect";
@@ -9,6 +14,7 @@ import {
   salesCalendarIdSchema,
   workspaceLimitationsCalendarIdSchema,
 } from "../../../shared/calendar-resource-config";
+import { ReservationWriteInvalidation } from "../../../shared/dotypos-reservation-write-invalidation";
 import { TeamTableInventory } from "../../team-table/backend/team-table-inventory";
 import { AvailabilityClaims } from "./availability-claims";
 import { AdvisoryAvailabilityInventory } from "./availability-inventory";
@@ -17,6 +23,7 @@ import {
   type IGoogleCalendarWorkspaceLimitationsService,
   WorkspaceCalendarLimitation,
 } from "./google-calendar-workspace-limitations.service";
+import { toReservationRecord } from "./reservation-record";
 import {
   AvailabilityGates,
   WorkspaceAvailabilityLive,
@@ -144,8 +151,8 @@ describe("calendar closures while browsing", () => {
         expect((yield* browse).unavailableDates).toEqual([]);
         expect(calendarReads).toEqual([range]);
         expect({ tables, reservations, claims }).toEqual({
-          tables: 2,
-          reservations: 2,
+          tables: 1,
+          reservations: 1,
           claims: 2,
         });
         const service = yield* WorkspaceAvailabilityService.pipe(
@@ -158,6 +165,11 @@ describe("calendar closures while browsing", () => {
           (yield* Effect.flip(service.ensureAvailable(reservation)))._tag
         ).toBe("WorkspaceTableUnavailableError");
         expect(calendarReads).toEqual([range, range, range]);
+        // Both booking checks read Dotypos themselves.
+        expect({ tables, reservations }).toEqual({
+          tables: 3,
+          reservations: 3,
+        });
         yield* TestClock.adjust("30 seconds");
         expect((yield* browse).unavailableDates).toEqual([range.from]);
         expect(calendarReads).toEqual([range, range, range, range]);
@@ -351,5 +363,144 @@ describe("calendar closures while browsing", () => {
         ).toEqual([closure]);
       })
     );
+  });
+});
+
+describe("Dotypos reads while browsing", () => {
+  const table = Schema.decodeSync(DotyposTableSchema)({
+    id: "desk",
+    _cloudId: "cloud",
+    name: "Desk",
+    seats: "1",
+  });
+  const booking = Schema.decodeSync(DotyposReservationSchema)({
+    id: "1",
+    _branchId: "branch",
+    _cloudId: "cloud",
+    _customerId: "7",
+    _tableId: "desk",
+    startDate: "2027-03-28T08:00:00Z",
+    endDate: "2027-03-28T16:00:00Z",
+    note: "Private note",
+    seats: "1",
+    status: "CONFIRMED",
+  });
+  const day = {
+    startDate: new Date("2027-03-27T23:00:00Z"),
+    endDate: new Date("2027-03-28T22:00:00Z"),
+  };
+
+  /** One venue whose Dotypos reads are counted, and whose bookings change. */
+  const makeVenue = (id: string) => {
+    const reads = { tables: 0, reservations: 0 };
+    const bookings = [booking];
+    const dotypos = ReservationWriteInvalidation.pipe(
+      Layer.provide(
+        Layer.mock(DotyposService, {
+          getTables: () =>
+            Effect.sync(() => {
+              reads.tables++;
+              return [table];
+            }),
+          listActiveReservationsOverlapping: () =>
+            Effect.sync(() => {
+              reads.reservations++;
+              return [...bookings];
+            }),
+          // The reply is lost after Dotypos applied the cancellation.
+          cancelReservation: () =>
+            Effect.suspend(() => {
+              bookings.length = 0;
+              return Effect.fail(
+                new DotyposUnavailable({
+                  operation: "cancelReservation",
+                  reason: "timeout",
+                })
+              );
+            }),
+        })
+      )
+    );
+    const providers = Layer.merge(
+      calendar(id, () => Effect.succeed([])),
+      dotypos
+    );
+    /** Rebuild the inventory for each request, like the API. */
+    const request = <A, E>(
+      use: (
+        inventory: AdvisoryAvailabilityInventory["Service"]
+      ) => Effect.Effect<A, E>
+    ) =>
+      Effect.flatMap(AdvisoryAvailabilityInventory, use).pipe(
+        Effect.provide(
+          AdvisoryAvailabilityInventory.Browsing.pipe(Layer.provide(providers))
+        )
+      );
+    return {
+      reads,
+      tables: request((inventory) => inventory.tables),
+      reservations: (interval = day) =>
+        request((inventory) =>
+          inventory.listActiveReservationsOverlapping(interval)
+        ),
+      cancel: Effect.flatMap(DotyposService, (service) =>
+        service.cancelReservation(booking.id)
+      ).pipe(Effect.provide(dotypos), Effect.ignore),
+    };
+  };
+
+  test("shares tables for five minutes and each interval's bookings for 30 seconds", async () => {
+    const venue = makeVenue("dotypos-expiry");
+    await Effect.runPromise(
+      Effect.gen(function* () {
+        const browse = Effect.all([venue.tables, venue.reservations()]);
+        yield* browse;
+        yield* TestClock.adjust("29999 millis");
+        yield* browse;
+        expect(venue.reads).toEqual({ tables: 1, reservations: 1 });
+        yield* TestClock.adjust("1 millis");
+        yield* browse;
+        expect(venue.reads).toEqual({ tables: 1, reservations: 2 });
+        yield* venue.reservations({ ...day, startDate: new Date(0) });
+        expect(venue.reads.reservations).toBe(3);
+        yield* TestClock.adjust("270 seconds");
+        yield* venue.tables;
+        expect(venue.reads.tables).toBe(2);
+      }).pipe(Effect.provide(TestClock.layer()))
+    );
+  });
+
+  test("a cancellation from this process frees the desk at once, even when its reply is lost", async () => {
+    const venue = makeVenue("dotypos-write");
+    await Effect.runPromise(
+      Effect.gen(function* () {
+        expect(yield* venue.reservations()).toHaveLength(1);
+        yield* venue.cancel;
+        expect(yield* venue.reservations()).toEqual([]);
+        expect(venue.reads.reservations).toBe(2);
+      })
+    );
+  });
+
+  test("keeps customer links and notes out of shared bookings", async () => {
+    const [shared] = await Effect.runPromise(
+      makeVenue("dotypos-privacy").reservations()
+    );
+    expect(shared).toEqual(toReservationRecord(booking));
+    expect(shared).not.toHaveProperty("note");
+    expect(shared).not.toHaveProperty("_customerId");
+  });
+
+  test("never serves one venue's tables or bookings to another", async () => {
+    const [first, second] = [makeVenue("venue-a"), makeVenue("venue-b")];
+    await Effect.runPromise(
+      Effect.all([
+        first.tables,
+        first.reservations(),
+        second.tables,
+        second.reservations(),
+      ])
+    );
+    expect(second.reads).toEqual({ tables: 1, reservations: 1 });
   });
 });
