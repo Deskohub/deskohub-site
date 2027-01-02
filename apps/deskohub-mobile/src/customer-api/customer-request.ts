@@ -61,21 +61,23 @@ const recheckSession = Effect.flatMap(
 export interface CustomerReadOptions {
   /**
    * Whether the server counts the endpoint as an account read (the account,
-   * history, status): it then spends the account's advisory read
+   * history, status, access): it then spends the account's advisory read
    * budget.
    */
   readonly accountRead: boolean;
+  /** Whether an account read is sent even while the server refuses them. */
+  readonly sentWhileRefused?: boolean;
 }
 
 /**
  * Runs one customer API read the way every screen should: bounded by the
  * request timeout, and re-checking the session on 401. Each attempt of an
  * account read counts against the read budget, and while the server refuses
- * them it isn't sent at all. Transient transport failures were already
- * retried once by the client.
+ * them it isn't sent at all, unless `sentWhileRefused`. Transient transport
+ * failures were already retried once by the client.
  */
 export const customerRead =
-  ({ accountRead }: CustomerReadOptions) =>
+  ({ accountRead, sentWhileRefused = false }: CustomerReadOptions) =>
   <A, E, R>(request: Effect.Effect<A, E, R>) =>
     request.pipe(
       Effect.timeoutOrElse({
@@ -87,25 +89,31 @@ export const customerRead =
         readDispatch({ accountRead })
       ),
       refusedOnDeviceClock,
-      accountRead ? heldWhileRefused : identity,
+      accountRead ? remembersRefusal : identity,
+      accountRead && !sentWhileRefused ? heldWhileRefused : identity,
       recheckSessionWhenRequired
     );
 
-// Every account read passes here, whatever asked for it (a screen opening,
-// coming back to it, or the customer), so they all wait out the time the
-// server gave when it refused any one of them.
+// Whatever asked for the read (a screen opening, coming back to it, or the
+// customer), it waits out the time the server gave when it refused any of them.
 const heldWhileRefused = <A, E, R>(request: Effect.Effect<A, E, R>) =>
   Effect.gen(function* () {
     const budget = yield* AccountReadBudget;
     const left = yield* budget.refusalRemaining;
     if (Option.isSome(left)) return yield* yield* refusalFor(left.value);
-    return yield* Effect.tapError(request, (error) =>
-      Option.match(refusalDelayOf(error), {
-        onNone: () => Effect.void,
-        onSome: budget.refuseFor,
-      })
-    );
+    return yield* request;
   });
+
+const remembersRefusal = <A, E, R>(request: Effect.Effect<A, E, R>) =>
+  Effect.tapError(request, (error) =>
+    Option.match(refusalDelayOf(error), {
+      onNone: () => Effect.void,
+      onSome: (delay) =>
+        Effect.flatMap(Effect.service(AccountReadBudget), (budget) =>
+          budget.refuseFor(delay)
+        ),
+    })
+  );
 
 // How long the server refuses for, by its own clock. A `retryAt` alone can't
 // tell: the device's clock may be minutes away from the server's.

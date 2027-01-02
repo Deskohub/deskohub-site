@@ -6,6 +6,7 @@ import {
 import { DateTime, Duration, Effect, Layer, Option } from "effect";
 import { AsyncResult, AtomRegistry } from "effect/reactivity";
 import { TestClock } from "effect/testing";
+import { automaticRefreshReserve } from "../../customer-api/account-read-budget";
 import { customerDataRuntime } from "../../customer-api/customer-data-runtime";
 import {
   type CustomerRequestFailure,
@@ -265,24 +266,33 @@ describe("a door code beside the account's other reads", () => {
     return { ...data, asked, askOnItsOwn, askByHand };
   };
 
-  test("is asked for while the server refuses them", async () => {
-    const { registry, workspace, asked, askByHand } = await open();
+  test("is asked for by hand, and never automatically, while the server refuses them", async () => {
+    const { registry, workspace, asked, askOnItsOwn, askByHand } = await open();
     workspace.rateLimitedForSeconds = 600;
     workspace.fail("listReservations", "rate-limited");
     await settle(registry, reservationHistoryAtom).catch(() => undefined);
     expect(await remainingAccountReads(registry)).toBe(0);
 
+    await askOnItsOwn();
+    expect(asked()).toBe(1);
     await askByHand();
     expect(asked()).toBe(2);
   });
 
-  test("is left to the customer once the app asked on its own a few times", async () => {
-    const { asked, askOnItsOwn, askByHand } = await open();
-    for (let ask = 0; ask < 10; ask += 1) await askOnItsOwn();
-    expect(asked()).toBe(3);
+  test("is asked for automatically only while reads are left for the customer", async () => {
+    const { registry, asked, askOnItsOwn, askByHand } = await open();
+    while ((await remainingAccountReads(registry)) >= automaticRefreshReserve) {
+      await askOnItsOwn();
+    }
+    const automatic = asked();
+    await askOnItsOwn();
+    expect(asked()).toBe(automatic);
 
     await askByHand();
-    expect(asked()).toBe(4);
+    expect(asked()).toBe(automatic + 1);
+    expect(await remainingAccountReads(registry)).toBe(
+      automaticRefreshReserve - 2
+    );
   });
 });
 

@@ -229,7 +229,7 @@ describe("statusRefreshes", () => {
     expect(stopped(h.last())).toBe("failed");
   });
 
-  test("stops when the reads left are kept for the customer", async () => {
+  test("stops when fewer than 8 reads are left", async () => {
     const h = harness();
 
     await h.run(() =>

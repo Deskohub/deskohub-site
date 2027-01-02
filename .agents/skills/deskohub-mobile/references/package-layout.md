@@ -44,9 +44,10 @@ Paths are relative to `apps/deskohub-mobile`.
   the server refuses one, none is sent for its `retryAfterSeconds`, the
   customer's retries included: the account shares one wait in
   `AccountReadBudget`. Measure waits with `src/platform/elapsed-time.ts`, never
-  by comparing a server time with the device's clock. The door PIN has a budget
-  of its own and never waits for the others; reads of it that the customer
-  didn't ask for go through `refreshPinAutomaticallyAtom`.
+  by comparing a server time with the device's clock. The door PIN counts as
+  an account read too, but is always sent (`sentWhileRefused`), as the customer
+  may be at the door; reads of it that the customer didn't ask for go through
+  `refreshPinAutomaticallyAtom`.
 - `AsyncView` keeps the last content under a failure; give it a
   `fallback` when the app knows something without the answer.
 - A change the server answers unclearly (503, or no readable answer) may have

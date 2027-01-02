@@ -1,10 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import type { CustomerOrderStatus } from "@deskohub/workspace-customer-api";
 import { Duration, Option } from "effect";
-import {
-  accountReadAllowance,
-  automaticRefreshReserve,
-} from "../customer-api/account-read-budget";
 import { nextPaymentReturnPoll } from "./payment-return-polling";
 
 const enoughBudget = 20;
@@ -56,27 +52,8 @@ describe("nextPaymentReturnPoll", () => {
     );
   });
 
-  test("stops once the reads left are kept for the customer", () => {
-    const kept = automaticRefreshReserve;
-    expect(Option.isSome(nextPaymentReturnPoll(2, kept, "pending"))).toBe(true);
-    expect(nextPaymentReturnPoll(2, kept - 1, "pending")).toEqual(
-      Option.none()
-    );
-  });
-
-  // The day the server's budget comment counts: opening the app, a booking,
-  // a look at My bookings, then a second booking.
-  test("checks a day's second booking until its payment settles", () => {
-    const opening = 3;
-    const booking = 12;
-    const lists = 2;
-    let spent = opening + booking + lists + 1;
-    for (let poll = 0; poll < 9; poll += 1) {
-      spent += 1;
-      const left = accountReadAllowance.reads - spent;
-      expect(Option.isSome(nextPaymentReturnPoll(poll, left, "pending"))).toBe(
-        true
-      );
-    }
+  test("stops once fewer than eight status reads remain in the budget", () => {
+    expect(Option.isSome(nextPaymentReturnPoll(2, 8, "pending"))).toBe(true);
+    expect(nextPaymentReturnPoll(2, 7, "pending")).toEqual(Option.none());
   });
 });

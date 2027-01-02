@@ -1,6 +1,5 @@
 import { describe, expect, test } from "bun:test";
 import type { CustomerOrderStatus } from "@deskohub/workspace-customer-api";
-import { automaticRefreshReserve } from "../../customer-api/account-read-budget";
 import {
   AutomaticRefresh,
   nextAutomaticRefresh,
@@ -49,7 +48,7 @@ describe("nextAutomaticRefresh", () => {
   );
 
   test.each(["normal", "after-payment"] as const)(
-    "a %s visit stops when the reads left are kept for the customer",
+    "a %s visit stops when fewer than 8 reads are left",
     (visit) => {
       const at = (remainingBudget: number) =>
         nextAutomaticRefresh({
@@ -59,10 +58,8 @@ describe("nextAutomaticRefresh", () => {
           status: "pending",
         });
 
-      expect(at(automaticRefreshReserve)._tag).toBe("After");
-      expect(at(automaticRefreshReserve - 1)).toEqual(
-        AutomaticRefresh.Stopped({ reason: "budget" })
-      );
+      expect(at(8)._tag).toBe("After");
+      expect(at(7)).toEqual(AutomaticRefresh.Stopped({ reason: "budget" }));
       expect(at(0)).toEqual(AutomaticRefresh.Stopped({ reason: "budget" }));
     }
   );

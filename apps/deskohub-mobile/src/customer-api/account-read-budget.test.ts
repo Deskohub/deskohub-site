@@ -73,36 +73,33 @@ describe("AccountReadBudget", () => {
   });
 });
 
-describe("automatic door code reads", () => {
-  test("come freely at first, then minutes apart, and leave two of the 6 to the customer", async () => {
-    const asked = await Effect.gen(function* () {
-      const budget = yield* AccountReadBudget;
-      const minutes: number[] = [];
-      // The screen wants to ask every 30 seconds, as with a clock that is fast.
-      for (let step = 0; step < 60; step += 1) {
-        if (yield* budget.allowsAutomaticDoorCode) {
-          yield* budget.spendDoorCode;
-          minutes.push(step / 2);
-        }
-        yield* TestClock.adjust("30 seconds");
-      }
-      return minutes;
-    }).pipe(
-      Effect.provide(
-        Layer.mergeAll(AccountReadBudget.Default, TestClock.layer())
-      ),
-      Effect.runPromise
-    );
-
-    expect(asked).toEqual([0, 0.5, 1, 16]);
-  });
+// Opening the app reads the account and both lists; a booking the history, the
+// order ten times, then the history; coming back to My bookings both lists.
+test("a day with two bookings and three looks at each door code fits, every payment check included", () => {
+  const opening = 3;
+  const bookingWithoutChecks = 3;
+  const checks = 9;
+  const lists = 2;
+  const looks = 3;
+  let spent = opening;
+  for (let booking = 0; booking < 2; booking += 1) {
+    spent += bookingWithoutChecks;
+    for (let check = 0; check < checks; check += 1) {
+      expect(allowsAutomaticRefresh(accountReadAllowance.reads - spent)).toBe(
+        true
+      );
+      spent += 1;
+    }
+    spent += lists + looks;
+  }
+  expect(spent).toBeLessThanOrEqual(accountReadAllowance.reads);
 });
 
 describe("the account read allowance", () => {
   // The server's `account-read` budget in
   // apps/deskohub-workspace/features/customer-api/customer-request-budget.ts.
-  test("mirrors the server's account read budget: 34 reads per 30 minutes", () => {
-    expect(accountReadAllowance.reads).toBe(34);
+  test("mirrors the server's account read budget: 40 reads per 30 minutes", () => {
+    expect(accountReadAllowance.reads).toBe(40);
     expect(Duration.toMinutes(accountReadAllowance.window)).toBe(30);
   });
 

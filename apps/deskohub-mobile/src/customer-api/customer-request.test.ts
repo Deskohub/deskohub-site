@@ -91,11 +91,11 @@ describe("customerRead", () => {
     );
     const runtime = ManagedRuntime.make(layer);
     /** Asks once; resolves with whether the request was sent. */
-    const ask = async (accountRead = true) => {
+    const ask = async (sentWhileRefused = false) => {
       const before = sends;
       const result = await runtime.runPromise(
         Effect.result(
-          customerRead({ accountRead })(
+          customerRead({ accountRead: true, sentWhileRefused })(
             sent(
               Effect.suspend(() => {
                 sends += 1;
@@ -160,8 +160,8 @@ describe("customerRead", () => {
           sent: false,
           result: { failure: { _tag: "CustomerRateLimited" } },
         });
-        // Reads of another budget, such as a door code, never wait.
-        expect((await device.ask(false)).sent).toBe(true);
+        // The door code asks the server even then.
+        expect((await device.ask(true)).sent).toBe(true);
         device.pass(1);
         expect((await device.ask()).sent).toBe(true);
       }
