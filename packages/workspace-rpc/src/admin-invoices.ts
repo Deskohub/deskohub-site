@@ -29,15 +29,17 @@ import {
   AdministrationInvoiceReservationCancellation,
   AdministrationInvoiceRetryResult,
   AdministrationInvoiceSort,
+  administrationInvoiceFilters,
 } from "@deskohub/workspace-admin-api/invoices";
 import { AdministrationPassProduct } from "@deskohub/workspace-admin-api/passes";
 import {
   AdministrationReservationFamily,
+  AdministrationReservationPaymentFacts,
   AdministrationReservationSortDirection,
 } from "@deskohub/workspace-admin-api/reservations";
 import { Schema } from "effect";
 import { Rpc, RpcGroup } from "effect/rpc";
-import { AdminReservationProduct } from "./admin-customers";
+import { AdminCustomerView, AdminReservationProduct } from "./admin-customers";
 import { Mutation } from "./cache-tags";
 import { CallerContext, RequireAdministrator } from "./caller";
 
@@ -59,12 +61,20 @@ export const AdminInvoiceRequest = Schema.Struct({
   invoiceId: AdministrationInvoiceId,
 });
 
-/** The Admin UI's list order and page; it never lists hidden invoices. */
+/** The Admin UI's list filters, order and page; it never lists hidden invoices. */
 export const AdminInvoiceListRequest = Schema.Struct({
+  ...administrationInvoiceFilters,
   sort: Schema.optional(AdministrationInvoiceSort),
   direction: Schema.optional(AdministrationReservationSortDirection),
   page: Schema.optional(
     Schema.Number.check(Schema.isInt(), Schema.isGreaterThanOrEqualTo(1))
+  ),
+  /** Only this many of the newest matches, for a record's own page. */
+  newest: Schema.optional(
+    Schema.Number.check(
+      Schema.isInt(),
+      Schema.isBetween({ minimum: 1, maximum: 24 })
+    )
   ),
 });
 
@@ -160,6 +170,11 @@ export const AdminInvoicePage = Schema.Struct({
   page: Schema.Number,
   pageSize: Schema.Number,
   pageCount: Schema.Number,
+  /**
+   * The list is narrowed by every filter asked for. Absent from a backend
+   * that predates filters and answers with every invoice.
+   */
+  filtersApplied: Schema.optionalKey(Schema.Boolean),
 });
 
 export const InvoiceBuyerAddress = Schema.Struct({
@@ -248,6 +263,11 @@ export const AdminInvoiceCancelledReservation = Schema.Struct({
   date: Schema.NullOr(Schema.String),
   startsAt: Schema.NullOr(Schema.String),
   endsAt: Schema.NullOr(Schema.String),
+  /** What the reservation's own page shows of it; absent from an older backend. */
+  customer: Schema.optionalKey(Schema.NullOr(AdminCustomerView)),
+  paymentFacts: Schema.optionalKey(
+    Schema.NullOr(AdministrationReservationPaymentFacts)
+  ),
 });
 
 /**

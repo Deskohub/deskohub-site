@@ -86,7 +86,7 @@ export function ReservationLifecycleMap({
   const [started, held, paid, complete] = lifecycleStages;
   return (
     <div className="rounded-xl border border-navy-blue/10 bg-white p-4 sm:p-5">
-      <div className="grid gap-3 md:grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)_auto_minmax(0,1fr)_auto_minmax(0,1fr)] md:items-center">
+      <div className="grid grid-cols-[minmax(0,1fr)] gap-3 wrap-anywhere md:grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)_auto_minmax(0,1fr)_auto_minmax(0,1fr)] md:items-center">
         <LifecycleStageCard
           className="md:col-start-1 md:row-start-1"
           lifecycle={lifecycle}

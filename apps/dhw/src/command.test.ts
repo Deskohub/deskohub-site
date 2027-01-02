@@ -16,6 +16,7 @@ import {
   AdministrationPassId,
   AdministrationReservationActivity,
   type AdministrationReservationDetailType,
+  type AdministrationReservationPaymentFactsType,
   type AdministrationReservationRestorationResultType,
   AdministrationStandaloneAccessCodeAttemptId,
   type AdministrationStandaloneAccessCodeAttemptIdType,
@@ -44,6 +45,7 @@ import { AuthenticationService } from "./authentication/authentication.service";
 import { dhwCommand } from "./command";
 import { DhwConfig } from "./config/dhw-config.service";
 import { PlatformLive } from "./platform";
+import { describeReservationChange } from "./reservation-change-output";
 import {
   UnreachedClientIdentity,
   UnreachedUpdateService,
@@ -710,6 +712,7 @@ describe("dhw mutation commands", () => {
     const { layer } = makeCommandLayer({
       getReservation: () =>
         Effect.succeed({
+          reservation: reservationSummary,
           accessGrant: null,
           invoice: {
             id: "01980000-0000-7000-8000-0000000000b1",
@@ -743,6 +746,110 @@ describe("dhw mutation commands", () => {
     ]);
   });
 
+  test("cancels a reservation whose payment can't be read, and says so", async () => {
+    const cancellations: unknown[] = [];
+    const { errors, layer } = makeCommandLayer({
+      getReservation: () =>
+        Effect.succeed({
+          reservation: reservationSummary,
+          invoice: null,
+          paymentFacts: {
+            funding: "unavailable",
+            amounts: [],
+            passEntry: null,
+          },
+        } as never),
+      cancelReservation: (_accessToken, id) =>
+        Effect.sync(() => {
+          cancellations.push(id);
+          return {
+            outcome: "cancelled",
+            email: "not_requested",
+            invoice: null,
+          } as const;
+        }),
+    });
+    await runCommand(
+      ["reservations", "cancel", reservationId, "--yes"],
+      layer
+    ).pipe(Effect.runPromise);
+
+    const shown = errors.join("\n");
+    expect(shown).toContain(reservationSummary.customer.displayName);
+    // The same booking without payment facts, so only its payment lines remain.
+    const paymentLines = (
+      funding: AdministrationReservationPaymentFactsType["funding"]
+    ) => {
+      const reservation = reservationSummary as never;
+      const without = describeReservationChange({ reservation } as never);
+      return describeReservationChange({
+        reservation,
+        paymentFacts: { funding, amounts: [], passEntry: null },
+      }).filter((line) => !without.includes(line));
+    };
+    const unavailableLines = paymentLines("unavailable");
+    expect(unavailableLines).not.toBeEmpty();
+    for (const line of unavailableLines) expect(shown).toContain(line);
+    for (const funding of ["free", "pass", "unpaid"] as const) {
+      const lines = paymentLines(funding);
+      expect(lines).not.toBeEmpty();
+      for (const line of lines) expect(shown).not.toContain(line);
+    }
+    expect(cancellations).toEqual([reservationId]);
+  });
+
+  test.each(["cancel", "restore"] as const)(
+    "shows whose reservation it will %s and its amounts",
+    async (command) => {
+      let changes = 0;
+      const { errors, layer } = makeCommandLayer({
+        getReservation: () =>
+          Effect.succeed({
+            reservation: reservationSummary,
+            invoice: null,
+            paymentFacts,
+          } as never),
+        cancelReservation: () =>
+          Effect.sync(() => {
+            changes++;
+            return {
+              outcome: "cancelled",
+              email: "not_requested",
+              invoice: null,
+            } as const;
+          }),
+        restoreReservation: () =>
+          Effect.sync(() => {
+            changes++;
+            return {
+              outcome: "restored",
+              email: "not_requested",
+              access: "not_needed",
+              invoice: null,
+            } as const;
+          }),
+      });
+      await runCommand(
+        ["--json", "reservations", command, reservationId, "--yes"],
+        layer
+      ).pipe(Effect.runPromise);
+
+      const shown = errors.join("\n");
+      for (const fact of [
+        "Synthetic Customer",
+        "Meeting room",
+        "2026-11-20",
+        "450 CZK",
+        "100 CZK",
+        "350 CZK",
+        "20 EUR",
+      ]) {
+        expect(shown).toContain(fact);
+      }
+      expect(changes).toBe(1);
+    }
+  );
+
   describe("finishing a booking cancelled only in Dotypos", () => {
     const bookingUpdatedAt = "2026-12-20T10:00:00.123456Z";
     const cancelWith = (
@@ -755,7 +862,11 @@ describe("dhw mutation commands", () => {
       const inputs: unknown[] = [];
       const { layer } = makeCommandLayer({
         getReservation: () =>
-          Effect.succeed({ invoice: null, dotyposCancellation } as never),
+          Effect.succeed({
+            reservation: reservationSummary,
+            invoice: null,
+            dotyposCancellation,
+          } as never),
         cancelReservation: (_accessToken, _id, input) =>
           Effect.sync(() => {
             inputs.push(input.dotyposCancellation);
@@ -886,7 +997,12 @@ describe("dhw mutation commands", () => {
       const restorations: unknown[] = [];
       const { errors, layer } = makeCommandLayer({
         getReservation: () =>
-          Effect.succeed({ restoration: null, restorationOwed: owed } as never),
+          Effect.succeed({
+            reservation: reservationSummary,
+            paymentFacts,
+            restoration: null,
+            restorationOwed: owed,
+          } as never),
         restoreReservation: (_accessToken, _id, input) =>
           Effect.sync(() => {
             restorations.push(input);
@@ -1043,6 +1159,7 @@ describe("dhw mutation commands", () => {
       const { errors, layer } = makeCommandLayer({
         getReservation: () =>
           Effect.succeed({
+            reservation: reservationSummary,
             restoration: {
               cancellationEmailRecorded: false,
               issuesNewAccess: false,
@@ -2513,7 +2630,14 @@ describe("dhw invoices cancellation and archive", () => {
       listInvoices: (_accessToken, query) =>
         Effect.sync(() => {
           queries.push(query);
-          return { items: [], total: 0, page: 1, pageSize: 50, pageCount: 1 };
+          return {
+            items: [],
+            total: 0,
+            filtersApplied: true,
+            page: 1,
+            pageSize: 50,
+            pageCount: 1,
+          };
         }),
     });
 
@@ -2570,6 +2694,41 @@ const runCommand = <R>(
     Effect.provide(layer)
   );
 
+const money = (value: number, currency = "CZK") => ({
+  value,
+  exponent: 2,
+  currency,
+});
+const paymentFacts = {
+  funding: "paid",
+  amounts: [
+    {
+      paid: money(45_000),
+      returned: money(10_000),
+      toReturn: money(35_000),
+      dropped: money(0),
+    },
+    {
+      paid: money(2000, "EUR"),
+      returned: money(0, "EUR"),
+      toReturn: money(2000, "EUR"),
+      dropped: money(0, "EUR"),
+    },
+  ],
+  passEntry: null,
+} as const;
+
+const reservationSummary = {
+  id: "01980000-0000-7000-8000-0000000000d2",
+  date: "2026-11-20",
+  startsAt: null,
+  endsAt: null,
+  typeLabel: "Meeting room",
+  customer: { displayName: "Synthetic Customer" },
+  customerId: "customer-d1",
+  status: { label: "Confirmed" },
+};
+
 const makeCommandLayer = ({
   cancelReservation = () =>
     Effect.succeed({
@@ -2598,6 +2757,7 @@ const makeCommandLayer = ({
   previewInvoice = () => Effect.die("not used"),
   getReservation = () =>
     Effect.succeed({
+      reservation: reservationSummary,
       accessGrant: { updatedAt: "2026-08-10T10:00:00.000Z" },
     } as never),
   authenticatedSession = session,
