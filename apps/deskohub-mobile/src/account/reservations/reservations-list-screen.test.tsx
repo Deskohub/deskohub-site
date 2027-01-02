@@ -710,8 +710,13 @@ describe("an order the list doesn't have yet", () => {
     ["left unpaid", (held: OpenOrder) => held, false],
     [
       "sent for payment",
-      ({ request }: OpenOrder) =>
-        OpenOrder.Sent({ request, sentBy: undefined, status: "pending" }),
+      ({ attempt, request }: OpenOrder) =>
+        OpenOrder.Sent({
+          attempt,
+          request,
+          sentBy: undefined,
+          status: "pending",
+        }),
       true,
     ],
   ] as const)(
@@ -748,8 +753,9 @@ describe("an order the list doesn't have yet", () => {
   );
 
   test("with an unknown payment after its visit, shows so among the past ones", async () => {
-    const checkout = await openEmpty(({ request }) =>
+    const checkout = await openEmpty(({ attempt, request }) =>
       OpenOrder.Sent({
+        attempt,
         request: {
           ...request,
           selection: { ...request.selection, date: "2026-01-05" },

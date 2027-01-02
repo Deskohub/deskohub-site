@@ -980,7 +980,7 @@
   "reservations_hold_until": "Ešte nie je zaplatené. Miesto ti držíme do {time}.",
   "reservations_hold_ends": "Ak dovtedy nezaplatíš, rezervácia sa sama zruší a nič ťa to nestojí.",
   "reservations_hold_elsewhere": "Zaplatiť sa dá len tam, kde máš rezerváciu rozpracovanú. Potom si môžeš miesto rezervovať znova.",
-  "reservations_payment_confirming": "Rezerváciu ešte potvrdzujeme. Zoznam nemusí ukazovať jej posledný stav.",
+  "reservations_payment_confirming": "Stav platby nepoznáme. Otvor rezerváciu a uvidíš, čo môžeš urobiť.",
   "reservations_hold_continue": "Pokračovať k platbe",
   "reservations_check": "Skontrolovať",
   "reservations_pin_ready": "Prístupový PIN je pripravený",

@@ -38,6 +38,7 @@ export const sampleHeldOrder = (
   );
   if (state._tag !== "Review") throw new Error("expected a review");
   return OpenOrder.Held({
+    attempt: Symbol("attempt"),
     request,
     holdExpiresAt: state.checkout.holdExpiresAt,
     review: Option.some(state),

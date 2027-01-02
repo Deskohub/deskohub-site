@@ -29,6 +29,7 @@ import {
 import { CustomerApi } from "../../customer-api/customer-api.service";
 import { fakeWorkspaceOrigin } from "../../customer-api/testing/fake-workspace";
 import { expoRouterStandIn } from "../../testing/expo-router-stand-in";
+import { visitsAt } from "../../today/visits";
 import { bookingOverviewOf } from "../checkout-screen/booking-overview";
 import {
   type PaymentBrowserResult,
@@ -68,7 +69,7 @@ import {
 } from "./checkout-flow";
 import { checkoutRequestAtom } from "./checkout-request";
 import { CheckoutEvent, type CheckoutState } from "./checkout-state";
-import { OpenOrder, openOrdersAtom } from "./open-orders";
+import { OpenOrder, openOrdersAtom, withoutOrder } from "./open-orders";
 
 mock.module("expo-router", () => expoRouterStandIn());
 
@@ -1379,6 +1380,215 @@ describe("My bookings and the orders the app knows", () => {
     await settleAll();
   };
 
+  /** Starts a list read, whose answer is the server's list at `release`. */
+  const holdList = async (checkout: FakeCheckout) => {
+    const api = await checkout.inRuntime(Effect.service(CustomerApi));
+    const answered = await Effect.runPromise(Deferred.make<void>());
+    const read = api.reservations.listReservations;
+    const held = spyOn(api.reservations, "listReservations");
+    held.mockImplementationOnce((args) =>
+      Deferred.await(answered).pipe(
+        Effect.andThen(Effect.suspend(() => read(args)))
+      )
+    );
+    checkout.registry.refresh(reservationHistoryAtom);
+    await settleAll();
+    expect(held).toHaveBeenCalledTimes(1);
+    return async () => {
+      await Effect.runPromise(Deferred.succeed(answered, undefined));
+      await settleAll();
+      held.mockRestore();
+    };
+  };
+
+  /** Like `holdList`, for the order's own status as the server has it now. */
+  const holdStatus = async (
+    checkout: FakeCheckout,
+    orderId: CustomerReservationOrderId
+  ) => {
+    const api = await checkout.inRuntime(Effect.service(CustomerApi));
+    const answered = await Effect.runPromise(Deferred.make<void>());
+    const read = api.reservations.getReservationStatus;
+    const held = spyOn(api.reservations, "getReservationStatus");
+    held.mockImplementationOnce((args) =>
+      read(args).pipe(Effect.tap(() => Deferred.await(answered)))
+    );
+    const { registry } = checkout;
+    cleanups.push(registry.mount(orderStatusAtoms.status(orderId)));
+    registry.update(
+      orderStatusAtoms.focus(orderId),
+      focusGained("normal", Symbol())
+    );
+    await settleAll();
+    expect(held).toHaveBeenCalledTimes(1);
+    return async () => {
+      await Effect.runPromise(Deferred.succeed(answered, undefined));
+      await settleAll();
+      held.mockRestore();
+    };
+  };
+
+  /** The checkout the server hands back for paying `orderId` again. */
+  const paidAgain = (
+    checkout: FakeCheckout,
+    { selection, locale }: CheckoutRequest,
+    orderId: string
+  ): CheckoutRequest => {
+    const summary = sampleSummary({ lines: pricedLines(selection) });
+    const inHold = new Date(
+      checkout.booking.now().getTime() + fakeHoldDuration
+    );
+    return {
+      _tag: "PaymentRetry",
+      locale,
+      selection,
+      checkout: {
+        status: "ready",
+        orderId,
+        payStateToken: "pay-state-again",
+        expiresAt: inHold.toISOString(),
+        holdExpiresAt: inHold.toISOString(),
+        summary,
+        earlyPerformanceConsent: {
+          required: false,
+          requiredFrom: inHold.toISOString(),
+        },
+      },
+      details: {
+        bookingFor: "self",
+        contact: { name: "Alex Sample", email: testEmailAddress("alex") },
+        billing: { purpose: "personal", invoice: "none" },
+      },
+      previousTotal: summary.total,
+    };
+  };
+
+  const expectCancelled = (checkout: FakeCheckout, orderId: string) => {
+    const { groups } = listOf(checkout);
+    expect(groups.past).toMatchObject([{ orderId, status: "cancelled" }]);
+    expect(currentRows(checkout)).toEqual([]);
+    expect(visitsAt(groups, checkout.booking.now()).first).toBeUndefined();
+  };
+
+  test("a cancelled list wins over a confirmation read while it was on its way", async () => {
+    const { checkout, orderId } = await loseAnswer();
+    await refreshList(checkout);
+    const answerList = await holdList(checkout);
+    confirmOnServer(checkout, orderId);
+    await openBooking(checkout, orderId);
+    expect(currentRows(checkout)).toMatchObject([
+      { orderId, status: "confirmed" },
+    ]);
+    cancelOnServer(checkout, orderId);
+    await answerList();
+
+    expectCancelled(checkout, orderId);
+  });
+
+  test("a confirmation asked for before the list cancelled comes too late", async () => {
+    const { checkout, orderId } = await loseAnswer();
+    await refreshList(checkout);
+    confirmOnServer(checkout, orderId);
+    const answerStatus = await holdStatus(checkout, orderId);
+    cancelOnServer(checkout, orderId);
+    await refreshList(checkout);
+    expectCancelled(checkout, orderId);
+    // Nothing but the slow confirmation arrives from here on.
+    checkout.workspace.fail("listReservations", "service-unavailable");
+    await answerStatus();
+
+    expectCancelled(checkout, orderId);
+  });
+
+  test("a cancelled list asked for before an unpaid booking was opened again still ends it", async () => {
+    const { flow, checkout } = await startEmpty();
+    await toReview(flow);
+    flow.unmount();
+    await refreshList(checkout);
+    const { request, review } = onlyHeld(checkout);
+    const { orderId } = review.checkout;
+    const answerList = await holdList(checkout);
+    const again = openAgain(checkout, { ...request, resume: review });
+    await again.until(
+      ({ state }) => state._tag === "Review" && state.legal._tag === "Loaded"
+    );
+    checkout.booking.fail("submitCheckout", "transport-failure");
+    await pay(again);
+    await again.until(({ state }) => state._tag === "Uncertain");
+    cancelOnServer(checkout, orderId);
+    await answerList();
+
+    expectCancelled(checkout, orderId);
+  });
+
+  test("a checkout still open doesn't bring back the booking the list cancelled", async () => {
+    const { flow, checkout } = await startEmpty();
+    const { state } = await toReview(flow);
+    if (state._tag !== "Review") throw new Error("expected a review");
+    const { orderId } = state.checkout;
+    checkout.booking.fail("submitCheckout", "transport-failure");
+    await pay(flow);
+    await flow.until(
+      ({ state }) => state._tag === "Uncertain" && !state.retrying
+    );
+    await refreshList(checkout);
+    cancelOnServer(checkout, orderId);
+    await refreshList(checkout);
+    expectCancelled(checkout, orderId);
+
+    const api = await checkout.inRuntime(Effect.service(CustomerApi));
+    spyOn(api.booking, "submitCheckout").mockReturnValue(Effect.never);
+    flow.controller().send(CheckoutEvent.Retry());
+    await flow.until(
+      ({ state }) => state._tag === "Uncertain" && state.retrying
+    );
+    await settleAll();
+    expectCancelled(checkout, orderId);
+  });
+
+  test("a cancelled list asked for before paying again says nothing of the new payment", async () => {
+    const { checkout, request, orderId } = await loseAnswer();
+    await refreshList(checkout);
+    cancelOnServer(checkout, orderId);
+    const answerList = await holdList(checkout);
+
+    const left = checkout.registry.get(openOrdersAtom).get(orderId);
+    checkout.registry.update(openOrdersAtom, withoutOrder(orderId));
+    const again = openAgain(checkout, paidAgain(checkout, request, orderId));
+    await again.until(
+      ({ state }) => state._tag === "Review" && state.legal._tag === "Loaded"
+    );
+    const api = await checkout.inRuntime(Effect.service(CustomerApi));
+    spyOn(api.booking, "submitCheckout").mockReturnValue(Effect.never);
+    await pay(again);
+    await again.until(
+      ({ state }) => state._tag === "Review" && Option.isSome(state.pending)
+    );
+    await settleAll();
+    const sent = checkout.registry.get(openOrdersAtom).get(orderId);
+    expect(sent?.attempt).not.toBe(left?.attempt);
+    await answerList();
+
+    expect(currentRows(checkout)).toMatchObject([
+      { orderId, status: "pending", confirming: true },
+    ]);
+  });
+
+  test.each(["paid_awaiting_delivery", "paid_delivery_delayed"] as const)(
+    "a booking is confirmed once its status says %s",
+    async (status) => {
+      const { checkout, orderId } = await loseAnswer();
+      await refreshList(checkout);
+      checkout.workspace.setOrderStatus(orderId, status);
+      await openBooking(checkout, orderId);
+
+      expect(currentRows(checkout)).toMatchObject([
+        { orderId, status: "confirmed" },
+      ]);
+      expect(confirming(checkout)).toBe(false);
+    }
+  );
+
   test("a confirmed booking stays in the list while the device saves it", async () => {
     const { checkout, orderId } = await loseAnswer();
     const { registry } = checkout;
@@ -1510,7 +1720,10 @@ describe("My bookings and the orders the app knows", () => {
     for (const orderId of orders) cancelOnServer(checkout, orderId);
 
     await refreshList(checkout);
-    expect([...registry.get(openOrdersAtom).keys()]).toEqual([String(running)]);
+    const held = [...registry.get(openOrdersAtom)].filter(([, order]) =>
+      OpenOrder.$is("Held")(order)
+    );
+    expect(held.map(([orderId]) => orderId)).toEqual([String(running)]);
   });
 
   test("a hold whose time is over goes with the next answer, whatever it lists", async () => {

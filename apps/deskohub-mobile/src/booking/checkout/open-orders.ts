@@ -22,22 +22,27 @@ type SentStatus = Exclude<CustomerReservationStatus, "cancelled">;
  * - `Sent`: its submission may have reached the server, which may be taking
  *   its payment: no screen offers to pay it. `status` is only ever the
  *   server's word.
- * - `Ended`: the server said it ended unbooked, which the account's list
- *   doesn't show yet.
+ * - `Ended`: the server said it ended unbooked. Only paying it again, or a
+ *   read asked for after that, can say otherwise.
+ *
+ * `attempt` names the checkout that started it. Every state of that order
+ * keeps it; paying the order again starts another.
  */
 export type OpenOrder = Data.TaggedEnum<{
   Held: {
+    readonly attempt: symbol;
     readonly request: BookingRequest;
     readonly holdExpiresAt: string;
     readonly review: Option.Option<ReviewState>;
   };
   Sent: {
+    readonly attempt: symbol;
     readonly request: CheckoutRequest;
     /** The flow that sent it, which alone may resend the same submission. */
     readonly sentBy: symbol | undefined;
     readonly status: SentStatus;
   };
-  Ended: { readonly request: CheckoutRequest };
+  Ended: { readonly attempt: symbol; readonly request: CheckoutRequest };
 }>;
 export const OpenOrder = Data.taggedEnum<OpenOrder>();
 
@@ -116,13 +121,22 @@ export const ordersAfterStep = (
     }
     const { request } = flow;
     const { orderId, holdExpiresAt } = review.checkout;
+    const known = orders.get(orderId);
+    if (known?._tag === "Ended") return orders;
+    // A review opened again goes on with its order's attempt. Paying again
+    // forgot the order first (`retryPaymentAtom`), so that starts a new one.
+    const attempt = known?.attempt ?? flow.id;
     if (Option.exists(review.pending, submits)) {
-      const sent = orders.get(orderId);
-      return sent?._tag === "Sent"
+      return known?._tag === "Sent"
         ? orders
         : withOrder(
             orderId,
-            OpenOrder.Sent({ request, sentBy: flow.id, status: "pending" })
+            OpenOrder.Sent({
+              attempt,
+              request,
+              sentBy: flow.id,
+              status: "pending",
+            })
           )(orders);
     }
     // An order paid again is on the account's list already.
@@ -130,6 +144,7 @@ export const ordersAfterStep = (
     return withOrder(
       orderId,
       OpenOrder.Held({
+        attempt,
         request,
         holdExpiresAt,
         review: Option.isNone(review.pending)
@@ -173,10 +188,22 @@ const paid = (order: OpenOrder, status: SentStatus): OpenOrder =>
   (status === "pending" && order._tag !== "Held")
     ? order
     : OpenOrder.Sent({
+        attempt: order.attempt,
         request: order.request,
         sentBy: order._tag === "Sent" ? order.sentBy : undefined,
         status,
       });
+
+/** `order` once the server says that it ended unbooked. */
+const ended = (order: OpenOrder): OpenOrder =>
+  order._tag === "Ended"
+    ? order
+    : OpenOrder.Ended({ attempt: order.attempt, request: order.request });
+
+/** Whether the server said how `order` came out. */
+const hasOutcome = (order: OpenOrder) =>
+  order._tag === "Ended" ||
+  (order._tag === "Sent" && order.status !== "pending");
 
 /**
  * What the server says of the open orders, with the orders as they were when
@@ -185,13 +212,21 @@ const paid = (order: OpenOrder, status: SentStatus): OpenOrder =>
 export interface OrdersAnswer {
   readonly asked: OpenOrders;
   readonly now: number;
-  /** The order as the answer leaves it; none once it is settled. */
-  readonly settle: (order: OpenOrder, orderId: string) => OpenOrder | undefined;
+  /**
+   * The order as the answer leaves it; none once it is settled. `overtaken`:
+   * another read brought its outcome since this one was asked, which only an
+   * end replaces.
+   */
+  readonly settle: (
+    order: OpenOrder,
+    orderId: string,
+    overtaken: boolean
+  ) => OpenOrder | undefined;
 }
 
 /**
- * The one place a read settles open orders. An order that changed since the
- * read was asked keeps its newer state, and one the answer doesn't name stays:
+ * The one place a read settles open orders. A read asked before the order's
+ * attempt began says nothing of it, and an order the answer doesn't name stays:
  * a missing row proves no end. Only its time, by the server's clock, ends an
  * unpaid hold without an answer.
  */
@@ -199,18 +234,26 @@ export const ordersAfterAnswer =
   ({ asked, now, settle }: OrdersAnswer) =>
   (orders: OpenOrders): OpenOrders =>
     withoutEndedHolds(now)(
-      [...orders].reduce(
-        (next, [orderId, order]) =>
-          asked.get(orderId) === order
-            ? withOrder(orderId, settle(order, orderId))(next)
-            : next,
-        orders
-      )
+      [...orders].reduce((next, [orderId, order]) => {
+        const before = asked.get(orderId);
+        if (before?.attempt !== order.attempt) return next;
+        const overtaken = before !== order && hasOutcome(order);
+        return withOrder(orderId, settle(order, orderId, overtaken))(next);
+      }, orders)
     );
 
 const statusOfSent = (status: CustomerOrderStatus): SentStatus => {
-  if (status === "fulfilled") return "confirmed";
-  return status === "fulfillment_failed" ? "requires-attention" : "pending";
+  switch (status) {
+    case "fulfilled":
+    // The booking is confirmed; only its access details are on their way.
+    case "paid_awaiting_delivery":
+    case "paid_delivery_delayed":
+      return "confirmed";
+    case "fulfillment_failed":
+      return "requires-attention";
+    default:
+      return "pending";
+  }
 };
 
 /**
@@ -219,18 +262,17 @@ const statusOfSent = (status: CustomerOrderStatus): SentStatus => {
  */
 export const settledByStatus =
   (answered: string, status: CustomerOrderStatus): OrdersAnswer["settle"] =>
-  (order, orderId) => {
+  (order, orderId, overtaken) => {
     if (orderId !== answered || status === "created") return order;
-    if (!endedUnbooked.has(status)) return paid(order, statusOfSent(status));
-    return order._tag === "Ended"
-      ? order
-      : OpenOrder.Ended({ request: order.request });
+    if (endedUnbooked.has(status)) return ended(order);
+    return overtaken ? order : paid(order, statusOfSent(status));
   };
 
 /**
- * The account's list, which settles an order it has an outcome for. A booked
- * order that `current`, the checkout the screen would open now, is for stays:
- * going back to it finds the booking.
+ * The account's list, which settles an order it has an outcome for. One it
+ * cancelled stays `Ended`, so nothing older brings it back. A booked order
+ * that `current`, the checkout the screen would open now, is for stays: going
+ * back to it finds the booking.
  */
 export const settledByHistory = (
   rows: ReadonlyArray<Pick<CustomerReservationSummary, "orderId" | "status">>,
@@ -239,11 +281,11 @@ export const settledByHistory = (
   const statuses = new Map<string | undefined, CustomerReservationStatus>(
     rows.map((row) => [row.orderId, row.status])
   );
-  return (order, orderId) => {
+  return (order, orderId, overtaken) => {
     const status = statuses.get(orderId);
+    if (status === "cancelled") return ended(order);
+    if (overtaken) return order;
     switch (status) {
-      case "cancelled":
-        return undefined;
       case "confirmed":
       case "requires-attention":
         return Option.contains(current, order.request)

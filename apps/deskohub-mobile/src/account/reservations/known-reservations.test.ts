@@ -31,17 +31,24 @@ const visits = {
 /** What the app itself knows of the order. */
 const local = {
   held: (held: OpenOrder) => held,
-  sent: ({ request }: OpenOrder) =>
-    OpenOrder.Sent({ request, sentBy: undefined, status: "pending" }),
-  confirmed: ({ request }: OpenOrder) =>
-    OpenOrder.Sent({ request, sentBy: undefined, status: "confirmed" }),
-  attention: ({ request }: OpenOrder) =>
+  sent: ({ attempt, request }: OpenOrder) =>
+    OpenOrder.Sent({ attempt, request, sentBy: undefined, status: "pending" }),
+  confirmed: ({ attempt, request }: OpenOrder) =>
     OpenOrder.Sent({
+      attempt,
+      request,
+      sentBy: undefined,
+      status: "confirmed",
+    }),
+  attention: ({ attempt, request }: OpenOrder) =>
+    OpenOrder.Sent({
+      attempt,
       request,
       sentBy: undefined,
       status: "requires-attention",
     }),
-  ended: ({ request }: OpenOrder) => OpenOrder.Ended({ request }),
+  ended: ({ attempt, request }: OpenOrder) =>
+    OpenOrder.Ended({ attempt, request }),
 };
 type Local = keyof typeof local;
 
