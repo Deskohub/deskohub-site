@@ -57,6 +57,7 @@ import {
   processMockPaymentWebhookRpc,
 } from "@deskohub/workspace-backend/features/checkout/mock-payment-rpc";
 import { enqueueCollectedHoldCleanup } from "@deskohub/workspace-backend/features/checkout/prepare-pay-state-runtime";
+import { HostFeatureFlagSources } from "@deskohub/workspace-backend/features/feature-flags/backend/host-feature-flag-sources";
 import { StandaloneFeatureFlagSourcesLayer } from "@deskohub/workspace-backend/features/feature-flags/backend/standalone-feature-flag-sources";
 import { makePassPurchaseFulfillment } from "@deskohub/workspace-backend/features/passes/backend/pass-purchase-fulfillment";
 import { exchangeCapability } from "@deskohub/workspace-backend/features/reservation/backend/exchange-capability";
@@ -68,6 +69,7 @@ import { WorkspaceServerAnalyticsLayer } from "@deskohub/workspace-backend/share
 import { WorkspaceEmailLayer } from "@deskohub/workspace-backend/shared/backend/config/email.config";
 import { QueuePublisher } from "@deskohub/workspace-backend/shared/backend/queue/queue-publisher";
 import { workspaceQueueTopics } from "@deskohub/workspace-backend/shared/backend/queue/workspace-queue-topics";
+import { StandaloneBackendHost } from "@deskohub/workspace-backend/standalone-backend-host";
 import { LatePaymentRecoveryWorkerLive } from "@deskohub/workspace-backend/workers/late-payment-recovery-live";
 import { WorkerPassPurchaseReconciliationLive } from "@deskohub/workspace-backend/workers/pass-purchase-reconciliation-live";
 import { WorkerReservationFulfillmentLive } from "@deskohub/workspace-backend/workers/reservation-fulfillment-live";
@@ -389,7 +391,10 @@ test("only a preview API reads a test payment for the hosted page or settles its
         Layer.mergeAll(
           production.layer,
           Layer.mock(WorkspaceDatabaseAdvisoryLock)({}),
-          Layer.mock(QueuePublisher)({})
+          Layer.mock(QueuePublisher)({}),
+          Layer.succeed(HostFeatureFlagSources, async () => {
+            throw new Error("A refused payment reads no flags.");
+          })
         )
       )
     )
@@ -506,10 +511,12 @@ const resolvedEnvironment = (
 
 const buildOn = <A, E>(
   environment: Record<string, string>,
-  layer: Layer.Layer<A, E>
+  layer: Layer.Layer<A, E, Layer.Success<typeof StandaloneBackendHost>>
 ) =>
   Effect.runPromiseExit(
-    Effect.scoped(Layer.build(layer)).pipe(
+    Effect.scoped(
+      Layer.build(layer.pipe(Layer.provide(StandaloneBackendHost)))
+    ).pipe(
       Effect.provide(
         ConfigProvider.layer(ConfigProvider.fromUnknown(environment))
       )

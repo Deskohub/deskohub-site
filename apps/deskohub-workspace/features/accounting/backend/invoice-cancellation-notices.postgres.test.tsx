@@ -1,3 +1,4 @@
+import { StandaloneHostFeatureFlagSources } from "@deskohub/workspace-backend/features/feature-flags/backend/standalone-feature-flag-sources";
 import "@/shared/testing/workspace-test-env";
 
 import { afterAll, describe, expect, mock, test } from "bun:test";
@@ -572,7 +573,7 @@ describe.skipIf(!testDatabase)(
                 deploymentEnvironment: "development",
               }),
               standaloneDeliveryReportHandlers
-            )
+            ).pipe(Effect.provide(StandaloneHostFeatureFlagSources))
           );
           expect(outcome).toEqual({
             status: "ignored",

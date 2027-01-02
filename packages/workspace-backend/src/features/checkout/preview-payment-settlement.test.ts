@@ -6,6 +6,7 @@ import { Effect, Exit, Fiber, Layer } from "effect";
 import { TestClock } from "effect/testing";
 import { makeRecordingAdvisoryLock } from "../../db/postgres-advisory-lock.test-utils";
 import { unusedWorkspaceDatabase } from "../../db/recording-database.test-utils";
+import { StandaloneHostFeatureFlagSources } from "../../features/feature-flags/backend/standalone-feature-flag-sources";
 import {
   disabledDotyposFailure,
   dotyposEnvironment,
@@ -47,7 +48,8 @@ forbidCheckoutNetwork();
 
 const dependencies = Layer.mergeAll(
   unusedWorkspaceDatabase,
-  makeRecordingAdvisoryLock().layer
+  makeRecordingAdvisoryLock().layer,
+  StandaloneHostFeatureFlagSources
 );
 
 const settlement = (provider: "nexi" | "mock") =>

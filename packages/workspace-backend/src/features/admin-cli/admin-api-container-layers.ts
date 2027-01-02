@@ -3,13 +3,10 @@ import { CalendarExpressionPhrasing } from "@deskohub/workspace-domain/features/
 import { NodeFileSystem, NodePath } from "@effect/platform-node";
 import { Layer } from "effect";
 
-import type { WorkspaceDatabase } from "../../db/database.service";
-import type { WorkspaceDatabaseAdvisoryLock } from "../../db/postgres-advisory-lock";
 import { WorkspaceServerAnalyticsLayer } from "../../shared/backend/analytics/workspace-server-analytics";
 import { WorkspaceEmailLayer } from "../../shared/backend/config/email.config";
 import { WorkspaceNexiLayer } from "../../shared/backend/config/nexi.config";
 
-import { ConfiguredCloudTasksPublisher } from "../../shared/backend/queue/configured-cloud-tasks-publisher";
 import { ContainerAvailabilityInventory } from "../../shared/container-availability-inventory";
 import {
   ContainerCalendarResources,
@@ -57,10 +54,11 @@ import { PaidFulfillmentQueueService } from "../checkout/backend/fulfillment/pai
 import { ReservationFulfillment } from "../checkout/backend/fulfillment/reservation-fulfillment.service";
 import { WorkspaceReservationEmailService } from "../checkout/backend/fulfillment/workspace-reservation-email.service";
 import { WorkspaceTableAssignmentService } from "../checkout/backend/reservation/workspace-table-assignment.service";
+import type { CustomerContainerServices } from "../customer-api/customer-container-services";
 import { DiscountAdministration } from "../discounts/admin/discount-administration.service";
 import { DiscountCacheInvalidationSettlement } from "../discounts/admin/discount-cache-invalidation-settlement";
 import { CampaignOperations } from "../email-campaigns/backend/campaign-operations.service";
-import { StandaloneFeatureFlagSourcesLayer } from "../feature-flags/backend/standalone-feature-flag-sources";
+import { HostFeatureFlagSourcesLayer } from "../feature-flags/backend/host-feature-flag-sources";
 import { WorkspaceFeatureFlagService } from "../feature-flags/backend/workspace-feature-flag.service";
 import { PassChangeAdministration } from "../passes/admin/pass-change-administration.service";
 import { PassWithdrawalAdministration } from "../passes/admin/pass-withdrawal-administration.service";
@@ -75,7 +73,6 @@ import { ReservationAccessRepository } from "../reservation-access/backend/reser
 import { ReservationAccessService } from "../reservation-access/backend/reservation-access.service";
 import { ReservationInvitations } from "../reservation-invitees/backend/reservation-invitations.service";
 import { ReservationInvitees } from "../reservation-invitees/backend/reservation-invitees.service";
-import type { ReviewAccounts } from "../review-accounts/backend/review-accounts.repository";
 import { WithdrawableContractFamilies } from "../withdrawal/backend/withdrawable-contract-families";
 import { WithdrawalRepository } from "../withdrawal/backend/withdrawal.repository";
 import { WithdrawalService } from "../withdrawal/backend/withdrawal.service";
@@ -88,23 +85,14 @@ import { CliAuthentication } from "./cli-authentication.service";
 import { CliAuthenticationAdmission } from "./cli-authentication-admission.service";
 
 /** What the Workspace API process shares with every admin request. */
-export type AdminApiProcessServices =
-  | WorkspaceDatabase
-  | WorkspaceDatabaseAdvisoryLock
-  | ReviewAccounts;
-
-/** Enqueues the cache invalidation each discount mutation needs. */
-export const adminApiDiscountSettlement =
-  DiscountCacheInvalidationSettlement.pipe(
-    Layer.provide(ConfiguredCloudTasksPublisher)
-  );
+export type AdminApiProcessServices = CustomerContainerServices;
 
 const email = WorkspaceEmailLayer.pipe(
   Layer.provide(WorkspaceServerAnalyticsLayer)
 );
 
 const seatingMap = SeatingMapReleaseGate.Live.pipe(
-  Layer.provide(StandaloneFeatureFlagSourcesLayer)
+  Layer.provide(HostFeatureFlagSourcesLayer)
 );
 
 const reservationService = WorkspaceReservationService.Default.pipe(
@@ -228,12 +216,10 @@ const reservationAdministration = (
       WorkspaceReservationRepository.Default,
       ContainerDotypos,
       WorkspaceFeatureFlagService.Default.pipe(
-        Layer.provide(StandaloneFeatureFlagSourcesLayer)
+        Layer.provide(HostFeatureFlagSourcesLayer)
       ),
       invoiceCancellation,
-      PaidFulfillmentQueueService.Default.pipe(
-        Layer.provide(ConfiguredCloudTasksPublisher)
-      ),
+      PaidFulfillmentQueueService.Default,
       reservationInvoices,
       HostedPaymentRefunds,
       AccountingDocumentSnapshots.Default.pipe(
@@ -291,7 +277,7 @@ const withdrawals = WithdrawalService.Default.pipe(
       )
     )
   ),
-  Layer.provide(StandaloneFeatureFlagSourcesLayer),
+  Layer.provide(HostFeatureFlagSourcesLayer),
   Layer.provide(CustomerAuthentication.NoSession)
 );
 
@@ -347,7 +333,8 @@ export const provideAdminApiContainerServices =
               )
             )
           ),
-          adminApiDiscountSettlement
+          // Enqueues the cache invalidation each discount mutation needs.
+          DiscountCacheInvalidationSettlement
         )
       ),
       Layer.provide(AccountRoleGrants.Live),
@@ -388,11 +375,10 @@ export const provideAdminApiContainerServices =
       Layer.provide(
         Layer.mergeAll(
           calendarPhrasing,
-          StandaloneFeatureFlagSourcesLayer,
+          HostFeatureFlagSourcesLayer,
           ContainerAvailabilityInventory
         )
       ),
-      Layer.provide(ConfiguredCloudTasksPublisher),
       Layer.provide(CliAuthenticationAdmission.AdmittedAtEdge),
       Layer.provide(CliAuthentication.WithDependencies),
       // Administration reads and uploads reach the local file system.

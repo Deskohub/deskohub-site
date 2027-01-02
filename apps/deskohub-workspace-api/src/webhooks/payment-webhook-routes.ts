@@ -10,9 +10,9 @@ import type {
 import { processMockPaymentWebhookRpc } from "@deskohub/workspace-backend/features/checkout/mock-payment-rpc";
 import { processNexiWebhookRpc } from "@deskohub/workspace-backend/features/checkout/nexi-webhook-rpc";
 import { readJsonBody } from "@deskohub/workspace-backend/shared/backend/queue/cloud-tasks-delivery";
-import { ConfiguredCloudTasksPublisher } from "@deskohub/workspace-backend/shared/backend/queue/configured-cloud-tasks-publisher";
 import type { WebhookReceipt } from "@deskohub/workspace-backend/shared/backend/webhook-disposition";
 import { CacheInvalidation } from "@deskohub/workspace-backend/shared/cache-invalidation";
+import { StandaloneBackendHost } from "@deskohub/workspace-backend/standalone-backend-host";
 import { WorkerCacheInvalidation } from "@deskohub/workspace-backend/workers/cache-invalidation";
 import type {
   MockPaymentWebhookRefused,
@@ -53,10 +53,10 @@ export interface PaymentWebhookSettlement {
   ) => Effect.Effect<void>;
 }
 
-/** The database and Cloud Tasks publisher one delivery's settlement uses. */
+/** The database, queue and flag sources one delivery's settlement uses. */
 const settlementDependencies = Layer.mergeAll(
   WorkspaceDatabaseAdvisoryLock.Default,
-  ConfiguredCloudTasksPublisher
+  StandaloneBackendHost
 ).pipe(Layer.provideMerge(WorkspaceDatabase.Default));
 
 const paymentWebhookSettlementLive: PaymentWebhookSettlement = {

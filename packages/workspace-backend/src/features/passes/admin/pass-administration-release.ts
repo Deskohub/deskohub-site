@@ -1,6 +1,6 @@
 import { Effect, Layer } from "effect";
 import { previewHostConfiguration } from "../../../shared/preview-host-configuration";
-import { StandaloneFeatureFlagSourcesLayer } from "../../feature-flags/backend/standalone-feature-flag-sources";
+import { HostFeatureFlagSourcesLayer } from "../../feature-flags/backend/host-feature-flag-sources";
 import {
   CoworkPassesReleaseGate,
   CoworkPassesReleaseGateForRun,
@@ -8,15 +8,15 @@ import {
 
 /** Whether pass administration is open, decided from this host's own flags. */
 export const passRelease = CoworkPassesReleaseGateForRun.pipe(
-  Layer.provide(StandaloneFeatureFlagSourcesLayer)
+  Layer.provide(HostFeatureFlagSourcesLayer)
 );
 
 /**
  * A paired API owns the visibility of both the pass pages and their bookings.
  * An ordinary website still supplies its own release decision.
  */
-export const installedPassViewsOpen = Effect.fnUntraced(function* (
-  release: Layer.Layer<CoworkPassesReleaseGate>
+export const installedPassViewsOpen = Effect.fnUntraced(function* <R>(
+  release: Layer.Layer<CoworkPassesReleaseGate, never, R>
 ) {
   if (!previewHostConfiguration(yield* Effect.context<never>()))
     return undefined;

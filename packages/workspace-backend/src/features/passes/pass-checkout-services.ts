@@ -61,9 +61,10 @@ export const passCheckoutServices = <
   Pricing,
   DE,
   DR,
+  HR,
 >(input: {
-  readonly channel: PaymentChannel<AE, AR, PE, PR> &
-    Required<Pick<PaymentChannel<AE, AR, PE, PR>, "passPurchase">>;
+  readonly channel: PaymentChannel<AE, AR, PE, PR, HR> &
+    Required<Pick<PaymentChannel<AE, AR, PE, PR, HR>, "passPurchase">>;
   readonly buyer: Layer.Layer<Buyer, BE, BR>;
   readonly offer: Layer.Layer<Offer, OE, OR>;
   readonly pricing: Layer.Layer<Pricing, DE, DR>;

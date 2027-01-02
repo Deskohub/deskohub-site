@@ -27,6 +27,7 @@ import {
   runtimeFor,
   runtimeSettingsFor,
 } from "../../shared/preview-runtime.test-utils";
+import { StandaloneBackendHost } from "../../standalone-backend-host";
 import { CallerContextLive } from "../../workspace-rpc-handlers";
 import { workspaceCheckoutCustomerNetworkDetails } from "../checkout/backend/fulfillment/network-details.service";
 import { checkoutAccountAuthentication } from "../checkout/checkout-discount-runtime";
@@ -183,7 +184,7 @@ const installedHost = async (prNumber: number, options: HostOptions = {}) => {
     readerHeaders.push([...headers.entries()]);
     return loginOf(headers);
   };
-  const layer = Layer.mergeAll(
+  const services = Layer.mergeAll(
     database.layer,
     lock.layer,
     ReviewAccounts.Default.pipe(Layer.provide(database.layer)),
@@ -251,6 +252,7 @@ const installedHost = async (prNumber: number, options: HostOptions = {}) => {
       ),
     })
   );
+  const layer = StandaloneBackendHost.pipe(Layer.provideMerge(services));
   return {
     database,
     dotyposRequests,

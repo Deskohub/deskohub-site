@@ -16,7 +16,7 @@ import {
   type CustomerContainerServices,
   customerContainerServices,
 } from "../customer-api/customer-container-services";
-import { StandaloneFeatureFlagSourcesLayer } from "../feature-flags/backend/standalone-feature-flag-sources";
+import { HostFeatureFlagSourcesLayer } from "../feature-flags/backend/host-feature-flag-sources";
 import { ReferralReleaseGate } from "../referrals/referral-release-gate";
 import { ReferralReleaseGateForRun } from "../referrals/referral-release-gate-run";
 import { ReservationOnSite } from "../reservation/backend/reservation-on-site-details";
@@ -66,7 +66,7 @@ const accountPageReleases = decideReleaseForCaller(
         PasskeyReleaseGateForRun,
         ReferralReleaseGateForRun,
         WithdrawalReleaseGateForRun
-      ).pipe(Layer.provide(StandaloneFeatureFlagSourcesLayer))
+      ).pipe(Layer.provide(HostFeatureFlagSourcesLayer))
     )
   )
 );

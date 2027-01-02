@@ -1,4 +1,6 @@
 import { expect, spyOn, test } from "bun:test";
+import { WorkspaceBackendLive } from "@deskohub/workspace-backend";
+import { applicationRpcRoutes } from "@deskohub/workspace-backend/application-rpc";
 import { AgentToolViewDocuments } from "@deskohub/workspace-backend/features/agent-tools/agent-tool-view";
 import { runtimeFor } from "@deskohub/workspace-backend/shared/preview-runtime.test-utils";
 import {
@@ -27,11 +29,13 @@ import {
 } from "@deskohub/workspace-rpc";
 import { ConfigProvider, Effect, Layer, Option, Redacted } from "effect";
 import { FetchHttpClient, HttpRouter } from "effect/http";
-import { applicationRpcRoutes } from "./application-rpc";
 import { previewServiceStartup } from "./preview-service-startup";
 
 const api = applicationRpcRoutes(
-  Layer.succeed(AgentToolViewDocuments, new Map())
+  Layer.merge(
+    WorkspaceBackendLive,
+    Layer.succeed(AgentToolViewDocuments, new Map())
+  )
 );
 
 const rpcCaller = {

@@ -52,11 +52,11 @@ import { WorkspaceServerAnalyticsLayer } from "../shared/backend/analytics/works
 import { WorkspaceDotyposLayer } from "../shared/backend/config/dotypos.config";
 import { WorkspaceIgloohomeLayer } from "../shared/backend/config/igloohome.config";
 import { WorkspaceNexiLayer } from "../shared/backend/config/nexi.config";
-import { ConfiguredCloudTasksPublisher } from "../shared/backend/queue/configured-cloud-tasks-publisher";
 import { deploymentStageConfig } from "../shared/deployment/deployment-stage.config";
 import { readEnvSchema } from "../shared/env/env-schema-config";
 import { nexiEnvSchema } from "../shared/env/workspace-env.schema";
 import { SealedStateKeys } from "../shared/sealed-state-keys.service";
+import { StandaloneBackendHost } from "../standalone-backend-host";
 import {
   cancellationNotices,
   email,
@@ -243,10 +243,7 @@ export const WorkerPassPurchaseReconciliationLive = Layer.mergeAll(
   WorkerPaymentProviders,
   paymentRefunds,
   finalization
-).pipe(
-  Layer.provideMerge(ConfiguredCloudTasksPublisher),
-  Layer.provideMerge(database)
-);
+).pipe(Layer.provideMerge(StandaloneBackendHost), Layer.provideMerge(database));
 
 /** Sandbox reconciliation continues after sales close. Both gates must be
  * open to send upcoming reminders or initiate a new payment. */
@@ -290,7 +287,7 @@ export const runWorkerUnlimitedRenewals = Effect.fn(
         AccountingStorage.Live,
         passTerms,
         passRecoveryCalendar
-      ).pipe(Layer.provide(ConfiguredCloudTasksPublisher))
+      ).pipe(Layer.provide(StandaloneBackendHost))
     )
   );
 });

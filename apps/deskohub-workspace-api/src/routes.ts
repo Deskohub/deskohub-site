@@ -1,5 +1,10 @@
 import { isMatchingSecret } from "@deskohub/secret-comparison";
 import {
+  previewRpcPath,
+  type WorkspaceRpcPath,
+  workspaceRpcOptions,
+} from "@deskohub/workspace-backend/application-rpc-options";
+import {
   backendRevisionHeader,
   cloudRunRevisionHeader,
   nightlyWorkerServices,
@@ -41,11 +46,6 @@ import {
 } from "./reservation-hold-cleanup-routes";
 import { reservationInviteeNoticesRoute } from "./reservation-invitee-notices-route";
 import { reservationInviteeRetentionRoute } from "./reservation-invitee-retention-route";
-import {
-  previewRpcPath,
-  type WorkspaceRpcPath,
-  workspaceRpcOptions,
-} from "./rpc-options";
 import { webhookRoutes } from "./webhooks/webhook-routes";
 
 const previewBinding = Config.all({

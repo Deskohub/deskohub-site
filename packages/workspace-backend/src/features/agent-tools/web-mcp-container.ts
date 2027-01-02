@@ -1,9 +1,6 @@
 import { Effect, Layer, Option } from "effect";
-import type { WorkspaceDatabase } from "../../db/database.service";
-import type { WorkspaceDatabaseAdvisoryLock } from "../../db/postgres-advisory-lock";
 import { AgentTrafficEvents } from "../../shared/backend/agent-traffic/agent-traffic-events";
 import { WorkspaceServerAnalyticsLayer } from "../../shared/backend/analytics/workspace-server-analytics";
-import { ConfiguredCloudTasksPublisher } from "../../shared/backend/queue/configured-cloud-tasks-publisher";
 import { RequestBudget } from "../../shared/backend/request-budget/request-budget.service";
 import { withWorkspaceRequestContext } from "../../shared/backend/workspace-request-context";
 import { ContainerDotypos } from "../../shared/container-dotypos";
@@ -21,6 +18,7 @@ import {
 } from "../account/backend/customer-reservation-history.service";
 import { ReservationAuthorDirectory } from "../account/backend/reservation-author-directory.service";
 import { CustomerBookingContainerServices } from "../customer-api/customer-booking-container-layers";
+import type { CustomerContainerServices } from "../customer-api/customer-container-services";
 import { CustomerPassContainerLayers } from "../customer-api/customer-pass-container-layers";
 import { ContainerCheckoutStatusService } from "../customer-api/customer-reservation-container-layers";
 import { CustomerPasses } from "../passes/backend/customer-passes.service";
@@ -28,7 +26,6 @@ import { RememberedReferral } from "../referrals/remembered-referral.service";
 import { ReservationRecords } from "../reservation/backend/reservation-records";
 import { WorkspaceReservationRepository } from "../reservation/backend/workspace-reservation.repository";
 import { ReservationInvitees } from "../reservation-invitees/backend/reservation-invitees.service";
-import type { ReviewAccounts } from "../review-accounts/backend/review-accounts.repository";
 import { ReviewSandbox } from "../review-accounts/backend/review-sandbox.service";
 import { AgentToolAdmission } from "./agent-tool-admission.service";
 import type { AgentToolViewDocuments } from "./agent-tool-view";
@@ -60,10 +57,7 @@ export const WebMcpGatewayContainer = Layer.effect(
     if (auth === null || Option.isNone(authentication)) return null;
     const shared = Layer.succeedContext(
       yield* Effect.context<
-        | WorkspaceDatabase
-        | WorkspaceDatabaseAdvisoryLock
-        | ReviewAccounts
-        | AgentToolViewDocuments
+        CustomerContainerServices | AgentToolViewDocuments
       >()
     );
     const links = CustomerAccountLinkRepository.Default;
@@ -103,9 +97,7 @@ export const WebMcpGatewayContainer = Layer.effect(
           authentication.value
         )
       ),
-      Layer.provideMerge(
-        Layer.merge(ContainerDotypos, ConfiguredCloudTasksPublisher)
-      ),
+      Layer.provideMerge(ContainerDotypos),
       Layer.provideMerge(shared)
     );
     return continueMutationsAfterDisconnect((request) =>

@@ -18,6 +18,7 @@ import {
   makeRecordingWorkspaceDatabase,
   unusedWorkspaceDatabase,
 } from "../../db/recording-database.test-utils";
+import { ConfiguredCloudTasksPublisher } from "../../shared/backend/queue/configured-cloud-tasks-publisher";
 import {
   type PreviewExternalProviders,
   previewExternalProviders,
@@ -320,6 +321,7 @@ const runRpc = <A, E>(
             Layer.mergeAll(
               options.database ?? unusedWorkspaceDatabase,
               Layer.mock(WorkspaceDatabaseAdvisoryLock)({}),
+              ConfiguredCloudTasksPublisher,
               options.providers ?? Layer.empty,
               configured(options.settings)
             )

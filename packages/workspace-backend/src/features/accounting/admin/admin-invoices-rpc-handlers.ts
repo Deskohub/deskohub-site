@@ -20,8 +20,6 @@ import {
 } from "@deskohub/workspace-rpc";
 import { Effect, Layer, Option, Schema } from "effect";
 import { answerUnavailable } from "../../../shared/answer-unavailable";
-import { ConfiguredCloudTasksPublisher } from "../../../shared/backend/queue/configured-cloud-tasks-publisher";
-import type { QueuePublisher } from "../../../shared/backend/queue/queue-publisher";
 import { collectCacheInvalidationQueuingFailures } from "../../../shared/frontend-invalidation-queue";
 import { RequireAdministratorDefault } from "../../account/auth/rpc-session";
 import { currentAdministrationProvenance } from "../../administration/administration-provenance";
@@ -29,7 +27,7 @@ import { AdministrationReservationReads } from "../../administration/administrat
 import { HostedPaymentRefunds } from "../../administration/payment-administration-provider";
 import { ReservationAdministrationService } from "../../administration/reservation-administration.service";
 import { ReservationAdministrationError } from "../../administration/reservation-administration-error";
-import { StandaloneFeatureFlagSourcesLayer } from "../../feature-flags/backend/standalone-feature-flag-sources";
+import { HostFeatureFlagSourcesLayer } from "../../feature-flags/backend/host-feature-flag-sources";
 import { InvoiceAdministrationService } from "./invoice-administration.service";
 import { InvoiceBreadcrumbService } from "./invoice-breadcrumb.service";
 import { InvoicePreviews } from "./invoice-previews.service";
@@ -41,8 +39,7 @@ type InvoiceSources =
   | InvoiceAdministrationService
   | InvoiceBreadcrumbService
   | InvoicePreviews
-  | AdministrationReservationReads
-  | QueuePublisher;
+  | AdministrationReservationReads;
 
 type WireRefusal =
   | AdminInvoiceArchiveRejected
@@ -469,7 +466,7 @@ export const adminInvoicesRpcHandlersOver = <E, R>(
 /**
  * The invoice sources over the backend's own integrations. Each request
  * builds them over the host's database and advisory lock, so they share the
- * host's pool, and over the configured Cloud Tasks queue.
+ * host's pool, and over the host's queue.
  */
 export const HostedInvoiceSources = Layer.mergeAll(
   InvoiceAdministrationService.overHost(
@@ -478,10 +475,7 @@ export const HostedInvoiceSources = Layer.mergeAll(
   InvoicePreviews.LiveOverDatabase,
   AdministrationReservationReads.StandaloneOverDatabase,
   InvoiceBreadcrumbService.Default
-).pipe(
-  Layer.provide(StandaloneFeatureFlagSourcesLayer),
-  Layer.provideMerge(ConfiguredCloudTasksPublisher)
-);
+).pipe(Layer.provide(HostFeatureFlagSourcesLayer));
 
 /**
  * The invoice administration handlers over the backend's own integrations,

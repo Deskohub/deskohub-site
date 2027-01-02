@@ -11,6 +11,7 @@ import {
   runtimeFor,
   runtimeSettingsFor,
 } from "../../shared/preview-runtime.test-utils";
+import { StandaloneBackendHost } from "../../standalone-backend-host";
 import { CustomerAuthentication } from "../account/backend/customer-authentication.service";
 import { forbidCheckoutNetwork } from "../checkout/checkout-payment-host.test-utils";
 import { ReviewAccounts } from "../review-accounts/backend/review-accounts.repository";
@@ -83,7 +84,14 @@ describe("CustomerReservationContainerLayers", () => {
       }).pipe(
         Effect.provide(
           CustomerReservationContainerLayers.pipe(
-            Layer.provide(Layer.mergeAll(database.layer, lock, reviews)),
+            Layer.provide(
+              Layer.mergeAll(
+                database.layer,
+                lock,
+                reviews,
+                StandaloneBackendHost
+              )
+            ),
             Layer.provideMerge(host)
           )
         )

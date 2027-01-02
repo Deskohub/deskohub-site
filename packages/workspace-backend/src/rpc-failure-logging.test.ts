@@ -60,6 +60,7 @@ import { ReservationPricingRpcHandlers } from "./features/reservation/pricing-rp
 import { ReservationInviteeRpcHandlers } from "./features/reservation-invitees/invitee-rpc-handlers";
 import { ReviewAccounts } from "./features/review-accounts/backend/review-accounts.repository";
 import { WithdrawalRpcHandlers } from "./features/withdrawal/withdrawal-rpc-handlers";
+import { ConfiguredCloudTasksPublisher } from "./shared/backend/queue/configured-cloud-tasks-publisher";
 import {
   capturedCloudLog,
   databaseFailure,
@@ -279,7 +280,8 @@ const run = async (
                 throw databaseFailure();
               },
             }),
-            releasedWhile(() => true)
+            releasedWhile(() => true),
+            ConfiguredCloudTasksPublisher
           )
         ),
         Layer.provideMerge(Layer.merge(log, configuration))

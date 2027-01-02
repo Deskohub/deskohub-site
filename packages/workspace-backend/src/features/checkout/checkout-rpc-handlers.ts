@@ -16,7 +16,6 @@ import {
   answerFailure,
   logUnavailableFailure,
 } from "../../shared/answer-unavailable";
-import { ConfiguredCloudTasksPublisher } from "../../shared/backend/queue/configured-cloud-tasks-publisher";
 import { collectCacheInvalidation } from "../../shared/cache-invalidation";
 import { ContainerDotypos } from "../../shared/container-dotypos";
 import { SealedStateKeys } from "../../shared/sealed-state-keys.service";
@@ -268,4 +267,4 @@ export const CheckoutRpcHandlers = CheckoutRpcs.toLayer(
       );
     }),
   })
-).pipe(Layer.provide(ConfiguredCloudTasksPublisher));
+);

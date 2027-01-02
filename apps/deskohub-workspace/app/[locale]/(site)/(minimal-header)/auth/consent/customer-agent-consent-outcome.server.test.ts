@@ -2,6 +2,7 @@ import {
   type DirectoryOutcome,
   recordRegisteredClients,
 } from "@deskohub/workspace-backend/features/account/auth/registered-agent-client.test-utils";
+import { StandaloneBackendHost } from "@deskohub/workspace-backend/standalone-backend-host";
 import "@/shared/testing/workspace-test-env";
 
 import { afterEach, describe, expect, mock, test } from "bun:test";
@@ -265,6 +266,7 @@ const serveInstalledConsentApi = async (
     WorkspaceRpcSerialization,
     Logger.layer([])
   ).pipe(
+    Layer.provide(StandaloneBackendHost),
     Layer.provide(
       Layer.mergeAll(
         database.layer,

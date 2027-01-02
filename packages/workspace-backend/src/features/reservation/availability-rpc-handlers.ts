@@ -22,7 +22,7 @@ import { SealedStateKeys } from "../../shared/sealed-state-keys.service";
 import { PayableCheckout } from "../checkout/backend/checkout/payable-checkout.service";
 import { PaymentAttemptRepository } from "../checkout/backend/repositories/payment-attempt.repository";
 import { readFaqOccupancyStats } from "../faq/backend/faq-occupancy";
-import { StandaloneFeatureFlagSourcesLayer } from "../feature-flags/backend/standalone-feature-flag-sources";
+import { HostFeatureFlagSourcesLayer } from "../feature-flags/backend/host-feature-flag-sources";
 import { readOfficeReservationSeatCapacity } from "../office/backend/office-reservation-capacity";
 import { CoworkPassesReleaseGateForRun } from "../passes/backend/cowork-passes-release-gate";
 import { TeamTableInventory } from "../team-table/backend/team-table-inventory";
@@ -99,7 +99,7 @@ const availabilityRuntime = (calendar: typeof limitations) => {
     TeamTableInventory.Default
   );
 
-  return (gates: Layer.Layer<AvailabilityGates>) =>
+  return <R>(gates: Layer.Layer<AvailabilityGates, never, R>) =>
     WorkspaceAvailabilityLive.pipe(
       Layer.provide(Layer.merge(availabilityDependencies, gates)),
       Layer.provideMerge(inventoryProviders)
@@ -119,7 +119,7 @@ const installedAvailabilityGates = AvailabilityGates.FromReleaseGates.pipe(
   Layer.provide(
     Layer.merge(CoworkPassesReleaseGateForRun, TeamTableReleaseGateForRun)
   ),
-  Layer.provide(StandaloneFeatureFlagSourcesLayer)
+  Layer.provide(HostFeatureFlagSourcesLayer)
 );
 
 // Checkout already decided its offers. A public preview query must use

@@ -14,6 +14,7 @@ import {
   runtimeFor,
   runtimeSettingsFor,
 } from "../../shared/preview-runtime.test-utils";
+import { StandaloneBackendHost } from "../../standalone-backend-host";
 import { ReviewAccounts } from "../review-accounts/backend/review-accounts.repository";
 import {
   type DirectoryOutcome,
@@ -144,7 +145,7 @@ export const installedHost = async (
         },
       });
 
-  const layer = Layer.mergeAll(
+  const services = Layer.mergeAll(
     database.layer,
     lock.layer,
     authorityLayer,
@@ -177,6 +178,7 @@ export const installedHost = async (
       ...runtimeSettingsFor(runtimeFor(options.runtimePr ?? prNumber, role)),
     })
   );
+  const layer = StandaloneBackendHost.pipe(Layer.provideMerge(services));
 
   return {
     database,

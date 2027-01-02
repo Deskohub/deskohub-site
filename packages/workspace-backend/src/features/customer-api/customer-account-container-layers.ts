@@ -31,7 +31,7 @@ import { SavedCardService } from "../account/backend/saved-card/saved-card.servi
 import { SavedCardContractRepository } from "../account/backend/saved-card/saved-card-contract.repository";
 import { AccountingSnapshotKeyService } from "../accounting/accounting-snapshot-key.service";
 import { AccountRoleGrants } from "../administrators/backend/account-role-grants.service";
-import { StandaloneFeatureFlagSourcesLayer } from "../feature-flags/backend/standalone-feature-flag-sources";
+import { HostFeatureFlagSourcesLayer } from "../feature-flags/backend/host-feature-flag-sources";
 import { AnalyticsConsentLedger } from "../legal/backend/analytics-consent-ledger";
 import { MarketingManagementService } from "../legal/backend/marketing-management.service";
 import { MarketingManagementCookies } from "../legal/backend/marketing-management-cookies";
@@ -120,6 +120,9 @@ export const CustomerAccountContainerLayers = Layer.effect(
   CustomerAccountLayers,
   Effect.gen(function* () {
     const container = yield* customerContainerServices;
+    const flagSources = HostFeatureFlagSourcesLayer.pipe(
+      Layer.provide(container)
+    );
     const installedPreviewAtBuild = isInstalledPreviewSavedCardHost(
       yield* Effect.context<never>()
     );
@@ -151,9 +154,8 @@ export const CustomerAccountContainerLayers = Layer.effect(
         roleGrants: AccountRoleGrants.Default.pipe(Layer.provide(container)),
         accountDeletion: Layer.succeedContext(accountDeletion),
         analyticsConsentLedger: AnalyticsConsentLedger.Default.pipe(
-          Layer.provide(
-            Layer.merge(container, StandaloneFeatureFlagSourcesLayer)
-          )
+          Layer.provide(flagSources),
+          Layer.provide(container)
         ),
         analyticsPersonAnonymisation:
           AnalyticsPersonAnonymisation.RequestedFromWebsite,
@@ -202,17 +204,17 @@ export const CustomerAccountContainerLayers = Layer.effect(
       },
       releases: {
         referralRelease: ReferralReleaseGateForRun.pipe(
-          Layer.provide(StandaloneFeatureFlagSourcesLayer)
+          Layer.provide(flagSources)
         ),
         passkeyRelease: PasskeyReleaseGateForRun.pipe(
-          Layer.provide(StandaloneFeatureFlagSourcesLayer)
+          Layer.provide(flagSources)
         ),
         avatarRelease: AccountAvatarReleaseGateForRun.pipe(
-          Layer.provide(StandaloneFeatureFlagSourcesLayer)
+          Layer.provide(flagSources)
         ),
       },
       savedPaymentMethodsRelease: SavedPaymentMethodsReleaseGateForRun.pipe(
-        Layer.provide(StandaloneFeatureFlagSourcesLayer)
+        Layer.provide(flagSources)
       ),
     });
   })

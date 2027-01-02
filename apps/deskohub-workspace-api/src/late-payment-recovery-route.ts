@@ -1,6 +1,6 @@
 import type { LatePaymentRecoveryService } from "@deskohub/workspace-backend/features/checkout/backend/payment/late-payment-recovery.service";
 import { latePaymentRecoveryTopic } from "@deskohub/workspace-backend/features/checkout/backend/payment/late-payment-recovery-queue.service";
-import { StandaloneFeatureFlagSourcesLayer } from "@deskohub/workspace-backend/features/feature-flags/backend/standalone-feature-flag-sources";
+import { StandaloneBackendHost } from "@deskohub/workspace-backend/standalone-backend-host";
 import { WorkerCacheInvalidation } from "@deskohub/workspace-backend/workers/cache-invalidation";
 import { LatePaymentRecoveryWorkerLive } from "@deskohub/workspace-backend/workers/late-payment-recovery-live";
 import { WorkerReservationFulfillmentLive } from "@deskohub/workspace-backend/workers/reservation-fulfillment-live";
@@ -10,7 +10,7 @@ import { tasksQueueRoute } from "./worker-routes";
 
 const RecoveryLive = LatePaymentRecoveryWorkerLive.pipe(
   Layer.provide(WorkerReservationFulfillmentLive),
-  Layer.provide(StandaloneFeatureFlagSourcesLayer)
+  Layer.provide(StandaloneBackendHost)
 );
 
 /**

@@ -1,7 +1,6 @@
 import { Effect, Layer } from "effect";
 import { WorkspaceServerAnalyticsLayer } from "../../shared/backend/analytics/workspace-server-analytics";
 import { WorkspaceEmailOverDatabase } from "../../shared/backend/config/email.config";
-import { ConfiguredCloudTasksPublisher } from "../../shared/backend/queue/configured-cloud-tasks-publisher";
 import { ContainerDotypos } from "../../shared/container-dotypos";
 import { ContainerIgloohome } from "../../shared/container-igloohome";
 import { SealedStateKeys } from "../../shared/sealed-state-keys.service";
@@ -21,7 +20,7 @@ import { checkoutProviderLookup } from "../checkout/checkout-payment-lookup";
 import { decideCheckoutRelease } from "../checkout/checkout-release-decision";
 import { ContainerCheckoutStatus } from "../checkout/checkout-status-container";
 import { paymentRetryServices } from "../checkout/prepare-payment-retry-rpc";
-import { StandaloneFeatureFlagSourcesLayer } from "../feature-flags/backend/standalone-feature-flag-sources";
+import { HostFeatureFlagSourcesLayer } from "../feature-flags/backend/host-feature-flag-sources";
 import { ReservationAccessService } from "../reservation/backend/reservation-access.service";
 import { ReservationAuthorizationService } from "../reservation/backend/reservation-authorization.service";
 import { ReservationWithdrawalAvailability } from "../reservation/backend/reservation-withdrawals";
@@ -57,12 +56,12 @@ import {
  * Every provider here (Dotypos, Google Calendar, Igloohome, the payment
  * providers, Resend, Cloud Tasks) reads its Config when a request builds
  * it, so the API process starts without provider settings. Release gates
- * decide from the standalone flag sources, once per request.
+ * decide from the host's flag sources, once per request.
  */
 
-/** Gives a request's release gates the API process's flag sources. */
+/** Gives a request's release gates the host's flag sources. */
 const withFlagSources = <A, E, R>(layer: Layer.Layer<A, E, R>) =>
-  layer.pipe(Layer.provide(StandaloneFeatureFlagSourcesLayer));
+  layer.pipe(Layer.provide(HostFeatureFlagSourcesLayer));
 
 const seatingMap = SeatingMapReleaseGate.Live;
 
@@ -162,9 +161,7 @@ const paymentRetryWith = <E>(
           CustomerAuthentication,
           Effect.service(CustomerAuthentication)
         ),
-        cleanup: ReservationHoldCleanupScheduleService.Default.pipe(
-          Layer.provide(ConfiguredCloudTasksPublisher)
-        ),
+        cleanup: ReservationHoldCleanupScheduleService.Default,
       })
     )
   ).pipe(

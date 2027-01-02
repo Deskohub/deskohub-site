@@ -20,7 +20,7 @@ import { catchRecoverableCause } from "../../shared/recoverable-cause";
 import { accountAccessRefused } from "../account/account-rpc-handlers";
 import { AccountFeatureWithheldError } from "../account/backend/account-feature-withheld";
 import { checkoutAccountAuthentication } from "../checkout/checkout-discount-runtime";
-import { StandaloneFeatureFlagSourcesLayer } from "../feature-flags/backend/standalone-feature-flag-sources";
+import { HostFeatureFlagSourcesLayer } from "../feature-flags/backend/host-feature-flag-sources";
 import { WithdrawalService } from "./backend/withdrawal.service";
 import {
   WithdrawalRecording,
@@ -39,10 +39,7 @@ const recording = ContainerWithdrawalRecording.pipe(
 
 const installedSettlement = ContainerWithdrawalService.pipe(
   Layer.provide(
-    Layer.mergeAll(
-      checkoutAccountAuthentication,
-      StandaloneFeatureFlagSourcesLayer
-    )
+    Layer.mergeAll(checkoutAccountAuthentication, HostFeatureFlagSourcesLayer)
   )
 );
 

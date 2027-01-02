@@ -17,6 +17,10 @@ import {
   type WorkspaceFeatureFlagSettings,
 } from "./feature-flag-evaluation-mode";
 import {
+  featureFlagSourcesOf,
+  HostFeatureFlagSources,
+} from "./host-feature-flag-sources";
+import {
   makeWorkspaceNodeFeatureFlags,
   type WorkspaceNodeFeatureFlags,
 } from "./node-feature-flags";
@@ -33,7 +37,6 @@ import { getCurrentFeatureFlagAudience } from "./subject";
 import {
   unclassifiedFlag,
   type WorkspaceFeatureFlagSources,
-  WorkspaceFeatureFlagSourcesLoader,
 } from "./workspace-feature-flag.service";
 
 /** How long a set of flag sources reuses a complete classification. */
@@ -156,13 +159,13 @@ export const makeStandaloneFeatureFlagSources = (
 export const standaloneFeatureFlagSources = makeStandaloneFeatureFlagSources();
 
 /**
- * Provides {@link standaloneFeatureFlagSources} to the flag service for
- * ordinary runtimes. When a per-PR preview host is installed, scopes a fresh,
- * non-remote sources instance to the host's inherited configuration so hosts
- * never consult ambient settings or share mutable caches or clients.
+ * {@link standaloneFeatureFlagSources} for ordinary runtimes. When a per-PR
+ * preview host is installed, scopes a fresh, non-remote sources instance to
+ * the host's inherited configuration so hosts never consult ambient settings
+ * or share mutable caches or clients.
  */
-export const StandaloneFeatureFlagSourcesLayer = Layer.effect(
-  WorkspaceFeatureFlagSourcesLoader,
+export const StandaloneHostFeatureFlagSources = Layer.effect(
+  HostFeatureFlagSources,
   Effect.map(Effect.context<never>(), (services) => {
     const configuration = previewHostConfiguration(services);
     const sources = configuration
@@ -170,4 +173,9 @@ export const StandaloneFeatureFlagSourcesLayer = Layer.effect(
       : standaloneFeatureFlagSources;
     return () => Promise.resolve(sources);
   })
+);
+
+/** Gives the flag service the standalone sources directly. */
+export const StandaloneFeatureFlagSourcesLayer = featureFlagSourcesOf(
+  StandaloneHostFeatureFlagSources
 );

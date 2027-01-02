@@ -1,3 +1,4 @@
+import { StandaloneHostFeatureFlagSources } from "@deskohub/workspace-backend/features/feature-flags/backend/standalone-feature-flag-sources";
 import "@/shared/testing/workspace-test-env";
 import "@/shared/testing/deployment-config.test-utils";
 
@@ -277,6 +278,7 @@ describe.skipIf(!database)("Mock payments on disposable Postgres", () => {
     const publications: QueuePublication[] = [];
     const exit = await Effect.runPromiseExit(
       processMockPaymentWebhookRpc({ notification }).pipe(
+        Effect.provide(StandaloneHostFeatureFlagSources),
         Effect.provide(
           Layer.mergeAll(
             database.layer,

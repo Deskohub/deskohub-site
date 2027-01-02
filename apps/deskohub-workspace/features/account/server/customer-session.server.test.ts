@@ -1,3 +1,4 @@
+import { StandaloneBackendHost } from "@deskohub/workspace-backend/standalone-backend-host";
 import "@/shared/testing/workspace-test-env";
 
 import { afterEach, expect, mock, spyOn, test } from "bun:test";
@@ -222,6 +223,7 @@ const serveInstalledAccountApi = (
     WorkspaceRpcSerialization,
     Logger.layer([])
   ).pipe(
+    Layer.provide(StandaloneBackendHost),
     Layer.provide(
       Layer.mergeAll(
         untouchedDatabase,

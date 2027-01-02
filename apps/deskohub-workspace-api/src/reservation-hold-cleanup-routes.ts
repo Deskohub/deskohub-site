@@ -10,6 +10,7 @@ import {
 } from "@deskohub/workspace-backend/features/checkout/checkout-payment-runtime";
 import { containerPaymentChannel } from "@deskohub/workspace-backend/features/checkout/container-payment-channel";
 import { ContainerDotypos } from "@deskohub/workspace-backend/shared/container-dotypos";
+import { StandaloneBackendHost } from "@deskohub/workspace-backend/standalone-backend-host";
 import { WorkerCacheInvalidation } from "@deskohub/workspace-backend/workers/cache-invalidation";
 import { reservationHoldCleanupCore } from "@deskohub/workspace-backend/workers/reservation-hold-cleanup";
 import { Effect, Layer } from "effect";
@@ -43,6 +44,7 @@ export const ReservationHoldCleanupLive = Layer.unwrap(
       )
   )
 ).pipe(
+  Layer.provide(StandaloneBackendHost),
   Layer.provideMerge(WorkerCacheInvalidation),
   Layer.provideMerge(WorkspaceDatabase.Default)
 );

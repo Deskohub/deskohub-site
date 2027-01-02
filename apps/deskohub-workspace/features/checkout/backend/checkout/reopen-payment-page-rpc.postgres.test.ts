@@ -13,6 +13,7 @@ import {
   createReservationAccessCookieCapability,
   issueReservationAccessCookie,
 } from "@deskohub/workspace-backend/features/reservation/backend/reservation-access-cookie";
+import { StandaloneBackendHost } from "@deskohub/workspace-backend/standalone-backend-host";
 import { paymentAttemptIdSchema } from "@deskohub/workspace-domain/features/checkout/checkout-identifiers";
 import {
   CheckoutRpcs,
@@ -117,6 +118,7 @@ const reopen = (options: {
         Layer.mergeAll(CheckoutRpcHandlers, CallerContextLive, caller)
       ),
       Effect.provide(session),
+      Effect.provide(StandaloneBackendHost),
       Effect.provide(
         Layer.merge(
           database.layer,

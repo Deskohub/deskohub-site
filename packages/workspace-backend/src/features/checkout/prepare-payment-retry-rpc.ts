@@ -91,6 +91,7 @@ export const paymentRetryServices = <
   R,
   AuthenticationError,
   AuthenticationR,
+  CleanupR,
 >({
   release,
   mockPayments,
@@ -109,7 +110,11 @@ export const paymentRetryServices = <
     AuthenticationError,
     AuthenticationR
   >;
-  readonly cleanup: Layer.Layer<ReservationHoldCleanupScheduleService, E>;
+  readonly cleanup: Layer.Layer<
+    ReservationHoldCleanupScheduleService,
+    E,
+    CleanupR
+  >;
 }) => {
   const repositories = Layer.mergeAll(
     WorkspaceReservationRepository.Default,
