@@ -1926,14 +1926,15 @@ export const sortInvoiceAdministrationItems = <
     if (!query.sort) {
       return (
         Number(needsAttention(right)) - Number(needsAttention(left)) ||
-        right.issuedAt.localeCompare(left.issuedAt)
+        Temporal.Instant.compare(right.issuedAt, left.issuedAt)
       );
     }
     if (query.sort === "invoiceNumber" || query.sort === "issuedAt") {
-      return (
-        left[query.sort].localeCompare(right[query.sort]) * direction ||
-        left.id.localeCompare(right.id)
-      );
+      const compared =
+        query.sort === "issuedAt"
+          ? Temporal.Instant.compare(left.issuedAt, right.issuedAt)
+          : left.invoiceNumber.localeCompare(right.invoiceNumber);
+      return compared * direction || left.id.localeCompare(right.id);
     }
     if (
       isUnreadableInvoiceListEntry(left) ||
@@ -1942,7 +1943,7 @@ export const sortInvoiceAdministrationItems = <
       return (
         Number(isUnreadableInvoiceListEntry(left)) -
           Number(isUnreadableInvoiceListEntry(right)) ||
-        right.issuedAt.localeCompare(left.issuedAt) ||
+        Temporal.Instant.compare(right.issuedAt, left.issuedAt) ||
         left.id.localeCompare(right.id)
       );
     }

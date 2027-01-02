@@ -664,6 +664,26 @@ describe("invoice administration sorting", () => {
     ).toEqual([newer, olderAttention]);
   });
 
+  test("orders invoices issued within one second by their exact time", () => {
+    const earlier = item("018f47d2-8f7c-7c5e-9f9a-6ef21f90cb21", {
+      issuedAt: "2026-08-18T10:00:03.1Z",
+    });
+    const later = item("018f47d2-8f7c-7c5e-9f9a-6ef21f90cb22", {
+      issuedAt: "2026-08-18T10:00:03.109Z",
+    });
+
+    expect(sortInvoiceAdministrationItems([earlier, later], {})).toEqual([
+      later,
+      earlier,
+    ]);
+    expect(
+      sortInvoiceAdministrationItems([later, earlier], {
+        sort: "issuedAt",
+        direction: "asc",
+      })
+    ).toEqual([earlier, later]);
+  });
+
   test("orders an unreadable invoice by its issue time, and after readable invoices by fields its document holds", () => {
     const readable = item("018f47d2-8f7c-7c5e-9f9a-6ef21f90cb21", {
       issuedAt: "2026-08-18T00:00:00.000Z",
