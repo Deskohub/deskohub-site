@@ -9,6 +9,7 @@ import { customerAccounts } from "../../../db/schema";
 import { authUser } from "../../../db/schema/auth";
 import type { DatabaseQueryError } from "../../../db/sql-constraint";
 import { endRenewalsForAccount } from "../../passes/backend/unlimited-auto-renewal-ledger";
+import { recordPersonAnonymisation } from "./person-anonymisation-requests.repository";
 import { removeSavedCardsForAccount } from "./saved-card/saved-card-contract.repository";
 
 /**
@@ -55,7 +56,8 @@ interface ICustomerAccountRepository {
    * deletion instant. The tombstone gives up its Dotypos customer, so another
    * account can claim it. Its open unlimited auto-renewals end and its
    * saved cards, already deactivated at Nexi, are marked removed in the same
-   * transaction. Run it under the account lock.
+   * transaction, which also records that its PostHog person is to be deleted.
+   * Run it under the account lock.
    */
   readonly tombstone: (
     accountId: CustomerAccountId,
@@ -91,6 +93,7 @@ export class CustomerAccountRepository extends Context.Service<
                 });
               yield* endRenewalsForAccount(db, accountId, deletedAt);
               yield* removeSavedCardsForAccount(db, accountId);
+              yield* recordPersonAnonymisation(accountId, deletedAt);
             })
           )
       );
