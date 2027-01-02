@@ -21,6 +21,7 @@ import { completePassChange } from "@deskohub/workspace-backend/features/passes/
 import { listHeldPassChanges } from "@deskohub/workspace-backend/features/passes/admin/held-pass-changes";
 import { reserveEntryPackClaim } from "@deskohub/workspace-backend/features/passes/backend/entry-pack-redemption";
 import { listHeldEntryPacks } from "@deskohub/workspace-backend/features/passes/backend/held-entry-packs";
+import { readReservationPaymentFacts } from "@deskohub/workspace-backend/features/reservation/backend/reservation-payment-facts";
 import { WorkspaceReservationRepository } from "@deskohub/workspace-backend/features/reservation/backend/workspace-reservation.repository";
 import { getCoworkReservationInterval } from "@deskohub/workspace-domain/features/reservation/cowork-reservation-time";
 import { formatPlainDate } from "@deskohub/workspace-domain/shared/utils/date-time-format";
@@ -336,6 +337,24 @@ const setUp = async ({
             })
           )
         )
+      ),
+    /** What staff see of the booking's payment before they confirm. */
+    readPaymentFacts: () =>
+      runtime.runPromise(
+        Effect.gen(function* () {
+          const { db } = yield* WorkspaceDatabase;
+          const repository = yield* WorkspaceReservationRepository;
+          return yield* readReservationPaymentFacts(db, {
+            bookedDay: getWorkspaceDate(
+              Temporal.Instant.from(interval.startsAt)
+            ),
+            dotyposCancellation: null,
+            reservation: requireValue(
+              yield* repository.findById(reservation.id),
+              "Expected the booking"
+            ),
+          });
+        })
       ),
     /** Books `on` with the pack through the checkout's own claim. */
     reserve: async (on: ReturnType<typeof date>) => {
@@ -1012,6 +1031,31 @@ describe.skipIf(!testDatabase)(
       withBooking({}, async (booking) => {
         await booking.cancel();
         expect(booking.mailed()[0]).toContain(lastUsableDay);
+      }));
+
+    test("tells staff what happens to the entry, and both changes do that", () =>
+      withBooking({}, async (booking) => {
+        await booking.query(
+          "update payment_attempts set provider = 'internal', provider_order_id = null, amount_value = 0 where workspace_reservation_id = $1",
+          [booking.reservationId]
+        );
+        expect(await booking.readPaymentFacts()).toMatchObject({
+          funding: "pass",
+          passEntry: "returned",
+        });
+        expect(await booking.cancel()).toMatchObject({
+          success: { outcome: "cancelled" },
+        });
+        expect(await booking.readClaim()).toBe("released");
+
+        expect(await booking.readPaymentFacts()).toMatchObject({
+          funding: "pass",
+          passEntry: "taken_again",
+        });
+        expect(await booking.restore()).toMatchObject({
+          success: { outcome: "restored" },
+        });
+        expect(await booking.readClaim()).toBe("consumed");
       }));
 
     test("a restored booking takes its entry again, each time", () =>

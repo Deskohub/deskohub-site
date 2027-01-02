@@ -1,5 +1,6 @@
 import type { DotyposTableId } from "@deskohub/dotypos";
 import type { ReactNode } from "react";
+import { LinkedInvoices } from "@/features/accounting/admin/linked-invoices";
 import { AdministrationLink } from "@/features/administration/admin-link";
 import { administrationHref } from "@/features/administration/administration-href";
 import {
@@ -142,7 +143,7 @@ export function AdminPassDetailView({
             />
           )
       )}
-      <div className="grid gap-6 xl:grid-cols-[minmax(0,1fr)_20rem]">
+      <div className="grid grid-cols-[minmax(0,1fr)] gap-6 xl:grid-cols-[minmax(0,1fr)_20rem]">
         <div className="min-w-0 space-y-6">
           <div className="flex flex-wrap justify-between gap-2 text-sm">
             <p className="font-semibold">{passRemainingLabel(pass, locale)}</p>
@@ -214,6 +215,7 @@ export function AdminPassDetailView({
               />
             </dl>
           </AdministrationDetailSection>
+          <LinkedInvoices locale={locale} record={{ passId: pass.id }} />
           <Consent detail={detail} locale={locale} />
         </aside>
       </div>
