@@ -18,6 +18,7 @@ import { AccountRoleGrants } from "@/features/administrators/backend/account-rol
 import { DiscountAdministration } from "@/features/discounts/admin/discount-administration.service";
 import { DiscountMutationSettlement } from "@/features/discounts/admin/discount-operations.service";
 import { CampaignOperations } from "@/features/email-campaigns/backend/campaign-operations.service";
+import { WebsiteFeatureFlagSources } from "@/features/feature-flags/backend/workspace-feature-flag.service";
 import { PassChangeAdministration } from "@/features/passes/admin/pass-change-transport.server";
 import { PassWithdrawalAdministration } from "@/features/passes/admin/pass-withdrawals-transport.server";
 import { SharedAvailabilityInventoryLive } from "@/features/reservation/backend/availability-inventory-cache.server";
@@ -66,7 +67,9 @@ export const provideWorkspaceAdminApiServices = <A, E, R>(
     Layer.provide(StandaloneAccessCodeAdministration.Live),
     Layer.provide(AdministrationRequestLedger.Live),
     Layer.provide(AdministrationActionLog.Live),
-    Layer.provide(CampaignOperations.Live),
+    Layer.provide(
+      CampaignOperations.Live.pipe(Layer.provide(WebsiteFeatureFlagSources))
+    ),
     Layer.provide(calendarExpressionPhrasingLayer),
     Layer.provide(SharedAvailabilityInventoryLive),
     Layer.provide(VercelQueuePublisher),

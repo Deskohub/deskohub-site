@@ -9,7 +9,10 @@ import {
   CustomerActivityReads,
   deliveryCustomerValueSource,
 } from "../features/emails/values/customer/customer-value-source.service";
-import { StandaloneFeatureFlagSourcesLayer } from "../features/feature-flags/backend/standalone-feature-flag-sources";
+import {
+  StandaloneFeatureFlagSourcesLayer,
+  StandaloneHostFeatureFlagSources,
+} from "../features/feature-flags/backend/standalone-feature-flag-sources";
 import { AdvisoryAvailabilityInventory } from "../features/reservation/backend/availability-inventory";
 import { GoogleCalendarWorkspaceLimitationsService } from "../features/reservation/backend/google-calendar-workspace-limitations.service";
 import { ConfiguredCloudTasksPublisher } from "../shared/backend/queue/configured-cloud-tasks-publisher";
@@ -58,6 +61,12 @@ const availabilityInventory = AdvisoryAvailabilityInventory.Provider.pipe(
   Layer.provide(Layer.merge(WorkspaceDatabase.Default, ContainerDotypos))
 );
 
+/** An unattended run has no host, so it reads the process's own sources. */
+const unattendedFeatureFlags = Layer.merge(
+  StandaloneHostFeatureFlagSources,
+  StandaloneFeatureFlagSourcesLayer
+);
+
 const automationDependencies = Layer.mergeAll(
   deliveryCustomerValues,
   availabilityInventory,
@@ -71,14 +80,14 @@ const automationDependencies = Layer.mergeAll(
  */
 export const AutomationPlannerWorkerLive = AutomationPlanner.Live.pipe(
   Layer.provide(automationDependencies),
-  Layer.provide(StandaloneFeatureFlagSourcesLayer)
+  Layer.provide(unattendedFeatureFlags)
 );
 
 /** The automation unit processor, wired like the planner; build it per task. */
 export const AutomationUnitProcessorWorkerLive =
   AutomationUnitProcessor.Live.pipe(
     Layer.provide(automationDependencies),
-    Layer.provide(StandaloneFeatureFlagSourcesLayer)
+    Layer.provide(unattendedFeatureFlags)
   );
 
 /** Campaign delivery over the worker's providers; build it per task. */

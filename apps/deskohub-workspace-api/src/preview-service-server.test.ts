@@ -1,6 +1,9 @@
 import { afterEach, describe, expect, test } from "bun:test";
 import { CoworkPassesReleaseGateForReminders } from "@deskohub/workspace-backend/features/email-campaigns/automation/backend/pass-reminder-release";
-import { StandaloneFeatureFlagSourcesLayer } from "@deskohub/workspace-backend/features/feature-flags/backend/standalone-feature-flag-sources";
+import {
+  StandaloneFeatureFlagSourcesLayer,
+  StandaloneHostFeatureFlagSources,
+} from "@deskohub/workspace-backend/features/feature-flags/backend/standalone-feature-flag-sources";
 import {
   CoworkPassesReleaseGate,
   CoworkPassesReleaseGateForRun,
@@ -405,6 +408,7 @@ describe("previewServiceServer serves over ephemeral IPv4 loopback HTTP", () => 
     const consume: QueueConsumer<never> = () =>
       CoworkPassesReleaseGate.isOpen.pipe(
         Effect.provide(CoworkPassesReleaseGateForReminders),
+        Effect.provide(StandaloneHostFeatureFlagSources),
         Effect.tap((open) => Effect.sync(() => releases.push(open))),
         Effect.as({ _tag: "Handled" } as const)
       );

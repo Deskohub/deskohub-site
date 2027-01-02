@@ -18,6 +18,7 @@ import {
 } from "@deskohub/workspace-rpc";
 import { Effect, Layer, Option, Schema } from "effect";
 import { RpcTest } from "effect/rpc";
+import type { WorkspaceDatabase } from "../../db/database.service";
 import {
   makeRecordingWorkspaceDatabase,
   rowValues,
@@ -40,10 +41,13 @@ import {
 import { capturedCloudLog } from "../../shared/testing/cloud-log-fixtures";
 import { CallerContextLive } from "../../workspace-rpc-handlers";
 import { WorkspaceSessionAuthority } from "../account/auth/rpc-session";
+import type { HostFeatureFlagSources } from "../feature-flags/backend/host-feature-flag-sources";
+import { StandaloneHostFeatureFlagSources } from "../feature-flags/backend/standalone-feature-flag-sources";
 import { ReviewAccounts } from "../review-accounts/backend/review-accounts.repository";
 import { AdminCampaignsRpcHandlers } from "./admin-campaigns-rpc-handlers";
 
-const administrator = {
+/** Who every call runs as. */
+export const administrator = {
   id: customerAccountIdSchema.make("synthetic-campaign-admin"),
   email: testEmailAddress("campaign-providers"),
 };
@@ -252,7 +256,15 @@ type Client = Effect.Success<ReturnType<typeof makeClient>>;
  */
 export const campaignApi = async (
   host: Host,
-  { administrator: granted = true } = {}
+  {
+    administrator: granted = true,
+    database: suppliedDatabase,
+    featureFlags = StandaloneHostFeatureFlagSources,
+  }: {
+    readonly administrator?: boolean;
+    readonly database?: Layer.Layer<WorkspaceDatabase>;
+    readonly featureFlags?: Layer.Layer<HostFeatureFlagSources>;
+  } = {}
 ) => {
   const database = await makeRecordingWorkspaceDatabase(campaignRows(granted));
   const { observedConfigKeys, layer: settings } = observingConfig(
@@ -294,8 +306,9 @@ export const campaignApi = async (
   ).pipe(
     Layer.provideMerge(
       Layer.mergeAll(
-        database.layer,
+        suppliedDatabase ?? database.layer,
         ConfiguredCloudTasksPublisher,
+        featureFlags,
         host.layer,
         settings,
         log.layer

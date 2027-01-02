@@ -9,10 +9,16 @@ import { dirname, relative } from "node:path";
  */
 const hostOnlySpecifier = /^(?:next|server-only|@vercel\/[^/]+)(?:\/|$)/;
 
+const sourceOf = (path: string) =>
+  Bun.file(`${import.meta.dir}/${path}`).text();
+
 /** What a module imports at runtime, without its type-only imports. */
-const runtimeImports = async (path: string) =>
+const runtimeImports = async (
+  path: string,
+  readSource: (path: string) => Promise<string> = sourceOf
+) =>
   new Bun.Transpiler({ loader: path.endsWith("x") ? "tsx" : "ts" })
-    .scanImports(await Bun.file(`${import.meta.dir}/${path}`).text())
+    .scanImports(await readSource(path))
     .map(({ path: specifier }) => specifier);
 
 test("backend modules never import Next, server-only or Vercel packages", async () => {
@@ -52,14 +58,16 @@ const standaloneHostModules = [
   "workspace-backend.ts",
 ];
 
-test("the application RPC handlers leave their queue, flags and database to the host", async () => {
+/** What each module the application RPC handlers load imports from this package. */
+const applicationRpcImports = async (readSource = sourceOf) => {
   const importers = new Map<string, readonly string[]>();
   const pending = ["application-rpc.ts"];
   for (const path of pending) {
     if (importers.has(path)) continue;
-    const imports = (await runtimeImports(path))
+    const imports = (await runtimeImports(path, readSource))
+      // The package root re-exports the Workspace API's own composition.
       .filter((specifier) =>
-        /^(?:\.|@deskohub\/workspace-backend\/)/.test(specifier)
+        /^(?:\.|@deskohub\/workspace-backend(?:\/|$))/.test(specifier)
       )
       .map((specifier) =>
         relative(
@@ -71,20 +79,54 @@ test("the application RPC handlers leave their queue, flags and database to the 
     importers.set(path, imports);
     pending.push(...imports);
   }
-  expect(importers.has("features/checkout/checkout-rpc-handlers.ts")).toBe(
-    true
-  );
+  return importers;
+};
 
-  const fixed = [...importers]
+const choosingStandaloneHost = (
+  importers: ReadonlyMap<string, readonly string[]>
+) =>
+  [...importers]
     .filter(([, imports]) =>
       imports.some((file) => standaloneHostModules.includes(file))
     )
-    .map(([path]) => path);
-  expect(fixed.sort()).toEqual([
-    // The Workspace API's own sign-in, in the module that declares its services.
-    "features/account/auth/container-auth.ts",
-    // Unattended reminders read live definitions in every process, including
-    // the website, and run where no host registered flag sources.
-    "features/email-campaigns/automation/backend/pass-reminder-release.ts",
-  ]);
+    .map(([path]) => path)
+    .sort();
+
+// The Workspace API's own sign-in, in the module that declares its services.
+const standaloneSignIn = "features/account/auth/container-auth.ts";
+
+test("the application RPC handlers leave their queue, flags and database to the host", async () => {
+  const importers = await applicationRpcImports();
+
+  expect(importers.has("features/checkout/checkout-rpc-handlers.ts")).toBe(
+    true
+  );
+  expect(choosingStandaloneHost(importers)).toEqual([standaloneSignIn]);
 });
+
+test.each([
+  ["the package root", "@deskohub/workspace-backend", "index.ts"],
+  [
+    "a package subpath",
+    "@deskohub/workspace-backend/standalone-backend-host",
+    "features/checkout/checkout-rpc-handlers.ts",
+  ],
+  [
+    "a relative path",
+    "../../workspace-backend",
+    "features/checkout/checkout-rpc-handlers.ts",
+  ],
+])(
+  "a handler that reaches the Workspace API's services through %s is found",
+  async (_route, specifier, importer) => {
+    const handler = "features/checkout/checkout-rpc-handlers.ts";
+    const importers = await applicationRpcImports(async (path) => {
+      const source = await sourceOf(path);
+      return path === handler
+        ? `import { chosen } from "${specifier}";\n${source}\nexport const used = chosen;`
+        : source;
+    });
+
+    expect(choosingStandaloneHost(importers)).toContain(importer);
+  }
+);

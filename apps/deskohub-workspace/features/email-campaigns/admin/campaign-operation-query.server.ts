@@ -7,6 +7,7 @@ import type {
 } from "@deskohub/workspace-admin-api";
 import { calendarExpressionPhrasingLayer } from "@deskohub/workspace-backend/features/email-campaigns/backend/calendar-expression-phrasing";
 import { Effect, Layer } from "effect";
+import { WebsiteFeatureFlagSources } from "@/features/feature-flags/backend/workspace-feature-flag.service";
 import { SharedAvailabilityInventoryLive } from "@/features/reservation/backend/availability-inventory-cache.server";
 import { administrationTransportLayer } from "@/shared/rpc/administration-transport.server";
 import { CampaignOperations } from "../backend/campaign-operations.service";
@@ -22,7 +23,8 @@ export const campaignOperationCapabilities = administrationTransportLayer(
   Layer.mergeAll(
     CampaignOperations.Live.pipe(
       Layer.provide(calendarExpressionPhrasingLayer),
-      Layer.provide(SharedAvailabilityInventoryLive)
+      Layer.provide(SharedAvailabilityInventoryLive),
+      Layer.provide(WebsiteFeatureFlagSources)
     ),
     OperationRequestLedger.unscoped
   ),
