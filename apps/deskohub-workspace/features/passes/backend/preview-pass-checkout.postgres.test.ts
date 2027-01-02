@@ -141,6 +141,9 @@ const cloudTask = Schema.Struct({
     }),
   }),
 });
+const queuedPass = Schema.decodeUnknownSync(
+  Schema.fromJsonString(Schema.Struct({ orderId: orderIdSchema }))
+);
 const host = async (
   database: WorkspacePostgresSuiteDatabase,
   pr: number,
@@ -239,7 +242,12 @@ const host = async (
     readonly message: unknown;
     readonly emailsBefore: number;
   }[] = [];
-  /** Answers Google's task queue, and sends any other request on its way. */
+  /** The worker's run for each task the host queued. */
+  const workerRuns: Promise<void>[] = [];
+  /**
+   * Answers Google's task queue, whose worker takes each task right away, and
+   * sends any other request on its way.
+   */
   const googleTasksFetch = Object.assign(
     async (...[input, init]: Parameters<typeof fetch>) => {
       const { hostname } = new URL(
@@ -256,6 +264,7 @@ const host = async (
         message: JSON.parse(httpRequest.body),
         emailsBefore: confirmations.length,
       });
+      workerRuns.push(deliverQueued(queuedPass(httpRequest.body).orderId));
       return Response.json({});
     },
     { preconnect: fetch.preconnect }
@@ -798,6 +807,9 @@ const host = async (
     days: [...fixtures.reservations.values()].map((row) => row.status),
   });
   return {
+    workerDone: async () => {
+      await Promise.all(workerRuns);
+    },
     deliverOnWebsite,
     deliverQueued,
     undeliver,
@@ -1303,7 +1315,7 @@ postgres(
   45000
 );
 postgres(
-  "an ordinary API delivers a pass itself on a paid return and an internal payment",
+  "an ordinary API's worker delivers a pass on a paid return and an internal payment",
   () =>
     withOrdinaryPair(async (returning, discounted) => {
       for (const self of [returning, discounted]) {
@@ -1367,7 +1379,9 @@ postgres(
           confirmationsOfDays: 0,
           days: [],
         };
+        // The answer came once the buyer had the receipt.
         expect(self.deliveryEvidence()).toEqual(delivered);
+        await self.workerDone();
         expect(self.queuedTasks).toEqual([paidPassTask(id)]);
         expect(await self.readOrder(id)).toEqual([expectedOrder(true)]);
 
@@ -1441,6 +1455,7 @@ postgres(
       expect(await own.readPayPage(id, "mock")).toMatchObject(
         payPage({ kind: "status" })
       );
+      await own.workerDone();
       expect(await own.readOrder(id)).toEqual([expectedOrder(true)]);
       expect(own.queuedTasks).toEqual([paidPassTask(id)]);
       await Promise.all([own.deliverQueued(id), own.readPayPage(id, "mock")]);

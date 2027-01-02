@@ -1,10 +1,11 @@
 import { paymentAttemptIdSchema } from "@deskohub/workspace-domain/features/checkout/checkout-identifiers";
 import { workspaceReservationIdSchema } from "@deskohub/workspace-domain/features/reservation/persistence-contracts";
 import type { WebhookPaymentAnalytics } from "@deskohub/workspace-rpc";
-import { Effect, type Layer } from "effect";
+import { Duration, Effect, type Layer } from "effect";
 import { flushServerAnalyticsUnlessAtEnd } from "../../../../shared/backend/analytics/analytics-event-delivery.service";
 import { runToCompletion } from "../../../../shared/backend/run-to-completion";
 import { catchRecoverableCause } from "../../../../shared/recoverable-cause";
+import { waitWithinRequest } from "../../../../shared/request-time";
 import {
   CheckoutAnalytics,
   type ICheckoutAnalytics,
@@ -103,6 +104,9 @@ export const makeCapturePaymentAnalytics = <E, R>(
       )
   );
 
+/** How long an answer waits for its events when its request's time is up. */
+const leastAnalyticsWait = Duration.seconds(2);
+
 const capturePaymentAnalytics = makeCapturePaymentAnalytics(
   CheckoutAnalyticsLive
 );
@@ -112,6 +116,7 @@ const capturePaymentAnalytics = makeCapturePaymentAnalytics(
  * failed or not. A payment changes state once, so its event has no second
  * chance: the step runs to its end after its caller hangs up, and the events
  * leave before the answer, since Cloud Run throttles the CPU once it is sent.
+ * The answer waits for them only while its request has time.
  * A webhook route flushes for its whole request, so the step doesn't there.
  * PostHog keeps repeated events, so the step's answer must not list them for
  * the website to send again.
@@ -124,9 +129,12 @@ export const sendPaymentAnalytics =
         Effect.suspend(() =>
           events.length === 0
             ? Effect.void
-            : Effect.andThen(
-                capturePaymentAnalytics(events),
-                flushServerAnalyticsUnlessAtEnd
+            : waitWithinRequest(
+                Effect.andThen(
+                  capturePaymentAnalytics(events),
+                  flushServerAnalyticsUnlessAtEnd
+                ),
+                { atLeast: leastAnalyticsWait }
               )
         )
       ),

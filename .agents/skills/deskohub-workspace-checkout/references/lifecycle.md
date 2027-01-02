@@ -358,7 +358,18 @@ Never store the notification body, token, `customerInfo`, warnings, `additionalD
 
 #### Pass delivery
 
-The Workspace API delivers a paid pass on every host: the Unlimited days, the gift invitation, the receipt and the invoice. On an ordinary host `makeRequestPassPurchaseOrderPaymentHandler` (`packages/workspace-backend/src/workers/pass-purchase-order-payment-handler.ts`) first queues a `workspace-paid-fulfillment` message, so the delivery survives the request, and then delivers in the request, so the buyer normally returns to a finished pass. Delivery stops 20 seconds after the request started (`startRequestFollowUp` in `shared/request-follow-up.ts`), not 20 seconds after the payment settled: a preview's website gives up on a call after 25 seconds, and the status page may spend 40 of its 60 seconds on the payment check. When the check used up that time, only the message is sent. The payment is already saved, so neither step can fail the request. Installed previews deliver in the request and queue nothing.
+The Workspace API delivers a paid pass on every host: the Unlimited days, the gift invitation, the receipt and the invoice.
+
+On an ordinary host the request never delivers. `makeRequestPassPurchaseOrderPaymentHandler` (`packages/workspace-backend/src/workers/pass-purchase-order-payment-handler.ts`) queues a `workspace-paid-fulfillment` message and then only reads the order until the worker has recorded the buyer's receipt, so the buyer normally returns to a finished pass. A request that delivered itself would hold the order's advisory lock: interrupting it means waiting for the rollback, and leaving it behind means Cloud Run can take the CPU away while the lock is still held. When the queue takes no message, the request answers at once and the 15-minute pass job delivers.
+
+One clock bounds all of this (`shared/request-time.ts`):
+
+- `CallerContextLive` starts it before the session lookup. `requireProvenHost` starts it first for the calls it guards, and an inner middleware keeps a running clock.
+- Waiting ends 20 seconds after that, because a preview's website gives up on a call after 25 seconds. A payment check may use up the time (the status page allows it 40 of its 60 seconds), so a message still gets one second and payment analytics two.
+- `waitWithinRequest` stops waiting without interrupting the work. Give it only work that may stop anywhere, such as a read or a message queued under its own key. Work that takes a lock belongs to a worker.
+- Time before the API sees the call, such as the start of a cold instance, is not counted.
+
+Installed previews queue no deliveries. They deliver in the request and stop waiting at the same limit. A delivery that outlasts it can be paused with the order's lock until the next request, which holds up synthetic orders only.
 
 - `consumeWorkerPaidOrderMessage` (`workers/paid-fulfillment-triggers.ts`) looks up the order's kind and delivers the pass or fulfills the reservation. A failed pass delivery is redelivered with backoff. The 15-minute pass job finishes anything left.
 - Any number of processes may deliver one order at once. Each step takes `WorkspaceLockSections.passPurchaseFulfillment`, reads the stored state again and does only what is missing. A receipt or invitation repeated after a crash carries the same idempotency key.
