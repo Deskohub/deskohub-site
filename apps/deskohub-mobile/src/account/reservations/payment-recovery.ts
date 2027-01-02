@@ -24,6 +24,7 @@ import { CustomerApi } from "../../customer-api/customer-api.service";
 import { customerDataRuntime } from "../../customer-api/customer-data-runtime";
 import { customerWrite } from "../../customer-api/customer-request";
 import type { AppLocale } from "../../i18n/app-locale";
+import { orderChanged, orderStatusAtoms } from "./order-status-state";
 
 /**
  * What an order books, for Book again or a retry: the order's own
@@ -174,11 +175,27 @@ export const reopenPaymentPageAtom = customerDataRuntime.fn(
 );
 
 export const retryPaymentAtom = customerDataRuntime.fn(
-  ({
-    orderId,
-    locale,
-  }: {
-    readonly orderId: CustomerReservationOrderId;
-    readonly locale: AppLocale;
-  }) => retryPayment(orderId, locale)
+  (
+    {
+      orderId,
+      locale,
+    }: {
+      readonly orderId: CustomerReservationOrderId;
+      readonly locale: AppLocale;
+    },
+    get
+  ) =>
+    retryPayment(orderId, locale).pipe(
+      // The order holds its space again, which the checkout it goes on to
+      // may be left without paying for.
+      Effect.tap((outcome) =>
+        Effect.sync(() =>
+          get.registry.update(orderStatusAtoms.focus(orderId), orderChanged)
+        ).pipe(
+          Effect.when(
+            Effect.succeed(PaymentRetryOutcome.$is("Checkout")(outcome))
+          )
+        )
+      )
+    )
 );

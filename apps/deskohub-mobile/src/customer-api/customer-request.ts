@@ -1,14 +1,18 @@
+import { CustomerRateLimited } from "@deskohub/workspace-customer-api";
 import {
   Cause,
   Data,
+  DateTime,
   Duration,
   Effect,
   Exit,
+  identity,
   Option,
   Predicate,
   Ref,
 } from "effect";
 import type { Atom } from "effect/reactivity";
+import { parseInstant } from "../i18n/date-time-format";
 import { AccountReadBudget } from "./account-read-budget";
 import { CustomerSessionCheck } from "./customer-api.service";
 import { CustomerRequestDispatch } from "./customer-request-dispatch";
@@ -66,9 +70,10 @@ export interface CustomerReadOptions {
 
 /**
  * Runs one customer API read the way every screen should: bounded by the
- * request timeout, each attempt counted against the read budget when it is
- * an account read, and re-checking the session on 401. Transient transport
- * failures were already retried once by the client.
+ * request timeout, and re-checking the session on 401. Each attempt of an
+ * account read counts against the read budget, and while the server refuses
+ * them it isn't sent at all. Transient transport failures were already
+ * retried once by the client.
  */
 export const customerRead =
   ({ accountRead }: CustomerReadOptions) =>
@@ -82,8 +87,33 @@ export const customerRead =
         CustomerRequestDispatch,
         readDispatch({ accountRead })
       ),
+      accountRead ? heldWhileRefused : identity,
       recheckSessionWhenRequired
     );
+
+// Every account read passes here, whatever asked for it (a screen opening,
+// coming back to it, or the customer), so they all wait for the time the
+// server named when it refused any one of them.
+const heldWhileRefused = <A, E, R>(request: Effect.Effect<A, E, R>) =>
+  Effect.gen(function* () {
+    const budget = yield* AccountReadBudget;
+    const refusedUntil = yield* budget.refusedUntil;
+    if (Option.isSome(refusedUntil))
+      return yield* new CustomerRateLimited({
+        retryAt: DateTime.formatIso(refusedUntil.value),
+      });
+    return yield* Effect.tapError(request, (error) =>
+      Option.match(refusalEndOf(error), {
+        onNone: () => Effect.void,
+        onSome: budget.refuseUntil,
+      })
+    );
+  });
+
+const refusalEndOf = (error: unknown) =>
+  error instanceof CustomerRateLimited && error.retryAt !== undefined
+    ? parseInstant(error.retryAt)
+    : Option.none();
 
 // Every attempt of an account read spends the budget; others spend none.
 const readDispatch = ({ accountRead }: CustomerReadOptions) =>

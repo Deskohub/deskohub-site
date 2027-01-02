@@ -5,9 +5,10 @@ import {
   getCustomerDisplayName,
 } from "@deskohub/dotypos";
 import type { SupportedLocale as Locale } from "@deskohub/i18n/locale-registry";
-import type {
-  CustomerInvitedReservation,
-  CustomerInvitedReservations,
+import {
+  type CustomerInvitedReservation,
+  type CustomerInvitedReservations,
+  orderReservationLists,
 } from "@deskohub/workspace-customer-api";
 import { getReservationProductName } from "@deskohub/workspace-domain/features/account/reservation-product-name";
 import { getWorkspaceTableProductTitle } from "@deskohub/workspace-domain/features/checkout/product-catalog.i18n";
@@ -30,7 +31,6 @@ import { ReservationAccessService } from "../reservation/backend/reservation-acc
 import { ReservationRecords } from "../reservation/backend/reservation-records";
 import { WorkspaceReservationRepository } from "../reservation/backend/workspace-reservation.repository";
 import { getDotyposReservationAccessTiming } from "../reservation/backend/workspace-reservation.service";
-import { orderReservationLists } from "../reservation/reservation-list-order";
 import { ReservationInvitees } from "../reservation-invitees/backend/reservation-invitees.service";
 
 const makeInvitedReservations = Effect.gen(function* () {
@@ -206,7 +206,6 @@ const makeInvitedReservations = Effect.gen(function* () {
             status === "cancelled" ||
             (window !== null &&
               Temporal.Instant.compare(window.reservedUntil, now) <= 0),
-          startsAt: window?.reservedFrom,
         };
       }),
       { concurrency }
@@ -216,7 +215,11 @@ const makeInvitedReservations = Effect.gen(function* () {
         current: entries.filter(({ ended }) => !ended),
         past: entries.filter(({ ended }) => ended),
       },
-      ({ startsAt }) => startsAt
+      ({ entry }) => ({
+        id: entry.orderId,
+        startsAt: entry.accessStartsAt,
+        endsAt: entry.accessEndsAt,
+      })
     );
     return {
       current: current.map(({ entry }) => entry),

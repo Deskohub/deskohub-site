@@ -11,12 +11,7 @@ import {
   accountAtom,
   customerDataRuntime,
 } from "../../customer-api/customer-data-runtime";
-import {
-  type CustomerRequestFailure,
-  CustomerViewError,
-  viewErrorOf,
-} from "../../customer-api/customer-view-error";
-import { parseInstant } from "../../i18n/date-time-format";
+import type { CustomerRequestFailure } from "../../customer-api/customer-view-error";
 import { onAppReturn } from "../../platform/app-return";
 import { invitedReservationsAtom } from "./invited-reservations";
 import { reservationHistoryAtom } from "./reservations-list-state";
@@ -39,14 +34,6 @@ const readAt = (result: AsyncResult.AsyncResult<unknown, unknown>): number => {
     : 0;
 };
 
-/** The server named a time before which it refuses this read. */
-const isRefusedAt = (error: CustomerViewError, now: number) =>
-  CustomerViewError.$is("RateLimited")(error) &&
-  Option.exists(
-    Option.flatMap(Option.fromUndefinedOr(error.retryAt), parseInstant),
-    (retryAt) => retryAt.epochMilliseconds > now
-  );
-
 const isOutOfDate = (
   result: AsyncResult.AsyncResult<unknown, CustomerRequestFailure>,
   now: number
@@ -54,18 +41,15 @@ const isOutOfDate = (
   // The first read, or one under way, already brings the answer.
   !AsyncResult.isInitial(result) &&
   !result.waiting &&
-  now - readAt(result) >= Duration.toMillis(returnRefreshAge) &&
-  !(
-    AsyncResult.isFailure(result) && isRefusedAt(viewErrorOf(result.cause), now)
-  );
+  now - readAt(result) >= Duration.toMillis(returnRefreshAge);
 
 /** When a return last read anything, so failed reads aren't repeated sooner. */
 const lastReturnReadAtom = Atom.make(0).pipe(Atom.keepAlive);
 
 /**
  * Reads again those of `atoms`, in order, whose answer is out of date. Each is
- * an account read, so returns stop reading while the reserve kept for the
- * customer's own taps would be touched (`allowsAutomaticRefresh`).
+ * an account read, so returns read only while the budget allows automatic
+ * ones: never while the server refuses them (`allowsAutomaticRefresh`).
  */
 export const refreshOnReturnAtom = customerDataRuntime.fn(
   (atoms: ReadonlyArray<AccountReadAtom>, get) =>
@@ -115,14 +99,12 @@ export const useRefreshReservationsOnReturn = (available: boolean) => {
 interface OpenBookingRead {
   /** When it was last read, or last asked for. */
   readonly since: number;
-  /** Why its last read failed, if it did. */
-  readonly failure: Option.Option<CustomerViewError>;
   readonly read: () => void;
 }
 
 /** Reads an open booking again, under the rules of `refreshOnReturnAtom`. */
 export const refreshBookingOnReturnAtom = customerDataRuntime.fn(
-  ({ since, failure, read }: OpenBookingRead) =>
+  ({ since, read }: OpenBookingRead) =>
     Effect.Do.pipe(
       Effect.bind("now", () => Clock.currentTimeMillis),
       Effect.bind("remaining", () =>
@@ -135,7 +117,6 @@ export const refreshBookingOnReturnAtom = customerDataRuntime.fn(
         Effect.sync(() => {
           if (
             now - since >= Duration.toMillis(returnRefreshAge) &&
-            !Option.exists(failure, (error) => isRefusedAt(error, now)) &&
             allowsAutomaticRefresh(remaining)
           )
             read();
@@ -145,19 +126,18 @@ export const refreshBookingOnReturnAtom = customerDataRuntime.fn(
 );
 
 /**
- * Keeps an open booking true: coming back to the app or its window after the
- * booking stopped checking on its own reads it again. `order` is what was
- * last read; `read` starts the screen's visit again.
+ * Keeps an open booking true: coming back to it from another screen or tab, or
+ * to the app or its window, after it stopped checking on its own reads it
+ * again once it is out of date. `order` is what was last read; `read` starts
+ * the screen's visit again.
  */
 export const useRefreshBookingOnReturn = ({
   order,
   stopped,
-  failure,
   read,
 }: {
   readonly order: unknown;
   readonly stopped: boolean;
-  readonly failure: Option.Option<CustomerViewError>;
   readonly read: () => void;
 }) => {
   const refresh = useAtomSet(refreshBookingOnReturnAtom);
@@ -170,12 +150,17 @@ export const useRefreshBookingOnReturn = ({
     if (!stopped) return;
     refresh({
       since: since.current,
-      failure,
       read: () => {
         since.current = Date.now();
         read();
       },
     });
   });
-  useFocusEffect(useCallback(() => onAppReturn(() => returned()), []));
+  useFocusEffect(
+    useCallback(() => {
+      const comeBack = () => returned();
+      comeBack();
+      return onAppReturn(comeBack);
+    }, [])
+  );
 };

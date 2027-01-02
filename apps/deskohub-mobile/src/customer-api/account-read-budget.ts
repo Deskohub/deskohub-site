@@ -1,4 +1,13 @@
-import { Clock, Context, Duration, Effect, Layer, Ref } from "effect";
+import {
+  Clock,
+  Context,
+  DateTime,
+  Duration,
+  Effect,
+  Layer,
+  Option,
+  Ref,
+} from "effect";
 
 /**
  * The server lets one account make 40 account reads per 30 minutes (the
@@ -12,7 +21,10 @@ export const accountReadAllowance = {
   window: Duration.minutes(30),
 } as const;
 
-/** Automatic refreshes run only while at least this many reads are left. */
+/**
+ * Automatic refreshes run only while at least this many reads are left, so
+ * the last of them leaves one fewer to the customer's own taps.
+ */
 export const automaticRefreshReserve = 8;
 
 /** When each read in the current window was spent, oldest first. */
@@ -37,27 +49,67 @@ export const allowsAutomaticRefresh = (remaining: number) =>
 interface IAccountReadBudget {
   /** Counts one account read against the signed-in account. */
   readonly spend: Effect.Effect<void>;
-  /** Reads left in the current window, as far as this app has counted. */
+  /**
+   * Reads left in the current window, as far as this app has counted; none
+   * while the server refuses them.
+   */
   readonly remaining: Effect.Effect<number>;
+  /** The server refuses the account's reads until `instant`. */
+  readonly refuseUntil: (instant: DateTime.DateTime) => Effect.Effect<void>;
+  /** Until when the server refuses the account's reads, while it does. */
+  readonly refusedUntil: Effect.Effect<Option.Option<DateTime.Utc>>;
 }
 
+const makeAccountReadBudget = Effect.gen(function* () {
+  const window = yield* Ref.make<ReadBudgetWindow>([]);
+  const refusal = yield* Ref.make(Option.none<DateTime.Utc>());
+
+  const refusedUntil = Effect.Do.pipe(
+    Effect.bind("now", () => DateTime.now),
+    Effect.bind("until", () => Ref.get(refusal)),
+    Effect.map(({ now, until }) =>
+      Option.filter(until, DateTime.isGreaterThan(now))
+    )
+  );
+
+  return {
+    spend: Effect.flatMap(Clock.currentTimeMillis, (now) =>
+      Ref.update(window, (spent) => spendRead(spent, now))
+    ),
+    remaining: Effect.Do.pipe(
+      Effect.bind("now", () => Clock.currentTimeMillis),
+      Effect.bind("refused", () => refusedUntil),
+      Effect.bind("spent", () => Ref.get(window)),
+      Effect.map(({ now, refused, spent }) =>
+        Option.isSome(refused) ? 0 : remainingReads(spent, now)
+      )
+    ),
+    // The server never refuses for longer than the window; a device clock
+    // behind the server's must not make it so.
+    refuseUntil: (instant: DateTime.DateTime) =>
+      Effect.flatMap(DateTime.now, (now) =>
+        Ref.set(
+          refusal,
+          Option.some(
+            DateTime.min(
+              DateTime.toUtc(instant),
+              DateTime.addDuration(now, accountReadAllowance.window)
+            )
+          )
+        )
+      ),
+    refusedUntil,
+  };
+});
+
 /**
- * The signed-in account's advisory read count. The data runtime is built per
- * account, so each account starts with its own window.
+ * The signed-in account's advisory read count, and the time the server named
+ * when it last refused a read. The data runtime is built per account, so each
+ * account starts with its own.
  */
 export class AccountReadBudget extends Context.Service<
   AccountReadBudget,
   IAccountReadBudget
 >()("AccountReadBudget") {
-  static Default = Layer.effect(
-    this,
-    Effect.map(Ref.make<ReadBudgetWindow>([]), (window) => ({
-      spend: Effect.flatMap(Clock.currentTimeMillis, (now) =>
-        Ref.update(window, (spent) => spendRead(spent, now))
-      ),
-      remaining: Effect.flatMap(Clock.currentTimeMillis, (now) =>
-        Effect.map(Ref.get(window), (spent) => remainingReads(spent, now))
-      ),
-    }))
-  );
+  static Default = Layer.effect(this, makeAccountReadBudget);
 }

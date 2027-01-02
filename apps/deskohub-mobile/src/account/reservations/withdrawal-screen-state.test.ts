@@ -20,6 +20,7 @@ import {
 } from "../../customer-api/testing/customer-data-test-registry";
 import { sampleOrderIds } from "../../customer-api/testing/sample-fixtures";
 import type { AppLocale } from "../../i18n/app-locale";
+import { orderStatusAtoms } from "./order-status-state";
 import {
   type ReservationsList,
   reservationHistoryAtom,
@@ -295,6 +296,9 @@ describe("withdrawAtom over the Workspace", () => {
   test("reads the list again once recorded, which no longer offers the withdrawal", async () => {
     const { registry, workspace } = makeFakeCustomerData("linked");
     workspace.withdrawal = quote({ contractId: orderId });
+    const openBooking = orderStatusAtoms.focus(orderId);
+    registry.mount(openBooking);
+    const { session } = registry.get(openBooking);
     const before = await settle(registry, reservationHistoryAtom);
     expect(Result.isSuccess(before)).toBe(true);
 
@@ -306,6 +310,8 @@ describe("withdrawAtom over the Workspace", () => {
     const row = listed(after.success);
     expect(row?.status).toBe("cancelled");
     expect(rowOffersWithdrawal(row ?? {})).toBe(false);
+    // The booking open below the receipt is read afresh too.
+    expect(registry.get(openBooking).session).toBe(session + 1);
   });
 
   test("keeps the statement open for deliberate confirmation of the changed refund", async () => {

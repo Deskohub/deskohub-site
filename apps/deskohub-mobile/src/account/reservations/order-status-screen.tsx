@@ -83,6 +83,7 @@ import { offersAccessLink, offersInvoice } from "./order-status-kind";
 import {
   focusGained,
   focusLost,
+  focusReturned,
   focusVisibility,
   orderStatusAtoms,
   restartStatusVisit,
@@ -660,6 +661,7 @@ export function OrderStatusScreen({
   const registry = useContext(RegistryContext);
   const [owner] = useState(() => Symbol());
   const visible = useRef(active);
+  const opened = useRef<CustomerReservationOrderId | undefined>(undefined);
   const focusAtom = orderStatusAtoms.focus(orderId);
   const currentFocus = useAtomValue(focusAtom);
   const result = useAtomValue(orderStatusAtoms.status(orderId));
@@ -673,9 +675,11 @@ export function OrderStatusScreen({
 
   useFocusEffect(
     useCallback(() => {
-      setFocus(focusGained(visit, owner, visible.current));
+      const focus = opened.current === orderId ? focusReturned : focusGained;
+      opened.current = orderId;
+      setFocus(focus(visit, owner, visible.current));
       return () => setFocus(focusLost(owner));
-    }, [owner, setFocus, visit])
+    }, [orderId, owner, setFocus, visit])
   );
 
   const ownsRefresh = () => {
@@ -708,9 +712,6 @@ export function OrderStatusScreen({
   useRefreshBookingOnReturn({
     order: Option.getOrUndefined(AsyncResult.value(result))?.order,
     stopped: refreshable,
-    failure: AsyncResult.isFailure(result)
-      ? Option.some(viewErrorOf(result.cause))
-      : Option.flatMap(AsyncResult.value(result), (state) => state.failure),
     read: retryRead,
   });
 

@@ -6,10 +6,8 @@ import {
   setSystemTime,
   test,
 } from "bun:test";
-import { Option } from "effect";
 import type { AtomRegistry } from "effect/reactivity";
 import { automaticRefreshReserve } from "../../customer-api/account-read-budget";
-import { CustomerViewError } from "../../customer-api/customer-view-error";
 import {
   makeFakeCustomerData,
   remainingAccountReads,
@@ -145,16 +143,13 @@ test("a refused read waits for the time the server named", async () => {
   registry.dispose();
 });
 
-test("an open booking is read again once a minute old, unless refused or out of reads", async () => {
-  const { registry } = await openScreen();
+test("an open booking is read again once a minute old, unless out of reads or any read was refused", async () => {
+  const { registry, workspace } = await openScreen();
   registry.mount(refreshBookingOnReturnAtom);
   let reads = 0;
-  const comeBack = async (
-    failure: Option.Option<CustomerViewError> = Option.none()
-  ) => {
+  const comeBack = async () => {
     registry.set(refreshBookingOnReturnAtom, {
       since: start.getTime(),
-      failure,
       read: () => {
         reads += 1;
       },
@@ -166,14 +161,13 @@ test("an open booking is read again once a minute old, unless refused or out of 
   await comeBack();
   expect(reads).toBe(0);
   seconds(60);
-  await comeBack(
-    Option.some(
-      CustomerViewError.RateLimited({
-        retryAt: new Date(start.getTime() + 61_000).toISOString(),
-      })
-    )
-  );
+  workspace.rateLimitedUntil = new Date(start.getTime() + 61_000).toISOString();
+  workspace.fail("listInvitedReservations", "rate-limited");
+  registry.refresh(invitedReservationsAtom);
+  await settle(registry, invitedReservationsAtom);
+  await comeBack();
   expect(reads).toBe(0);
+  seconds(61);
   await comeBack();
   expect(reads).toBe(1);
   await spendReads(registry, automaticRefreshReserve - 1);

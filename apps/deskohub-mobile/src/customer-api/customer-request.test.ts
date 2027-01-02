@@ -1,6 +1,9 @@
 import { describe, expect, test } from "bun:test";
-import { CustomerAccountLinkRequired } from "@deskohub/workspace-customer-api";
-import { Effect, Fiber, Layer } from "effect";
+import {
+  CustomerAccountLinkRequired,
+  CustomerRateLimited,
+} from "@deskohub/workspace-customer-api";
+import { DateTime, Duration, Effect, Fiber, Layer } from "effect";
 import { HttpClientError, HttpClientRequest } from "effect/http";
 import { Atom, AtomRegistry } from "effect/reactivity";
 import { TestClock } from "effect/testing";
@@ -34,7 +37,7 @@ const harness = () => {
       const remaining = yield* (yield* AccountReadBudget).remaining;
       return { result, remaining };
     }).pipe(Effect.provide(layer), Effect.runPromise);
-  return { run, sessionChecks };
+  return { run, sessionChecks, layer };
 };
 
 /** What the client does when it sends the request: report the send. */
@@ -60,6 +63,47 @@ describe("customerRead", () => {
     );
 
     expect(remaining).toBe(accountReadAllowance.reads);
+  });
+
+  test("every account read waits out a refusal without asking, whichever read was refused", async () => {
+    const asked: string[] = [];
+    const ask = (name: string, accountRead = true) =>
+      customerRead({ accountRead })(sent(Effect.sync(() => asked.push(name))));
+    const refusedFor = (seconds: number) =>
+      Effect.flatMap(DateTime.now, (now) =>
+        customerRead({ accountRead: true })(
+          sent(
+            Effect.fail(
+              new CustomerRateLimited({
+                retryAt: DateTime.formatIso(
+                  DateTime.addDuration(now, Duration.seconds(seconds))
+                ),
+              })
+            )
+          )
+        )
+      );
+
+    await Effect.gen(function* () {
+      const budget = yield* AccountReadBudget;
+      const refusal = yield* Effect.flip(refusedFor(600));
+      yield* TestClock.adjust("599 seconds");
+      expect(yield* Effect.flip(ask("account"))).toEqual(refusal);
+      expect(yield* budget.remaining).toBe(0);
+      yield* ask("passkeys", false);
+      expect(asked).toEqual(["passkeys"]);
+
+      yield* TestClock.adjust("1 second");
+      yield* ask("account");
+      expect(asked).toEqual(["passkeys", "account"]);
+      expect(yield* budget.remaining).toBe(accountReadAllowance.reads - 2);
+
+      // A device clock far behind the server's never locks the customer out.
+      yield* Effect.flip(refusedFor(86_400));
+      yield* TestClock.adjust(accountReadAllowance.window);
+      yield* ask("account");
+      expect(asked).toHaveLength(3);
+    }).pipe(Effect.provide(harness().layer), Effect.runPromise);
   });
 
   test("gives up on a read with no answer in time", async () => {

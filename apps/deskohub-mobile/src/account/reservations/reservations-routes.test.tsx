@@ -1,4 +1,4 @@
-import { expect, mock, spyOn, test } from "bun:test";
+import { expect, mock, setSystemTime, spyOn, test } from "bun:test";
 import { testEmailAddress } from "@deskohub/test-email";
 import { CustomerReservationOrderId } from "@deskohub/workspace-customer-api";
 import { RegistryContext } from "@effect/atom-react";
@@ -11,6 +11,7 @@ import {
   createElement,
   type ReactElement,
   useEffect,
+  useState,
 } from "react";
 import type { PressableProps, TextInputProps, ViewProps } from "react-native";
 import * as ReactNative from "react-native";
@@ -36,13 +37,20 @@ import { eventually } from "../../testing/eventually";
 import { expoRouterStandIn } from "../../testing/expo-router-stand-in";
 import { TestWindowDimensions } from "../../testing/window-dimensions";
 import { elementTree, find } from "../../ui/testing/element-tree";
-import { orderStatusAtoms } from "./order-status-state";
+import { orderChanged, orderStatusAtoms } from "./order-status-state";
 import { reservationHistoryAtom } from "./reservations-list-state";
 
 let params: { orderId: string; after?: string } = { orderId: "" };
 let screenOptions: NativeStackNavigationOptions | undefined;
 let activeRoute: ReactElement | undefined;
 let runFocusEffects = false;
+const focusChanges = new Set<() => void>();
+/** Leaves the route for another tab, or comes back to it; it stays mounted. */
+const focusRoute = (focused: boolean) =>
+  act(async () => {
+    runFocusEffects = focused;
+    for (const changed of [...focusChanges]) changed();
+  });
 const router = {
   push: mock((_href: unknown) => {}),
   replace: mock((_href: unknown) => {}),
@@ -53,8 +61,21 @@ const router = {
 
 mock.module("expo-router", () => ({
   ...expoRouterStandIn({
-    useFocusEffect: (effect: () => undefined | (() => void)) =>
-      useEffect(() => (runFocusEffects ? effect() : undefined), [effect]),
+    useFocusEffect: (effect: () => undefined | (() => void)) => {
+      const [change, setChange] = useState(0);
+      useEffect(() => {
+        const changed = () => setChange((count) => count + 1);
+        focusChanges.add(changed);
+        return () => {
+          focusChanges.delete(changed);
+        };
+      }, []);
+      // biome-ignore lint/correctness/useExhaustiveDependencies: a change of focus runs the effect again.
+      useEffect(
+        () => (runFocusEffects ? effect() : undefined),
+        [effect, change]
+      );
+    },
     useLocalSearchParams: () => params,
     useNavigation: () => ({
       getState: () => ({ routes: [] }),
@@ -360,6 +381,17 @@ test("returning from a missing featured preview clears the selection and refresh
 
 test("split-pane reservation titles have full row width at large text sizes", async () => {
   const screen = await fixture("upcoming");
+  const { history } = screen.workspace.data;
+  // Only a row with a badge beside its title stacks.
+  screen.workspace.data = {
+    ...screen.workspace.data,
+    history: {
+      ...history,
+      current: history.current.map((row) => ({ ...row, status: "pending" })),
+    },
+  };
+  screen.registry.refresh(reservationHistoryAtom);
+  await settle(screen.registry, reservationHistoryAtom);
   const stacked = () =>
     root
       .container()
@@ -581,6 +613,108 @@ test("a refused invitee keeps the address and says why after the booking is read
   } finally {
     runFocusEffects = false;
     await screen.dispose();
+  }
+});
+
+/** An open booking, left for another tab and returned to later. */
+const openBooking = async () => {
+  const screen = await fixture("upcoming");
+  const { registry, workspace } = screen;
+  const orderId = sampleOrderIds.fulfilled;
+  const status = orderStatusAtoms.status(orderId);
+  const opened = Date.now();
+  const quiet = () =>
+    act(async () => {
+      await Effect.runPromise(
+        eventually(() => {
+          const shown = registry.get(status);
+          return !(AsyncResult.isInitial(shown) || shown.waiting);
+        })
+      );
+    });
+  params = { orderId };
+  runFocusEffects = true;
+  await screen.render(360, <ReservationStatusRoute />, 1);
+  await quiet();
+  return {
+    ...screen,
+    status,
+    /** An ISO instant, in seconds since the booking was opened. */
+    at: (seconds: number) => new Date(opened + seconds * 1000).toISOString(),
+    reads: () =>
+      workspace.calls.filter((call) => call === "getReservationStatus").length,
+    /** Another tab until `seconds` after opening, then the booking again. */
+    comeBackAt: async (seconds: number) => {
+      await focusRoute(false);
+      setSystemTime(new Date(opened + seconds * 1000));
+      await focusRoute(true);
+      await quiet();
+    },
+    retry: async () => {
+      const again = Array.from(pressables()).find(
+        ({ textContent }) =>
+          textContent === m.account_retry({}, { locale: "en-US" })
+      );
+      if (!again) throw new Error("Expected Try again");
+      await act(async () => again.click());
+      await quiet();
+    },
+    dispose: async () => {
+      setSystemTime();
+      runFocusEffects = false;
+      await screen.dispose();
+    },
+  };
+};
+
+test("coming back to an open booking from another tab waits for the time the server named", async () => {
+  const booking = await openBooking();
+  try {
+    expect(booking.reads()).toBe(1);
+    booking.workspace.rateLimitedUntil = booking.at(900);
+    booking.workspace.fail("getReservationStatus", "rate-limited");
+    await booking.comeBackAt(61);
+    expect(booking.reads()).toBe(2);
+
+    await booking.comeBackAt(200);
+    await booking.comeBackAt(899);
+    await booking.retry();
+    expect(booking.reads()).toBe(2);
+    expect(
+      Option.isSome(AsyncResult.value(booking.registry.get(booking.status)))
+    ).toBe(true);
+
+    await booking.comeBackAt(900);
+    expect(booking.reads()).toBe(3);
+  } finally {
+    await booking.dispose();
+  }
+});
+
+test("coming back to an open booking within a minute shows it as it was", async () => {
+  const booking = await openBooking();
+  try {
+    await booking.comeBackAt(59);
+    expect(booking.reads()).toBe(1);
+    await booking.comeBackAt(61);
+    expect(booking.reads()).toBe(2);
+  } finally {
+    await booking.dispose();
+  }
+});
+
+test("a booking changed on another screen is read at once on the way back", async () => {
+  const booking = await openBooking();
+  try {
+    await focusRoute(false);
+    booking.registry.update(
+      orderStatusAtoms.focus(sampleOrderIds.fulfilled),
+      orderChanged
+    );
+    await booking.comeBackAt(5);
+    expect(booking.reads()).toBe(2);
+  } finally {
+    await booking.dispose();
   }
 });
 

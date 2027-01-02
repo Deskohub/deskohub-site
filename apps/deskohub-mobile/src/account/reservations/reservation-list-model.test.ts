@@ -66,6 +66,53 @@ describe("reservationGroups", () => {
     expect(ids(groups.past)).toEqual(["ends-now", "ended", "older"]);
   });
 
+  test("orders saved reservations of every length by their start once they have ended", () => {
+    const readAt = DateTime.makeUnsafe("2027-01-02T10:00:00Z");
+    const overnight = row("overnight", {
+      startsAt: "2027-01-01T22:00:00Z",
+      endsAt: "2027-01-02T09:00:00Z",
+    });
+    const short = row("short", {
+      startsAt: "2027-01-02T06:00:00Z",
+      endsAt: "2027-01-02T07:00:00Z",
+    });
+    const severalDays = row("several-days", {
+      startsAt: "2026-12-28T08:00:00Z",
+      endsAt: "2027-01-02T09:30:00Z",
+    });
+    const newer = row("newer-cancelled", {
+      startsAt: "2027-01-05T08:00:00Z",
+      endsAt: "2027-01-05T09:00:00Z",
+      status: "cancelled",
+    });
+    const saved = {
+      current: [short, overnight, severalDays],
+      past: [newer],
+      unavailable: [],
+    };
+
+    for (const current of [saved.current, saved.current.toReversed()])
+      expect(
+        ids(reservationGroups({ ...saved, current }, readAt).past)
+      ).toEqual(["newer-cancelled", "short", "overnight", "several-days"]);
+  });
+
+  test("leads with the next reservation of a list saved in another order", () => {
+    const later = row("later", {
+      startsAt: "2026-11-10T09:00:00Z",
+      endsAt: "2026-11-10T10:00:00Z",
+    });
+    const groups = reservationGroups(
+      { current: [later, row("next")], past: [], unavailable: [] },
+      now
+    );
+
+    expect(Option.map(groups.featured, (r) => r.id)).toEqual(
+      Option.some("next")
+    );
+    expect(ids(groups.moreCurrent)).toEqual(["later"]);
+  });
+
   test("is empty only without any reservation", () => {
     expect(
       reservationGroups({ current: [], past: [], unavailable: [] }, now).empty

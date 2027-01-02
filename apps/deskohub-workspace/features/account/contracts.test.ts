@@ -93,6 +93,11 @@ describe("groupCustomerReservations", () => {
         on("january", "2027-01-12"),
         on("march", "2027-03-02"),
         on("june", "2026-06-01"),
+        reservation({
+          id: "overnight",
+          startsAt: "2026-08-19T22:00:00Z",
+          endsAt: "2026-08-20T18:00:00Z",
+        }),
         on("august", "2026-08-20"),
       ],
       now
@@ -103,7 +108,11 @@ describe("groupCustomerReservations", () => {
       "march",
       "april",
     ]);
-    expect(groups.past.map(({ id }) => id)).toEqual(["august", "june"]);
+    expect(groups.past.map(({ id }) => id)).toEqual([
+      "august",
+      "overnight",
+      "june",
+    ]);
   });
 
   test("groups an unparseable end date as unavailable instead of throwing", () => {

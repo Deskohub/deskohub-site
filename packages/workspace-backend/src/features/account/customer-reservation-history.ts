@@ -1,4 +1,7 @@
-import type { CustomerReservationSettlement } from "@deskohub/workspace-customer-api";
+import {
+  type CustomerReservationSettlement,
+  orderReservationLists,
+} from "@deskohub/workspace-customer-api";
 import type { CustomerReservationProduct } from "@deskohub/workspace-domain/features/account/reservation-product-name";
 import type { WorkspaceReservationId } from "@deskohub/workspace-domain/features/reservation/persistence-contracts";
 import type { WithdrawalAvailability } from "@deskohub/workspace-domain/features/withdrawal/withdrawal-read-model";
@@ -6,7 +9,6 @@ import { parseInstant } from "@deskohub/workspace-domain/shared/utils/temporal";
 import { Option } from "effect";
 import type { RebookingSelection } from "../reservation/backend/booking-selection";
 import type { ReservationOnSiteDetails } from "../reservation/backend/reservation-on-site-details";
-import { orderReservationLists } from "../reservation/reservation-list-order";
 
 export type CustomerReservationStatus =
   | "cancelled"
@@ -139,9 +141,7 @@ export const groupCustomerReservations = (
     }
   }
   return {
-    ...orderReservationLists({ current, past }, ({ startsAt }) =>
-      startsAt ? Option.getOrNull(parseInstant(startsAt)) : null
-    ),
+    ...orderReservationLists({ current, past }, (reservation) => reservation),
     unavailable,
   };
 };
