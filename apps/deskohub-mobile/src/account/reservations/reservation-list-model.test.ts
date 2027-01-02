@@ -45,7 +45,7 @@ describe("reservationGroups", () => {
     expect(groups.empty).toBe(false);
   });
 
-  test("moves a current reservation that has ended to the top of past", () => {
+  test("moves current reservations that have ended to the top of past, latest first", () => {
     const groups = reservationGroups(
       {
         current: [
@@ -63,7 +63,7 @@ describe("reservationGroups", () => {
       Option.some("running")
     );
     expect(groups.moreCurrent).toEqual([]);
-    expect(ids(groups.past)).toEqual(["ended", "ends-now", "older"]);
+    expect(ids(groups.past)).toEqual(["ends-now", "ended", "older"]);
   });
 
   test("is empty only without any reservation", () => {

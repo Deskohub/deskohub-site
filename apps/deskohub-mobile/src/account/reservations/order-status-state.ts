@@ -1,4 +1,7 @@
-import type { CustomerReservationOrderId } from "@deskohub/workspace-customer-api";
+import type {
+  CustomerOrderStatus,
+  CustomerReservationOrderId,
+} from "@deskohub/workspace-customer-api";
 import { Cause, Effect, Option, Stream } from "effect";
 import { AsyncResult, Atom, AtomRegistry } from "effect/reactivity";
 import { AccountReadBudget } from "../../customer-api/account-read-budget";
@@ -39,6 +42,13 @@ export const readOrderStatus = (
     }),
     customerRead({ accountRead: true })
   );
+
+// The order ended without a booking.
+const endedUnbooked: ReadonlySet<CustomerOrderStatus> = new Set([
+  "payment_failed",
+  "expired",
+  "cancelled",
+]);
 
 /** The advisory number of reads left. */
 export const remainingReadBudget = Effect.flatMap(
@@ -242,6 +252,15 @@ export const makeOrderStatusAtoms = (foreground: Atom.Atom<boolean>) => {
           Effect.tap((order) =>
             Effect.sync(() => {
               knownKind = order.kind;
+              // The list still calls a booking pending that ended since.
+              if (
+                endedUnbooked.has(order.status) &&
+                Option.exists(
+                  get.once(listed),
+                  ({ status }) => status === "pending"
+                )
+              )
+                get.refresh(reservationHistoryAtom);
             })
           )
         ),

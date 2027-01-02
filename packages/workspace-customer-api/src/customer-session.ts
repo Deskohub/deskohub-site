@@ -62,10 +62,17 @@ export class CustomerRequestRejected extends Schema.TaggedError<CustomerRequestR
   static schema = this.pipe(HttpApiSchema.status("Forbidden"));
 }
 
-/** The account spent its request budget; retry later. */
+/**
+ * The account spent its request budget. The same request can be granted again
+ * from `retryAt`; a Workspace that doesn't know when leaves it out.
+ */
 export class CustomerRateLimited extends Schema.TaggedError<CustomerRateLimited>()(
   "CustomerRateLimited",
-  {}
+  {
+    retryAt: Schema.optionalKey(
+      Schema.String.annotate({ description: "ISO 8601 instant." })
+    ),
+  }
 ) {
   static schema = this.pipe(HttpApiSchema.status("TooManyRequests"));
 }

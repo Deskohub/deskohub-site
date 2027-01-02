@@ -181,7 +181,11 @@ describe("lookupCompany", () => {
     );
 
     expect(response.status).toBe(429);
-    expect(await response.json()).toEqual({ _tag: "CustomerRateLimited" });
+    expect(await response.json()).toEqual({
+      _tag: "CustomerRateLimited",
+      // The budget's own answer, so a client can say when to try again.
+      retryAt: expect.stringMatching(/^\d{4}-.+Z$/),
+    });
     expect(registryRequests).toEqual([]);
   });
 });

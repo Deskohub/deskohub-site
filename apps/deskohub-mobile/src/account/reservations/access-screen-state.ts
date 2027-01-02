@@ -18,7 +18,7 @@ import { customerRead } from "../../customer-api/customer-request";
 import {
   type CustomerRequestFailure,
   type CustomerViewError,
-  isRetryableViewError,
+  isPassingViewError,
   toCustomerViewError,
   viewErrorOf,
 } from "../../customer-api/customer-view-error";
@@ -170,10 +170,8 @@ export const accessScreenStateOf = (
 };
 
 /** Whether asking again soon can bring an answer. */
-const isPassing = (cause: Cause.Cause<CustomerRequestFailure>) => {
-  const error = viewErrorOf(cause);
-  return isRetryableViewError(error) || error._tag === "RateLimited";
-};
+const isPassing = (cause: Cause.Cause<CustomerRequestFailure>) =>
+  isPassingViewError(viewErrorOf(cause));
 
 /**
  * What an order's access screen shows. Once it says when the PIN shows, a

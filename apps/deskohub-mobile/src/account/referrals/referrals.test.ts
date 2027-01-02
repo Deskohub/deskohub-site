@@ -258,7 +258,7 @@ describe("referralsFailure", () => {
     expect(referralsFailure(CustomerViewError.TimedOut())).toBe(
       "summary-unavailable"
     );
-    expect(referralsFailure(CustomerViewError.RateLimited())).toBeUndefined();
+    expect(referralsFailure(CustomerViewError.RateLimited({}))).toBeUndefined();
     expect(
       referralsFailure(
         CustomerViewError.LinkRequired({ reason: "support-required" })

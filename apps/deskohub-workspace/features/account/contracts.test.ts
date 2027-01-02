@@ -80,6 +80,32 @@ describe("groupCustomerReservations", () => {
     expect(groups.past).toHaveLength(0);
   });
 
+  test("lists the next booking first and the most recent past one first", () => {
+    const on = (id: string, day: string) =>
+      reservation({
+        id,
+        startsAt: `${day}T08:00:00Z`,
+        endsAt: `${day}T16:00:00Z`,
+      });
+    const groups = groupCustomerReservations(
+      [
+        on("april", "2027-04-29"),
+        on("january", "2027-01-12"),
+        on("march", "2027-03-02"),
+        on("june", "2026-06-01"),
+        on("august", "2026-08-20"),
+      ],
+      now
+    );
+
+    expect(groups.current.map(({ id }) => id)).toEqual([
+      "january",
+      "march",
+      "april",
+    ]);
+    expect(groups.past.map(({ id }) => id)).toEqual(["august", "june"]);
+  });
+
   test("groups an unparseable end date as unavailable instead of throwing", () => {
     const groups = groupCustomerReservations(
       [reservation({ id: "invalid-end", endsAt: "not-an-instant" })],

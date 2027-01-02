@@ -6,6 +6,7 @@ import { parseInstant } from "@deskohub/workspace-domain/shared/utils/temporal";
 import { Option } from "effect";
 import type { RebookingSelection } from "../reservation/backend/booking-selection";
 import type { ReservationOnSiteDetails } from "../reservation/backend/reservation-on-site-details";
+import { orderReservationLists } from "../reservation/reservation-list-order";
 
 export type CustomerReservationStatus =
   | "cancelled"
@@ -110,7 +111,9 @@ export type CustomerReservationHistory =
  * Groups a customer's reservations for the account history. Cancelled
  * reservations always count as past, a reservation is current until its exact
  * end instant, and a missing or unparseable end date leaves the reservation
- * undated in the unavailable group instead of crashing the page.
+ * undated in the unavailable group instead of crashing the page. The current
+ * ones come soonest first and the past ones latest first
+ * (`orderReservationLists`), whatever order they arrive in.
  */
 export const groupCustomerReservations = (
   reservations: readonly CustomerReservationSummary[],
@@ -135,5 +138,10 @@ export const groupCustomerReservations = (
       current.push(reservation);
     }
   }
-  return { current, past, unavailable };
+  return {
+    ...orderReservationLists({ current, past }, ({ startsAt }) =>
+      startsAt ? Option.getOrNull(parseInstant(startsAt)) : null
+    ),
+    unavailable,
+  };
 };

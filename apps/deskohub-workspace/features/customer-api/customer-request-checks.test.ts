@@ -246,7 +246,11 @@ describe("customer request budgets", () => {
       const response = await api.handle(customerApiRequest(call));
       statuses.push(response.status);
       if (response.status === 429) {
-        expect(await response.json()).toEqual({ _tag: "CustomerRateLimited" });
+        expect(await response.json()).toEqual({
+          _tag: "CustomerRateLimited",
+          // The budget's own answer, so a client can say when to try again.
+          retryAt: expect.stringMatching(/^\d{4}-.+Z$/),
+        });
       }
     }
     return statuses;

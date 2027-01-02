@@ -183,13 +183,13 @@ describe("withdrawalScreenState: the statement", () => {
 
   test("keeps the statement with the failure when the confirmation failed", () => {
     const shown = statement(
-      stateOf({ submission: failed(new CustomerRateLimited()) })
+      stateOf({ submission: failed(new CustomerRateLimited({})) })
     );
 
     expect(shown.failure).toEqual(
       Option.some(
         WithdrawalConfirmationFailure.Failed({
-          error: CustomerViewError.RateLimited(),
+          error: CustomerViewError.RateLimited({}),
         })
       )
     );
@@ -487,7 +487,7 @@ describe("withdrawAtom over the Workspace", () => {
   test.each([
     ["service-unavailable", Option.none()],
     ["session-required", Option.some(CustomerViewError.SessionRequired())],
-    ["rate-limited", Option.some(CustomerViewError.RateLimited())],
+    ["rate-limited", Option.some(CustomerViewError.RateLimited({}))],
   ] as const)(
     "when the check after an unclear answer is %s, nobody claims an outcome",
     async (check, reason) => {

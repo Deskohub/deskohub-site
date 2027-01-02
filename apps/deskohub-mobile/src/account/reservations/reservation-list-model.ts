@@ -71,7 +71,7 @@ const hasEndedBy =
 /**
  * Groups a history at `now`. A current reservation stays current until it
  * ends; one that has ended since the history was read (a saved history read
- * later) moves to the top of the past ones.
+ * later) moves to the top of the past ones, the latest first.
  */
 export const reservationGroups = (
   history: {
@@ -81,7 +81,7 @@ export const reservationGroups = (
 ): ReservationGroups => {
   const ended = history.current.filter(hasEndedBy(now));
   const current = history.current.filter((row) => !ended.includes(row));
-  const past = [...ended, ...history.past];
+  const past = [...Arr.reverse(ended), ...history.past];
   return {
     featured: Arr.head(current),
     moreCurrent: current.slice(1),

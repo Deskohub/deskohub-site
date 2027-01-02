@@ -4,7 +4,7 @@ import {
   type CustomerSession,
   type WorkspaceCustomerApiWithTeamTable,
 } from "@deskohub/workspace-customer-api";
-import { Duration, Effect, Match } from "effect";
+import { DateTime, Duration, Effect, Match } from "effect";
 import type { HttpApi, HttpApiEndpoint, HttpApiGroup } from "effect/http-api";
 import {
   RequestBudget,
@@ -309,7 +309,12 @@ export const spendCustomerRequestBudgets = Effect.fn(
         Match.value(spend).pipe(
           Match.tagsExhaustive({
             Granted: () => Effect.void,
-            Exhausted: () => Effect.fail(new CustomerRateLimited()),
+            Exhausted: ({ retryAt }) =>
+              Effect.fail(
+                new CustomerRateLimited({
+                  retryAt: DateTime.formatIso(retryAt),
+                })
+              ),
           })
         )
       )

@@ -153,7 +153,7 @@ describe("accessErrorMessage", () => {
 
   test("leaves every other failure to the shared copy", () => {
     for (const error of [
-      CustomerViewError.RateLimited(),
+      CustomerViewError.RateLimited({}),
       CustomerViewError.Unavailable(),
       CustomerViewError.InvoiceNotIssued(),
       CustomerViewError.Unexpected(),

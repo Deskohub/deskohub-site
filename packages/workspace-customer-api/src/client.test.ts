@@ -421,6 +421,11 @@ describe("makeWorkspaceCustomerApiClientWithTeamTable", () => {
       () => json({ _tag: "CustomerCompanyRegistryUnavailable" }, 503),
       () => json({ _tag: "CustomerServiceUnavailable" }, 503),
       () => json({ _tag: "CustomerRateLimited" }, 429),
+      () =>
+        json(
+          { _tag: "CustomerRateLimited", retryAt: "2027-01-02T10:30:00.000Z" },
+          429
+        ),
     ];
     const { client, requests } = sequencedClient(responses);
     const lookup = Effect.flatMap(
@@ -443,11 +448,16 @@ describe("makeWorkspaceCustomerApiClientWithTeamTable", () => {
       Result.fail(new CustomerServiceUnavailable())
     );
     expect(await run(lookup, client)).toEqual(
-      Result.fail(new CustomerRateLimited())
+      Result.fail(new CustomerRateLimited({}))
+    );
+    expect(await run(lookup, client)).toEqual(
+      Result.fail(
+        new CustomerRateLimited({ retryAt: "2027-01-02T10:30:00.000Z" })
+      )
     );
     expect(requests.map((request) => request.url)).toEqual(
       Array.from(
-        { length: 6 },
+        { length: 7 },
         () => `${baseUrl}/api/customer/companies/12345679`
       )
     );

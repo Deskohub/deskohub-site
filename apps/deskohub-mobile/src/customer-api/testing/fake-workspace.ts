@@ -294,6 +294,9 @@ export class FakeWorkspace {
     return new FakeWorkspace(sampleWorkspaceData(kind, now));
   }
 
+  /** When a `rate-limited` answer says the next request can be granted. */
+  rateLimitedUntil: string | undefined;
+
   /** Answers the endpoint's next `times` requests with `outcome`. */
   fail(endpoint: EndpointName, outcome: FakeRequestOutcome, times = 1) {
     const queued = this.outcomes.get(endpoint) ?? [];
@@ -1430,7 +1433,12 @@ const serverLayer = (workspace: FakeWorkspace) => {
         if (outcome === "session-required" || !workspace.signedIn) {
           return yield* new CustomerSessionRequired();
         }
-        if (outcome === "rate-limited") return yield* new CustomerRateLimited();
+        if (outcome === "rate-limited") {
+          const { rateLimitedUntil: retryAt } = workspace;
+          return yield* new CustomerRateLimited(
+            retryAt === undefined ? {} : { retryAt }
+          );
+        }
         if (outcome === "service-unavailable") {
           return yield* new CustomerServiceUnavailable();
         }

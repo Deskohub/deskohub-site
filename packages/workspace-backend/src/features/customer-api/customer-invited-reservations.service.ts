@@ -30,6 +30,7 @@ import { ReservationAccessService } from "../reservation/backend/reservation-acc
 import { ReservationRecords } from "../reservation/backend/reservation-records";
 import { WorkspaceReservationRepository } from "../reservation/backend/workspace-reservation.repository";
 import { getDotyposReservationAccessTiming } from "../reservation/backend/workspace-reservation.service";
+import { orderReservationLists } from "../reservation/reservation-list-order";
 import { ReservationInvitees } from "../reservation-invitees/backend/reservation-invitees.service";
 
 const makeInvitedReservations = Effect.gen(function* () {
@@ -210,14 +211,16 @@ const makeInvitedReservations = Effect.gen(function* () {
       }),
       { concurrency }
     );
-    const sorted = entries.toSorted((left, right) => {
-      if (!left.startsAt) return right.startsAt ? 1 : 0;
-      if (!right.startsAt) return -1;
-      return Temporal.Instant.compare(right.startsAt, left.startsAt);
-    });
+    const { current, past } = orderReservationLists(
+      {
+        current: entries.filter(({ ended }) => !ended),
+        past: entries.filter(({ ended }) => ended),
+      },
+      ({ startsAt }) => startsAt
+    );
     return {
-      current: sorted.filter(({ ended }) => !ended).map(({ entry }) => entry),
-      past: sorted.filter(({ ended }) => ended).map(({ entry }) => entry),
+      current: current.map(({ entry }) => entry),
+      past: past.map(({ entry }) => entry),
     } satisfies CustomerInvitedReservations;
   });
 
