@@ -910,6 +910,7 @@
   "administrationMoneyUnderstood": "राशि: {amount}",
   "administrationMoneyRequired": "राशि दर्ज करें।",
   "administrationMoneyUnreadable": "राशि को संख्या में दर्ज करें, जैसे {example}।",
+  "administrationMoneySeveralValues": "यहाँ एक से ज़्यादा मान हैं। एक राशि दर्ज करें, जैसे {example}।",
   "administrationMoneyAmbiguous": "इसका मतलब {thousands} या {decimal} हो सकता है। हज़ार को कॉमा या बिंदु के बिना लिखें, जैसे {example}।",
   "administrationMoneyTooPrecise": "राशि में दशमलव के बाद बहुत ज़्यादा अंक हैं। सबसे छोटा संभव अंतर {smallest} है।",
   "administrationMoneyBelowMinimum": "सबसे कम संभव राशि {minimum} है।",

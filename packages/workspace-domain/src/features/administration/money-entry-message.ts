@@ -35,6 +35,11 @@ const getMoneyEntryIssueMessage = (
           { example: formatUngrouped(BigDecimal.make(1500n, 0)) },
           { locale }
         ),
+      "several-values": () =>
+        m.administrationMoneySeveralValues(
+          { example: formatUngrouped(BigDecimal.make(1500n, 0)) },
+          { locale }
+        ),
       ambiguous: ({ decimal, thousands }) =>
         m.administrationMoneyAmbiguous(
           {

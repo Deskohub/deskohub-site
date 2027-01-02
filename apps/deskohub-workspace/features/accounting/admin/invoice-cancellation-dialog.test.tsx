@@ -633,8 +633,26 @@ describe("InvoiceCancellation", () => {
     );
   };
 
-  test.each(["9999", "1500.50", "1 500,50", "0", "1,000", "a lot", ""])(
-    "refuses the partial credit %p in place, keeping it and the partial credit",
+  const creditAmountDescription = (dialog: ReturnType<typeof within>) =>
+    creditAmountInput(dialog)
+      .getAttribute("aria-describedby")
+      ?.split(" ")
+      .map((id) => document.getElementById(id)?.textContent)
+      .join(" ");
+
+  test.each([
+    "9999",
+    "1500.50",
+    "1 500,50",
+    "0",
+    "-5",
+    "1,000",
+    "1\t500",
+    "1200.505",
+    "a lot",
+    "",
+  ])(
+    "refuses the partial credit %p in place, keeping it and the partial credit, and names the highest one",
     async (typed) => {
       const { view } = renderCancellation();
       const dialog = await openWith(view, creditablePreview());
@@ -649,8 +667,30 @@ describe("InvoiceCancellation", () => {
       expect(input.value).toBe(typed);
       expect(input.getAttribute("aria-invalid")).toBe("true");
       expect(document.activeElement === input).toBe(true);
+      expect(creditAmountDescription(dialog)).toContain("1,500.49");
     }
   );
+
+  test("says that no partial credit fits a balance of the smallest unit", async () => {
+    const { view } = renderCancellation();
+    const dialog = await openWith(
+      view,
+      creditablePreview({ remainingAmount: "0.01" })
+    );
+    choosePartialCredit(dialog);
+    typeCreditAmount(dialog, "0.01");
+    await submit(dialog);
+
+    expect(executeCredit).not.toHaveBeenCalled();
+    expectPartialCredit(dialog);
+    const tooSmall = m.accountingInvoiceCreditBalanceTooSmall(
+      { remaining: "CZK\u00a00.01" },
+      { locale }
+    );
+    // Once: no lowest or highest amount that couldn't be credited either.
+    expect(creditAmountDescription(dialog)?.trim()).toStartWith(tooSmall);
+    expect(creditAmountDescription(dialog)).not.toContain("0.00");
+  });
 
   test("says the highest possible partial credit, just below the balance", async () => {
     const { view } = renderCancellation();
@@ -659,12 +699,7 @@ describe("InvoiceCancellation", () => {
     typeCreditAmount(dialog, "9999");
     await submit(dialog);
 
-    const describedBy = creditAmountInput(dialog)
-      .getAttribute("aria-describedby")
-      ?.split(" ")
-      .map((id) => document.getElementById(id)?.textContent)
-      .join(" ");
-    expect(describedBy).toContain("1,500.49");
+    expect(creditAmountDescription(dialog)).toContain("1,500.49");
 
     typeCreditAmount(dialog, "1 500,49");
     await submit(dialog);
@@ -708,6 +743,7 @@ describe("InvoiceCancellation", () => {
 
     expectPartialCredit(dialog);
     expect(creditAmountInput(dialog).value).toBe("1000");
+    expect(creditAmountDescription(dialog)).toContain("799.99");
 
     executeCredit.mockClear();
     await submit(dialog);

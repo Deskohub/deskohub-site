@@ -910,6 +910,7 @@
   "administrationMoneyUnderstood": "Amount: {amount}",
   "administrationMoneyRequired": "Enter an amount.",
   "administrationMoneyUnreadable": "Enter the amount as a number, such as {example}.",
+  "administrationMoneySeveralValues": "This is more than one value. Enter one amount, such as {example}.",
   "administrationMoneyAmbiguous": "This could mean {thousands} or {decimal}. Write thousands without a comma or dot, such as {example}.",
   "administrationMoneyTooPrecise": "The amount has too many decimal places. The smallest possible step is {smallest}.",
   "administrationMoneyBelowMinimum": "The lowest possible amount is {minimum}.",

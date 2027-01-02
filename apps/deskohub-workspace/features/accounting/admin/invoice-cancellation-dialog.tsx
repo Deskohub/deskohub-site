@@ -328,6 +328,46 @@ const getPartialCreditLimits = (
   };
 };
 
+/** Whether any amount fits the limits: a balance of one minor unit has none. */
+const allowsPartialCredit = ({
+  maximum,
+  minimum,
+}: ReturnType<typeof getPartialCreditLimits>) =>
+  maximum === undefined || !BigDecimal.isLessThan(maximum, minimum);
+
+/**
+ * The remaining balance and the highest credit it allows. It stays beside the
+ * amount and follows each new read, so it answers every refused amount.
+ */
+const getPartialCreditHint = ({
+  currency,
+  limits,
+  locale,
+  remainingAmount,
+}: {
+  readonly currency: string;
+  readonly limits: ReturnType<typeof getPartialCreditLimits>;
+  readonly locale: Locale;
+  readonly remainingAmount: string | undefined;
+}) => {
+  const { exponent, maximum } = limits;
+  if (remainingAmount === undefined || maximum === undefined) return undefined;
+  const format = (amount: string) =>
+    formatCurrencyAmount({
+      amount,
+      currency,
+      fractionDigits: exponent,
+      locale,
+    });
+  const remaining = format(remainingAmount);
+  return allowsPartialCredit(limits)
+    ? m.accountingInvoiceCreditAmountHint(
+        { maximum: format(toPlainDecimalString(maximum)), remaining },
+        { locale }
+      )
+    : m.accountingInvoiceCreditBalanceTooSmall({ remaining }, { locale });
+};
+
 const submitButtonLabel = (
   mode: CorrectionMode,
   isExecuting: boolean,
@@ -400,17 +440,17 @@ function InvoiceCancellationForm({
     preview.remainingAmount,
     fractionDigits
   );
-  const amountProblem = amountChecked
+  const amountHint = getPartialCreditHint({
+    currency,
+    limits: amountLimits,
+    locale,
+    remainingAmount: preview.remainingAmount,
+  });
+  // With no amount left to credit, naming a lowest or highest one misleads.
+  const refusal = allowsPartialCredit(amountLimits)
     ? findMoneyEntryProblem(amount, amountLimits, locale)
-    : undefined;
-  const remainingLabel = preview.remainingAmount
-    ? formatCurrencyAmount({
-        amount: preview.remainingAmount,
-        currency,
-        locale,
-        fractionDigits,
-      })
-    : null;
+    : amountHint;
+  const amountProblem = amountChecked ? refusal : undefined;
   const suggestedLabel = preview.suggestedCreditAmount
     ? formatCurrencyAmount({
         amount: preview.suggestedCreditAmount,
@@ -523,12 +563,9 @@ function InvoiceCancellationForm({
               >
                 {amountProblem}
               </p>
-              {remainingLabel && (
+              {amountHint && amountHint !== amountProblem && (
                 <p className="text-xs text-navy-blue/65" id={amountHintId}>
-                  {m.accountingInvoiceCreditAmountHint(
-                    { remaining: remainingLabel },
-                    { locale }
-                  )}
+                  {amountHint}
                 </p>
               )}
               {suggestedLabel && (

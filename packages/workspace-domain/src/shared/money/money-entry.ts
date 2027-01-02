@@ -4,6 +4,8 @@ import { BigDecimal, Result } from "effect";
 export type MoneyEntryIssue =
   | { readonly kind: "empty" }
   | { readonly kind: "unreadable" }
+  /** A tab or line break between numbers, as in copied spreadsheet cells. */
+  | { readonly kind: "several-values" }
   | {
       /** A lone comma or dot before three digits, as in "1,500". */
       readonly kind: "ambiguous";
@@ -32,22 +34,29 @@ export type MoneyEntryLimits = {
 const entryPattern =
   /^(?<sign>[+-]?)(?<whole>[1-9]\d{0,2}(?<group>[ ,.])\d{3}(?:\k<group>\d{3})*|\d+)(?:(?<point>[,.])(?<fraction>\d+))?$/;
 
+// The spaces people and formatters write inside an amount.
+const groupingSpaces = /[ \u00a0\u202f]/g;
+const valueSeparators = /[\t\n\v\f\r\u0085\u2028\u2029]/;
+
 /**
  * Reads an amount in whole currency units as people write it: "1500,50",
- * "1 500.50", "1.500,50" or "1,500.50", with any kind of space.
+ * "1 500.50", "1.500,50" or "1,500.50". The space may be a no-break one.
  *
  * It never guesses. A lone comma or dot before exactly three digits, as in
  * "1,500", is thousands to one reader and decimals to another, so it is
  * refused with both amounts whatever the currency. Everything else it accepts
- * has one reading, and text it can't read in full is refused as a whole.
+ * has one reading, and text it can't read in full is refused as a whole. Tabs
+ * and line breaks separate values, so they never join digits into one amount.
  */
 export const readMoneyEntry = (
   text: string,
   { exponent, maximum, minimum }: MoneyEntryLimits
 ): Result.Result<BigDecimal.BigDecimal, MoneyEntryIssue> => {
-  // `\s` covers the no-break and thin spaces that formatted amounts contain.
-  const entry = text.trim().replace(/\s/g, " ").replace("\u2212", "-");
+  const entry = text.trim().replace(groupingSpaces, " ").replace("\u2212", "-");
   if (entry === "") return Result.fail({ kind: "empty" });
+  if (valueSeparators.test(entry)) {
+    return Result.fail({ kind: "several-values" });
+  }
   const parts = entryPattern.exec(entry)?.groups;
   if (!parts?.whole) return Result.fail({ kind: "unreadable" });
 

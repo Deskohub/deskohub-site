@@ -11,6 +11,28 @@ import { useRouteLocale } from "@/shared/i18n/route-locale";
 import { type MoneyUnit, toPlainDecimalString } from "@/shared/money/money";
 
 /**
+ * Browsers turn a line break into a space in a one-line field, so two copied
+ * cells "1" and "500" would read as 1 500. A tab, which a field can hold, keeps
+ * them apart for `readMoneyEntry` to refuse. A break after a single copied cell
+ * separates nothing and is dropped.
+ */
+const keepValuesApart = (
+  event: React.SyntheticEvent<HTMLInputElement>,
+  transfer: DataTransfer
+) => {
+  const text = transfer.getData("text/plain");
+  if (!/[\r\n]/.test(text)) return;
+  event.preventDefault();
+  event.currentTarget.focus();
+  // The only way to insert text that undo still takes back.
+  document.execCommand(
+    "insertText",
+    false,
+    text.trim().replace(/[\r\n]+/g, "\t")
+  );
+};
+
+/**
  * The one field staff type money into, in whole currency units. It keeps the
  * text exactly as typed and shows the amount read from it, so nobody saves an
  * amount they didn't see. Validate the text with `findMoneyEntryProblem` and
@@ -24,7 +46,7 @@ export function MoneyInput({
   ...props
 }: Omit<
   React.ComponentProps<typeof Input>,
-  "inputMode" | "pattern" | "type" | "value"
+  "inputMode" | "onDrop" | "onPaste" | "pattern" | "type" | "value"
 > & {
   /** None while the chosen currency is one Workspace doesn't know. */
   readonly unit: MoneyUnit | undefined;
@@ -47,7 +69,8 @@ export function MoneyInput({
     });
 
   return (
-    <div className="space-y-1.5">
+    // Tabs wide enough to tell values kept apart from a grouping space.
+    <div className="space-y-1.5 [tab-size:8]">
       <Input
         {...props}
         aria-describedby={
@@ -57,6 +80,8 @@ export function MoneyInput({
         autoComplete="off"
         id={id}
         inputMode="decimal"
+        onDrop={(event) => keepValuesApart(event, event.dataTransfer)}
+        onPaste={(event) => keepValuesApart(event, event.clipboardData)}
         type="text"
         value={value}
       />

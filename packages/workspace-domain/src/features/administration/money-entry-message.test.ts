@@ -24,8 +24,8 @@ test("names both readings of an ambiguous amount in the operator's notation", ()
 });
 
 test.each(supportedLocales)("explains each refusal in %s", (locale) => {
-  const problems = ["", "abc", "1,500", "0,555", "0", "9999"].map((text) =>
-    findMoneyEntryProblem(text, limits, locale)
+  const problems = ["", "abc", "1\t500", "1,500", "0,555", "0", "9999"].map(
+    (text) => findMoneyEntryProblem(text, limits, locale)
   );
   expect(problems.every((problem) => problem)).toBe(true);
   expect(new Set(problems).size).toBe(problems.length);

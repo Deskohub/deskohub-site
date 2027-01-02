@@ -33,6 +33,42 @@ afterAll(async () => {
   await harness?.dispose();
 });
 
+/** Copies `text` for real and pastes it into the voucher value, emptied first. */
+const withPastedVoucherValue = async (
+  text: string,
+  check: (opened: {
+    readonly dialog: Locator;
+    readonly value: Locator;
+  }) => Promise<void>
+) => {
+  if (!browser || !harness) throw new Error("The browser is not ready.");
+  const locale = "en-US";
+  const context = await browser.newContext({ locale });
+  try {
+    const page = await context.newPage();
+    const dialog = await openDiscountDialog(page, harness, {
+      dialog: "voucher",
+      locale,
+    });
+    const source = await context.newPage();
+    await source.setContent("<textarea></textarea>");
+    const copied = source.locator("textarea");
+    await copied.fill(text);
+    await copied.press("Control+A");
+    await copied.press("Control+C");
+    await page.bringToFront();
+    const value = dialog.getByLabel(
+      m.discountsVoucherValueLabel({}, { locale }),
+      { exact: true }
+    );
+    await value.fill("");
+    await value.press("Control+V");
+    await check({ dialog, value });
+  } finally {
+    await context.close();
+  }
+};
+
 type Box = {
   readonly bottom: number;
   readonly left: number;
@@ -256,3 +292,48 @@ test.skipIf(!chromiumAvailable).each([
     }
   }
 );
+
+test.skipIf(!chromiumAvailable).each([
+  { copied: "1\t500", name: "two cells of a row", shown: "1\t500" },
+  { copied: "1\n500", name: "two cells of a column", shown: "1\t500" },
+  { copied: "1\n\n500", name: "cells around an empty one", shown: "1\t500" },
+  { copied: "1\t2\n3\t500", name: "a block of cells", shown: "1\t2\t3\t500" },
+])("refuses $name pasted as one voucher value", async ({ copied, shown }) => {
+  await withPastedVoucherValue(copied, async ({ dialog, value }) => {
+    expect(await value.inputValue()).toBe(shown);
+    expect(
+      await dialog
+        .getByText(
+          m.administrationMoneyUnderstood({ amount: "" }, { locale: "en-US" })
+        )
+        .count()
+    ).toBe(0);
+
+    await value.press("Enter");
+    await dialog
+      .getByText(
+        m.administrationMoneySeveralValues(
+          { example: "1500.00" },
+          { locale: "en-US" }
+        )
+      )
+      .waitFor();
+    expect(await value.getAttribute("aria-invalid")).toBe("true");
+    expect(await value.inputValue()).toBe(shown);
+
+    // Undo takes the whole paste back.
+    await value.press("Control+Z");
+    expect(await value.inputValue()).toBe("");
+  });
+});
+
+test.skipIf(!chromiumAvailable).each([
+  { copied: "1500.50\n", name: "one copied cell" },
+  { copied: "1\u00a0500,50", name: "an amount with a no-break space" },
+  { copied: "1\u202f500,50", name: "an amount with a narrow no-break space" },
+])("reads $name pasted as the voucher value", async ({ copied }) => {
+  await withPastedVoucherValue(copied, async ({ dialog, value }) => {
+    await dialog.getByText("CZK 1,500.50").waitFor();
+    expect(await value.inputValue()).toBe(copied.trim());
+  });
+});

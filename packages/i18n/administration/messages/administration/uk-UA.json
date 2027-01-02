@@ -938,6 +938,7 @@
   "administrationMoneyUnderstood": "Сума: {amount}",
   "administrationMoneyRequired": "Введіть суму.",
   "administrationMoneyUnreadable": "Введіть суму числом, наприклад {example}.",
+  "administrationMoneySeveralValues": "Тут кілька значень. Введіть одну суму, наприклад {example}.",
   "administrationMoneyAmbiguous": "Це може означати {thousands} або {decimal}. Пишіть тисячі без коми й крапки, наприклад {example}.",
   "administrationMoneyTooPrecise": "У сумі забагато знаків після коми. Найменший можливий крок — {smallest}.",
   "administrationMoneyBelowMinimum": "Найменша можлива сума — {minimum}.",
