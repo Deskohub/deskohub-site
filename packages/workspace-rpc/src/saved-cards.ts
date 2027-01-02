@@ -13,7 +13,11 @@ import { PayStateRejected, PayStateToken } from "./checkout";
  * - `card_failed`: the provider refused to open the card verification.
  * - `enrollment_limit`: too many card verifications are still open.
  * - `enrollment_unresolved`: an open card verification could still save a card.
- * - `already_started`: this `requestId` already opened a card verification.
+ * - `already_started`: this `requestId` already created its card verification.
+ *   Only the first answer carried its page, so starting again takes a new
+ *   `requestId`.
+ *
+ * After `unavailable`, or no answer at all, send the same `requestId` again.
  */
 export class SavedCardRefused extends Schema.TaggedError<SavedCardRefused>()(
   "SavedCardRefused",
@@ -53,7 +57,8 @@ const HostedVerification = Schema.Struct({ hostedPage: Schema.NonEmptyString });
 
 /**
  * Names one customer request to add a card. Send the same value when that
- * request is repeated, so it can't open a second card verification.
+ * request is repeated, so it can't open a second card verification. Use a new
+ * one after `already_started`, `card_failed` or an opened page.
  */
 const requestId = Schema.String.check(Schema.isUUID());
 

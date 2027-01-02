@@ -1,5 +1,9 @@
 import { describe, expect, test } from "bun:test";
-import { DotyposCustomerIdSchema, DotyposService } from "@deskohub/dotypos";
+import {
+  DotyposCustomerIdSchema,
+  DotyposReservationIdSchema,
+  DotyposService,
+} from "@deskohub/dotypos";
 import { makeInMemoryDotypos } from "@deskohub/dotypos/testing";
 import {
   NexiContractIdSchema,
@@ -10,10 +14,12 @@ import { testEmailAddress } from "@deskohub/test-email";
 import { customerAgentClientIdSchema } from "@deskohub/workspace-domain/features/account/customer-agent-client";
 import {
   checkoutAttemptKeySchema,
+  checkoutSessionIdSchema,
   checkoutSessionKeySchema,
   paymentAttemptIdSchema,
 } from "@deskohub/workspace-domain/features/checkout/checkout-identifiers";
 import { orderIdSchema } from "@deskohub/workspace-domain/features/order/order";
+import { workspaceReservationIdSchema } from "@deskohub/workspace-domain/features/reservation/persistence-contracts";
 import {
   CheckoutSavedCardsRequest,
   layerCallerContextClient,
@@ -52,6 +58,7 @@ import {
   decodeSignedPayState,
   sealPayState,
 } from "../checkout/backend/checkout/pay-state";
+import { deriveCheckoutSessionKeys } from "../checkout/backend/checkout-lookup-keys";
 import { checkoutAccountAuthentication } from "../checkout/checkout-discount-runtime";
 import { forbidCheckoutNetwork } from "../checkout/checkout-payment-host.test-utils";
 import { ContainerCurrentAccount } from "../customer-api/container-customer-account";
@@ -119,6 +126,16 @@ const payStateToken = ({
   );
 };
 
+const [checkoutSessionKey] = await Effect.runPromise(
+  deriveCheckoutSessionKeys(
+    checkoutSessionIdSchema.make(payStateSample.checkoutSessionId)
+  ).pipe(
+    Effect.map(({ accepted }) => accepted),
+    Effect.provide(SealedStateKeys.fromConfiguration(payStateKeys))
+  )
+);
+
+/** A held order, payable until its deadline. */
 const reservation: WorkspaceReservationRow = {
   id: signedPayState.orderId,
   passId: null,
@@ -126,7 +143,7 @@ const reservation: WorkspaceReservationRow = {
   passDayTableId: null,
   passDayHoldRequestedAt: null,
   passDayHoldGeneration: null,
-  checkoutSessionKey: checkoutSessionKeySchema.make("synthetic-session"),
+  checkoutSessionKey,
   checkoutAttemptKey: checkoutAttemptKeySchema.make("synthetic-attempt"),
   correlationId: NexiCorrelationIdSchema.make("synthetic-correlation"),
   dotyposCustomerId: DotyposCustomerIdSchema.make("60111"),
@@ -134,7 +151,7 @@ const reservation: WorkspaceReservationRow = {
   agentClientId: null,
   agentSelectionKey: null,
   reservationPurpose: "personal",
-  dotyposReservationId: null,
+  dotyposReservationId: DotyposReservationIdSchema.make("80111"),
   reservationState: "held",
   paymentState: "not_started",
   fulfillmentState: "not_started",
@@ -148,7 +165,7 @@ const reservation: WorkspaceReservationRow = {
   reservationContactAttends: null,
   locale: "cs-CZ",
   paymentReturnTarget: null,
-  reservationHoldExpiresAt: null,
+  reservationHoldExpiresAt: Temporal.Now.instant().add({ minutes: 20 }),
   reservationHoldExpiredAt: null,
   reservationCreatedAt: instant,
   reservationConfirmedAt: null,
@@ -195,6 +212,8 @@ type HostOptions = {
   readonly visitor?: Visitor;
   readonly released?: boolean;
   readonly reservation?: Partial<WorkspaceReservationRow> | null;
+  /** The session's current reservation; the order itself by default. */
+  readonly current?: Partial<WorkspaceReservationRow> | null;
   readonly failing?: "workspace_reservations" | "customer_card_contracts";
   readonly settings?: Settings;
   readonly marker?: Layer.Layer<never>;
@@ -236,12 +255,18 @@ const serve = async <A, E, EHandlers>(
       return visitor.unlinked ? [] : [["60111"]];
     }
     if (from.startsWith(' from "workspace_reservations"')) {
-      return options.reservation === null
+      const overrides =
+        from.includes('"checkout_session_key" =') &&
+        options.current !== undefined
+          ? options.current
+          : options.reservation;
+      return overrides === null
         ? []
         : [
             rowValues(workspaceReservations, {
               ...reservation,
               ...options.reservation,
+              ...overrides,
             }),
           ];
     }
@@ -609,6 +634,28 @@ describe("SavedCards.startEnrollment", () => {
     }
   );
 
+  test("a lost answer is followed by already_started, never by a second verification", async () => {
+    const harness = makeHarness();
+    harness.nexi.hostedPageAnswerLost = nexiNetworkFailure();
+    const start = operations["SavedCards.startEnrollment"];
+    const lost = await withHarness(harness, start);
+    expect(lost.refusal).toMatchObject(refusedUnavailable);
+    expect(lost.errors).toHaveLength(1);
+
+    harness.nexi.hostedPageAnswerLost = undefined;
+    const repeated = await withHarness(harness, start);
+    expect(repeated.refusal).toMatchObject({
+      _tag: "SavedCardRefused",
+      code: "already_started",
+    });
+    expect(harness.nexi.calls.createHostedPaymentPage).toHaveLength(1);
+
+    const { answer } = await withHarness(harness, (client) =>
+      client["SavedCards.startEnrollment"]({ requestId: crypto.randomUUID() })
+    );
+    expect(answer).toBeDefined();
+  });
+
   test("stops at the limit of open verifications", async () => {
     const harness = makeHarness();
     for (let started = 0; started < 8; started += 1) {
@@ -770,7 +817,9 @@ describe("SavedCards.checkoutCards", () => {
   test("offers the order's author their stored cards without asking the provider", async () => {
     const { answer, configKeys } = await checkoutCards();
     expect(answer).toEqual([{ contractId, circuit: "VISA", suffix: "4242" }]);
-    expect(configKeys.filter((key) => key.startsWith("NEXI_"))).toEqual([]);
+    expect(configKeys.filter((key) => /^(NEXI|DOTYPOS)_/.test(key))).toEqual(
+      []
+    );
   });
 
   const withoutCards: readonly {
@@ -808,13 +857,72 @@ describe("SavedCards.checkoutCards", () => {
       },
     },
     { to: "an unknown order", options: { reservation: null } },
+    {
+      to: "a cancelled order",
+      options: {
+        reservation: { reservationState: "cancelled" },
+        current: null,
+      },
+    },
+    {
+      to: "an order a later booking replaced",
+      options: {
+        current: {
+          id: workspaceReservationIdSchema.make(
+            "0198c1a2-61c4-7e64-83f3-b3b69dc0dac7"
+          ),
+        },
+      },
+    },
+    {
+      to: "an order of another checkout",
+      options: {
+        reservation: {
+          checkoutSessionKey: checkoutSessionKeySchema.make("another-session"),
+        },
+      },
+    },
+    {
+      to: "an order whose hold has run out",
+      options: {
+        reservation: {
+          reservationHoldExpiresAt: Temporal.Now.instant().subtract({
+            seconds: 1,
+          }),
+        },
+      },
+    },
+    {
+      to: "a paid and confirmed order",
+      options: {
+        reservation: {
+          paymentState: "paid",
+          reservationState: "confirmed",
+          activePaymentAttemptId: paymentAttemptIdSchema.make("paid"),
+        },
+      },
+    },
+    {
+      to: "a paid order not confirmed yet",
+      options: {
+        reservation: {
+          paymentState: "paid",
+          activePaymentAttemptId: paymentAttemptIdSchema.make("paid"),
+        },
+      },
+    },
+    {
+      to: "an order whose payment ended unpaid",
+      options: { reservation: { paymentState: "failed" } },
+    },
     { to: "an order with a price to review", token: { changed: true } },
   ];
   test.each([...withoutCards])(
     "offers none to $to",
     async ({ options, token }) => {
-      const { answer, queried } = await checkoutCards(options, token);
+      const { answer, queried, errors } = await checkoutCards(options, token);
       expect(answer).toEqual([]);
+      expect(errors).toEqual([]);
       expect(
         queried.some((from) =>
           from.startsWith(' from "customer_card_contracts"')

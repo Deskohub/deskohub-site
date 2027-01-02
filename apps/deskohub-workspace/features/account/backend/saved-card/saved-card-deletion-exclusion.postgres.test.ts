@@ -1,7 +1,7 @@
 import "@/shared/testing/workspace-test-env";
 
 import { describe, expect, test } from "bun:test";
-import { NexiService } from "@deskohub/nexi";
+import { ExternalAPIError, NexiService } from "@deskohub/nexi";
 import { SavedCardService } from "@deskohub/workspace-backend/features/account/backend/saved-card/saved-card.service";
 import { SavedCardContractRepository } from "@deskohub/workspace-backend/features/account/backend/saved-card/saved-card-contract.repository";
 import { Deferred, Effect, Fiber, Layer } from "effect";
@@ -61,8 +61,8 @@ const unreadSession = Layer.succeed(CustomerAuthentication, {
 
 /**
  * Nexi as scripted for one test: a hosted page that `gate` holds open until
- * released, verification orders with no payment activity, and no listed
- * contracts. Every call is recorded; a deactivation dies, since none of
+ * released, created orders with no payment activity, a 404 for any other
+ * order, and no listed contracts. Every call is recorded; a deactivation dies, since none of
  * these accounts has a card to deactivate.
  */
 const scriptedNexi = (
@@ -87,9 +87,17 @@ const scriptedNexi = (
         };
       }),
     getOrder: ({ orderId }) =>
-      Effect.sync(() => {
+      Effect.suspend(() => {
         calls.push(`get-order:${orderId}`);
-        return { orderId, operations: [] };
+        return calls.includes(`create-hosted-page:${orderId}`)
+          ? Effect.succeed({ orderId, operations: [] })
+          : Effect.fail(
+              new ExternalAPIError({
+                service: "nexi",
+                operation: "getOrder",
+                statusCode: 404,
+              })
+            );
       }),
     listCustomerContracts: () =>
       Effect.sync(() => {
@@ -262,8 +270,13 @@ describe.skipIf(!testDatabase)(
       expect(repeated).toMatchObject({
         _tag: "SavedCardEnrollmentRepeatedError",
       });
-      expect(calls).toHaveLength(1);
-      expect(await readEnrollments(account)).toHaveLength(1);
+      const enrollments = await readEnrollments(account);
+      expect(enrollments).toHaveLength(1);
+      const orderId = enrollments[0]?.order_id;
+      expect(calls).toEqual([
+        `get-order:${orderId}`,
+        `create-hosted-page:${orderId}`,
+      ]);
     });
 
     test("an enrollment started during a deletion waits for it, then is refused without reaching Nexi", async () => {

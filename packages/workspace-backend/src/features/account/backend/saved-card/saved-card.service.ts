@@ -68,9 +68,9 @@ export class SavedCardError extends Data.TaggedError("SavedCardError")<{
 }> {}
 
 /**
- * The start was already answered: an earlier call with the same `requestId`
- * opened a card verification. Its hosted page isn't stored, so the customer
- * starts again with a new request.
+ * An earlier call with the same `requestId` already created its card
+ * verification: it is stored, or Nexi holds its order. Only that call's answer
+ * carried the hosted page, so the customer starts again with a new request.
  */
 export class SavedCardEnrollmentRepeatedError extends Data.TaggedError(
   "SavedCardEnrollmentRepeatedError"
@@ -163,8 +163,8 @@ const enrollmentOrderId = (replacement: boolean, hex: string) =>
   );
 
 /**
- * The same request of the same account always names the same order, so Nexi
- * and the stored enrollment both recognise a repeated start.
+ * The same request of the same account always names the same order, so a
+ * repeated start can look for it, stored or at Nexi.
  */
 const requestHex = (
   accountId: CustomerAccountId,
@@ -368,8 +368,10 @@ interface ISavedCardService {
   ) => Effect.Effect<StartedEnrollment, SavedCardFailure>;
   /**
    * `startEnrollment` for a caller that names its request: a retried or
-   * doubled call never opens a second enrollment. It fails as repeated once
-   * the first one has.
+   * doubled call never opens a second enrollment. It asks Nexi about the
+   * request's order first and creates one only when Nexi has none. It fails
+   * as repeated when the order exists, and as `unavailable`, creating
+   * nothing, when Nexi doesn't say.
    */
   readonly startEnrollmentOnce: (
     accountId: CustomerAccountId,
@@ -450,14 +452,14 @@ const makeSavedCardService = Effect.gen(function* () {
   const nexi = yield* NexiService;
   const repository = yield* SavedCardContractRepository;
   const sections = yield* CustomerAccountSections;
+  const requestTimeout = Duration.millis(
+    getNexiRequestTimeoutMilliseconds(
+      yield* deploymentStageConfig.pipe(Effect.orDie)
+    )
+  );
   // Two Nexi requests' worth of time bounds the provider work a customer
   // request does while it holds the account lock.
-  const providerDeadline = Duration.millis(
-    2 *
-      getNexiRequestTimeoutMilliseconds(
-        yield* deploymentStageConfig.pipe(Effect.orDie)
-      )
-  );
+  const providerDeadline = Duration.times(requestTimeout, 2);
 
   const stored = <A, E>(effect: Effect.Effect<A, E>) =>
     effect.pipe(Effect.mapError(unavailable));
@@ -496,6 +498,22 @@ const makeSavedCardService = Effect.gen(function* () {
       Effect.filterOrFail(
         (order) => order === null || order.orderId === orderId,
         () => unavailable("order_mismatch")
+      )
+    );
+
+  /**
+   * Fails unless Nexi says now that it has no such order. Its retries get one
+   * request's time, which leaves a creation after it a whole request.
+   */
+  const requireUnknownOrder = (orderId: NexiOrderId) =>
+    readEnrollmentOrder(orderId).pipe(
+      Effect.timeoutOrElse({
+        duration: requestTimeout,
+        orElse: () => Effect.fail(unavailable("order_lookup_deadline")),
+      }),
+      Effect.filterOrFail(
+        (order) => order === null,
+        () => new SavedCardEnrollmentRepeatedError()
       )
     );
 
@@ -665,14 +683,15 @@ const makeSavedCardService = Effect.gen(function* () {
   );
 
   /**
-   * Opens the card verification `orderHex` names and stores its enrollment.
-   * Run it in the account's section.
+   * Opens the card verification `orderHex` names and stores its enrollment,
+   * once `requireUnopened` allows its order. Run it in the account's section.
    */
   const openEnrollment = Effect.fn("SavedCardService.openEnrollment")(
-    function* (
+    function* <E>(
       accountId: CustomerAccountId,
       locale: SupportedLocale,
       orderHex: string,
+      requireUnopened: (orderId: NexiOrderId) => Effect.Effect<unknown, E>,
       renewalOrderId?: OrderId,
       returnTarget?: SavedCardReturnTarget
     ) {
@@ -688,17 +707,24 @@ const makeSavedCardService = Effect.gen(function* () {
         : undefined;
       if (renewalOrderId && !existing)
         return yield* unavailable("renewal_unavailable");
-      if (existing) {
-        const contracts = yield* listProviderContracts(customerReference);
-        if (
-          !contracts.some(
-            (c) =>
-              c.contractId === existing && c.contractType === "MIT_SCHEDULED"
-          )
-        )
-          return yield* unavailable("renewal_contract_unavailable");
-      }
       const orderId = enrollmentOrderId(Boolean(existing), orderHex);
+      const requireRenewalContract = existing
+        ? listProviderContracts(customerReference).pipe(
+            Effect.filterOrFail(
+              (contracts) =>
+                contracts.some(
+                  (c) =>
+                    c.contractId === existing &&
+                    c.contractType === "MIT_SCHEDULED"
+                ),
+              () => unavailable("renewal_contract_unavailable")
+            )
+          )
+        : Effect.void;
+      yield* Effect.all([requireUnopened(orderId), requireRenewalContract], {
+        concurrency: 2,
+        discard: true,
+      });
       const scheduled = existing
         ? newUnlimitedRenewalContract(accountId, "replacement")
         : undefined;
@@ -717,10 +743,11 @@ const makeSavedCardService = Effect.gen(function* () {
         enrollmentCallbackUrls(locale, orderId, returnTarget)
       );
       const currency = (yield* nexiCurrencyOverride) ?? "CZK";
-      // Hosted page creation has no idempotency key and is never
-      // retried. The enrollment is stored only once Nexi returned the
-      // page, so a refused or unanswered request leaves nothing behind:
-      // the customer never received a page to complete.
+      // Hosted page creation has no idempotency key, so it is sent once
+      // for an order Nexi doesn't have: a fresh one, or one it was just
+      // asked about. The enrollment is stored only once Nexi returned the
+      // page. Without that answer Nexi may hold an order that isn't stored,
+      // but nobody received its page to complete.
       const page = yield* nexi
         .createHostedPaymentPage({
           orderId,
@@ -765,6 +792,7 @@ const makeSavedCardService = Effect.gen(function* () {
           accountId,
           locale,
           randomHex(),
+          () => Effect.void,
           renewalOrderId,
           returnTarget
         )
@@ -794,6 +822,7 @@ const makeSavedCardService = Effect.gen(function* () {
             accountId,
             locale,
             orderHex,
+            requireUnknownOrder,
             renewalOrderId
           );
         })

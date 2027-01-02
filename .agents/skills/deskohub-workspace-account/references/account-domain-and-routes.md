@@ -430,17 +430,23 @@ glossary defines the customer account, reservation author, and tombstone.
   customer API uses. The website doesn't call them yet.
   - Listing, adding, removing and the Pay page's cards need the saved-card
     release. Settling a verification and replacing a renewal card don't.
-  - `startEnrollment` and `startReplacement` take a `requestId`. Make one per
-    customer request and send it again on a retry. Once it has opened a
-    verification, a repeat answers `already_started` and opens nothing. The
-    hosted page isn't stored, so the customer then starts again with a new
-    `requestId`.
+  - `startEnrollment` and `startReplacement` take a `requestId`, which names
+    one Nexi order. Make one per customer request. Each start asks Nexi about
+    that order first (`startEnrollmentOnce`), and only a 404 creates it.
+    - `already_started`: the order is stored or Nexi has it, and nothing is
+      created. Its page is lost, because only the creation's answer carried
+      it. Ask the customer to start again, with a new `requestId`. Never do
+      that for them, or a double press opens two verifications.
+    - `unavailable` or no answer: the order may exist. Offer a retry with the
+      same `requestId`. It creates the order, or answers `already_started`.
+    - `card_failed`: Nexi refused. The next try takes a new `requestId`.
   - `settleEnrollment` takes the session and the order id only, like the
     return and cancel routes. `AccountAccessRefused` means nothing was
     settled, so send a signed-out customer to sign-in. Any
     `SavedCardRefused` leaves the verification open, so show it as pending.
-  - `checkoutCards` decides from the Pay state whose cards may pay. The
-    website must skip it in its own mock-payment mode, which the API can't
+  - `checkoutCards` decides from the Pay state whose cards may pay, for an
+    order `HeldCheckout` still confirms. An order that can't be paid answers
+    an empty list, and an outage fails. The website must skip it in its own mock-payment mode, which the API can't
     see.
   - Nexi still sends the customer and its notification to the website.
 - Every route into `/account/legal` and `/account/deleted` starts with the

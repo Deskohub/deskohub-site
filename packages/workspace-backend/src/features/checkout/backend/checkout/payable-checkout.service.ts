@@ -144,6 +144,176 @@ const payableReservationReads = (db: WorkspaceDatabaseClient) => ({
     findReservationEntryClaim(db, id),
 });
 
+/**
+ * The checks of a payable order that Workspace answers from its own database:
+ * the order is the current reservation of the state's checkout session, the
+ * state may still start its payment, and its hold and entry claim stand.
+ */
+const makeHeldReservationCheck = Effect.fnUntraced(function* (
+  reservations: ReturnType<typeof payableReservationReads>
+) {
+  const paymentAttempts = yield* PaymentAttemptRepository;
+  const provideSealedStateKeys = Effect.provideService(
+    SealedStateKeys,
+    yield* SealedStateKeys
+  );
+
+  /**
+   * The order, when it is the current reservation of its checkout
+   * session: the state's own session, or for an order-bound (payment
+   * retry) state the session the order was booked in, and while the
+   * state may still start a payment (`findPayStateAttemptRefusal`).
+   */
+  const findSessionReservation = Effect.fnUntraced(function* (
+    state: SignedPayState,
+    blockPaymentRetry?: PaymentRetryGuard
+  ) {
+    const reservation = yield* reservations.findById(state.orderId);
+    if (!reservation) {
+      return yield* unavailable(state, "missing_reservation");
+    }
+    const refuse = (reason: CheckoutUnavailableReason) =>
+      unavailable(state, reason, reservation);
+    const binding = getPayStateBinding(state);
+    if (!binding) {
+      return yield* refuse("missing_checkout_session");
+    }
+
+    if (
+      binding.kind === "order" &&
+      blockPaymentRetry &&
+      (yield* blockPaymentRetry(reservation.id))
+    ) {
+      return yield* refuse("payment_ended");
+    }
+
+    const newestAttempt =
+      binding.kind === "order"
+        ? yield* paymentAttempts.findNewestForReservation(reservation.id)
+        : null;
+    // The retry this state paid has no page yet, so the state may still
+    // open it; it starts no other payment.
+    const opensUnopenedAttempt =
+      newestAttempt !== null &&
+      newestAttempt.id === reservation.activePaymentAttemptId &&
+      isUnopenedPaymentAttempt(newestAttempt, yield* currentInstant);
+    const attemptRefusal = opensUnopenedAttempt
+      ? undefined
+      : findPayStateAttemptRefusal(
+          binding,
+          reservation,
+          newestAttempt?.id ?? null
+        );
+    if (attemptRefusal) return yield* refuse(attemptRefusal);
+    const retriedAttempt = opensUnopenedAttempt ? null : newestAttempt;
+    // An order-bound state carries no raw session id: only the order's
+    // stored session key is known.
+    if (binding.kind === "session") {
+      const checkoutSessionKeys = yield* deriveCheckoutSessionKeys(
+        binding.checkoutSessionId
+      ).pipe(provideSealedStateKeys);
+      if (
+        !checkoutSessionKeys.accepted.includes(reservation.checkoutSessionKey)
+      ) {
+        return yield* refuse("not_current");
+      }
+    }
+    const current = yield* reservations.findCurrentByCheckoutSessionKey(
+      reservation.checkoutSessionKey
+    );
+    if (current?.id !== reservation.id) {
+      return yield* refuse("not_current");
+    }
+    return { reservation, retriedAttempt };
+  });
+
+  return Effect.fnUntraced(function* (
+    state: SignedPayState,
+    blockPaymentRetry?: PaymentRetryGuard
+  ) {
+    const { reservation, retriedAttempt } = yield* findSessionReservation(
+      state,
+      blockPaymentRetry
+    );
+    const refuse = (reason: CheckoutUnavailableReason) =>
+      unavailable(state, reason, reservation);
+
+    const { reservationHoldExpiresAt, dotyposReservationId } = reservation;
+    // Payment never starts on a hold without a deadline, so it holds
+    // nothing.
+    if (
+      reservation.reservationState !== "held" ||
+      reservationHoldExpiresAt === null
+    ) {
+      return yield* refuse("not_held");
+    }
+    if (yield* hasPassed(reservationHoldExpiresAt)) {
+      return yield* refuse("expired");
+    }
+    if (!dotyposReservationId) {
+      return yield* refuse("missing_dotypos_reservation");
+    }
+    if (
+      state.reservation.kind === "cowork" &&
+      "entryPack" in state.quote &&
+      state.quote.entryPack
+    ) {
+      const claim = yield* reservations.findEntryPackClaim(reservation.id);
+      if (
+        claim?.status !== "reserved" ||
+        claim.passId !== state.quote.entryPack.passId ||
+        claim.date !== state.reservation.date
+      ) {
+        return yield* refuse("not_held");
+      }
+    }
+
+    const payable: PayableReservation = {
+      ...reservation,
+      reservationHoldExpiresAt,
+      dotyposReservationId,
+    };
+    return { reservation: payable, retriedAttempt };
+  });
+});
+
+/**
+ * Whether an opened Pay state's order is still held, without the remote read
+ * `PayableCheckout` ends with. For a question asked beside a full check, or
+ * one whose answer takes no payment: a booking already changed in Dotypos
+ * still reads as held here.
+ */
+export class HeldCheckout extends Context.Service<
+  HeldCheckout,
+  {
+    readonly confirm: (
+      state: SignedPayState
+    ) => Effect.Effect<
+      PayableReservation,
+      | CheckoutUnavailableError
+      | Exclude<PayableCheckoutReadError, DotyposReadFailure>
+    >;
+  }
+>()("HeldCheckout") {
+  static Default = Layer.effect(
+    this,
+    Effect.gen(function* () {
+      const { db } = yield* WorkspaceDatabase;
+      const findHeldReservation = yield* makeHeldReservationCheck(
+        payableReservationReads(db)
+      );
+      return {
+        confirm: Effect.fn("heldCheckout.confirm")((state: SignedPayState) =>
+          Effect.map(
+            findHeldReservation(state),
+            ({ reservation }) => reservation
+          )
+        ),
+      };
+    })
+  );
+}
+
 export class PayableCheckout extends Context.Service<
   PayableCheckout,
   IPayableCheckout
@@ -155,128 +325,24 @@ export class PayableCheckout extends Context.Service<
       this,
       Effect.gen(function* () {
         const reservations = yield* reads;
-        const paymentAttempts = yield* PaymentAttemptRepository;
+        const findHeldReservation =
+          yield* makeHeldReservationCheck(reservations);
         const dotypos = yield* DotyposService;
         const provideSealedStateKeys = Effect.provideService(
           SealedStateKeys,
           yield* SealedStateKeys
         );
 
-        /**
-         * The order, when it is the current reservation of its checkout
-         * session: the state's own session, or for an order-bound (payment
-         * retry) state the session the order was booked in, and while the
-         * state may still start a payment (`findPayStateAttemptRefusal`).
-         */
-        const findSessionReservation = Effect.fnUntraced(function* (
-          state: SignedPayState,
-          blockPaymentRetry?: PaymentRetryGuard
-        ) {
-          const reservation = yield* reservations.findById(state.orderId);
-          if (!reservation) {
-            return yield* unavailable(state, "missing_reservation");
-          }
-          const refuse = (reason: CheckoutUnavailableReason) =>
-            unavailable(state, reason, reservation);
-          const binding = getPayStateBinding(state);
-          if (!binding) {
-            return yield* refuse("missing_checkout_session");
-          }
-
-          if (
-            binding.kind === "order" &&
-            blockPaymentRetry &&
-            (yield* blockPaymentRetry(reservation.id))
-          ) {
-            return yield* refuse("payment_ended");
-          }
-
-          const newestAttempt =
-            binding.kind === "order"
-              ? yield* paymentAttempts.findNewestForReservation(reservation.id)
-              : null;
-          // The retry this state paid has no page yet, so the state may still
-          // open it; it starts no other payment.
-          const opensUnopenedAttempt =
-            newestAttempt !== null &&
-            newestAttempt.id === reservation.activePaymentAttemptId &&
-            isUnopenedPaymentAttempt(newestAttempt, yield* currentInstant);
-          const attemptRefusal = opensUnopenedAttempt
-            ? undefined
-            : findPayStateAttemptRefusal(
-                binding,
-                reservation,
-                newestAttempt?.id ?? null
-              );
-          if (attemptRefusal) return yield* refuse(attemptRefusal);
-          const retriedAttempt = opensUnopenedAttempt ? null : newestAttempt;
-          // An order-bound state carries no raw session id: only the order's
-          // stored session key is known.
-          if (binding.kind === "session") {
-            const checkoutSessionKeys = yield* deriveCheckoutSessionKeys(
-              binding.checkoutSessionId
-            ).pipe(provideSealedStateKeys);
-            if (
-              !checkoutSessionKeys.accepted.includes(
-                reservation.checkoutSessionKey
-              )
-            ) {
-              return yield* refuse("not_current");
-            }
-          }
-          const current = yield* reservations.findCurrentByCheckoutSessionKey(
-            reservation.checkoutSessionKey
-          );
-          if (current?.id !== reservation.id) {
-            return yield* refuse("not_current");
-          }
-          return { reservation, retriedAttempt };
-        });
-
         const reconfirm = Effect.fn("payableCheckout.reconfirm")(function* (
           state: SignedPayState,
           blockPaymentRetry?: PaymentRetryGuard
         ) {
-          const { reservation, retriedAttempt } = yield* findSessionReservation(
+          const { reservation, retriedAttempt } = yield* findHeldReservation(
             state,
             blockPaymentRetry
           );
-          const refuse = (reason: CheckoutUnavailableReason) =>
-            unavailable(state, reason, reservation);
-
-          const { reservationHoldExpiresAt, dotyposReservationId } =
+          const { dotyposReservationId, reservationHoldExpiresAt } =
             reservation;
-          // Payment never starts on a hold without a deadline, so it holds
-          // nothing.
-          if (
-            reservation.reservationState !== "held" ||
-            reservationHoldExpiresAt === null
-          ) {
-            return yield* refuse("not_held");
-          }
-          if (yield* hasPassed(reservationHoldExpiresAt)) {
-            return yield* refuse("expired");
-          }
-          if (!dotyposReservationId) {
-            return yield* refuse("missing_dotypos_reservation");
-          }
-          if (
-            state.reservation.kind === "cowork" &&
-            "entryPack" in state.quote &&
-            state.quote.entryPack
-          ) {
-            const claim = yield* reservations.findEntryPackClaim(
-              reservation.id
-            );
-            if (
-              claim?.status !== "reserved" ||
-              claim.passId !== state.quote.entryPack.passId ||
-              claim.date !== state.reservation.date
-            ) {
-              return yield* refuse("not_held");
-            }
-          }
-
           const status =
             yield* dotypos.getReservationStatus(dotyposReservationId);
           // The remote read takes time: payment may have completed and the hold
@@ -297,15 +363,10 @@ export class PayableCheckout extends Context.Service<
             return yield* refuseAfterRead("expired");
           }
 
-          const payable: PayableReservation = {
-            ...reservation,
-            reservationHoldExpiresAt,
-            dotyposReservationId,
-          };
           const checkout: OpenCheckout = {
             kind: "reservation",
-            state: withPayStateHoldExpiry(state, payable),
-            reservation: payable,
+            state: withPayStateHoldExpiry(state, reservation),
+            reservation,
             ...(retriedAttempt && {
               retriedAttempt: {
                 id: retriedAttempt.id,

@@ -17,13 +17,17 @@ import { runToCompletion } from "../../shared/backend/run-to-completion";
 import { SealedStateKeys } from "../../shared/sealed-state-keys.service";
 import { getSavedCardPayer } from "../checkout/backend/checkout/order-payment-methods";
 import { PayState } from "../checkout/backend/checkout/pay-state";
+import { HeldCheckout } from "../checkout/backend/checkout/payable-checkout.service";
+import { PaymentAttemptRepository } from "../checkout/backend/repositories/payment-attempt.repository";
 import { checkoutAccountAuthentication } from "../checkout/checkout-discount-runtime";
-import { orPayStateRejected } from "../checkout/checkout-refusal";
+import {
+  logCheckoutRefusal,
+  orPayStateRejected,
+} from "../checkout/checkout-refusal";
 import {
   ContainerCurrentAccount,
   ContainerSavedCards,
 } from "../customer-api/container-customer-account";
-import { WorkspaceReservationRepository } from "../reservation/backend/workspace-reservation.repository";
 import { accountAccessRefused } from "./account-rpc-handlers";
 import { decideReleaseForCaller } from "./auth/caller-release";
 import { SavedPaymentMethodsReleaseGate } from "./backend/account-release-gates";
@@ -106,9 +110,17 @@ const orSavedCardRefused = answerFailure(savedCardAnswer, isSavedCardRefusal);
 /** The saved-card service's writes expire no tag the website caches by. */
 const noInvalidation = <A>(result: A) => ({ result, invalidated: [] });
 
+const heldCheckout = HeldCheckout.Default.pipe(
+  Layer.provide(
+    Layer.merge(PaymentAttemptRepository.Default, SealedStateKeys.Default)
+  )
+);
+
 /**
- * The order the Pay state names, with the account whose saved cards may pay
- * for it, if any.
+ * The account whose saved cards may pay for the Pay state's order, if any.
+ * The payment page confirms the order in Dotypos itself and the submission
+ * does again, so this asks only Workspace's own records. An order that can't
+ * be paid now has no payer; one that can't be read fails.
  */
 const readSavedCardPayer = Effect.fnUntraced(function* (
   payState: (typeof CheckoutSavedCardsRequest.Type)["payState"]
@@ -118,14 +130,15 @@ const readSavedCardPayer = Effect.fnUntraced(function* (
     Effect.provide(SealedStateKeys.Default),
     orPayStateRejected
   );
-  const reservation = yield* Effect.flatMap(
-    WorkspaceReservationRepository,
-    (reservations) => reservations.findById(state.orderId)
-  ).pipe(
-    Effect.provide(WorkspaceReservationRepository.Default),
+  return yield* HeldCheckout.pipe(
+    Effect.flatMap((checkout) => checkout.confirm(state)),
+    Effect.map((reservation) => getSavedCardPayer({ reservation, state })),
+    Effect.catchTag("CheckoutUnavailableError", (error) =>
+      Effect.as(logCheckoutRefusal(error), undefined)
+    ),
+    Effect.provide(heldCheckout),
     orSavedCardRefused
   );
-  return reservation ? getSavedCardPayer({ reservation, state }) : undefined;
 });
 
 export const makeSavedCardsRpcHandlers = <

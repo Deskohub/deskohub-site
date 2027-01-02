@@ -75,7 +75,12 @@ export type NexiState = {
     NexiContractId,
     { readonly failure?: NexiFailure; readonly staysListed?: boolean }
   >;
+  /** Nexi creates no order and answers a creation with this. */
   hostedPageFailure?: NexiFailure;
+  /** Nexi creates the order, but its answer is lost as this. */
+  hostedPageAnswerLost?: NexiFailure;
+  /** Runs before every order read. */
+  beforeOrderRead?: Effect.Effect<void>;
   /** Runs before every order read and contract listing. */
   beforeRead?: Effect.Effect<void>;
   readonly issuedTokens: string[];
@@ -114,8 +119,13 @@ const nexiLayer = (nexi: NexiState) =>
         const entry = nexi.orders.get(orderId);
         if (!entry) return Effect.fail(nexiStatus(404, "getOrder"));
         return "_tag" in entry ? Effect.fail(entry) : Effect.succeed(entry);
-      }).pipe((read) =>
-        nexi.beforeRead ? Effect.andThen(nexi.beforeRead, read) : read
+      }).pipe(
+        (read) =>
+          nexi.beforeOrderRead
+            ? Effect.andThen(nexi.beforeOrderRead, read)
+            : read,
+        (read) =>
+          nexi.beforeRead ? Effect.andThen(nexi.beforeRead, read) : read
       ),
     listCustomerContracts: ({ customerId }) =>
       Effect.suspend(() => {
@@ -144,6 +154,12 @@ const nexiLayer = (nexi: NexiState) =>
         nexi.calls.createHostedPaymentPage.push(input);
         nexi.calls.sequence.push("createHostedPaymentPage");
         if (nexi.hostedPageFailure) return Effect.fail(nexi.hostedPageFailure);
+        nexi.orders.set(input.orderId, {
+          orderId: input.orderId,
+          operations: [],
+        });
+        if (nexi.hostedPageAnswerLost)
+          return Effect.fail(nexi.hostedPageAnswerLost);
         const securityToken = `synthetic-security-token-${randomUUID()}`;
         nexi.issuedTokens.push(securityToken);
         return Effect.succeed({
