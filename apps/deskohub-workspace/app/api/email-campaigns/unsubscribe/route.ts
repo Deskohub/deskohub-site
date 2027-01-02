@@ -8,6 +8,11 @@ import {
 import { Effect, Match, Option, Schema } from "effect";
 import { NextResponse } from "next/server";
 import { CampaignUnsubscribeLinksService } from "@/features/email-campaigns/backend/campaign-unsubscribe-links.service";
+import {
+  answerEmailLinkAsPage,
+  opensEmailLinkAsPage,
+  resolveEmailLinkLocale,
+} from "@/features/email-links/email-link-problem-response";
 import { hasSignedClaimsEncoding } from "@/shared/backend/signed-claims";
 import {
   defineWorkspaceRoute,
@@ -152,17 +157,19 @@ export const POST = defineWorkspaceRoute(
     )
 );
 
-/**
- * GET /api/email-campaigns/unsubscribe?token=…
- *
- * Opening the link (the email footer, or a client that only follows it)
- * never unsubscribes; it opens the recipient's marketing preferences.
- */
-export const GET = defineWorkspaceRoute(
+const openPreferences = defineWorkspaceRoute(
   {
     operation: "emailCampaignPreferences",
     cancellation: "interrupt-on-disconnect",
     caller: "client",
+    fallback: {
+      failureCode: "email_preferences_open_failed",
+      response: () =>
+        NextResponse.json(
+          { error: "Marketing preferences could not be opened." },
+          { status: 500 }
+        ),
+    },
   },
   (request) =>
     preferencesUrl(request).pipe(
@@ -190,3 +197,22 @@ export const GET = defineWorkspaceRoute(
       )
     )
 );
+
+/**
+ * GET /api/email-campaigns/unsubscribe?token=…
+ *
+ * Opening the link (the email footer, or a client that only follows it)
+ * never unsubscribes; it opens the recipient's marketing preferences. A
+ * person whose link doesn't work gets a page, a program the JSON reason.
+ */
+export const GET = async (request: Request) => {
+  const response = await openPreferences(request);
+  return opensEmailLinkAsPage(request)
+    ? answerEmailLinkAsPage(
+        request,
+        response,
+        resolveEmailLinkLocale(request),
+        "email-settings"
+      )
+    : response;
+};

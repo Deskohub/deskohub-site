@@ -43,12 +43,12 @@ export function EmailEditorSettings() {
       >
         {m.emailsEditorSettingsHeading({}, { locale })}
       </h2>
-      <div className="grid gap-4 @xl:grid-cols-2">
+      <div className="grid grid-cols-1 gap-4 @xl:grid-cols-2">
         <Controller
           control={control}
           name="purpose"
           render={({ field }) => (
-            <div className="space-y-1.5">
+            <div className="min-w-0 space-y-1.5">
               <Label htmlFor={emailEditorFieldIds.purpose}>
                 {m.emailsEditorPurposeLabel({}, { locale })}
               </Label>
@@ -87,7 +87,7 @@ export function EmailEditorSettings() {
           control={control}
           name="templateKey"
           render={({ field }) => (
-            <div className="space-y-1.5">
+            <div className="min-w-0 space-y-1.5">
               <Label htmlFor={emailEditorFieldIds.template}>
                 {m.emailsEditorTemplateLabel({}, { locale })}
               </Label>

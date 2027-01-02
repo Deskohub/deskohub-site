@@ -5,14 +5,17 @@ import { Option, type Schema } from "effect";
 import { Trash2 } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { type ReactNode, useRef, useState } from "react";
+import { flushSync } from "react-dom";
 import {
   type DefaultValues,
   type FieldValues,
   useForm,
+  useFormState,
   useWatch,
 } from "react-hook-form";
 import { m } from "@/features/administration/i18n";
 import { AdministrationAlert } from "@/features/administration/notice";
+import { useAdminUnsavedChanges } from "@/features/administration/use-admin-unsaved-changes";
 import { Button } from "@/shared/components/ui/button";
 import { Form } from "@/shared/components/ui/form";
 import { useRouteLocale } from "@/shared/i18n/route-locale";
@@ -83,7 +86,17 @@ export function MutationForm<Input extends FieldValues, Values = Input>({
     reValidateMode: "onChange",
     resolver: effectSchemaResolver(schema),
   });
-  const { isDirty } = form.formState;
+  const formRef = useRef<HTMLFormElement>(null);
+  const { isDirty } = useFormState({ control: form.control });
+  useAdminUnsavedChanges({
+    dirty: isDirty,
+    formRef,
+    onDiscard: () => {
+      form.reset();
+      setFeedback(null);
+      submittedValuesRef.current = null;
+    },
+  });
   // `compute` makes useWatch deep-compare the values, so the snapshot keeps
   // its identity until a field value actually changes.
   const formValues = useWatch({
@@ -106,23 +119,31 @@ export function MutationForm<Input extends FieldValues, Values = Input>({
   const { execute, isExecuting } = useWorkspaceAction(mutateDiscountAdmin, {
     onSuccess: ({ data }) => {
       if (!data) return;
-      // Rebase the defaults onto the submitted snapshot while retaining every
-      // current value, so dirty state recomputes against the snapshot and an
-      // in-flight edit that reverted a field to its original value survives.
-      form.reset(
-        resetOnSuccessTo === "submitted"
-          ? (submittedValuesRef.current ?? undefined)
-          : undefined,
-        resetOnSuccessTo === "submitted" ? { keepValues: true } : undefined
-      );
       const message = data.createdDiscountId
         ? m.discountsCreatedDiscountNotice(
             { notice: data.notice, calendarId: data.createdDiscountId },
             { locale }
           )
         : data.notice;
+      // Flush the reset synchronously so any same-document navigation triggered
+      // by `onSuccess` (such as `router.back()`) sees the saved form as clean
+      // without needing an unload waiver.
+      flushSync(() => {
+        // Clear native draft controls (such as date-time inputs) when a create
+        // form resets back to defaults; edit forms keep in-flight edits.
+        if (resetOnSuccessTo === "initial") formRef.current?.reset();
+        // Rebase the defaults onto the submitted snapshot while retaining every
+        // current value, so dirty state recomputes against the snapshot and an
+        // in-flight edit that reverted a field to its original value survives.
+        form.reset(
+          resetOnSuccessTo === "submitted"
+            ? (submittedValuesRef.current ?? undefined)
+            : undefined,
+          resetOnSuccessTo === "submitted" ? { keepValues: true } : undefined
+        );
+        if (!onSuccess) setFeedback({ kind: "success", message });
+      });
       if (onSuccess) onSuccess(message);
-      else setFeedback({ kind: "success", message });
       router.refresh();
     },
     onError: ({ error }) => {
@@ -144,7 +165,9 @@ export function MutationForm<Input extends FieldValues, Values = Input>({
   return (
     <Form {...form}>
       <form
+        ref={formRef}
         className={cn(compact && "grid gap-3")}
+        inert={resetOnSuccessTo === "initial" && isExecuting}
         noValidate
         onSubmit={(event) => {
           // Before validation, so a refused submit clears the message too.

@@ -17,23 +17,23 @@ import { and, asc, eq, exists, inArray, ne, or, sql } from "drizzle-orm";
 import { Effect } from "effect";
 
 /**
- * Activation: locks every discount the linked email issues codes from
- * `FOR SHARE`, in id order, after the `emails` row. A discount deleted
- * meanwhile fails the activation; one locked here can't be deleted until
- * the activation commits, and then counts as in use.
+ * Verifies that every discount the linked email issues codes from still
+ * exists. Activation passes `lock: true` (`FOR SHARE` in id order, after the
+ * `emails` row) so a concurrent delete waits and then sees the version in use;
+ * readiness checks pass `lock: false`.
  */
-export const lockLinkedEmailDiscounts = Effect.fn("lockLinkedEmailDiscounts")(
-  function* (document: EmailDocument) {
+export const checkLinkedEmailDiscounts = Effect.fn("checkLinkedEmailDiscounts")(
+  function* (document: EmailDocument, options: { readonly lock: boolean }) {
     const discountIds = [...emailDocumentDiscountIds(document)].sort();
     if (discountIds.length === 0) return;
     const { db } = yield* WorkspaceTransaction;
-    const locked = yield* db
+    const query = db
       .select({ id: discounts.id })
       .from(discounts)
       .where(inArray(discounts.id, discountIds))
-      .orderBy(asc(discounts.id))
-      .for("share");
-    if (locked.length < discountIds.length) {
+      .orderBy(asc(discounts.id));
+    const found = yield* options.lock ? query.for("share") : query;
+    if (found.length < discountIds.length) {
       return yield* new AutomationFlowInvalid({
         message:
           "The linked email issues codes from a discount that no longer exists. Choose another discount in the email and publish it again.",
@@ -41,6 +41,15 @@ export const lockLinkedEmailDiscounts = Effect.fn("lockLinkedEmailDiscounts")(
     }
   }
 );
+
+/**
+ * Activation: locks every discount the linked email issues codes from
+ * `FOR SHARE`, in id order, after the `emails` row. A discount deleted
+ * meanwhile fails the activation; one locked here can't be deleted until
+ * the activation commits, and then counts as in use.
+ */
+export const lockLinkedEmailDiscounts = (document: EmailDocument) =>
+  checkLinkedEmailDiscounts(document, { lock: true });
 
 /**
  * Whether an automation still issues codes from the discount: the frozen

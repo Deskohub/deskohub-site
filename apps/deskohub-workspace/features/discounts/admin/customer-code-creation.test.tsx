@@ -219,7 +219,7 @@ describe("discount code creation form", () => {
     expect(back).toHaveBeenCalledTimes(2);
     expect(replace).not.toHaveBeenCalled();
     expect(refresh).not.toHaveBeenCalled();
-    expect(view.queryByRole("status")).toBeNull();
+    expect(view.getByRole("status").textContent).toContain("Code created.");
   });
 
   test("returns to the customer after a customer code is created or cancelled", async () => {

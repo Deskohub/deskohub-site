@@ -86,6 +86,7 @@ export function ComposerSaveButton({
       form="campaign-composer"
       size="sm"
       type="submit"
+      wrap
     >
       {saving && m.emailCampaignsComposerSaving({}, { locale })}
       {!saving && saveButtonLabel(campaign, locale)}
@@ -133,6 +134,8 @@ export function ComposerPageHeader({
   campaign,
   delivery,
   locale,
+  onDeleted,
+  onSent,
   saveButton,
   saveState,
   title,
@@ -144,6 +147,8 @@ export function ComposerPageHeader({
   readonly campaign: CampaignComposerCampaign | undefined;
   readonly delivery: CampaignDelivery;
   readonly locale: Locale;
+  readonly onDeleted?: () => void;
+  readonly onSent?: () => void;
   readonly saveButton: ReactNode;
   readonly saveState: ReactNode;
   readonly title: string;
@@ -180,12 +185,16 @@ export function ComposerPageHeader({
               allowSending={allowSending}
               campaignId={savedOnce.id}
               contentLocales={savedOnce.contentLocales}
+              onSent={onSent}
               unsavedChanges={unsavedChanges}
             />
           )}
           {saveButton}
           {savedOnce && (
-            <DeleteCampaignDraftControl campaignId={savedOnce.id} />
+            <DeleteCampaignDraftControl
+              campaignId={savedOnce.id}
+              onDeleted={onDeleted}
+            />
           )}
         </div>
       </div>

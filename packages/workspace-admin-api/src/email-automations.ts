@@ -357,6 +357,44 @@ export const AutomationVersionDetail = Schema.Struct({
 });
 export type AutomationVersionDetail = typeof AutomationVersionDetail.Type;
 
+export const automationReadinessBlockerSections = ["flow", "email"] as const;
+export const AutomationReadinessBlockerSection = Schema.Literals(
+  automationReadinessBlockerSections
+);
+export type AutomationReadinessBlockerSection =
+  typeof AutomationReadinessBlockerSection.Type;
+
+/**
+ * Known readiness blocker codes. The wire schema keeps `code` open so servers
+ * can report new blockers without breaking older clients; unknown codes
+ * display `message`.
+ */
+export const knownAutomationReadinessBlockerCodes = [
+  "missing-flow",
+  "flow-invalid",
+  "pass-reminders-unavailable",
+  "pass-reminder-purpose",
+  "pass-reminder-trigger-in-use",
+  "missing-audience",
+  "archived-audience",
+  "audience-filter-invalid",
+  "missing-email",
+  "linked-email-unavailable",
+  "missing-fallback-content",
+  "linked-email-trigger-mismatch",
+  "linked-email-discount-unavailable",
+] as const;
+export type KnownAutomationReadinessBlockerCode =
+  (typeof knownAutomationReadinessBlockerCodes)[number];
+
+/** One server-evaluated reason an automation cannot be activated yet. */
+export const AutomationReadinessBlocker = Schema.Struct({
+  code: Schema.NonEmptyString,
+  section: AutomationReadinessBlockerSection,
+  message: Schema.NonEmptyString,
+}).annotate({ identifier: "AutomationReadinessBlocker" });
+export type AutomationReadinessBlocker = typeof AutomationReadinessBlocker.Type;
+
 /**
  * An automated campaign's lifecycle and working copy. Run data comes from
  * the run operations.
@@ -375,6 +413,11 @@ export const AutomationDetail = Schema.Struct({
   activation: fieldWithDefault(AutomationActivation, {
     _tag: "PreviewRequired",
   }),
+  /**
+   * Server-evaluated reasons the working copy cannot be activated yet.
+   * Empty when ready or already published; absent on older servers.
+   */
+  readinessBlockers: listField(AutomationReadinessBlocker),
   acceptingSince: nullableField(Instant),
   pausedAt: nullableField(Instant),
   archivedAt: nullableField(Instant),

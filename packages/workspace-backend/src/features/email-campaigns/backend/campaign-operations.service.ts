@@ -13,6 +13,7 @@ import {
   type AudienceFilter,
   audienceFilterSchema,
 } from "@deskohub/workspace-domain/features/email-campaigns/audience-filter";
+import { ensureSavedAudienceFilter } from "@deskohub/workspace-domain/features/email-campaigns/audience-filter-usage";
 import {
   CalendarExpressionPhrasing,
   previewCalendarExpression,
@@ -25,7 +26,10 @@ import {
   installedCampaignOperationRefused,
   isInstalledCampaignOperationAllowed,
 } from "@deskohub/workspace-domain/features/email-campaigns/installed-campaign-operations";
-import { campaignContentLocaleOrder } from "@deskohub/workspace-email-body/features/email-campaigns/recipient-locale";
+import {
+  campaignContentLocaleOrder,
+  campaignContentLocales,
+} from "@deskohub/workspace-email-body/features/email-campaigns/recipient-locale";
 import { Context, Effect, Layer, Match, Option, Schema } from "effect";
 import { WorkspaceDatabase } from "../../../db/database.service";
 import type { CampaignRow } from "../../../db/schema";
@@ -69,7 +73,14 @@ import {
   toAdministrationCampaignSummary,
   toAdministrationSendStatus,
 } from "./campaign-operation-projections";
-import { sampleCampaignEmailContent } from "./campaign-published-email";
+import {
+  resolveCampaignContentHash,
+  signCampaignRecipientPreviewToken,
+} from "./campaign-preview-token";
+import {
+  isOnceCampaignLanguageEligible,
+  sampleCampaignEmailContent,
+} from "./campaign-published-email";
 import { CampaignRecipientService } from "./campaign-recipient.service";
 import { CampaignSendService } from "./campaign-send.service";
 import { CampaignSendStatusService } from "./campaign-send-status.service";
@@ -337,12 +348,33 @@ const makeCampaignOperationHandlers = Effect.gen(function* () {
       });
     }
     const audience = yield* audiences.get(campaign.audienceId);
+    const linked = campaign.emailId
+      ? yield* campaigns.getLinkedEmail(campaign)
+      : undefined;
+    const locales = campaign.emailId
+      ? linkedLocales(linked)
+      : campaignContentLocales(campaign.content);
     const resolution = yield* recipients.resolve({
       purpose: campaign.purpose,
       filter: audience.filter,
+      eligibleLocale: (locale) =>
+        isOnceCampaignLanguageEligible(linked, locale),
+    });
+    const eligibleRecipients = resolution.recipients.filter(({ locale }) =>
+      isOnceCampaignLanguageEligible(linked, locale)
+    );
+    const previewToken = yield* signCampaignRecipientPreviewToken({
+      campaignId: campaign.id,
+      campaignTitle: campaign.title,
+      campaignPurpose: campaign.purpose,
+      contentHash: resolveCampaignContentHash(campaign, linked),
+      audienceId: audience.id,
+      audienceTitle: audience.title,
+      audienceFilter: audience.filter,
+      recipients: eligibleRecipients,
     });
     return {
-      recipients: resolution.recipients.map(
+      recipients: eligibleRecipients.map(
         ({ dotyposCustomerId, locale, email }) => ({
           customerId: dotyposCustomerId,
           locale,
@@ -356,6 +388,12 @@ const makeCampaignOperationHandlers = Effect.gen(function* () {
         })
       ),
       duplicates: resolution.duplicates,
+      campaignTitle: campaign.title,
+      campaignPurpose: campaign.purpose,
+      audienceTitle: audience.title,
+      totalRecipients: eligibleRecipients.length,
+      locales,
+      previewToken,
     };
   });
 
@@ -391,6 +429,13 @@ const makeCampaignOperationHandlers = Effect.gen(function* () {
         .pipe(Effect.map(toAdministrationAudience)),
     deleteCampaignAudience: ({ audienceId }) =>
       audiences.delete(audienceId).pipe(Effect.as({ id: audienceId })),
+    countCampaignAudienceRecipients: ({ filter }) =>
+      decodeAudienceFilter(filter).pipe(
+        Effect.tap(ensureSavedAudienceFilter),
+        Effect.flatMap((decoded) =>
+          recipients.countByPurpose({ filter: decoded })
+        )
+      ),
     listCampaignTemplates: () =>
       Effect.succeed(
         Object.values(campaignTemplates).map(({ key, name, description }) => ({

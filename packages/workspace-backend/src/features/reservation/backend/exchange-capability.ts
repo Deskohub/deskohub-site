@@ -8,7 +8,6 @@ import {
   reservationInvitationTokenSchema,
 } from "@deskohub/workspace-rpc";
 import { Effect, Predicate, Schema } from "effect";
-import { answerFailure } from "../../../shared/answer-unavailable";
 import { exchangeUnlimitedAccessToken } from "../../passes/backend/unlimited-access-capability";
 import { heldReservationLinkMaxAgeSeconds } from "./held-reservation-link";
 import {
@@ -32,17 +31,17 @@ const isKeyFault = <E>(error: E): boolean =>
   (Predicate.hasProperty(error, "code") && keyFaultCodes.has(error.code)) ||
   (Predicate.hasProperty(error, "cause") && isKeyFault(error.cause));
 
-/** Every refusal; only missing or unreadable signing keys are logged. */
+/**
+ * Refuses a link that doesn't open. Missing or unreadable signing keys say
+ * nothing about the link, so they crash the call, which logs them, and the
+ * website asks the person to try again.
+ */
 const orExchangeRejected = <A, E, R>(exchange: Effect.Effect<A, E, R>) =>
   exchange.pipe(
-    // The error behind a link that doesn't open is about the link, not a
-    // failure, so it goes no further.
-    Effect.mapError((error) =>
-      isKeyFault(error) ? error : new CapabilityExchangeRejected()
-    ),
-    answerFailure(
-      () => new CapabilityExchangeRejected(),
-      (error) => error instanceof CapabilityExchangeRejected
+    Effect.catch((error) =>
+      isKeyFault(error)
+        ? Effect.die(error)
+        : Effect.fail(new CapabilityExchangeRejected())
     )
   );
 

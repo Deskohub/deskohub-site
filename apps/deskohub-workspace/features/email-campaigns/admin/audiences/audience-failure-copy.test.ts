@@ -1,6 +1,9 @@
 import { describe, expect, test } from "bun:test";
 import { describeCampaignOperationFailure } from "../campaign-operation-failure";
-import { audienceSaveFailureCopy } from "./audience-failure-copy";
+import {
+  audienceCountFailureCopy,
+  audienceSaveFailureCopy,
+} from "./audience-failure-copy";
 
 describe("audienceSaveFailureCopy", () => {
   test.each([
@@ -32,5 +35,17 @@ describe("audienceSaveFailureCopy", () => {
         locale
       )
     ).toBe(text);
+  });
+});
+
+describe("audienceCountFailureCopy", () => {
+  test("does not mention sending or confirmation codes when resolution is unavailable", () => {
+    const message = describeCampaignOperationFailure(
+      { code: "recipient-resolution-unavailable" },
+      audienceCountFailureCopy,
+      "en-US"
+    );
+    expect(message).not.toContain("code");
+    expect(message).not.toContain("Nothing was sent");
   });
 });

@@ -1,7 +1,7 @@
 "use client";
 
-import NextLink from "next/link";
 import type { ComponentProps } from "react";
+import { GuardedLink } from "@/shared/components/guarded-link";
 import { useRouteLocale } from "@/shared/i18n/route-locale";
 import {
   type AdministrationHref,
@@ -10,17 +10,17 @@ import {
 
 /**
  * Links an administration path from `administrationHref` to its page in the
- * current route locale.
+ * current route locale, asking before leaving an editor with unsaved changes.
  */
 export function AdministrationLink({
   href,
   ...props
-}: Omit<ComponentProps<typeof NextLink>, "href"> & {
+}: Omit<ComponentProps<typeof GuardedLink>, "href"> & {
   readonly href: AdministrationHref;
 }) {
   const locale = useRouteLocale();
   return (
-    <NextLink
+    <GuardedLink
       {...props}
       href={localizeAdministrationHref(href, locale)}
       prefetch={false}
