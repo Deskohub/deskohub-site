@@ -22,8 +22,8 @@ import {
 } from "@deskohub/workspace-customer-api/customer-booking-selection";
 import { ReferralCode } from "@deskohub/workspace-customer-api/referral-code";
 import { Schema } from "effect";
-import { Rpc, RpcGroup, RpcMiddleware } from "effect/rpc";
-import { AccountAccessRefused } from "./account";
+import { Rpc, RpcGroup } from "effect/rpc";
+import { AccountAccessRefused, RequireCustomerApiHost } from "./account";
 import { Mutation } from "./cache-tags";
 import { CallerContext } from "./caller";
 
@@ -113,6 +113,22 @@ const history = Schema.Union([
   }),
 ]);
 
+const [hiddenAvatar, availableAvatar] = CustomerAvatarPresentation.members;
+
+/**
+ * The app contract's avatar with the fact only a browser page needs: its
+ * photo goes straight to the media provider, through `Avatar.prepareUpload`.
+ * The app contract keeps uploading through its own endpoint and has no such
+ * field.
+ */
+const pageAvatar = Schema.Union([
+  hiddenAvatar,
+  Schema.Struct({
+    ...availableAvatar.fields,
+    directUpload: Schema.optionalKey(Schema.Literal(true)),
+  }),
+]);
+
 const session = {
   email: Schema.String,
   deletion: Schema.Literals(["offered", "pending", "withheld"]),
@@ -157,7 +173,7 @@ export const AccountPage = Schema.Union([
     kind: Schema.Literal("linked"),
     ...session,
     profile: CustomerProfile,
-    avatar: CustomerAvatarPresentation,
+    avatar: pageAvatar,
     referralsEnabled: Schema.Boolean,
     // The account loader includes this key with an undefined value when
     // referrals are disabled or their own provider fails.
@@ -250,6 +266,14 @@ export const AccountAgentSession = Schema.Literals([
 
 export type AccountAgentSession = typeof AccountAgentSession.Type;
 
+/**
+ * The profile the session's account holds now, or null while it has no linked
+ * customer.
+ */
+const AccountStoredProfile = Schema.Struct({
+  profile: Schema.NullOr(CustomerProfile),
+});
+
 export const AccountAgentConsentRequest = Schema.Struct({
   clientId: Schema.String,
   administration: Schema.Boolean,
@@ -270,7 +294,7 @@ export type AccountAgentConsentClient = typeof AccountAgentConsentClient.Type;
 
 /**
  * The signed-in customer's consent-page decision inputs, read over the
- * installed API's host directory and (when requested) administrator grants,
+ * API's own client directory and (when requested) administrator grants,
  * without returning identity, credentials, or grant authority.
  */
 export const AccountAgentConsent = Schema.Struct({
@@ -287,12 +311,6 @@ export const AccountAgentConsent = Schema.Struct({
 
 export type AccountAgentConsent = typeof AccountAgentConsent.Type;
 
-/** Authenticate the API host before CallerContext reads the customer's session. */
-export class RequireAccountPageHost extends RpcMiddleware.Service<RequireAccountPageHost>()(
-  "@deskohub/workspace-rpc/RequireAccountPageHost",
-  { error: AccountAccessRefused }
-) {}
-
 // The page itself resolves signed-out and pending sessions. Only the API
 // knows which account the forwarded session can see.
 export class AccountPageRpcs extends RpcGroup.make(
@@ -301,27 +319,33 @@ export class AccountPageRpcs extends RpcGroup.make(
     success: Mutation(AccountPage),
     error: AccountAccessRefused,
   }),
-  // Installed-only account read for a reservation form. It may link the
+  // The account read for a reservation form. It may link the
   // session's account to its exact-email customer, as the account page does.
   Rpc.make("Account.reservationCheckout", {
     payload: ReservationCheckoutAccountRequest,
     success: Mutation(ReservationCheckoutAccount),
     error: AccountAccessRefused,
   }),
-  // Installed-only read-only session check for assistant connect and consent
+  // The read-only session check for assistant connect and consent
   // pages: preserves deletion-pending and operational failures distinctly.
   Rpc.make("Account.agentSession", {
     success: AccountAgentSession,
     error: AccountAccessRefused,
   }),
-  // Installed-only read-only consent decision reads for the assistant consent
+  // The read-only consent decision reads for the assistant consent
   // page: re-checks the authenticated caller and reads the host client
   // directory and (only when requested) the caller's administrator grant.
   Rpc.make("Account.agentConsent", {
     payload: AccountAgentConsentRequest,
     success: AccountAgentConsent,
     error: AccountAccessRefused,
+  }),
+  // For a form whose save got an unclear answer. Unlike the account page, it
+  // never links or creates a customer for the account.
+  Rpc.make("Account.storedProfile", {
+    success: AccountStoredProfile,
+    error: AccountAccessRefused,
   })
 )
   .middleware(CallerContext)
-  .middleware(RequireAccountPageHost) {}
+  .middleware(RequireCustomerApiHost) {}

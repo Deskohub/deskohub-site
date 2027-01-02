@@ -45,6 +45,7 @@ const serveBackend = ({
   applicationRpcRoutes,
   AvatarImageLibrary,
   CampaignUnsubscribeService,
+  ordinaryWorkspaceHost,
   workspaceAuthServices,
   workspaceRpcOptions,
 }: Awaited<ReturnType<typeof loadInProcessBackend>>) => {
@@ -77,6 +78,7 @@ const serveBackend = ({
   );
   return toWorkspaceWebHandler(
     applicationRpcRoutes(websiteHost)(workspaceRpcOptions.path).pipe(
+      Layer.provide(ordinaryWorkspaceHost),
       provideToRoutes(
         Layer.mergeAll(DeploymentSettings, ForwardedRequestOnly, imageLibrary)
       )

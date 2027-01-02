@@ -18,6 +18,7 @@ export type AccountJourneys = {
     | "Account.customerLink"
     | "account.getAccount"
     | "Account.page"
+    | "Account.storedProfile"
     | "Account.reservationCheckout";
   "customer.profile.complete":
     | "Account.completeProfile"

@@ -113,6 +113,12 @@ describe.skipIf(!testDatabase)(
       );
     });
 
+    test("answers the reads that need a host to say it is ordinary", async () => {
+      expect(
+        await ask(cookie, (client) => client.accountAgentSession())
+      ).toEqual(Exit.succeed("signed-in"));
+    });
+
     test("applies the deployment's flag overrides", async () => {
       expect(
         await ask(cookie, (client) => client.acknowledgeSignupReferralNotice())

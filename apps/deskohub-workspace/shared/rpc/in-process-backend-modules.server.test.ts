@@ -36,6 +36,19 @@ test("a build outside previews and development holds no backend, not even an ear
   await expect(loadInProcessBackend()).rejects.toThrow();
 });
 
+test("a preview with a setting of the preview services fails its build", async () => {
+  const build = (VERCEL_ENV: string) =>
+    buildInProcessBackend(deployment, { VERCEL_ENV }, [
+      "VERCEL_ENV",
+      "WORKSPACE_PREVIEW_SYNTHETIC",
+    ]);
+
+  await expect(build("preview")).rejects.toThrow("WORKSPACE_PREVIEW_SYNTHETIC");
+  await expect(loadInProcessBackend()).rejects.toThrow();
+  // No production build serves the backend, so the setting breaks nothing.
+  await build("production");
+});
+
 /** The modules a build compiles for the website's connection to the backend. */
 const compiledWithConnection = async (
   nodeEnv: "development" | "production"

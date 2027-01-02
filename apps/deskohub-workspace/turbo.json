@@ -126,7 +126,7 @@
         "i18n:compile",
         "feature-flags:snapshot"
       ],
-      "passThroughEnv": ["WORKSPACE_DEPLOYMENT_STAGE"]
+      "passThroughEnv": ["WORKSPACE_DEPLOYMENT_STAGE", "WORKSPACE_PREVIEW_*"]
     },
     "feature-flags:sync": {
       "cache": false,

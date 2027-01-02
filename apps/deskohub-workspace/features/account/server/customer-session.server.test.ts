@@ -21,6 +21,10 @@ import type { AuthoritySession } from "@deskohub/workspace-backend/features/acco
 import { WorkspaceSessionAuthority } from "@deskohub/workspace-backend/features/account/auth/rpc-session";
 import { ReviewAccounts } from "@deskohub/workspace-backend/features/review-accounts/backend/review-accounts.repository";
 import { previewExternalProviders } from "@deskohub/workspace-backend/shared/preview-external-providers";
+import {
+  installedPreviewStatement,
+  ordinaryHostStatement,
+} from "@deskohub/workspace-backend/shared/preview-host-markers.test-utils";
 import { StandaloneBackendHost } from "@deskohub/workspace-backend/standalone-backend-host";
 import { previewApiRoutes } from "@deskohub/workspace-cloud-run/preview-api-routes";
 import {
@@ -266,7 +270,9 @@ const accountRpcRoutes = (path: "/rpc" | "/rpc/preview") =>
 const inProcessBackend = HttpRouter.toWebHandler(
   accountRpcRoutes("/rpc").pipe(
     Layer.provide(
-      accountHandlers({ getSession: (headers) => inProcessGetSession(headers) })
+      accountHandlers({
+        getSession: (headers) => inProcessGetSession(headers),
+      }).pipe(Layer.provide(ordinaryHostStatement))
     )
   ),
   { disableLogger: true }
@@ -288,7 +294,8 @@ const serveInstalledAccountApi = (
     },
   }).pipe(
     Layer.provide(
-      Layer.merge(
+      Layer.mergeAll(
+        installedPreviewStatement(bindingFor(expected)),
         previewExternalProviders({
           binding: bindingFor(expected),
           role: "api",

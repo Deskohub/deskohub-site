@@ -11,6 +11,13 @@ export const getAnalyticsPreference = (
   locale: Locale
 ): Promise<AnalyticsPreferenceState> =>
   readAccountAnalyticsPreference(locale).pipe(
+    // The page shows the choice only, so the account never reaches the browser.
+    Effect.map(
+      (preference): AnalyticsPreferenceState =>
+        preference.status === "available"
+          ? { status: "available", granted: preference.granted }
+          : preference
+    ),
     Effect.catch((error) =>
       Effect.logWarning("Analytics preference is unavailable").pipe(
         Effect.annotateLogs({ failure: error._tag }),

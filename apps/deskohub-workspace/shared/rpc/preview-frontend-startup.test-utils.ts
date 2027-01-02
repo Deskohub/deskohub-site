@@ -20,6 +20,7 @@ import {
   layerCallerContextClient,
   layerWorkspaceRpcProtocol,
   makeWorkspaceRpcClient,
+  RequireReservationPricingHost,
   WorkspaceRpcSerialization,
 } from "@deskohub/workspace-rpc";
 import { Effect, Layer, Option, Redacted } from "effect";
@@ -90,6 +91,12 @@ export const previewCaller = {
   clientAddress: Option.none(),
   userAgent: Option.none(),
 } satisfies typeof Caller.Service;
+
+/** A stand-in API that answers prices without proving its host. */
+export const previewPricingHostLayer = Layer.succeed(
+  RequireReservationPricingHost,
+  (call) => call
+);
 
 export const previewCallerLayer = Layer.succeed(CallerContext)(
   (effect, { headers }) =>

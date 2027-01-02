@@ -5,6 +5,7 @@ export {
   AccountProfileCompletionRequest,
   AccountProfileUpdateRequest,
   AccountRpcs,
+  RequireCustomerApiHost,
 } from "./account";
 export {
   AccountDataExportLoadFailed,
@@ -21,7 +22,6 @@ export {
   type AccountPage,
   AccountPageRequest,
   AccountPageRpcs,
-  RequireAccountPageHost,
 } from "./account-page";
 export {
   AdminAccessRpcs,
@@ -237,7 +237,6 @@ export {
   AvatarCommitRequest,
   AvatarRpcs,
   AvatarUnavailable,
-  RequireAvatarHost,
 } from "./avatar";
 export {
   CacheInvalidationRequest,
@@ -360,10 +359,12 @@ export {
   AccountUnlimitedPasses,
   EntryPackGiftInvitation,
   EntryPackGiftInvitationRequest,
+  EntryPackGiftSignIn,
   EntryPackInvitationResend,
   PassesRpcs,
   PassesUnavailable,
   PassOrderRequest,
+  RequirePassesHost,
   UnlimitedAutoRenewalCancellation,
   UnlimitedStartDates,
   UnlimitedStartDatesRequest,
@@ -414,6 +415,7 @@ export {
   ReservationInvoiceUnavailable,
 } from "./reservation-invoice";
 export {
+  RequireReservationPricingHost,
   ReservationAdvertisement,
   ReservationPricingRpcs,
   ReservationPricingUnavailable,

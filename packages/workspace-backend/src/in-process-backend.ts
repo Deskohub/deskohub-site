@@ -8,3 +8,4 @@ export { workspaceRpcOptions } from "./application-rpc-options";
 export { workspaceAuthServices } from "./features/account/auth/container-auth";
 export { AvatarImageLibrary } from "./features/account/backend/customer-avatar-normalization";
 export { CampaignUnsubscribeService } from "./features/email-campaigns/backend/campaign-unsubscribe.service";
+export { ordinaryWorkspaceHost } from "./shared/workspace-host";

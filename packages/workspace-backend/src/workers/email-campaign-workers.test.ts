@@ -60,17 +60,17 @@ test("pass reminder writes can read the release gate without a website host", as
     Effect.flatten(PassReminderWritesOpen).pipe(
       Effect.provide(
         PassReminderWritesOpen.Live.pipe(
-          Layer.provide(StandaloneHostFeatureFlagSources)
-        )
-      ),
-      Effect.provide(
-        ConfigProvider.layer(
-          ConfigProvider.fromUnknown({
-            WORKSPACE_DEPLOYMENT_STAGE: "preview",
-            POSTHOG_FEATURE_FLAG_OVERRIDES: JSON.stringify({
-              [CoworkPassesReleaseGate.flag]: true,
-            }),
-          })
+          Layer.provide(StandaloneHostFeatureFlagSources),
+          Layer.provideMerge(
+            ConfigProvider.layer(
+              ConfigProvider.fromUnknown({
+                WORKSPACE_DEPLOYMENT_STAGE: "preview",
+                POSTHOG_FEATURE_FLAG_OVERRIDES: JSON.stringify({
+                  [CoworkPassesReleaseGate.flag]: true,
+                }),
+              })
+            )
+          )
         )
       )
     )

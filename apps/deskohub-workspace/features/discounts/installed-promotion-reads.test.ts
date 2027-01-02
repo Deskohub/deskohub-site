@@ -38,6 +38,7 @@ import {
   apiEnv,
   bindingFor,
   previewCallerLayer,
+  previewPricingHostLayer,
 } from "@/shared/rpc/preview-frontend-startup.test-utils";
 import { recordNextCache } from "@/shared/testing/next-cache-recorder.test-utils";
 import {
@@ -215,6 +216,7 @@ const openPreview = async (
           Layer.provide(
             Layer.mergeAll(
               previewCallerLayer,
+              previewPricingHostLayer,
               handlers,
               WorkspaceRpcSerialization
             )
