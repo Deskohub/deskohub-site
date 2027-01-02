@@ -13,6 +13,7 @@ import { AdministrationLink } from "@/features/administration/admin-link";
 import { administrationHref } from "@/features/administration/administration-href";
 import { m } from "@/features/administration/i18n";
 import { useAdminUnsavedChanges } from "@/features/administration/use-admin-unsaved-changes";
+import { PageForm } from "@/shared/components/page-form";
 import { Button } from "@/shared/components/ui/button";
 import { useRouteLocale } from "@/shared/i18n/route-locale";
 import { cn } from "@/shared/utils";
@@ -168,7 +169,8 @@ export function AutomationFlowBuilder({
   );
 
   return (
-    <form
+    <PageForm
+      waitsUntilReady
       ref={formRef}
       noValidate
       className="@container"
@@ -284,7 +286,7 @@ export function AutomationFlowBuilder({
           })}
         </ol>
       </fieldset>
-    </form>
+    </PageForm>
   );
 }
 

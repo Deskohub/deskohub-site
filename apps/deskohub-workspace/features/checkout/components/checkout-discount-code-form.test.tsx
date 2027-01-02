@@ -8,7 +8,13 @@ import {
   mock,
   test,
 } from "bun:test";
-import { cleanup, fireEvent, render, waitFor } from "@testing-library/react";
+import {
+  act,
+  cleanup,
+  fireEvent,
+  render,
+  waitFor,
+} from "@testing-library/react";
 import { renderToStaticMarkup } from "react-dom/server";
 import {
   buildCoworkCheckoutSummary,
@@ -235,9 +241,6 @@ describe("CheckoutDiscountCodeForm", () => {
         name: m.checkoutDiscountCodeApply({}, { locale: "en-US" }),
       })
     ).toHaveProperty("disabled", false);
-    expect(
-      view.container.querySelector("form")?.getAttribute("action")
-    ).toBeTruthy();
     expect(applyDiscountCodeForm).toHaveBeenCalledTimes(1);
 
     fireEvent.input(view.getByRole("textbox"), {
@@ -297,6 +300,36 @@ describe("CheckoutDiscountCodeForm", () => {
     }
   );
 
+  test("sends one request for two submits, and another once it is done", async () => {
+    const { CheckoutDiscountCodeForm } = await import(
+      "./checkout-discount-code-form"
+    );
+    const sent = Promise.withResolvers<void>();
+    applyDiscountCodeForm.mockImplementation(() => sent.promise);
+    const view = render(
+      <CheckoutDiscountCodeForm
+        defaultCode="SUMMER10"
+        enabled
+        locale="en-US"
+        payStateToken="signed-state"
+      />
+    );
+    const form = view.container.querySelector("form");
+    if (!form) throw new Error("Missing discount code form");
+
+    act(() => {
+      fireEvent.submit(form);
+      fireEvent.submit(form);
+    });
+    await waitFor(() => expect(applyDiscountCodeForm).toHaveBeenCalled());
+    fireEvent.submit(form);
+    await act(async () => sent.resolve());
+    expect(applyDiscountCodeForm).toHaveBeenCalledTimes(1);
+
+    fireEvent.submit(form);
+    await waitFor(() => expect(applyDiscountCodeForm).toHaveBeenCalledTimes(2));
+  });
+
   test("posts the raw field through the bound server action", async () => {
     const { CheckoutDiscountCodeForm } = await import(
       "./checkout-discount-code-form"
@@ -315,7 +348,8 @@ describe("CheckoutDiscountCodeForm", () => {
     expect(codeInput.getAttribute("data-ph-mask")).not.toBeNull();
     const form = codeInput.closest("form");
     expect(form?.id).toBe("checkout-discount-code-form");
-    expect(form?.getAttribute("action")).toBeTruthy();
+    // Only scripts send a code; a native POST could go out twice.
+    expect(form?.getAttribute("action")).toBeNull();
 
     fireEvent.input(codeInput, { target: { value: " not valid! " } });
     expect(codeInput).toHaveProperty("value", " not valid! ");

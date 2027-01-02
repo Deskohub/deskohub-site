@@ -1,10 +1,15 @@
 "use client";
 
 import type { ComponentProps, ReactNode } from "react";
+import type { FieldValues } from "react-hook-form";
 import {
   DateInput,
   type DateInputProps,
 } from "@/shared/components/date-time/date-input";
+import {
+  type EarlyEntryProps,
+  useEarlyEntries,
+} from "@/shared/components/page-form";
 import {
   FilterInput,
   filterControlClassName,
@@ -44,7 +49,8 @@ export function AdministrationFilterField({
  * A filter's date on the shared date control. The label sits above the
  * control instead of around it, as the control holds its own calendar
  * button. The control takes the width of its cell, so a standalone filter
- * form gives it one.
+ * form gives it one. Only scripts turn typed text into the submitted date, so
+ * the form's submit button stays disabled until they run.
  */
 export function AdministrationFilterDateField({
   className,
@@ -83,25 +89,39 @@ export function AdministrationFilterSelect({
   );
 }
 
-export function AdministrationFilterForm({
+/**
+ * A list's filters, which the address keeps: the only form that sends GET. The
+ * browser can submit it before the scripts run, so a form with typed text or a
+ * date disables its submit button until they do. Typed text never gets a
+ * field name; the address takes only what the scripts make of it.
+ */
+export function AdministrationFilterForm<
+  Input extends FieldValues,
+  Output = Input,
+>({
   action,
-  children,
   className,
-  method = "get",
+  form,
+  id,
+  onEarlyEntries,
   variant = "toolbar",
   ...props
-}: Omit<ComponentProps<"form">, "action"> & {
-  readonly action?: AdministrationHref;
-  readonly variant?: "standalone" | "toolbar";
-}) {
+}: Omit<ComponentProps<"form">, "action" | "method"> &
+  EarlyEntryProps<Input, Output> & {
+    readonly action?: AdministrationHref;
+    readonly variant?: "standalone" | "toolbar";
+  }) {
   const locale = useRouteLocale();
-  const localizedAction =
-    action === undefined
-      ? undefined
-      : localizeAdministrationHref(action, locale);
+  const formId = useEarlyEntries({ form, id, onEarlyEntries });
 
   return (
     <form
+      {...props}
+      action={
+        action === undefined
+          ? undefined
+          : localizeAdministrationHref(action, locale)
+      }
       className={cn(
         {
           standalone: "flex flex-wrap items-end gap-3",
@@ -109,11 +129,8 @@ export function AdministrationFilterForm({
         }[variant],
         className
       )}
-      action={localizedAction}
-      method={method}
-      {...props}
-    >
-      {children}
-    </form>
+      id={formId}
+      method="get"
+    />
   );
 }

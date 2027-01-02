@@ -49,6 +49,7 @@ import type {
 } from "@/features/account/contracts";
 import { type Locale, m } from "@/features/i18n";
 import type { ReferralCode } from "@/features/referrals/client";
+import { PageForm } from "@/shared/components/page-form";
 import { Form } from "@/shared/components/ui/form";
 import { Label } from "@/shared/components/ui/label";
 import { ReadOnlyInput } from "@/shared/components/ui/read-only-input";
@@ -370,7 +371,9 @@ export function ProfileForm({
 
   return (
     <Form {...form}>
-      <form
+      <PageForm
+        form={form}
+        formFieldOf={profileFormFieldOfInputName}
         aria-busy={isRefreshPending}
         aria-describedby="account-profile-feedback"
         id="account-profile-form"
@@ -405,7 +408,7 @@ export function ProfileForm({
             />
           )}
         </fieldset>
-      </form>
+      </PageForm>
     </Form>
   );
 }

@@ -1,4 +1,5 @@
 import {
+  type AdministrationCampaignId,
   type AutomationFlow,
   type AutomationRunOutcome,
   type AutomationRunState,
@@ -15,8 +16,6 @@ import { formatAdministrationDateTime } from "@/features/administration/componen
 import { EmptyState } from "@/features/administration/empty-state";
 import {
   AdministrationFilterField,
-  AdministrationFilterForm,
-  AdministrationFilterInput,
   AdministrationFilterSelect,
 } from "@/features/administration/filter-controls";
 import { m } from "@/features/administration/i18n";
@@ -39,6 +38,7 @@ import { upperCaseFirst } from "@/shared/utils/text-case";
 import type { AutomationRunSummaryWithLifecycle } from "../../../automation/backend/automation-run-log.service";
 import { automationTriggerLabel } from "../automation-trigger-labels";
 import { AutomationRunCustomer } from "./automation-run-customer";
+import { AutomationRunFilterForm } from "./automation-run-filter-form";
 import type { AutomationRunFilters } from "./automation-run-filters";
 import type { AutomationFlowsByVersion } from "./automation-run-log.server";
 import {
@@ -64,24 +64,26 @@ const outcomeOptions = [
   "archived",
 ] as const satisfies readonly AutomationRunOutcome[];
 
-function AutomationRunFilterForm({
+function AutomationRunFilterChoices({
   action,
+  campaignId,
   filters,
   flow,
   locale,
   versions,
 }: {
   readonly action: AdministrationHref;
+  readonly campaignId: AdministrationCampaignId;
   readonly filters: AutomationRunFilters;
   readonly flow: AutomationFlow | null;
   readonly locale: Locale;
   readonly versions: readonly AutomationVersionSummary[];
 }) {
   return (
-    <AdministrationFilterForm
+    <AutomationRunFilterForm
       action={action}
-      className="grid @2xl:grid-cols-3 @6xl:flex"
-      variant="standalone"
+      appliedCustomerId={Option.getOrElse(filters.customerId, () => "")}
+      campaignId={campaignId}
     >
       <AdministrationFilterField
         htmlFor="automation-run-state"
@@ -189,32 +191,7 @@ function AutomationRunFilterForm({
           ))}
         </AdministrationFilterSelect>
       </AdministrationFilterField>
-      <AdministrationFilterField
-        htmlFor="automation-run-customer"
-        label={m.emailAutomationRunsFilterCustomer({}, { locale })}
-      >
-        <AdministrationFilterInput
-          autoComplete="off"
-          defaultValue={Option.getOrElse(filters.customerId, () => "")}
-          id="automation-run-customer"
-          name="customer"
-          placeholder={m.emailAutomationRunsFilterCustomerPlaceholder(
-            {},
-            { locale }
-          )}
-        />
-      </AdministrationFilterField>
-      <div className="flex items-end gap-2">
-        <Button size="md" type="submit">
-          {m.emailAutomationRunsFilterApply({}, { locale })}
-        </Button>
-        <Button asChild size="md" variant="ghost">
-          <AdministrationLink href={action}>
-            {m.emailAutomationRunsFilterClear({}, { locale })}
-          </AdministrationLink>
-        </Button>
-      </div>
-    </AdministrationFilterForm>
+    </AutomationRunFilterForm>
   );
 }
 
@@ -358,6 +335,7 @@ function RunTable({
  */
 export function AutomationRunList({
   basePath,
+  campaignId,
   filtered,
   filters,
   flow,
@@ -369,6 +347,7 @@ export function AutomationRunList({
   versions,
 }: {
   readonly basePath: AdministrationHref;
+  readonly campaignId: AdministrationCampaignId;
   readonly filtered: boolean;
   readonly filters: AutomationRunFilters;
   readonly flow: AutomationFlow | null;
@@ -419,8 +398,9 @@ export function AutomationRunList({
           />
         }
         filters={
-          <AutomationRunFilterForm
+          <AutomationRunFilterChoices
             action={basePath}
+            campaignId={campaignId}
             filters={filters}
             flow={flow}
             locale={locale}

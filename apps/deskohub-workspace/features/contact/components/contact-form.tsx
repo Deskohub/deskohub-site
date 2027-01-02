@@ -30,6 +30,7 @@ import {
   createContactSchema,
 } from "@/features/contact/schemas/contact";
 import { type Locale, m } from "@/features/i18n";
+import { PageForm } from "@/shared/components/page-form";
 import { Button } from "@/shared/components/ui/button";
 import { Input } from "@/shared/components/ui/input";
 import { PanelCard } from "@/shared/components/ui/panel-card";
@@ -64,6 +65,8 @@ export function ContactForm({
     />
   );
 }
+
+const contactFieldNames = ["name", "email", "phone", "message"] as const;
 
 const haveSameContactValues = (
   left: ContactFormInitialValues | undefined,
@@ -123,16 +126,12 @@ export function ContactFormClient({
     nativeResult,
     m.contactEmailSendError({}, { locale })
   );
-  let fieldValues = initialValues ?? queryInitialValues;
+  let fieldValues = initialValues;
   if (state.status === "error") {
     fieldValues = state.values ?? fieldValues;
   } else if (state.status === "success") {
     fieldValues = undefined;
   }
-  const reactiveValues =
-    !hydratedHasOutcome && state.status === "idle"
-      ? getContactFormValues(fieldValues)
-      : undefined;
 
   // RHF caches defaultValues; synchronize only a new native result after mount.
   useLayoutEffect(() => {
@@ -177,7 +176,11 @@ export function ContactFormClient({
           formMethodsRef={formMethodsRef}
           locale={locale}
           nativeFormAction={nativeFormAction}
-          reactiveValues={reactiveValues}
+          prefill={
+            hydratedHasOutcome || state.status !== "idle"
+              ? undefined
+              : queryInitialValues
+          }
           state={state}
         />
       </div>
@@ -192,7 +195,7 @@ function ContactFormBody({
   formMethodsRef,
   locale,
   nativeFormAction,
-  reactiveValues,
+  prefill,
   state,
 }: {
   readonly actionIsExecuting: boolean;
@@ -203,14 +206,14 @@ function ContactFormBody({
   };
   readonly locale: Locale;
   readonly nativeFormAction: (formData: FormData) => void;
-  readonly reactiveValues?: ContactFormValues;
+  /** What the page's address asks to fill in, known only after hydration. */
+  readonly prefill?: ContactFormInitialValues;
   readonly state: ContactFormState;
 }) {
   const resolver = effectSchemaResolver(createContactSchema(locale));
   const form = useForm<ContactFormValues>({
     defaultValues: getContactFormValues(defaultValues),
     resolver,
-    values: reactiveValues,
   });
   const { formState, register } = form;
   const formRef = useRef<HTMLFormElement>(null);
@@ -221,6 +224,21 @@ function ContactFormBody({
       formRef.current?.setAttribute("data-rhf-ready", "true");
     }
   }, [form, formMethodsRef, formState.isReady]);
+
+  // Each prefill replaces only what the one before it filled in.
+  const filled = useRef(getContactFormValues(defaultValues));
+  useEffect(() => {
+    const next = getContactFormValues(prefill ?? defaultValues);
+    for (const name of contactFieldNames) {
+      const current = form.getValues(name);
+      const isTouched =
+        current !== filled.current[name] ||
+        (document.activeElement?.getAttribute("name") === name &&
+          formRef.current?.contains(document.activeElement));
+      if (!isTouched && current !== next[name]) form.setValue(name, next[name]);
+    }
+    filled.current = next;
+  }, [defaultValues, form, prefill]);
 
   const handleSubmit = (event: FormEvent<HTMLFormElement>) => {
     const formData = new FormData(event.currentTarget);
@@ -235,7 +253,8 @@ function ContactFormBody({
     : state.message;
 
   return (
-    <form
+    <PageForm
+      form={form}
       action={nativeFormAction}
       className="space-y-5"
       noValidate
@@ -273,7 +292,7 @@ function ContactFormBody({
           message={pending ? undefined : resultMessage}
         />
       </div>
-    </form>
+    </PageForm>
   );
 }
 

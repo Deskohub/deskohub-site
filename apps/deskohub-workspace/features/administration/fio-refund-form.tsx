@@ -3,6 +3,8 @@
 import { useRouter } from "next/navigation";
 import { useState } from "react";
 import type { Locale } from "@/features/i18n";
+import { useClientReady } from "@/shared/browser/use-client-ready";
+import { PageForm } from "@/shared/components/page-form";
 import { Button } from "@/shared/components/ui/button";
 import { useWorkspaceAction } from "@/shared/utils/use-workspace-action";
 import { recordFioManualRefund } from "./fio-refund-action";
@@ -17,6 +19,7 @@ export function FioRefundForm({
   readonly locale: Locale;
   readonly settlementId: string;
 }) {
+  const isReady = useClientReady();
   const router = useRouter();
   const [error, setError] = useState<string>();
   const { execute, isExecuting } = useWorkspaceAction(recordFioManualRefund, {
@@ -31,7 +34,7 @@ export function FioRefundForm({
   });
 
   return (
-    <form
+    <PageForm
       className="mt-4 space-y-2 border-t border-navy-blue/10 pt-3"
       onSubmit={(event) => {
         event.preventDefault();
@@ -41,7 +44,7 @@ export function FioRefundForm({
     >
       <p className="text-sm">{instruction}</p>
       <Button
-        disabled={isExecuting}
+        disabled={!isReady || isExecuting}
         size="sm"
         type="submit"
         variant="secondary"
@@ -51,6 +54,6 @@ export function FioRefundForm({
       <p aria-live="polite" className="text-sm text-burned-orange-ink">
         {error}
       </p>
-    </form>
+    </PageForm>
   );
 }

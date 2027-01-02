@@ -12,6 +12,7 @@ import {
   fromCalendarDate,
   toCalendarDate,
 } from "@/shared/components/date-time/canonical-value";
+import { PageForm } from "@/shared/components/page-form";
 import { Button } from "@/shared/components/ui/button";
 import { Calendar, getCalendarLocale } from "@/shared/components/ui/calendar";
 import { ChoiceCard } from "@/shared/components/ui/choice-card";
@@ -22,6 +23,7 @@ import { formatCount } from "@/shared/utils/number";
 import { type PlainDate, plainDateStringSchema } from "@/shared/utils/temporal";
 import {
   getUnlimitedPassPrice,
+  passTiers,
   unlimitedPassCoffeePrice,
   unlimitedPassDays,
 } from "../pass-offer";
@@ -71,7 +73,8 @@ export function UnlimitedPassChoose({
   readonly onAutoRenewChange?: (autoRenew: boolean) => void;
   readonly onOptionsChange: (
     options: UnlimitedPassOptions,
-    date?: PlainDate
+    date?: PlainDate,
+    autoRenew?: boolean
   ) => void;
   readonly onMonthChange: (month: PlainDate) => void;
   readonly onStartDateChange: (date: PlainDate | undefined) => void;
@@ -96,20 +99,38 @@ export function UnlimitedPassChoose({
   const selected =
     startDate !== undefined && enabled.has(startDate) ? startDate : undefined;
   const calendarSelection = fixedStartDate ?? selected;
-  const changeOptions = (next: UnlimitedPassOptions) => {
+  const changeOptions = (next: UnlimitedPassOptions, renew?: boolean) => {
     const date =
       startDate !== undefined &&
       starts !== undefined &&
       !availableUnlimitedPassStarts(starts, next).includes(startDate)
         ? undefined
         : startDate;
-    onOptionsChange(next, date);
+    onOptionsChange(next, date, renew);
   };
 
   return (
     <ReservationFormCard>
-      <form
+      <PageForm
         className="space-y-7"
+        earlyFields={["tier", "purchaseMode", "monitorOption"]}
+        onEarlyEntries={(entries) => {
+          const tier = passTiers.find(
+            (option) => option === entries.get("tier")
+          );
+          const next = tier ? unlimitedPassOptionsForTier(tier) : options;
+          // The monitors shown belong to the workstation tier alone.
+          const monitorOption = workspaceProductMonitorOptions.find(
+            (option) => option === entries.get("monitorOption")
+          );
+          const mode = entries.get("purchaseMode");
+          changeOptions(
+            monitorOption && next.tier === "reserved-desk-workstation"
+              ? { ...next, monitorOption }
+              : next,
+            mode === undefined ? undefined : mode === "auto-renew"
+          );
+        }}
         onSubmit={(event) => {
           event.preventDefault();
           if (selected) onContinue({ ...options, startDate: selected });
@@ -145,6 +166,7 @@ export function UnlimitedPassChoose({
                   className="size-4 accent-burned-orange"
                   checked={!autoRenew}
                   onChange={() => onAutoRenewChange(false)}
+                  value="one-time"
                 />
                 {m.unlimitedPassCheckoutOneTime({}, { locale })}
               </ChoiceCard>
@@ -155,6 +177,7 @@ export function UnlimitedPassChoose({
                   className="size-4 accent-burned-orange"
                   checked={autoRenew === true}
                   onChange={() => onAutoRenewChange(true)}
+                  value="auto-renew"
                 />
                 {m.unlimitedPassCheckoutAutoRenew({}, { locale })}
               </ChoiceCard>
@@ -361,7 +384,7 @@ export function UnlimitedPassChoose({
           disabled={selected === undefined}
           locale={locale}
         />
-      </form>
+      </PageForm>
     </ReservationFormCard>
   );
 }

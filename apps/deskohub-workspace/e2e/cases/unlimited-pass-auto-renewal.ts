@@ -289,7 +289,7 @@ export const makeUnlimitedPassAutoRenewalCase = ({
         execute: Effect.gen(function* () {
           yield* waitForReactHandler(
             session,
-            "main form[method=post]",
+            "#pass-purchase-details-form",
             "onSubmit",
             {
               timeoutMs: timeouts.uiTransition,

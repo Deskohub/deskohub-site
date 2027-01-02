@@ -9,6 +9,8 @@ import { type Locale, m } from "@/features/i18n";
 import type { addReservationInvitees } from "@/features/reservation/actions/add-reservation-invitees";
 import type { WorkspaceReservationId } from "@/features/reservation/persistence-contracts";
 import { reservationCustomerEmailSchema } from "@/features/reservation/reservation-contact";
+import { useClientReady } from "@/shared/browser/use-client-ready";
+import { PageForm } from "@/shared/components/page-form";
 import { Button } from "@/shared/components/ui/button";
 import { Input } from "@/shared/components/ui/input";
 import { Label } from "@/shared/components/ui/label";
@@ -31,6 +33,7 @@ export function CheckoutStatusAddInviteeForm({
   readonly locale: Locale;
   readonly orderId: WorkspaceReservationId;
 }) {
+  const isReady = useClientReady();
   const router = useRouter();
   const emailId = useId();
   const errorId = useId();
@@ -38,11 +41,14 @@ export function CheckoutStatusAddInviteeForm({
   const [isRefreshing, startRefresh] = useTransition();
   const {
     clearErrors,
+    control,
     formState: { errors, isSubmitting },
+    getValues,
     handleSubmit,
     register,
     reset,
     setError,
+    setValue,
   } = useForm<
     typeof inviteeFormSchema.Encoded,
     unknown,
@@ -99,9 +105,10 @@ export function CheckoutStatusAddInviteeForm({
   return (
     <>
       {canAdd && (
-        <form
+        <PageForm
           aria-label={m.checkoutStatusTableInviteeAdd({}, { locale })}
           className="mt-4 space-y-2 border-t border-navy-blue/10 pt-4"
+          form={{ control, getValues, setValue }}
           noValidate
           onSubmit={submit}
         >
@@ -127,7 +134,7 @@ export function CheckoutStatusAddInviteeForm({
               type="email"
             />
             <Button
-              disabled={pending}
+              disabled={!isReady || pending}
               pending={pending}
               type="submit"
               variant="secondary"
@@ -142,7 +149,7 @@ export function CheckoutStatusAddInviteeForm({
           >
             {emailError ?? errors.root?.invitation?.message}
           </div>
-        </form>
+        </PageForm>
       )}
       <div
         className="text-sm font-normal text-aquamarine-ink not-empty:mt-2"

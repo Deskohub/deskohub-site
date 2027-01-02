@@ -17,6 +17,7 @@ import { m } from "@/features/administration/i18n";
 import { AdministrationAlert } from "@/features/administration/notice";
 import type { Locale } from "@/features/i18n";
 import { FormDateTimeInput } from "@/shared/components/date-time/form-fields";
+import { PageForm } from "@/shared/components/page-form";
 import { Button } from "@/shared/components/ui/button";
 import { Checkbox } from "@/shared/components/ui/checkbox";
 import {
@@ -451,7 +452,8 @@ function StandaloneAccessCodeWindowForm({
 
   return (
     <Form {...form}>
-      <form
+      <PageForm
+        waitsUntilReady
         aria-label={m.accessCodesFormName({}, { locale })}
         data-standalone-access-code-creation="editing"
         noValidate
@@ -556,7 +558,7 @@ function StandaloneAccessCodeWindowForm({
               : m.accessCodesSubmit({}, { locale })}
           </Button>
         </div>
-      </form>
+      </PageForm>
     </Form>
   );
 }
@@ -613,7 +615,8 @@ function CleanupConfirmationForm({
 
   return (
     <Form {...cleanupForm}>
-      <form
+      <PageForm
+        waitsUntilReady
         aria-label={m.accessCodesCleanupFormName({}, { locale })}
         className="mt-5"
         onSubmit={cleanupForm.handleSubmit(onConfirmed)}
@@ -649,7 +652,7 @@ function CleanupConfirmationForm({
             {m.accessCodesStartOver({}, { locale })}
           </Button>
         </div>
-      </form>
+      </PageForm>
     </Form>
   );
 }

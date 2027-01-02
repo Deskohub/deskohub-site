@@ -11,6 +11,7 @@ import { useForm, useFormState, useWatch } from "react-hook-form";
 import { m } from "@/features/administration/i18n";
 import { useAdminUnsavedChanges } from "@/features/administration/use-admin-unsaved-changes";
 import type { Locale } from "@/features/i18n";
+import { PageForm } from "@/shared/components/page-form";
 import { Form } from "@/shared/components/ui/form";
 import { useRouteLocale } from "@/shared/i18n/route-locale";
 import type {
@@ -233,7 +234,8 @@ export function CampaignComposer({
       </p>
       <div className="@container">
         <div className="grid items-start gap-6 @5xl:grid-cols-[minmax(0,7fr)_minmax(0,5fr)]">
-          <form
+          <PageForm
+            waitsUntilReady
             ref={formRef}
             className="min-w-0 space-y-6"
             id="campaign-composer"
@@ -288,7 +290,7 @@ export function CampaignComposer({
                 />
               </ComposerSection>
             )}
-          </form>
+          </PageForm>
           {/* At the bottom of the page the grid pushes the sticky preview up;
               fitting it between its offset (8rem) and the page's bottom
               padding (2.25rem) keeps its header clear of the toolbar. */}

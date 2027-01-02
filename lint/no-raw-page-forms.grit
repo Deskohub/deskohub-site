@@ -1,0 +1,46 @@
+engine biome(1.0)
+language js(typescript, jsx)
+
+// A visitor can submit a form in the server HTML before the page's scripts run.
+// A raw `<form>` then reloads the page with every field in its address.
+// `PageForm` can't: it has no `method`, so only its types need to hold. A
+// button's `formMethod` or `formAction` address would still override it.
+//
+// The components named below may hold a raw `<form>`, because each renders it
+// inside a dialog that opens on a click, after scripts run. Don't add a
+// component here; `PageForm` works in these dialogs too, but not inside a native
+// `<dialog>` element, which an early submit would close. The exceptions are:
+// - PageForm itself.
+// - AdministrationFilterForm: the one form that sends GET, on purpose.
+// - CustomerSearch: its field has no name, and its button waits for the page.
+file($name, $body) where {
+  $name <: r".*apps/deskohub-workspace/.*\.[cm]?[jt]sx?$",
+  not $name <: r".*(?:\.(?:test|test-fixture|test-utils|browser-harness)\.[cm]?[jt]sx?|/e2e/.*)$",
+  $body <: r"(?s).*(?:<form|[\"']form[\"']|formMethod|formAction).*",
+  $body <: contains bubble or {
+    JsxOpeningElement(name = $tag) as $found where { $tag <: r"^form$" },
+    JsxSelfClosingElement(name = $tag) as $found where { $tag <: r"^form$" },
+    `createElement($tag, $...)` as $found where { $tag <: r"^[\"']form[\"']$" },
+    `React.createElement($tag, $...)` as $found where { $tag <: r"^[\"']form[\"']$" },
+    JsxAttribute(name = $attribute) as $found where {
+      $attribute <: r"^formMethod$"
+    },
+    JsxAttribute(name = $attribute, initializer = $address) as $found where {
+      $attribute <: r"^formAction$",
+      $address <: r"^=\s*\{?\s*[\"'`].*"
+    },
+    // The same two as properties of a created element.
+    JsPropertyObjectMember(name = $property) as $found where {
+      $property <: r"^[\"']?form(?:Method|Action)[\"']?$"
+    }
+  } where {
+    not $found <: within JsFunctionDeclaration(id = $component) where {
+      $component <: r"^(?:PageForm|AdministrationFilterForm|PasskeyRenameForm|InvoiceCancellationForm|InvoicePayment|RenameCliSession|RevokeCliSession|ReservationCancellationDialog|ReservationRestorationDialog|CtaButtonForm|PassOfferForm|CampaignConfirmSendDialog|TestSendRecipientForm|PassActionDialog|WithdrawalStatementForm|CustomerSearch)$"
+    },
+    register_diagnostic(
+      span = $found,
+      message = "Use PageForm from @/shared/components/page-form: a form submitted before the page's scripts run must not put its fields in the address.",
+      severity = "error"
+    )
+  }
+}

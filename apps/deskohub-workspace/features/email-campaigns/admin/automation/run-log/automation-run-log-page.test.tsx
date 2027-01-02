@@ -42,6 +42,9 @@ const loadAutomationRunLog = mock(async () => log);
 mock.module("@/features/i18n/server/request-locale", () => ({
   getRequestLocale: async () => locale,
 }));
+mock.module("../../campaign-operations.actions", () => ({
+  runCampaignOperation: mock(),
+}));
 mock.module("./automation-run-log.server", () => ({ loadAutomationRunLog }));
 
 registerWorkspaceComponentTestEnv();

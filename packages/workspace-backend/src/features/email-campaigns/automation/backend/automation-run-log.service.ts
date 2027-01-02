@@ -48,6 +48,7 @@ import {
   CampaignNotFound,
 } from "@deskohub/workspace-domain/features/email-campaigns/errors";
 import { instantStringSchema } from "@deskohub/workspace-domain/shared/utils/temporal";
+import { sensitiveDatabaseParameter } from "@deskohub/workspace-telemetry/database-query-parameter-classifier";
 import { and, asc, count, desc, eq, lt, or } from "drizzle-orm";
 import {
   Array as Arr,
@@ -367,7 +368,11 @@ const selectRunPage = (
           : eq(versions.versionNumber, input.versionNumber),
         input.customerId === undefined
           ? undefined
-          : eq(runs.dotyposCustomerId, input.customerId),
+          : // Staff can type anything here, a phone number included.
+            eq(
+              runs.dotyposCustomerId,
+              sensitiveDatabaseParameter(input.customerId)
+            ),
         Option.getOrUndefined(Option.map(input.after, startedBefore))
       )
     )

@@ -18,6 +18,8 @@ import { getContactPageHref } from "@/features/contact/components/contact-page-l
 import { type Locale, m } from "@/features/i18n";
 import { ReservationBillingAddressFields } from "@/features/reservation/components/reservation-billing-fields";
 import type { WorkspaceReservationId } from "@/features/reservation/persistence-contracts";
+import { useClientReady } from "@/shared/browser/use-client-ready";
+import { PageForm } from "@/shared/components/page-form";
 import { Button } from "@/shared/components/ui/button";
 import { Form } from "@/shared/components/ui/form";
 import { useWorkspaceAction } from "@/shared/utils/use-workspace-action";
@@ -248,6 +250,7 @@ function PostOrderInvoiceAddressForm({
   readonly locale: Locale;
   readonly onSubmit: (address: InvoiceBuyerAddress) => void;
 }) {
+  const isReady = useClientReady();
   const form = useForm<
     { address: InvoiceBuyerAddressInput },
     unknown,
@@ -263,7 +266,8 @@ function PostOrderInvoiceAddressForm({
 
   return (
     <Form {...form}>
-      <form
+      <PageForm
+        form={form}
         className="mt-8 space-y-6"
         noValidate
         onSubmit={form.handleSubmit(({ address }) => onSubmit(address))}
@@ -273,14 +277,14 @@ function PostOrderInvoiceAddressForm({
           className="sm:w-auto"
           fullWidth
           size="lg"
-          disabled={isExecuting}
+          disabled={!isReady || isExecuting}
           type="submit"
         >
           {isExecuting
             ? m.postOrderInvoiceCreatingButton({}, { locale })
             : m.postOrderInvoiceCreateButton({}, { locale })}
         </Button>
-      </form>
+      </PageForm>
     </Form>
   );
 }

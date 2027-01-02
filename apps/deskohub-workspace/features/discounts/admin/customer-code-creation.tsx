@@ -25,6 +25,7 @@ import {
 } from "@/features/administration/use-admin-unsaved-changes";
 import { discountLabelFor } from "@/features/discounts/discount-label";
 import type { DotyposCustomerId } from "@/features/reservation/dotypos-customer";
+import { PageForm } from "@/shared/components/page-form";
 import { Button } from "@/shared/components/ui/button";
 import { ChoiceCard } from "@/shared/components/ui/choice-card";
 import {
@@ -165,7 +166,8 @@ export function DiscountCodeCreationForm({
 
   return (
     <Form {...form}>
-      <form
+      <PageForm
+        waitsUntilReady
         ref={formRef}
         aria-label={m.discountsCodeCreateSubmit({}, { locale })}
         inert={isExecuting}
@@ -213,7 +215,7 @@ export function DiscountCodeCreationForm({
           }}
           showCancel={Boolean(customerId)}
         />
-      </form>
+      </PageForm>
     </Form>
   );
 }

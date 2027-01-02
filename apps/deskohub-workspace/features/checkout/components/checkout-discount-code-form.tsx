@@ -15,6 +15,7 @@ import { formatDiscountAdjustment } from "@/features/checkout/format-discount-ad
 import type { DiscountAdjustment } from "@/features/discounts/contracts";
 import { type Locale, m } from "@/features/i18n";
 import { formatReferralInvitationDiscount } from "@/features/referrals/client";
+import { PageForm } from "@/shared/components/page-form";
 import { Label } from "@/shared/components/ui/label";
 import { ShapedInput } from "@/shared/components/ui/shaped-input";
 import { CheckoutDiscountCodeRemoveButton } from "./checkout-discount-code-remove-button";
@@ -67,6 +68,8 @@ export function CheckoutDiscountCodeForm({
     resolver: effectSchemaResolver(checkoutDiscountCodeFormSchema),
   });
   const { isSubmitting } = form.formState;
+  // Set before the pending state renders, so a second Enter sends nothing.
+  const isSending = useRef(false);
   const previousPayState = useRef({ defaultCode, payStateToken });
 
   useEffect(() => {
@@ -92,12 +95,12 @@ export function CheckoutDiscountCodeForm({
             { locale }
           )}
         </output>
-        <form
+        <PageForm
           action={clearDiscountCodeForm.bind(null, locale, payStateToken)}
           data-checkout-discount-code-remove
         >
           <CheckoutDiscountCodeRemoveButton locale={locale} />
-        </form>
+        </PageForm>
         {rejection && (
           <div className="basis-full">
             <DiscountCodeRejectionMessage
@@ -115,17 +118,24 @@ export function CheckoutDiscountCodeForm({
 
   const errorId = rejection ? "checkout-discount-code-error" : undefined;
   const action = applyDiscountCodeForm.bind(null, locale, payStateToken);
-  const submit = (event: FormEvent<HTMLFormElement>) => {
+  const submit = async (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    if (isSending.current) return;
+    isSending.current = true;
     const formData = new FormData(event.currentTarget);
-    void form.handleSubmit(async () => action(formData))(event);
+    try {
+      await form.handleSubmit(async () => action(formData))(event);
+    } finally {
+      isSending.current = false;
+    }
   };
 
   return (
     <>
       {referralAppliedFeedback}
-      <form
-        action={action}
+      <PageForm
         className="space-y-3"
+        form={form}
         id="checkout-discount-code-form"
         noValidate
         onSubmit={submit}
@@ -160,7 +170,7 @@ export function CheckoutDiscountCodeForm({
             rejectionId={rejectionId}
           />
         )}
-      </form>
+      </PageForm>
     </>
   );
 }

@@ -16,6 +16,7 @@ import {
 import { m } from "@/features/administration/i18n";
 import { AdministrationAlert } from "@/features/administration/notice";
 import { useAdminUnsavedChanges } from "@/features/administration/use-admin-unsaved-changes";
+import { PageForm } from "@/shared/components/page-form";
 import { Button } from "@/shared/components/ui/button";
 import { Form } from "@/shared/components/ui/form";
 import { useRouteLocale } from "@/shared/i18n/route-locale";
@@ -164,7 +165,8 @@ export function MutationForm<Input extends FieldValues, Values = Input>({
 
   return (
     <Form {...form}>
-      <form
+      <PageForm
+        waitsUntilReady
         ref={formRef}
         className={cn(compact && "grid gap-3")}
         inert={resetOnSuccessTo === "initial" && isExecuting}
@@ -212,7 +214,7 @@ export function MutationForm<Input extends FieldValues, Values = Input>({
             {isExecuting ? m.discountsSaving({}, { locale }) : submitLabel}
           </Button>
         </div>
-      </form>
+      </PageForm>
     </Form>
   );
 }

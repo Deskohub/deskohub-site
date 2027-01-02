@@ -13,6 +13,7 @@ import { signInEmailFailureMessage } from "@/features/account/components/sign-in
 import type { GoogleSignInFailure } from "@/features/account/google-sign-in";
 import type { SignInNotice, SignInPurpose } from "@/features/account/routes";
 import { type Locale, m } from "@/features/i18n";
+import { PageForm } from "@/shared/components/page-form";
 import { Button } from "@/shared/components/ui/button";
 import { DangerFormMessage } from "@/shared/components/ui/danger-form-message";
 import {
@@ -145,10 +146,10 @@ export function SignInEmailStep({
         )}
       </div>
       <Form {...form}>
-        <form
+        <PageForm
           id="account-sign-in-form"
           className="mt-8 space-y-5"
-          method="post"
+          form={form}
           noValidate
           onSubmit={onSubmit}
         >
@@ -206,7 +207,7 @@ export function SignInEmailStep({
               </FormItem>
             )}
           />
-        </form>
+        </PageForm>
       </Form>
       <div
         aria-live="polite"

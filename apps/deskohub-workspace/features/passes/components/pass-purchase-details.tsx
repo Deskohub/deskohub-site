@@ -1,4 +1,5 @@
 import { effectSchemaResolver } from "@deskohub/effect-schema-resolver";
+import type { InvoiceBuyerAddressInput } from "@deskohub/workspace-domain/features/accounting/billing-identity";
 import { defaultReservationBillingSelection } from "@deskohub/workspace-domain/features/accounting/reservation-billing-selection.i18n";
 import { Gift } from "lucide-react";
 import Link from "next/link";
@@ -13,6 +14,7 @@ import { useForm } from "react-hook-form";
 import { type Locale, m } from "@/features/i18n";
 import { ReservationBillingFields } from "@/features/reservation/components/reservation-billing-fields";
 import { ReservationFormCard } from "@/features/reservation/components/reservation-form-card";
+import { PageForm } from "@/shared/components/page-form";
 import { Button } from "@/shared/components/ui/button";
 import { Checkbox } from "@/shared/components/ui/checkbox";
 import {
@@ -34,6 +36,36 @@ import { PassCheckoutContinue } from "./pass-checkout-continue";
 
 type DetailsSchema = ReturnType<typeof passPurchaseDetailsSchema>;
 type DetailsDraft = DetailsSchema["Encoded"];
+
+/**
+ * The details without optional billing lines that are empty, as one emptied
+ * before the page was ready is.
+ */
+const withoutEmptyLines = ({ billing, ...details }: DetailsDraft) => {
+  if (billing.purpose === "business") {
+    const { address, vatId, ...buyer } = billing.buyer;
+    return {
+      ...details,
+      billing: {
+        ...billing,
+        buyer: {
+          ...buyer,
+          ...(vatId && { vatId }),
+          address: withoutEmptyLine2(address),
+        },
+      },
+    };
+  }
+  return billing.invoice === "requested"
+    ? {
+        ...details,
+        billing: { ...billing, address: withoutEmptyLine2(billing.address) },
+      }
+    : { ...details, billing };
+};
+
+const withoutEmptyLine2 = ({ line2, ...address }: InvoiceBuyerAddressInput) =>
+  line2 ? { ...address, line2 } : address;
 
 export type PassPurchaseDetailsProps = {
   readonly buyer: PassPurchaseBuyer;
@@ -66,8 +98,10 @@ export function PassPurchaseDetails({
   readonly summary: ReactNode;
 }) {
   const schema = passPurchaseDetailsSchema(locale, product.kind);
+  const resolve = effectSchemaResolver(schema);
   const form = useForm<typeof schema.Encoded, unknown, typeof schema.Type>({
-    resolver: effectSchemaResolver(schema),
+    resolver: (values, context, options) =>
+      resolve(withoutEmptyLines(values), context, options),
     defaultValues: initialValues ?? {
       billing: defaultReservationBillingSelection,
       ...(buyer.kind === "profile-required" && {
@@ -135,9 +169,10 @@ export function PassPurchaseDetails({
         )}
         {(buyer.kind === "linked" || buyer.kind === "profile-required") && (
           <Form {...form}>
-            <form
+            <PageForm
+              form={form}
               className="space-y-7"
-              method={product.kind === "unlimited" ? "post" : undefined}
+              id="pass-purchase-details-form"
               onSubmit={form.handleSubmit(onSubmit)}
             >
               <fieldset disabled={pending} className="space-y-3">
@@ -302,7 +337,7 @@ export function PassPurchaseDetails({
                 {error}
               </p>
               <PassCheckoutContinue locale={locale} pending={pending} />
-            </form>
+            </PageForm>
           </Form>
         )}
       </div>

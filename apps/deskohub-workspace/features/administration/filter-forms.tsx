@@ -1,13 +1,21 @@
 "use client";
 
 import { standardSchemaResolver } from "@hookform/resolvers/standard-schema";
-import type { FormEvent } from "react";
-import { Controller, useForm } from "react-hook-form";
+import { Equal } from "effect";
+import { type FormEvent, useEffect, useRef } from "react";
+import {
+  Controller,
+  type DefaultValues,
+  type FieldValues,
+  type Resolver,
+  useForm,
+} from "react-hook-form";
 import {
   getWorkspaceMeetingRoomProductTitle,
   getWorkspaceOfficeProductTitle,
   getWorkspaceTableProductTitle,
 } from "@/features/checkout/product-catalog.i18n";
+import { useClientReady } from "@/shared/browser/use-client-ready";
 import { Button } from "@/shared/components/ui/button";
 import { useRouteLocale } from "@/shared/i18n/route-locale";
 import { AdministrationLink as Link } from "./admin-link";
@@ -46,6 +54,30 @@ import {
   type ReservationListQuery,
   reservationListQuery,
 } from "./reservation-list-query";
+
+/**
+ * A filter form's fields, which start over when the page applies another
+ * query. React Hook Form's own `values` would also reset them on hydration,
+ * over a choice made before it.
+ */
+const useFilterForm = <Input extends FieldValues, Output>(
+  values: Input & DefaultValues<Input>,
+  resolver: Resolver<Input, unknown, Output>
+) => {
+  const form = useForm<Input, unknown, Output>({
+    defaultValues: values,
+    mode: "onSubmit",
+    reValidateMode: "onChange",
+    resolver,
+  });
+  const applied = useRef(values);
+  useEffect(() => {
+    if (Equal.equals(applied.current, values)) return;
+    applied.current = values;
+    form.reset(values, { keepFieldsRef: true });
+  }, [form, values]);
+  return form;
+};
 
 type ReservationDateShortcuts = {
   readonly today: AdministrationReservationClosedDateRange;
@@ -103,11 +135,15 @@ const standaloneDateFieldClassName = "w-full sm:w-52";
 export function AdministrationFilterActions({
   clearHref,
   filtered,
+  hasDates = false,
 }: {
   readonly clearHref: AdministrationHref;
   readonly filtered: boolean;
+  /** Only scripts turn a typed date into the one the form submits. */
+  readonly hasDates?: boolean;
 }) {
   const locale = useRouteLocale();
+  const isReady = useClientReady();
   return (
     <fieldset
       aria-label={m.administrationFilterActions({}, { locale })}
@@ -120,7 +156,7 @@ export function AdministrationFilterActions({
           </Link>
         </Button>
       )}
-      <Button size="md" type="submit">
+      <Button disabled={hasDates && !isReady} size="md" type="submit">
         {m.administrationFilterApply({}, { locale })}
       </Button>
     </fieldset>
@@ -145,19 +181,18 @@ export function OrdersAdministrationFilterForm({
 }: {
   readonly query: OrderListQuery;
 }) {
+  const isReady = useClientReady();
   const locale = useRouteLocale();
   const values = orderListQuery.formValues(query);
-  const form = useForm({
-    defaultValues: values,
-    mode: "onSubmit",
-    reValidateMode: "onChange",
-    resolver: standardSchemaResolver(orderListQuery.formSchema),
+  const form = useFilterForm(
     values,
-  });
+    standardSchemaResolver(orderListQuery.formSchema)
+  );
 
   return (
     <AdministrationFilterForm
       action={administrationHref("/[locale]/admin/orders")}
+      form={form}
       onSubmit={(event: FormEvent<HTMLFormElement>) => {
         const nativeForm = event.currentTarget;
         void form.handleSubmit(() => nativeForm.submit())(event);
@@ -190,7 +225,7 @@ export function OrdersAdministrationFilterForm({
           />
         )}
       />
-      <Button size="md" type="submit">
+      <Button size="md" disabled={!isReady} type="submit">
         {m.administrationFilterShowOrders({}, { locale })}
       </Button>
     </AdministrationFilterForm>
@@ -202,19 +237,18 @@ export function BookingsAdministrationFilterForm({
 }: {
   readonly query: BookingListQuery;
 }) {
+  const isReady = useClientReady();
   const locale = useRouteLocale();
   const values = bookingListQuery.formValues(query);
-  const form = useForm({
-    defaultValues: values,
-    mode: "onSubmit",
-    reValidateMode: "onChange",
-    resolver: standardSchemaResolver(bookingListQuery.formSchema),
+  const form = useFilterForm(
     values,
-  });
+    standardSchemaResolver(bookingListQuery.formSchema)
+  );
 
   return (
     <AdministrationFilterForm
       action={administrationHref("/[locale]/admin/bookings")}
+      form={form}
       onSubmit={(event: FormEvent<HTMLFormElement>) => {
         const nativeForm = event.currentTarget;
         void form.handleSubmit(() => nativeForm.submit())(event);
@@ -241,7 +275,7 @@ export function BookingsAdministrationFilterForm({
         type="hidden"
         value={values.direction}
       />
-      <Button size="md" type="submit">
+      <Button size="md" disabled={!isReady} type="submit">
         {m.administrationFilterShowBookings({}, { locale })}
       </Button>
     </AdministrationFilterForm>
@@ -253,19 +287,18 @@ export function OperationsAdministrationFilterForm({
 }: {
   readonly query: OperationListQuery;
 }) {
+  const isReady = useClientReady();
   const locale = useRouteLocale();
   const values = operationListQuery.formValues(query);
-  const form = useForm({
-    defaultValues: values,
-    mode: "onSubmit",
-    reValidateMode: "onChange",
-    resolver: standardSchemaResolver(operationListQuery.formSchema),
+  const form = useFilterForm(
     values,
-  });
+    standardSchemaResolver(operationListQuery.formSchema)
+  );
 
   return (
     <AdministrationFilterForm
       action={administrationHref("/[locale]/admin/operations")}
+      form={form}
       onSubmit={(event: FormEvent<HTMLFormElement>) => {
         const nativeForm = event.currentTarget;
         void form.handleSubmit(() => nativeForm.submit())(event);
@@ -338,7 +371,7 @@ export function OperationsAdministrationFilterForm({
           ))}
         </AdministrationFilterSelect>
       </AdministrationFilterField>
-      <Button size="md" type="submit">
+      <Button size="md" disabled={!isReady} type="submit">
         {m.administrationFilterShowOperations({}, { locale })}
       </Button>
     </AdministrationFilterForm>
@@ -356,17 +389,15 @@ export function ReservationsAdministrationFilterForm({
 }) {
   const locale = useRouteLocale();
   const values = reservationListQuery.formValues(query);
-  const form = useForm({
-    defaultValues: values,
-    mode: "onSubmit",
-    reValidateMode: "onChange",
-    resolver: standardSchemaResolver(reservationListQuery.formSchema),
+  const form = useFilterForm(
     values,
-  });
+    standardSchemaResolver(reservationListQuery.formSchema)
+  );
 
   return (
     <AdministrationFilterForm
       action={administrationHref("/[locale]/admin/reservations")}
+      form={form}
       className="2xl:grid-cols-[10rem_12rem_13rem_13rem]"
       onSubmit={(event: FormEvent<HTMLFormElement>) => {
         const nativeForm = event.currentTarget;
@@ -482,6 +513,7 @@ export function ReservationsAdministrationFilterForm({
         <AdministrationFilterActions
           clearHref={administrationHref("/[locale]/admin/reservations")}
           filtered={isReservationListFiltered(query, defaultFrom)}
+          hasDates
         />
       </div>
     </AdministrationFilterForm>
@@ -497,17 +529,15 @@ export function CustomersAdministrationFilterForm({
 }) {
   const locale = useRouteLocale();
   const values = customerListQuery.formValues(query);
-  const form = useForm({
-    defaultValues: values,
-    mode: "onSubmit",
-    reValidateMode: "onChange",
-    resolver: standardSchemaResolver(customerListQuery.formSchema),
+  const form = useFilterForm(
     values,
-  });
+    standardSchemaResolver(customerListQuery.formSchema)
+  );
 
   return (
     <AdministrationFilterForm
       action={administrationHref("/[locale]/admin/customers")}
+      form={form}
       className="2xl:grid-cols-[12rem_13rem_13rem]"
       onSubmit={(event: FormEvent<HTMLFormElement>) => {
         const nativeForm = event.currentTarget;
@@ -584,6 +614,7 @@ export function CustomersAdministrationFilterForm({
         <AdministrationFilterActions
           clearHref={administrationHref("/[locale]/admin/customers")}
           filtered={Boolean(query.from || query.to || query.marketingConsent)}
+          hasDates
         />
       </div>
     </AdministrationFilterForm>

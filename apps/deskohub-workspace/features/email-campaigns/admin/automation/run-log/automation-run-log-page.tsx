@@ -143,6 +143,7 @@ export async function AutomationRunLogPage({
             )}
             <AutomationRunList
               basePath={basePath}
+              campaignId={automated.campaign.id}
               filtered={hasAutomationRunFilters(filters)}
               filters={filters}
               flow={log.flow}

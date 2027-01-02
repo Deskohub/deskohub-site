@@ -4,6 +4,7 @@ import type { ReactNode } from "react";
 import { AdministrationPageHeader } from "@/features/administration/components";
 import { m } from "@/features/administration/i18n";
 import type { Locale } from "@/features/i18n";
+import { useClientReady } from "@/shared/browser/use-client-ready";
 import { Button } from "@/shared/components/ui/button";
 import type { CampaignDelivery } from "../../campaign-states";
 import { CampaignSendControls } from "../sending/campaign-send-controls";
@@ -74,6 +75,7 @@ export function ComposerSaveButton({
   readonly saving: boolean;
   readonly unsavedChanges: boolean;
 }) {
+  const isReady = useClientReady();
   if (campaign?.readOnly) {
     return null;
   }
@@ -81,7 +83,10 @@ export function ComposerSaveButton({
     <Button
       loading={loading}
       disabled={
-        saving || created || (campaign !== undefined && !unsavedChanges)
+        !isReady ||
+        saving ||
+        created ||
+        (campaign !== undefined && !unsavedChanges)
       }
       form="campaign-composer"
       size="sm"

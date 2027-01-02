@@ -6,6 +6,7 @@ import reservedDeskArtwork from "@/features/cowork/assets/reserved-desk.png";
 import workstationArtwork from "@/features/cowork/assets/reserved-desk-workstation.png";
 import { type Locale, m } from "@/features/i18n";
 import { ReservationFormCard } from "@/features/reservation/components/reservation-form-card";
+import { PageForm } from "@/shared/components/page-form";
 import { currencyCZK } from "@/shared/money/currencies";
 import { formatMoney } from "@/shared/money/money";
 import { cn } from "@/shared/utils";
@@ -296,8 +297,19 @@ export function EntryPackChoose({
 }) {
   return (
     <ReservationFormCard flushBottom>
-      <form
+      <PageForm
         className="@container space-y-6"
+        earlyFields={["entry-pack-size", "entry-pack-tier"]}
+        onEarlyEntries={(entries) => {
+          const size = entries.get("entry-pack-size") ?? String(product.size);
+          const tier = entries.get("entry-pack-tier") ?? product.tier;
+          const offer = entryPackOffers.find(
+            (candidate) =>
+              String(candidate.product.size) === size &&
+              candidate.product.tier === tier
+          );
+          if (offer) onChange(offer.product);
+        }}
         onSubmit={(event) => {
           event.preventDefault();
           onContinue();
@@ -325,7 +337,7 @@ export function EntryPackChoose({
           />
           <PassCheckoutContinue locale={locale} />
         </footer>
-      </form>
+      </PageForm>
     </ReservationFormCard>
   );
 }

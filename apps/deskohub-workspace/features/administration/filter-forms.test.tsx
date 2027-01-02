@@ -1,5 +1,6 @@
 import { afterAll, afterEach, describe, expect, test } from "bun:test";
 import { DotyposCustomerIdSchema } from "@deskohub/dotypos";
+import { renderToString } from "react-dom/server";
 import { m } from "@/features/i18n";
 import { RouteLocaleProvider } from "@/shared/i18n/route-locale";
 import { elementOf } from "@/shared/testing/dom-element.test-utils";
@@ -8,6 +9,7 @@ import {
   unregisterWorkspaceComponentTestEnv,
 } from "@/shared/testing/workspace-component-test-env";
 import { formatNumericPlainDate } from "@/shared/utils/date-time-format";
+import { bookingListQuery } from "./booking-list-query";
 import type { CustomerListQuery } from "./customer-list-query";
 import { operationListQuery } from "./operation-list-query";
 import { orderListQuery } from "./order-list-query";
@@ -527,6 +529,49 @@ describe("administration filter forms", () => {
 
   // The server renders without an ambient locale, so a message that falls
   // back to it would differ from the hydrated client on a Czech route.
+  // Before the scripts run, a typed date isn't in the submitted one yet.
+  test.each([
+    [
+      "orders",
+      <OrdersAdministrationFilterForm
+        key="orders"
+        query={orderListQuery.parse({})}
+      />,
+    ],
+    [
+      "bookings",
+      <BookingsAdministrationFilterForm
+        key="bookings"
+        query={bookingListQuery.parse({})}
+      />,
+    ],
+    [
+      "operations",
+      <OperationsAdministrationFilterForm
+        key="operations"
+        query={operationListQuery.parse({})}
+      />,
+    ],
+    ["reservations", reservationFilterForm({})],
+    ["customers", customerFilterForm({})],
+  ])("the %s filter can't be sent before the scripts run", (_list, filter) => {
+    const page = document.createElement("div");
+    page.innerHTML = renderToString(filter);
+    const submit = elementOf(
+      page.querySelector('button[type="submit"]'),
+      HTMLButtonElement
+    );
+    expect(submit.disabled).toBe(true);
+
+    const view = render(filter);
+    expect(
+      elementOf(
+        view.container.querySelector('button[type="submit"]'),
+        HTMLButtonElement
+      ).disabled
+    ).toBe(false);
+  });
+
   test("names reservation types in the route locale", () => {
     const view = render(
       <RouteLocaleProvider locale="cs-CZ">

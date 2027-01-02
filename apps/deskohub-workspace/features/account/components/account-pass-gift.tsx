@@ -7,6 +7,7 @@ import { getAccountSectionPath } from "@/features/account/routes";
 import { type Locale, m } from "@/features/i18n";
 import type { OrderId } from "@/features/order";
 import { resendEntryPackInvitation } from "@/features/passes/entry-pack-gift-actions";
+import { PageForm } from "@/shared/components/page-form";
 import { Button } from "@/shared/components/ui/button";
 import { cn } from "@/shared/utils";
 
@@ -74,7 +75,7 @@ export function GiftInvitationResend({
   }, undefined);
 
   return (
-    <form action={resend} className="contents">
+    <PageForm action={resend} className="contents">
       {(canResend || pending || result !== undefined) && (
         <Button
           disabled={!canResend || pending}
@@ -104,6 +105,6 @@ export function GiftInvitationResend({
             unavailable: m.accountPassGiftResendUnavailable,
           }[result]({}, { locale })}
       </p>
-    </form>
+    </PageForm>
   );
 }

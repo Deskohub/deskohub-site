@@ -7,6 +7,8 @@ import { useState } from "react";
 import { useForm } from "react-hook-form";
 import type { PasswordSignIn } from "@/features/account/auth-return";
 import { type Locale, m } from "@/features/i18n";
+import { useClientReady } from "@/shared/browser/use-client-ready";
+import { PageForm } from "@/shared/components/page-form";
 import { Button } from "@/shared/components/ui/button";
 import { DangerFormMessage } from "@/shared/components/ui/danger-form-message";
 import {
@@ -58,6 +60,7 @@ export function SignInPasswordForm({
   onSignedIn,
   onUseDifferentEmail,
 }: SignInPasswordFormProps) {
+  const isReady = useClientReady();
   const [outcome, setOutcome] = useState<PasswordSignIn | null>(null);
   const form = useForm<PasswordFormInput, unknown, PasswordFormValues>({
     defaultValues: { password: "" },
@@ -93,10 +96,10 @@ export function SignInPasswordForm({
   return (
     <div className="mt-8">
       <Form {...form}>
-        <form
+        <PageForm
+          form={form}
           id="account-sign-in-password-form"
           className="space-y-5"
-          method="post"
           noValidate
           onSubmit={form.handleSubmit(submit)}
         >
@@ -145,7 +148,7 @@ export function SignInPasswordForm({
             fullWidth
             size="lg"
             type="submit"
-            disabled={signedIn}
+            disabled={!isReady || signedIn}
             pending={pending}
           >
             {pending && (
@@ -155,7 +158,7 @@ export function SignInPasswordForm({
               ? m.accountSignInPasswordSubmitting({}, { locale })
               : m.accountSignInPasswordSubmit({}, { locale })}
           </Button>
-        </form>
+        </PageForm>
       </Form>
       <div
         id="account-sign-in-password-status"

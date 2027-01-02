@@ -13,3 +13,8 @@ export const elementOf = <T extends Element>(
   }
   return value;
 };
+
+/** Whether a control is disabled, by itself or by a fieldset around it. The test DOM's `:disabled` misses the fieldset. */
+export const isLocked = (element: Element) =>
+  element.matches(":disabled") ||
+  element.closest("fieldset[disabled]") !== null;

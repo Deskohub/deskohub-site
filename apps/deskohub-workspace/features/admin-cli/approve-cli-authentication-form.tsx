@@ -8,6 +8,7 @@ import { useForm, useWatch } from "react-hook-form";
 import { approveCliAuthentication } from "@/features/admin-cli/actions";
 import { m } from "@/features/administration/i18n";
 import type { Locale } from "@/features/i18n";
+import { PageForm } from "@/shared/components/page-form";
 import { Button } from "@/shared/components/ui/button";
 import { Checkbox } from "@/shared/components/ui/checkbox";
 import {
@@ -128,7 +129,8 @@ export function ApproveCliAuthenticationForm({
 
   return (
     <Form {...form}>
-      <form
+      <PageForm
+        waitsUntilReady
         noValidate
         onSubmit={(event) => {
           void form.handleSubmit((values) => {
@@ -232,7 +234,7 @@ export function ApproveCliAuthenticationForm({
         <Button aria-busy={isPending} disabled={isPending} type="submit">
           {m.adminCliApprovalFormSubmit({}, { locale })}
         </Button>
-      </form>
+      </PageForm>
     </Form>
   );
 }

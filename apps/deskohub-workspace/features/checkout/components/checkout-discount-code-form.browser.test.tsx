@@ -154,6 +154,40 @@ test("clears the ordinary code after a fresh referral state in the compiled brow
     async ({ exitCode, url: fixtureUrl }) => {
       const browser = await chromium.launch({ headless: true });
       try {
+        // Sent twice before the scripts run and twice right after them, a code
+        // reaches the server once.
+        const early = await browser.newPage();
+        early.setDefaultTimeout(fixtureFirstNavigationTimeoutMs);
+        const scripts = Promise.withResolvers<void>();
+        let receipts = 0;
+        await early.route("**/*", async (route) => {
+          const request = route.request();
+          if (request.resourceType() === "script") await scripts.promise;
+          if (request.method() === "POST") receipts += 1;
+          await route.continue();
+        });
+        await early.goto(`${fixtureUrl}/pay?payState=before-referral`, {
+          waitUntil: "commit",
+        });
+        const earlyCode = early.locator("#checkout-discount-code");
+        await earlyCode.fill(firstSubmittedCode);
+        await earlyCode.press("Enter");
+        await earlyCode.press("Enter");
+        expect(receipts).toBe(0);
+        scripts.resolve();
+        await early
+          .locator('#checkout-discount-code-form button[type="submit"]:enabled')
+          .waitFor();
+        expect(await earlyCode.inputValue()).toBe(firstSubmittedCode);
+        await earlyCode.evaluate((element) => {
+          const form = element.closest("form");
+          form?.requestSubmit();
+          form?.requestSubmit();
+        });
+        await early.locator('main[data-page-state="after-referral"]').waitFor();
+        expect(receipts).toBe(1);
+        await early.close();
+
         const page = await browser.newPage();
         page.setDefaultTimeout(fixtureBrowserTimeoutMs);
         page.setDefaultNavigationTimeout(fixtureBrowserTimeoutMs);

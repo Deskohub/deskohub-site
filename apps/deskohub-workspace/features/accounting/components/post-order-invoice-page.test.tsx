@@ -10,6 +10,7 @@ import {
 import { m } from "@/features/i18n";
 import { workspaceReservationIdSchema } from "@/features/reservation/persistence-contracts";
 import { elementOf } from "@/shared/testing/dom-element.test-utils";
+import { visitEarly } from "@/shared/testing/early-visitor.test-utils";
 import {
   type WorkspaceActionExecute,
   workspaceActionCallbacks,
@@ -182,6 +183,47 @@ describe("PostOrderInvoicePage", () => {
     // Starting a request clears the previous notice.
     expect(view.container.querySelector("output")).toBeNull();
   });
+
+  test.each(["Floor 2", ""])(
+    "sends the address shown, entered before the page was ready (line 2 %p)",
+    async (line2) => {
+      const { execute } = captureAction();
+      const entries = {
+        "address.line1": "Test street 1",
+        "address.line2": line2,
+        "address.city": "Bratislava",
+        "address.postalCode": "811 01",
+        "address.country": "SK",
+      };
+      const { container, shown } = await visitEarly(
+        <PostOrderInvoicePage
+          initialState="create"
+          locale={locale}
+          orderId={orderId}
+        />,
+        entries
+      );
+      expect(shown()).toEqual(entries);
+      await act(async () => {
+        fireEvent.submit(
+          elementOf(container.querySelector("form"), HTMLFormElement)
+        );
+      });
+
+      expect(execute.mock.calls[0]?.[0]).toEqual({
+        locale,
+        orderId,
+        operation: "create",
+        address: {
+          line1: "Test street 1",
+          ...(line2 && { line2 }),
+          city: "Bratislava",
+          postalCode: "811 01",
+          country: "SK",
+        },
+      });
+    }
+  );
 
   test.each([false, true])(
     "shows the created invoice and offers a resend only on failed delivery (delivered %s)",

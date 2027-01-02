@@ -19,6 +19,7 @@ import { m } from "@/features/administration/i18n";
 import { AdministrationAlert } from "@/features/administration/notice";
 import { useAdminUnsavedChanges } from "@/features/administration/use-admin-unsaved-changes";
 import type { Locale } from "@/features/i18n";
+import { PageForm } from "@/shared/components/page-form";
 import { Button } from "@/shared/components/ui/button";
 import {
   Form,
@@ -202,7 +203,8 @@ function AudienceForm({
 
   return (
     <Form {...form}>
-      <form
+      <PageForm
+        waitsUntilReady
         ref={formRef}
         noValidate
         className="space-y-6"
@@ -299,7 +301,7 @@ function AudienceForm({
               : submitLabel}
           </Button>
         </div>
-      </form>
+      </PageForm>
     </Form>
   );
 }

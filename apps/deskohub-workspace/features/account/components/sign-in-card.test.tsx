@@ -441,7 +441,7 @@ describe("account components", () => {
     assert(email instanceof HTMLInputElement, "Expected a sign-in email input");
     assert(submit instanceof HTMLButtonElement, "Expected a submit button");
 
-    expect(form.getAttribute("method")).toBe("post");
+    expect(form.getAttribute("method")).toBe("dialog");
     expect(form.hasAttribute("action")).toBe(false);
     expect(email.disabled).toBe(true);
     expect(submit.disabled).toBe(true);

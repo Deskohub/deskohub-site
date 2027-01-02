@@ -6,8 +6,9 @@ import {
   type DotyposCustomer,
   type DotyposCustomerId,
   DotyposCustomerIdSchema,
-  type DotyposService,
+  DotyposService,
   DotyposUnavailable,
+  makeDotyposRuntimeConfigLayer,
 } from "@deskohub/dotypos";
 import { DotyposServiceMock } from "@deskohub/dotypos/backend/service.mock";
 import { makeInMemoryDotypos } from "@deskohub/dotypos/testing";
@@ -16,8 +17,18 @@ import {
   type AutomationRunListInputType as AutomationRunListInput,
   AutomationStepId,
 } from "@deskohub/workspace-admin-api";
+import { censorLoggerOptions } from "@deskohub/workspace-telemetry/censorship";
 import { sql } from "drizzle-orm";
-import { Effect, type Layer, Schema } from "effect";
+import {
+  Effect,
+  Exit,
+  type Layer,
+  Logger,
+  References,
+  Schema,
+  Tracer,
+} from "effect";
+import { FetchHttpClient } from "effect/http";
 import { WorkspaceDatabase } from "@/db/database.service";
 import { emailCampaignAutomationRuns } from "@/db/schema";
 import {
@@ -845,6 +856,123 @@ describe.skipIf(!testDatabase)(
         (await run((log) => log.getRunStats({ campaignId, versionNumber: 2 })))
           .bySkipReason
       ).toEqual({ ...zeroSkipReasons, "missing-email": 1 });
+    });
+
+    describe("looks a customer up by what staff typed", () => {
+      /** The lookup with the real Dotypos client, and all that leaves it. */
+      const lookUp = async (typed: string) => {
+        const requests: string[] = [];
+        const telemetry: string[] = [];
+        const spans: Tracer.NativeSpan[] = [];
+        const refuse = async (input: RequestInfo | URL, init?: RequestInit) => {
+          const request = new Request(input, init);
+          requests.push(
+            decodeURIComponent(request.url.replaceAll("+", " ")),
+            await request.text()
+          );
+          return request.url.includes("/signin/token")
+            ? Response.json({ accessToken: "synthetic" })
+            : Response.json({}, { status: 400 });
+        };
+        const exit = await Effect.runPromiseExit(
+          Effect.flatMap(AutomationRunLog, (log) =>
+            log.listRuns({
+              campaignId: seeded.campaignId,
+              customerId: DotyposCustomerIdSchema.make(typed),
+              limit: 1,
+            })
+          ).pipe(
+            Effect.tapCause((cause) => Effect.logError("Lookup failed", cause)),
+            Effect.provide(AutomationRunLog.Default),
+            Effect.provide(layer),
+            Effect.provide(DotyposService.Live),
+            Effect.provide(dotyposConfig),
+            Effect.provideService(
+              FetchHttpClient.Fetch,
+              Object.assign(refuse, { preconnect: globalThis.fetch.preconnect })
+            ),
+            Effect.withTracer(
+              Tracer.make({
+                span: (options) => {
+                  const span = new Tracer.NativeSpan(options);
+                  spans.push(span);
+                  return span;
+                },
+              })
+            ),
+            Effect.provideService(References.MinimumLogLevel, "All"),
+            Effect.provide(
+              Logger.layer([
+                Logger.make((options) => {
+                  telemetry.push(
+                    Logger.formatJson.log(censorLoggerOptions(options))
+                  );
+                }),
+              ])
+            )
+          )
+        );
+        for (const span of spans) {
+          telemetry.push(
+            span.name,
+            JSON.stringify([...span.attributes, ...span.events])
+          );
+        }
+        return { exit, requests, telemetry };
+      };
+
+      const dotyposConfig = makeDotyposRuntimeConfigLayer({
+        clientId: "synthetic",
+        clientSecret: "synthetic",
+        refreshToken: "synthetic",
+        cloudId: "synthetic",
+        branchId: "synthetic",
+        employeeId: "synthetic",
+        apiUrl: "https://dotypos.test/v2",
+        apiTimeout: 1000,
+        reservationTableIds: [],
+      });
+
+      const typedTexts = [
+        ["a phone number", "+420 777 123 456"],
+        ["a phone number in digits", "777123456"],
+        ["an email address", testEmailAddress("run-log-lookup")],
+        ["a name", "Synthetic Person"],
+      ] as const;
+
+      test.each(typedTexts)(
+        "%s matches no run and leaves no trace",
+        async (_kind, typed) => {
+          const { exit, requests, telemetry } = await lookUp(typed);
+
+          expect(exit).toMatchObject({ value: { runs: [], nextCursor: null } });
+          expect(requests).toEqual([]);
+          expect(telemetry.join("\n")).toContain("AutomationRunLog.listRuns");
+          expect(telemetry.join("\n")).not.toContain(typed);
+        }
+      );
+
+      test.each(typedTexts)(
+        "%s leaves no trace when the lookup fails",
+        async (_kind, typed) => {
+          // Postgres refuses a NUL character in any text.
+          const { exit, requests, telemetry } = await lookUp(`${typed}\u0000`);
+
+          expect(Exit.isFailure(exit)).toBe(true);
+          expect(requests).toEqual([]);
+          expect(telemetry.join("\n")).not.toContain(typed);
+        }
+      );
+
+      test("only a run's own customer ID goes to Dotypos, and its run shows without it", async () => {
+        const typed = customerId("r3");
+        const { exit, requests } = await lookUp(typed);
+
+        expect(exit).toMatchObject({
+          value: { runs: [{ customerId: typed }] },
+        });
+        expect(requests.join("\n")).toContain(typed);
+      });
     });
   }
 );

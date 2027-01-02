@@ -13,6 +13,8 @@ import { m } from "@/features/administration/i18n";
 import { useAdminUnsavedChanges } from "@/features/administration/use-admin-unsaved-changes";
 import { locales } from "@/features/i18n";
 import { getLocalizedPagePath } from "@/features/i18n/routing";
+import { useClientReady } from "@/shared/browser/use-client-ready";
+import { PageForm } from "@/shared/components/page-form";
 import { Button } from "@/shared/components/ui/button";
 import { Input } from "@/shared/components/ui/input";
 import { Label } from "@/shared/components/ui/label";
@@ -28,6 +30,7 @@ import {
 } from "./email-library-actions";
 
 export function CreateReusableEmailForm() {
+  const isReady = useClientReady();
   const locale = useRouteLocale();
   const titleId = useId();
   const router = useRouter();
@@ -66,7 +69,8 @@ export function CreateReusableEmailForm() {
   });
   const creationLocked = create.isExecuting || created;
   return (
-    <form
+    <PageForm
+      form={form}
       ref={formRef}
       className="flex max-w-lg flex-wrap items-end gap-3"
       inert={creationLocked}
@@ -87,7 +91,7 @@ export function CreateReusableEmailForm() {
           {...form.register("title")}
         />
       </div>
-      <Button type="submit" disabled={creationLocked}>
+      <Button type="submit" disabled={!isReady || creationLocked}>
         {m.emailsLibraryCreate({}, { locale })}
       </Button>
       <p
@@ -96,7 +100,7 @@ export function CreateReusableEmailForm() {
       >
         {error}
       </p>
-    </form>
+    </PageForm>
   );
 }
 
@@ -167,7 +171,8 @@ export function ReusableEmailForm({
   };
   return (
     <FormProvider {...form}>
-      <form
+      <PageForm
+        waitsUntilReady
         ref={formRef}
         className="space-y-6"
         noValidate
@@ -206,7 +211,7 @@ export function ReusableEmailForm({
             {...(imageCloudName && { imageCloudName })}
           />
         </div>
-      </form>
+      </PageForm>
     </FormProvider>
   );
 }

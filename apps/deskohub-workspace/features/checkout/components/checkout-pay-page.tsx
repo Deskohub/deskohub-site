@@ -17,6 +17,7 @@ import {
   type ReservationCheckoutPeople,
   ReservationCheckoutPeopleReview,
 } from "@/features/reservation-invitees/components/reservation-checkout-people";
+import { PageForm } from "@/shared/components/page-form";
 import { Button } from "@/shared/components/ui/button";
 import {
   CheckoutPayCard,
@@ -25,6 +26,7 @@ import {
   CheckoutPayProviderHandoff,
   CheckoutPaySavedCardChoices,
   CheckoutPaySubmitButton,
+  savedCardChoiceName,
 } from "./checkout-pay-page-card";
 import {
   type ShownDocuments,
@@ -169,9 +171,16 @@ export function CheckoutPayPage({
           locale={locale}
         />
       ) : (
-        <form
+        <PageForm
           className="space-y-6"
-          method="post"
+          earlyFields={[savedCardChoiceName]}
+          onEarlyEntries={(entries) => {
+            const position = entries.get(savedCardChoiceName);
+            const card = payableSavedCards?.find(
+              (_card, index) => String(index) === position
+            );
+            if (card) setSelectedSavedCardId(card.contractId);
+          }}
           onSubmit={(event) => {
             event.preventDefault();
             const method =
@@ -226,7 +235,7 @@ export function CheckoutPayPage({
               )}
             </>
           )}
-        </form>
+        </PageForm>
       )}
 
       {!!errorMessage && (
