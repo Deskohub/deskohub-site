@@ -81,7 +81,7 @@ describe("customer pass reads", () => {
         entryPacks: expect.arrayContaining([
           {
             product: { kind: "entry-pack", tier: "open-space", size: 5 },
-            price: { value: 115000, exponent: 2, currency: "CZK" },
+            price: { value: 116000, exponent: 2, currency: "CZK" },
             validityMonths: 2,
           },
         ]),

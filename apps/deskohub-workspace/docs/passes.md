@@ -16,9 +16,9 @@ can't be used for a new booking.
 
 | Tier | 5 entries | 10 entries |
 | --- | ---: | ---: |
-| Open Space | 1,150 | 2,190 |
-| Reserved Desk | 1,590 | 3,090 |
-| Reserved Desk with workstation | 2,050 | 3,990 |
+| Open Space | 1,160 | 2,190 |
+| Reserved Desk | 1,640 | 3,090 |
+| Reserved Desk with workstation | 2,120 | 3,990 |
 
 The pack is valid from the Prague purchase date. The last day on which a visit
 can start is the day before the date two calendar months later for a five-entry
@@ -63,9 +63,9 @@ covers the day.
 
 | Tier | 30 days |
 | --- | ---: |
-| Open Space | 3,490 |
-| Reserved Desk | 5,990 |
-| Reserved Desk with workstation | 8,490 |
+| Open Space | 3,290 |
+| Reserved Desk | 4,590 |
+| Reserved Desk with workstation | 5,990 |
 
 The buyer chooses the first day. It can be today or a later date within the
 six-month booking calendar. The membership covers that day and the next 29

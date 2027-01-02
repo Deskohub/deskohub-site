@@ -49,8 +49,8 @@ test("quotes a pack on its Prague purchase date with the buyer's discount", asyn
     lastServiceDate: "2026-11-19",
     dotyposCustomerId: buyer,
     bookedAt: purchasedAt,
-    discountableSubtotal: currencyCZK(115_000),
+    discountableSubtotal: currencyCZK(116_000),
   });
-  expect(result.quote.discountedSubtotal).toEqual(currencyCZK(97_750));
+  expect(result.quote.discountedSubtotal).toEqual(currencyCZK(98_600));
   expect(result.validUntil).toBe("2027-01-19");
 });

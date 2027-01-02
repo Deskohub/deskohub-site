@@ -465,8 +465,8 @@ describe("PricingPage", () => {
     expect(packs.querySelector("h2")?.textContent).toBe("Balíčky vstupů");
     const price = (value: number) => formatMoney(currencyCZK(value), locale);
     for (const expected of [
-      115_000, 219_000, 159_000, 309_000, 205_000, 399_000, 23_000, 21_900,
-      31_800, 30_900, 41_000, 39_900,
+      116_000, 219_000, 164_000, 309_000, 212_000, 399_000, 23_200, 21_900,
+      32_800, 30_900, 42_400, 39_900,
     ]) {
       expect(packs.textContent).toContain(price(expected));
     }
@@ -503,9 +503,9 @@ describe("PricingPage", () => {
     expect(rows).toHaveLength(3);
     for (const [index, row] of rows.entries()) {
       const offer = [
-        { tier: "open-space", price: 349_000, perDay: 11_600 },
-        { tier: "reserved-desk", price: 599_000, perDay: 20_000 },
-        { tier: "reserved-desk-workstation", price: 849_000, perDay: 28_300 },
+        { tier: "open-space", price: 329_000, perDay: 11_000 },
+        { tier: "reserved-desk", price: 459_000, perDay: 15_300 },
+        { tier: "reserved-desk-workstation", price: 599_000, perDay: 20_000 },
       ][index];
       expect(row.textContent).toContain(`${price(offer.price)} / 30 days`);
       expect(row.textContent).toContain(`About ${price(offer.perDay)} a day`);
@@ -532,11 +532,11 @@ describe("PricingPage", () => {
     );
     expect(passOffers(html)).toEqual([
       ...[
-        ["open-space", 5, 1150],
+        ["open-space", 5, 1160],
         ["open-space", 10, 2190],
-        ["reserved-desk", 5, 1590],
+        ["reserved-desk", 5, 1640],
         ["reserved-desk", 10, 3090],
-        ["reserved-desk-workstation", 5, 2050],
+        ["reserved-desk-workstation", 5, 2120],
         ["reserved-desk-workstation", 10, 3990],
       ].map(([tier, size, price]) =>
         expect.objectContaining({
@@ -547,9 +547,9 @@ describe("PricingPage", () => {
         })
       ),
       ...[
-        ["open-space", 3490],
-        ["reserved-desk", 5990],
-        ["reserved-desk-workstation", 8490],
+        ["open-space", 3290],
+        ["reserved-desk", 4590],
+        ["reserved-desk-workstation", 5990],
       ].map(([tier, price]) =>
         expect.objectContaining({
           "@type": "Offer",

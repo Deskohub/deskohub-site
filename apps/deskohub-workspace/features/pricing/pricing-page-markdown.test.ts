@@ -145,8 +145,8 @@ describe.each(locales)("pricingPageMarkdown in %s", (locale) => {
       "https://workspace.deskohub.cz/passes/unlimited?tier=reserved-desk-workstation"
     );
     for (const cents of [
-      115_000, 219_000, 159_000, 309_000, 205_000, 399_000, 349_000, 599_000,
-      849_000, 69_000,
+      116_000, 219_000, 164_000, 309_000, 212_000, 399_000, 329_000, 459_000,
+      599_000, 69_000,
     ]) {
       expect(text).toContain(
         formatMoney(currencyCZK(cents), locale).replace(/\s+/g, " ")
