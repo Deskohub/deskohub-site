@@ -113,7 +113,7 @@ function EmailLanguageTabs() {
       >
         <TabsList
           aria-label={m.emailsEditorLanguagesLabel({}, { locale })}
-          className="mb-4"
+          className="mb-4 w-full sm:w-fit"
         >
           {locales.map((language) => {
             const count = emailEditorLanguageProblemCount(problems, language);

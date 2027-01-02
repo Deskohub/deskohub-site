@@ -1343,5 +1343,64 @@
   "emailCampaignsSendingFailureEmailSetupMissing": "Campaign email isn't configured for this deployment. Ask a developer to check its campaign email environment variables.",
   "emailCampaignsComposerEditPublishedEmail": "Edit email in library",
   "emailCampaignsComposerPublishedEmailPurposeMismatch": "This email’s purpose no longer matches the campaign’s, and the purpose decides whether recipients need marketing consent. Choose another email, or switch to “Write in campaign”, save, and choose this email again.",
-  "emailCampaignsComposerPublishedEmailTriggerMismatch": "This email uses trigger values that don’t match this automation’s trigger. Choose a matching email or update the flow."
+  "emailCampaignsComposerPublishedEmailTriggerMismatch": "This email uses trigger values that don’t match this automation’s trigger. Choose a matching email or update the flow.",
+  "emailCampaignsSendConfirmLoading": "Loading campaign details and recipient count…",
+  "emailCampaignsSendConfirmLoadFailed": "Could not load the current recipient count. Try again.",
+  "emailCampaignsSendConfirmSummaryCampaign": "Campaign",
+  "emailCampaignsSendConfirmSummaryPurpose": "Purpose",
+  "emailCampaignsSendConfirmSummaryAudience": "Audience",
+  "emailCampaignsSendConfirmSummaryLanguages": "Languages",
+  "emailCampaignsSendConfirmSummaryRecipients": "Recipients",
+  "emailCampaignsSendConfirmSummaryNone": "None",
+  "emailCampaignsSendConfirmNoAudience": "This campaign has no audience yet. Choose one before sending.",
+  "emailCampaignsSendConfirmNoLanguages": "This campaign has no email content yet. Write it or select a published email.",
+  "emailCampaignsSendConfirmZeroRecipients": "This audience reaches 0 people right now, so the campaign can't be sent.",
+  "emailCampaignsSendConfirmRecipientCount": [
+    {
+      "declarations": [
+        "input count",
+        "local countPlural = count: plural",
+        "local formattedCount = count: number"
+      ],
+      "selectors": ["countPlural"],
+      "match": {
+        "countPlural=one": "{formattedCount} person",
+        "countPlural=other": "{formattedCount} people"
+      }
+    }
+  ],
+  "emailCampaignsSendConfirmSubmitWithCount": [
+    {
+      "declarations": [
+        "input count",
+        "local countPlural = count: plural",
+        "local formattedCount = count: number"
+      ],
+      "selectors": ["countPlural"],
+      "match": {
+        "countPlural=one": "Send to {formattedCount} person",
+        "countPlural=other": "Send to {formattedCount} people"
+      }
+    }
+  ],
+  "emailCampaignsAudienceEditorCountButton": "Count recipients",
+  "emailCampaignsAudienceEditorCounting": "Counting…",
+  "emailCampaignsAudienceEditorCountResult": [
+    {
+      "declarations": [
+        "input total",
+        "input marketing",
+        "local totalPlural = total: plural",
+        "local formattedTotal = total: number",
+        "local formattedMarketing = marketing: number"
+      ],
+      "selectors": ["totalPlural"],
+      "match": {
+        "totalPlural=one": "Reaches {formattedTotal} person now ({formattedMarketing} with marketing consent).",
+        "totalPlural=other": "Reaches {formattedTotal} people now ({formattedMarketing} with marketing consent)."
+      }
+    }
+  ],
+  "emailCampaignsAudienceEditorCountStale": "Conditions changed. Count again for an up-to-date number.",
+  "emailCampaignsAudienceEditorCountFailed": "Could not count recipients. Try again."
 }

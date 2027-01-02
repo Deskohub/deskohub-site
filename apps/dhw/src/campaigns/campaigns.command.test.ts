@@ -195,6 +195,7 @@ type CampaignApi = Pick<
   | "archiveCampaignAudience"
   | "unarchiveCampaignAudience"
   | "deleteCampaignAudience"
+  | "countCampaignAudienceRecipients"
   | "listCampaignTemplates"
   | "previewCampaignTemplate"
   | "listCampaigns"
@@ -250,6 +251,10 @@ const makeCampaignLayer = (overrides: Partial<CampaignApi> = {}) => {
     deleteCampaignAudience: record("deleteCampaignAudience", (audienceId) => ({
       id: audienceId,
     })),
+    countCampaignAudienceRecipients: record(
+      "countCampaignAudienceRecipients",
+      () => ({ totalRecipients: 12, marketingRecipients: 7 })
+    ),
     listCampaignTemplates: record("listCampaignTemplates", () => [
       {
         key: "workspace" as const,
@@ -927,6 +932,26 @@ describe("dhw campaigns sending", () => {
     );
 
     expect(error).toMatchObject({ _tag: "ConfirmationRequiredError" });
+    expect(calls.map(([name]) => name)).toContain("previewCampaignRecipients");
+    expect(calls.map(([name]) => name)).toContain("getCampaignAudience");
+    expect(calls.map(([name]) => name)).not.toContain("sendCampaign");
+  });
+
+  test("refuses to confirm a send when the audience currently reaches 0 recipients", async () => {
+    const { calls, layer } = makeCampaignLayer({
+      previewCampaignRecipients: () =>
+        Effect.succeed({ recipients: [], exclusions: [], duplicates: [] }),
+    });
+
+    const error = await runFailure(
+      ["--json", "campaigns", "send", "campaign-1", "--code", "ABC123"],
+      layer
+    );
+
+    expect(error).toMatchObject({
+      _tag: "InvalidMutationInputError",
+      message: expect.stringContaining("0 recipients"),
+    });
     expect(calls.map(([name]) => name)).not.toContain("sendCampaign");
   });
 
@@ -1461,6 +1486,47 @@ describe("dhw campaigns templates", () => {
     );
     expect(conflict).toMatchObject({
       message: expect.stringContaining("--email or --clear-email"),
+    });
+  });
+
+  test("counts recipients for an unsaved inline filter or a saved audience", async () => {
+    const { calls, layer, output } = makeCampaignLayer();
+
+    await run(
+      [
+        "campaigns",
+        "audiences",
+        "count",
+        "--filter",
+        JSON.stringify({ _tag: "Group", operator: "and", filters: [] }),
+      ],
+      layer
+    ).pipe(Effect.runPromise);
+
+    expect(calls).toEqual([
+      [
+        "countCampaignAudienceRecipients",
+        { filter: { _tag: "Group", operator: "and", filters: [] } },
+      ],
+    ]);
+    expect(output).toEqual([
+      "Reachable recipients: 12 (7 with marketing consent)",
+    ]);
+
+    calls.length = 0;
+    output.length = 0;
+    await run(
+      ["--json", "campaigns", "audiences", "count", "--audience", "audience-1"],
+      layer
+    ).pipe(Effect.runPromise);
+
+    expect(calls).toEqual([
+      ["getCampaignAudience", "audience-1"],
+      ["countCampaignAudienceRecipients", { filter: activeAudience.filter }],
+    ]);
+    expect(JSON.parse(output.join(""))).toEqual({
+      totalRecipients: 12,
+      marketingRecipients: 7,
     });
   });
 });

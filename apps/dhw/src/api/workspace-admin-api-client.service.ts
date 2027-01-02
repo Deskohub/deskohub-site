@@ -8,6 +8,8 @@ import {
   type AdministrationBookingDetailType,
   type AdministrationBookingPageType,
   type AdministrationBookingQueryType,
+  type AdministrationCampaignAudienceCountInputType,
+  type AdministrationCampaignAudienceCountType,
   type AdministrationCampaignAudienceIdType,
   type AdministrationCampaignAudienceInputType,
   type AdministrationCampaignAudienceType,
@@ -662,6 +664,13 @@ interface IWorkspaceAdminApiClient {
     audienceId: AdministrationCampaignAudienceIdType
   ) => Effect.Effect<
     { readonly id: AdministrationCampaignAudienceIdType },
+    CampaignRequestError
+  >;
+  readonly countCampaignAudienceRecipients: (
+    accessToken: Redacted.Redacted<CliAccessTokenType>,
+    input: AdministrationCampaignAudienceCountInputType
+  ) => Effect.Effect<
+    AdministrationCampaignAudienceCountType,
     CampaignRequestError
   >;
   readonly listCampaignTemplates: (
@@ -1646,6 +1655,22 @@ const makeWorkspaceAdminApiClient = Effect.gen(function* () {
           Effect.flatMap((authorized) =>
             authorized.campaigns.deleteCampaignAudience({
               params: { audienceId },
+            })
+          ),
+          Effect.mapError(sanitizeCampaignError)
+        )
+    ),
+    countCampaignAudienceRecipients: Effect.fn(
+      "WorkspaceAdminApiClient.countCampaignAudienceRecipients"
+    )(
+      (
+        accessToken: Redacted.Redacted<CliAccessTokenType>,
+        input: AdministrationCampaignAudienceCountInputType
+      ) =>
+        makeClient(accessToken).pipe(
+          Effect.flatMap((authorized) =>
+            authorized.campaigns.countCampaignAudienceRecipients({
+              payload: input,
             })
           ),
           Effect.mapError(sanitizeCampaignError)

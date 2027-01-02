@@ -8,8 +8,9 @@ import {
 } from "@deskohub/workspace-admin-api";
 import { useRouter } from "next/navigation";
 import { type BaseSyntheticEvent, useId, useRef, useState } from "react";
-import { FormProvider, useForm } from "react-hook-form";
+import { FormProvider, useForm, useFormState } from "react-hook-form";
 import { m } from "@/features/administration/i18n";
+import { useAdminUnsavedChanges } from "@/features/administration/use-admin-unsaved-changes";
 import { locales } from "@/features/i18n";
 import { getLocalizedPagePath } from "@/features/i18n/routing";
 import { Button } from "@/shared/components/ui/button";
@@ -31,10 +32,18 @@ export function CreateReusableEmailForm() {
   const titleId = useId();
   const router = useRouter();
   const form = useForm({ defaultValues: { title: "" } });
+  const { isDirty } = useFormState({ control: form.control });
+  const [created, setCreated] = useState(false);
   const [error, setError] = useState<string>();
+  useAdminUnsavedChanges({
+    dirty: isDirty,
+    enabled: !created,
+  });
   const create = useWorkspaceAction(createReusableEmail, {
     onSuccess: ({ data }) => {
-      if (data)
+      if (data) {
+        setCreated(true);
+        form.reset(form.getValues());
         router.push(
           getLocalizedPagePath(
             locale,
@@ -42,6 +51,7 @@ export function CreateReusableEmailForm() {
             { emailId: data.emailId }
           )
         );
+      }
     },
     onError: ({ error }) =>
       setError(
@@ -101,9 +111,11 @@ export function ReusableEmailForm({
     defaultValues: draft,
     resolver: effectSchemaResolver(EmailDraft, administrationInputParseOptions),
   });
+  const { isDirty } = useFormState({ control: form.control });
   const submittedDraft = useRef<EmailDraftFormValues>(draft);
   const [notice, setNotice] = useState<string>();
   const [error, setError] = useState<string>();
+  useAdminUnsavedChanges({ dirty: isDirty });
   const save = useWorkspaceAction(writeReusableEmail, {
     onSuccess: ({ data }) => {
       if (!data) return;

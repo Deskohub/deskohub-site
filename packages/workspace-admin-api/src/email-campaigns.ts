@@ -135,6 +135,21 @@ export const AdministrationCampaignAudienceUpdate = Schema.Struct({
 export type AdministrationCampaignAudienceUpdate =
   typeof AdministrationCampaignAudienceUpdate.Type;
 
+/** Evaluates an audience filter (saved or unsaved) and returns counts only. */
+export const AdministrationCampaignAudienceCountInput = Schema.Struct({
+  filter: AudienceFilter,
+});
+export type AdministrationCampaignAudienceCountInput =
+  typeof AdministrationCampaignAudienceCountInput.Type;
+
+/** How many reachable people an audience filter matches right now. */
+export const AdministrationCampaignAudienceCount = Schema.Struct({
+  totalRecipients: Schema.Int.check(Schema.isGreaterThanOrEqualTo(0)),
+  marketingRecipients: Schema.Int.check(Schema.isGreaterThanOrEqualTo(0)),
+});
+export type AdministrationCampaignAudienceCount =
+  typeof AdministrationCampaignAudienceCount.Type;
+
 export const AdministrationCampaignTemplate = Schema.Struct({
   key: AdministrationCampaignTemplateKey,
   name: Schema.String,

@@ -1,10 +1,10 @@
 "use client";
 
 import { effectSchemaResolver } from "@deskohub/effect-schema-resolver";
-import { Archive, ArchiveRestore, Trash2 } from "lucide-react";
+import { Archive, ArchiveRestore, Trash2, Users } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
-import { get, useForm, useWatch } from "react-hook-form";
+import { get, useForm, useFormState, useWatch } from "react-hook-form";
 import { AdministrationLink as Link } from "@/features/administration/admin-link";
 import {
   administrationHref,
@@ -17,6 +17,7 @@ import {
 import { ConfirmDialog } from "@/features/administration/confirm-dialog";
 import { m } from "@/features/administration/i18n";
 import { AdministrationAlert } from "@/features/administration/notice";
+import { useAdminUnsavedChanges } from "@/features/administration/use-admin-unsaved-changes";
 import type { Locale } from "@/features/i18n";
 import { Button } from "@/shared/components/ui/button";
 import {
@@ -45,6 +46,7 @@ import {
 } from "./audience-contracts";
 import {
   audienceArchiveFailureCopy,
+  audienceCountFailureCopy,
   audienceDeleteFailureCopy,
   audienceSaveFailureCopy,
   audienceUnarchiveFailureCopy,
@@ -133,6 +135,7 @@ function AudienceForm({
   const router = useRouter();
   const locale = useRouteLocale();
   const [feedback, setFeedback] = useState<Feedback | null>(null);
+  const [created, setCreated] = useState(false);
   const form = useForm({
     defaultValues: audienceFormDefaults(audience),
     mode: "onSubmit",
@@ -140,13 +143,23 @@ function AudienceForm({
     resolver: effectSchemaResolver(createAudienceFormSchema(locale)),
   });
   const filter = useWatch({ control: form.control, name: "filter" });
+  const { isDirty } = useFormState({ control: form.control });
+  useAdminUnsavedChanges({
+    dirty: isDirty,
+    enabled: !created,
+  });
 
   const showSaveFailure = (message: string) =>
     setFeedback({ kind: "error", message });
   const create = useCampaignOperation("createCampaignAudience", {
     failureCopy: audienceSaveFailureCopy,
-    onSuccess: (created) =>
-      router.push(localizeAdministrationHref(audienceHref(created.id), locale)),
+    onSuccess: (createdAudience) => {
+      setCreated(true);
+      form.reset(form.getValues());
+      router.push(
+        localizeAdministrationHref(audienceHref(createdAudience.id), locale)
+      );
+    },
     onFailure: showSaveFailure,
   });
   const update = useCampaignOperation("updateCampaignAudience", {
@@ -232,7 +245,11 @@ function AudienceForm({
               />
             )}
           />
-          <AudienceFilterSummary filter={filter} lookups={lookups} />
+          <AudienceFilterSummary
+            filter={filter}
+            lookups={lookups}
+            onValidateFilter={() => form.trigger("filter")}
+          />
         </section>
 
         <AudienceFormFeedback feedback={feedback} />
@@ -259,34 +276,112 @@ function AudienceForm({
   );
 }
 
-/** What the filter reaches, and which content a one-locale audience needs. */
+type CountResult = {
+  readonly filterKey: string;
+  readonly totalRecipients: number;
+  readonly marketingRecipients: number;
+};
+
+/** What the filter reaches, an on-demand count without listing people, and which content a one-locale audience needs. */
 function AudienceFilterSummary({
   filter,
   lookups,
+  onValidateFilter,
 }: {
   readonly filter: AudienceFilter;
   readonly lookups: AudienceValueLookups;
+  readonly onValidateFilter: () => Promise<boolean>;
 }) {
   const locale = useRouteLocale();
   const singleLocale = audienceSingleLocale(filter);
+  const currentFilterKey = JSON.stringify(filter);
+  const [countResult, setCountResult] = useState<CountResult | null>(null);
+  const [countError, setCountError] = useState<string | null>(null);
+  const count = useCampaignOperation("countCampaignAudienceRecipients", {
+    failureCopy: audienceCountFailureCopy,
+    onSuccess: (output, input) => {
+      setCountError(null);
+      setCountResult({
+        filterKey: JSON.stringify(input.filter),
+        totalRecipients: output.totalRecipients,
+        marketingRecipients: output.marketingRecipients,
+      });
+    },
+    onFailure: (message) => {
+      setCountResult(null);
+      setCountError(message);
+    },
+  });
+
+  const handleCount = async () => {
+    setCountError(null);
+    const valid = await onValidateFilter();
+    if (!valid) return;
+    count.execute({ filter });
+  };
+
+  const countIsStale =
+    countResult !== null && countResult.filterKey !== currentFilterKey;
+
   return (
-    <div className="rounded-lg bg-navy-blue/[0.04] px-4 py-3">
-      <p className="font-semibold text-eyebrow text-navy-blue/55 uppercase tracking-eyebrow">
-        {m.emailCampaignsAudienceEditorSummaryHeading({}, { locale })}
-      </p>
-      <p className="mt-1 text-sm leading-6">
-        {m.emailCampaignsAudienceEditorSummary(
-          {
-            summary: describeAudienceFilter(filter, locale, lookups),
-          },
-          { locale }
-        )}
-      </p>
-      {singleLocale ? (
-        <p className="mt-1 text-navy-blue/62 text-sm">
-          {singleLocaleNotes[singleLocale]({}, { locale })}
+    <div className="space-y-3 rounded-lg bg-navy-blue/[0.04] px-4 py-3">
+      <div>
+        <p className="font-semibold text-eyebrow text-navy-blue/55 uppercase tracking-eyebrow">
+          {m.emailCampaignsAudienceEditorSummaryHeading({}, { locale })}
         </p>
-      ) : null}
+        <p className="mt-1 text-sm leading-6">
+          {m.emailCampaignsAudienceEditorSummary(
+            {
+              summary: describeAudienceFilter(filter, locale, lookups),
+            },
+            { locale }
+          )}
+        </p>
+        {singleLocale ? (
+          <p className="mt-1 text-navy-blue/62 text-sm">
+            {singleLocaleNotes[singleLocale]({}, { locale })}
+          </p>
+        ) : null}
+      </div>
+      <div className="flex flex-wrap items-center gap-3 border-navy-blue/10 border-t pt-3">
+        <Button
+          disabled={count.isExecuting}
+          onClick={() => void handleCount()}
+          size="sm"
+          type="button"
+          variant="secondary"
+        >
+          <Users aria-hidden className="size-4" />
+          {count.isExecuting
+            ? m.emailCampaignsAudienceEditorCounting({}, { locale })
+            : m.emailCampaignsAudienceEditorCountButton({}, { locale })}
+        </Button>
+        <div aria-live="polite" className="min-w-0 text-sm">
+          {countResult !== null && (
+            <p className="font-medium text-navy-blue" role="status">
+              {m.emailCampaignsAudienceEditorCountResult(
+                {
+                  total: countResult.totalRecipients,
+                  marketing: countResult.marketingRecipients,
+                },
+                { locale }
+              )}
+            </p>
+          )}
+          {countIsStale && (
+            <p className="text-navy-blue/60 text-xs">
+              {m.emailCampaignsAudienceEditorCountStale({}, { locale })}
+            </p>
+          )}
+        </div>
+        <div role="alert" className="w-full empty:hidden">
+          {countError && (
+            <p className="font-medium text-burned-orange-ink text-sm">
+              {countError}
+            </p>
+          )}
+        </div>
+      </div>
     </div>
   );
 }

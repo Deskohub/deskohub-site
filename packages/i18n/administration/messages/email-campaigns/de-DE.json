@@ -1306,5 +1306,64 @@
   "emailCampaignsSendingFailureEmailSetupMissing": "Kampagnen-E-Mails sind in diesem Deployment nicht eingerichtet. Bitten Sie das Entwicklungsteam, die Umgebungsvariablen für Kampagnen-E-Mails zu prüfen.",
   "emailCampaignsComposerEditPublishedEmail": "E-Mail in der Bibliothek bearbeiten",
   "emailCampaignsComposerPublishedEmailPurposeMismatch": "Der Zweck dieser E-Mail passt nicht mehr zu dem der Kampagne. Er entscheidet, ob Empfänger in Marketing eingewilligt haben müssen. Wähle eine andere E-Mail aus oder wechsle zu „In der Kampagne schreiben“, speichere und wähle diese E-Mail erneut aus.",
-  "emailCampaignsComposerPublishedEmailTriggerMismatch": "Diese E-Mail verwendet Auslöser-Werte, die nicht zum Auslöser dieser Automatisierung passen. Wähle eine passende E-Mail oder aktualisiere den Ablauf."
+  "emailCampaignsComposerPublishedEmailTriggerMismatch": "Diese E-Mail verwendet Auslöser-Werte, die nicht zum Auslöser dieser Automatisierung passen. Wähle eine passende E-Mail oder aktualisiere den Ablauf.",
+  "emailCampaignsSendConfirmLoading": "Kampagnendetails und Empfängerzahl werden geladen…",
+  "emailCampaignsSendConfirmLoadFailed": "Die aktuelle Empfängerzahl konnte nicht geladen werden. Versuchen Sie es erneut.",
+  "emailCampaignsSendConfirmSummaryCampaign": "Kampagne",
+  "emailCampaignsSendConfirmSummaryPurpose": "Zweck",
+  "emailCampaignsSendConfirmSummaryAudience": "Zielgruppe",
+  "emailCampaignsSendConfirmSummaryLanguages": "Sprachen",
+  "emailCampaignsSendConfirmSummaryRecipients": "Empfänger",
+  "emailCampaignsSendConfirmSummaryNone": "Keine",
+  "emailCampaignsSendConfirmNoAudience": "Diese Kampagne hat noch keine Zielgruppe. Wählen Sie vor dem Senden eine aus.",
+  "emailCampaignsSendConfirmNoLanguages": "Diese Kampagne hat noch keinen E-Mail-Inhalt. Schreiben Sie ihn oder wählen Sie eine veröffentlichte E-Mail aus.",
+  "emailCampaignsSendConfirmZeroRecipients": "Diese Zielgruppe erreicht derzeit 0 Empfänger, daher kann die Kampagne nicht gesendet werden.",
+  "emailCampaignsSendConfirmRecipientCount": [
+    {
+      "declarations": [
+        "input count",
+        "local countPlural = count: plural",
+        "local formattedCount = count: number"
+      ],
+      "selectors": ["countPlural"],
+      "match": {
+        "countPlural=one": "{formattedCount} Empfänger",
+        "countPlural=other": "{formattedCount} Empfänger"
+      }
+    }
+  ],
+  "emailCampaignsSendConfirmSubmitWithCount": [
+    {
+      "declarations": [
+        "input count",
+        "local countPlural = count: plural",
+        "local formattedCount = count: number"
+      ],
+      "selectors": ["countPlural"],
+      "match": {
+        "countPlural=one": "An {formattedCount} Empfänger senden",
+        "countPlural=other": "An {formattedCount} Empfänger senden"
+      }
+    }
+  ],
+  "emailCampaignsAudienceEditorCountButton": "Empfänger zählen",
+  "emailCampaignsAudienceEditorCounting": "Wird gezählt…",
+  "emailCampaignsAudienceEditorCountResult": [
+    {
+      "declarations": [
+        "input total",
+        "input marketing",
+        "local totalPlural = total: plural",
+        "local formattedTotal = total: number",
+        "local formattedMarketing = marketing: number"
+      ],
+      "selectors": ["totalPlural"],
+      "match": {
+        "totalPlural=one": "Erreicht derzeit {formattedTotal} Empfänger ({formattedMarketing} mit Marketingeinwilligung).",
+        "totalPlural=other": "Erreicht derzeit {formattedTotal} Empfänger ({formattedMarketing} mit Marketingeinwilligung)."
+      }
+    }
+  ],
+  "emailCampaignsAudienceEditorCountStale": "Die Bedingungen wurden geändert. Zählen Sie erneut für eine aktuelle Zahl.",
+  "emailCampaignsAudienceEditorCountFailed": "Die Empfänger konnten nicht gezählt werden. Versuchen Sie es erneut."
 }

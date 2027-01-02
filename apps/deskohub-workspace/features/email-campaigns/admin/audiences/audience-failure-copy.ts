@@ -36,3 +36,14 @@ export const audienceDeleteFailureCopy: CampaignOperationFailureCopy = {
   fallback: (locale) =>
     m.emailCampaignsAudienceDeleteFailedRetry({}, { locale }),
 };
+
+export const audienceCountFailureCopy: CampaignOperationFailureCopy = {
+  fallback: (locale) =>
+    m.emailCampaignsAudienceEditorCountFailed({}, { locale }),
+  codes: {
+    "audience-filter-invalid": (locale) =>
+      m.emailCampaignsAudienceSaveFailedCheckFilters({}, { locale }),
+    "audience-filter-context": (locale) =>
+      m.emailCampaignsAudienceSaveFilterUnavailable({}, { locale }),
+  },
+};

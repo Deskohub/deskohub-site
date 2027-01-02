@@ -261,6 +261,26 @@ const confirmedCommands: ReadonlyArray<ConfirmedCommand> = [
         Effect.succeed({
           id: campaignId,
           title: "Synthetic campaign",
+          purpose: "marketing",
+          audienceId: campaignAudienceId,
+          locales: ["cs-CZ", "en-US"],
+        } as never),
+      getCampaignAudience: () =>
+        Effect.succeed({
+          id: campaignAudienceId,
+          title: "Synthetic audience",
+        } as never),
+      previewCampaignRecipients: () =>
+        Effect.succeed({
+          recipients: [
+            {
+              customerId: "synthetic-customer",
+              locale: "cs-CZ",
+              email: testEmailAddress("send-confirm-preview"),
+            },
+          ],
+          exclusions: [],
+          duplicates: [],
         } as never),
     },
   },

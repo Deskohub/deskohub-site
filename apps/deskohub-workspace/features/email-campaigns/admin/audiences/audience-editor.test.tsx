@@ -26,6 +26,7 @@ import type { AudienceFilter } from "../../audience-filter";
 import { campaignAudienceIdSchema } from "../../campaign-identifiers";
 import { describeCampaignOperationFailure } from "../campaign-operation-failure";
 import {
+  audienceCountFailureCopy,
   audienceDeleteFailureCopy,
   audienceSaveFailureCopy,
 } from "./audience-failure-copy";
@@ -312,6 +313,68 @@ describe("the filter summary", () => {
     ]) {
       expect(view.queryByText(note({}, { locale }))).toBeNull();
     }
+  });
+
+  test("counts matching total and marketing-consented recipients on request for unsaved filters without listing people", async () => {
+    const view = renderEditor();
+    const countButton = view.getByRole("button", {
+      name: m.emailCampaignsAudienceEditorCountButton({}, { locale }),
+    });
+
+    await act(async () => {
+      fireEvent.click(countButton);
+    });
+
+    expect(operations.requests("countCampaignAudienceRecipients")).toEqual([
+      {
+        operation: "countCampaignAudienceRecipients",
+        input: { filter: everyone },
+      },
+    ]);
+
+    operations.respond("countCampaignAudienceRecipients", {
+      _tag: "Success",
+      output: { totalRecipients: 12, marketingRecipients: 7 },
+    });
+
+    expect(
+      announcedAs(
+        view,
+        m.emailCampaignsAudienceEditorCountResult(
+          { total: 12, marketing: 7 },
+          { locale }
+        )
+      )
+    ).toBe("status");
+  });
+
+  test("shows an error alert if counting recipients fails", async () => {
+    const view = renderEditor(savedAudience());
+    await act(async () => {
+      fireEvent.click(
+        view.getByRole("button", {
+          name: m.emailCampaignsAudienceEditorCountButton({}, { locale }),
+        })
+      );
+    });
+
+    const failure = {
+      _tag: "Failure",
+      code: "recipient-resolution-unavailable",
+      message: "Unavailable",
+    } as const;
+    operations.respond("countCampaignAudienceRecipients", failure);
+
+    expect(
+      announcedAs(
+        view,
+        describeCampaignOperationFailure(
+          failure,
+          audienceCountFailureCopy,
+          locale
+        )
+      )
+    ).toBe("alert");
   });
 });
 

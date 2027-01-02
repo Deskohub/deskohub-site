@@ -563,11 +563,28 @@ const campaignsSendCommand = Command.make(
         const confirmationCode = yield* requireText("code", code);
         if (!yes) {
           const campaign = yield* api.getCampaign(accessToken, campaignId);
+          const preview = yield* api.previewCampaignRecipients(
+            accessToken,
+            campaignId
+          );
+          const count = preview.recipients.length;
+          if (count === 0) {
+            return yield* new InvalidMutationInputError({
+              message: `Campaign "${campaign.title}" (${campaign.id}) reaches 0 recipients right now, so nothing can be sent.`,
+            });
+          }
+          const audience =
+            campaign.audienceId === null
+              ? null
+              : yield* api.getCampaignAudience(
+                  accessToken,
+                  campaign.audienceId
+                );
           const confirmed = yield* confirmChange(
             "campaigns.sendCampaign",
             yes,
             json,
-            `Send campaign "${campaign.title}" (${campaign.id}) to its audience now? This cannot be undone.`
+            `Send ${campaign.purpose} campaign "${campaign.title}" (${campaign.id}) to ${count} ${count === 1 ? "recipient" : "recipients"} (audience: ${audience?.title ?? "None"}, languages: ${campaign.locales.join(", ") || "None"})? This cannot be undone.`
           );
           if (!confirmed) {
             yield* reportCancellation(json);

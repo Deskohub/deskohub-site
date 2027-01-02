@@ -401,6 +401,10 @@ export {
 export {
   AdministrationCampaignAudience,
   type AdministrationCampaignAudience as AdministrationCampaignAudienceType,
+  AdministrationCampaignAudienceCount,
+  type AdministrationCampaignAudienceCount as AdministrationCampaignAudienceCountType,
+  AdministrationCampaignAudienceCountInput,
+  type AdministrationCampaignAudienceCountInput as AdministrationCampaignAudienceCountInputType,
   AdministrationCampaignAudienceCreateRequest,
   type AdministrationCampaignAudienceCreateRequest as AdministrationCampaignAudienceCreateRequestType,
   AdministrationCampaignAudienceDeleted,

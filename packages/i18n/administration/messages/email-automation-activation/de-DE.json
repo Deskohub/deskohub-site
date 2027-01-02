@@ -95,5 +95,28 @@
   "emailAutomationActivationRun": "Testlauf starten",
   "emailAutomationActivationRunAgain": "Erneut starten",
   "emailAutomationActivationRunning": "Der Testlauf läuft. Die Seite aktualisiert sich automatisch.",
-  "emailAutomationActivationTruncated": "In den letzten 30 Tagen gab es {total} Ereignisse. Der Testlauf hat die neuesten 1.000 davon erneut abgespielt."
+  "emailAutomationActivationTruncated": "In den letzten 30 Tagen gab es {total} Ereignisse. Der Testlauf hat die neuesten 1.000 davon erneut abgespielt.",
+  "emailAutomationActivationChecklistHeading": "Vor dem Testlauf",
+  "emailAutomationActivationChecklistCount": [
+    {
+      "declarations": [
+        "input count",
+        "local countPlural = count: plural",
+        "local formattedCount = count: number"
+      ],
+      "selectors": ["countPlural"],
+      "match": {
+        "countPlural=one": "Vor dem Testlauf fehlt noch {formattedCount} Voraussetzung.",
+        "countPlural=other": "Vor dem Testlauf fehlen noch {formattedCount} Voraussetzungen."
+      }
+    }
+  ],
+  "emailAutomationActivationChecklistItem": "{place}: {message}",
+  "emailAutomationActivationMissingFlow": "Wählen Sie einen Auslöser und speichern Sie den Ablauf.",
+  "emailAutomationActivationMissingAudience": "Wählen Sie eine Zielgruppe aus.",
+  "emailAutomationActivationAudienceArchived": "Die ausgewählte Zielgruppe ist archiviert. Wählen Sie eine aktive Zielgruppe aus.",
+  "emailAutomationActivationMissingEmail": "Schreiben Sie die E-Mail oder wählen Sie eine veröffentlichte wiederverwendbare E-Mail aus.",
+  "emailAutomationActivationLinkedEmailUnavailable": "Die verknüpfte E-Mail ist nicht veröffentlicht oder passt nicht zum Kampagnenzweck. Wählen Sie eine andere aus.",
+  "emailAutomationActivationMissingFallbackContent": "Ergänzen Sie die tschechische E-Mail als Ausweichsprache für Empfänger.",
+  "emailAutomationActivationPassReminderPurpose": "Paketerinnerungen erfordern den Kampagnenzweck Marketing."
 }

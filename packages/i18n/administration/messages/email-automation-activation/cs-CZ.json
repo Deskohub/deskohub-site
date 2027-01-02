@@ -96,5 +96,29 @@
   "emailAutomationActivationRun": "Spustit zkušební běh",
   "emailAutomationActivationRunAgain": "Spustit znovu",
   "emailAutomationActivationRunning": "Zkušební běh probíhá. Stránka se aktualizuje sama.",
-  "emailAutomationActivationTruncated": "Za posledních 30 dní nastalo {total} událostí. Zkušební běh přehrál nejnovějších 1 000 z nich."
+  "emailAutomationActivationTruncated": "Za posledních 30 dní nastalo {total} událostí. Zkušební běh přehrál nejnovějších 1 000 z nich.",
+  "emailAutomationActivationChecklistHeading": "Před zkušebním během",
+  "emailAutomationActivationChecklistCount": [
+    {
+      "declarations": [
+        "input count",
+        "local countPlural = count: plural",
+        "local formattedCount = count: number"
+      ],
+      "selectors": ["countPlural"],
+      "match": {
+        "countPlural=one": "Zkušebnímu běhu brání {formattedCount} chybějící položka.",
+        "countPlural=few": "Zkušebnímu běhu brání {formattedCount} chybějící položky.",
+        "countPlural=other": "Zkušebnímu běhu brání {formattedCount} chybějících položek."
+      }
+    }
+  ],
+  "emailAutomationActivationChecklistItem": "{place}: {message}",
+  "emailAutomationActivationMissingFlow": "Vyberte spouštěcí událost a uložte postup.",
+  "emailAutomationActivationMissingAudience": "Vyberte okruh příjemců.",
+  "emailAutomationActivationAudienceArchived": "Vybraný okruh příjemců je archivovaný. Vyberte aktivní.",
+  "emailAutomationActivationMissingEmail": "Napište e-mail nebo vyberte zveřejněný opakovaně použitelný e-mail.",
+  "emailAutomationActivationLinkedEmailUnavailable": "Propojený e-mail není zveřejněný nebo neodpovídá účelu kampaně. Vyberte jiný.",
+  "emailAutomationActivationMissingFallbackContent": "Doplňte českou verzi e-mailu jako záložní jazyk pro ostatní příjemce.",
+  "emailAutomationActivationPassReminderPurpose": "Připomínky balíčků vyžadují marketingový účel kampaně."
 }

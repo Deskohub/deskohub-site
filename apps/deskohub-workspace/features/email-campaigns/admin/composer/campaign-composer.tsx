@@ -9,6 +9,7 @@ import type {
 import { useState } from "react";
 import { useForm, useWatch } from "react-hook-form";
 import { m } from "@/features/administration/i18n";
+import { useAdminUnsavedChanges } from "@/features/administration/use-admin-unsaved-changes";
 import type { Locale } from "@/features/i18n";
 import { Form } from "@/shared/components/ui/form";
 import { useRouteLocale } from "@/shared/i18n/route-locale";
@@ -177,6 +178,10 @@ export function CampaignComposer({
       routeLocale,
     });
   const unsavedChanges = form.formState.isDirty;
+  useAdminUnsavedChanges({
+    dirty: unsavedChanges,
+    enabled: !campaign?.readOnly && !created,
+  });
 
   const saveState = (
     <ComposerSaveState

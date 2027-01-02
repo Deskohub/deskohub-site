@@ -1306,5 +1306,64 @@
   "emailCampaignsSendingFailureEmailSetupMissing": "इस डिप्लॉयमेंट में अभियान email सेट नहीं हैं। किसी डेवलपर से अभियान email के एनवायरनमेंट वेरिएबल जाँचने के लिए कहें।",
   "emailCampaignsComposerEditPublishedEmail": "लाइब्रेरी में ईमेल संपादित करें",
   "emailCampaignsComposerPublishedEmailPurposeMismatch": "इस ईमेल का उद्देश्य अब अभियान के उद्देश्य से मेल नहीं खाता। उद्देश्य से तय होता है कि पाने वालों की मार्केटिंग सहमति ज़रूरी है या नहीं। दूसरा ईमेल चुनें, या “अभियान में लिखें” पर जाएँ, सेव करें और यह ईमेल फिर से चुनें।",
-  "emailCampaignsComposerPublishedEmailTriggerMismatch": "यह ईमेल ऐसे ट्रिगर मान उपयोग करता है जो इस ऑटोमेशन के ट्रिगर से मेल नहीं खाते। कोई उपयुक्त ईमेल चुनें या फ़्लो अपडेट करें।"
+  "emailCampaignsComposerPublishedEmailTriggerMismatch": "यह ईमेल ऐसे ट्रिगर मान उपयोग करता है जो इस ऑटोमेशन के ट्रिगर से मेल नहीं खाते। कोई उपयुक्त ईमेल चुनें या फ़्लो अपडेट करें।",
+  "emailCampaignsSendConfirmLoading": "अभियान का विवरण और प्राप्तकर्ताओं की संख्या लोड हो रही है…",
+  "emailCampaignsSendConfirmLoadFailed": "प्राप्तकर्ताओं की वर्तमान संख्या लोड नहीं हो सकी। फिर से कोशिश करें।",
+  "emailCampaignsSendConfirmSummaryCampaign": "अभियान",
+  "emailCampaignsSendConfirmSummaryPurpose": "उद्देश्य",
+  "emailCampaignsSendConfirmSummaryAudience": "ऑडियंस",
+  "emailCampaignsSendConfirmSummaryLanguages": "भाषाएँ",
+  "emailCampaignsSendConfirmSummaryRecipients": "प्राप्तकर्ता",
+  "emailCampaignsSendConfirmSummaryNone": "कोई नहीं",
+  "emailCampaignsSendConfirmNoAudience": "इस अभियान की अभी कोई ऑडियंस नहीं है। भेजने से पहले एक ऑडियंस चुनें।",
+  "emailCampaignsSendConfirmNoLanguages": "इस अभियान में अभी कोई email सामग्री नहीं है। इसे लिखें या प्रकाशित email चुनें।",
+  "emailCampaignsSendConfirmZeroRecipients": "यह ऑडियंस अभी 0 लोगों तक पहुँचती है, इसलिए अभियान नहीं भेजा जा सकता।",
+  "emailCampaignsSendConfirmRecipientCount": [
+    {
+      "declarations": [
+        "input count",
+        "local countPlural = count: plural",
+        "local formattedCount = count: number"
+      ],
+      "selectors": ["countPlural"],
+      "match": {
+        "countPlural=one": "{formattedCount} प्राप्तकर्ता",
+        "countPlural=other": "{formattedCount} प्राप्तकर्ता"
+      }
+    }
+  ],
+  "emailCampaignsSendConfirmSubmitWithCount": [
+    {
+      "declarations": [
+        "input count",
+        "local countPlural = count: plural",
+        "local formattedCount = count: number"
+      ],
+      "selectors": ["countPlural"],
+      "match": {
+        "countPlural=one": "{formattedCount} प्राप्तकर्ता को भेजें",
+        "countPlural=other": "{formattedCount} प्राप्तकर्ताओं को भेजें"
+      }
+    }
+  ],
+  "emailCampaignsAudienceEditorCountButton": "प्राप्तकर्ता गिनें",
+  "emailCampaignsAudienceEditorCounting": "गिनती हो रही है…",
+  "emailCampaignsAudienceEditorCountResult": [
+    {
+      "declarations": [
+        "input total",
+        "input marketing",
+        "local totalPlural = total: plural",
+        "local formattedTotal = total: number",
+        "local formattedMarketing = marketing: number"
+      ],
+      "selectors": ["totalPlural"],
+      "match": {
+        "totalPlural=one": "अभी {formattedTotal} व्यक्ति तक पहुँचती है ({formattedMarketing} मार्केटिंग सहमति के साथ)।",
+        "totalPlural=other": "अभी {formattedTotal} लोगों तक पहुँचती है ({formattedMarketing} मार्केटिंग सहमति के साथ)।"
+      }
+    }
+  ],
+  "emailCampaignsAudienceEditorCountStale": "शर्तें बदल गई हैं। ताज़ा संख्या के लिए फिर से गिनें।",
+  "emailCampaignsAudienceEditorCountFailed": "प्राप्तकर्ताओं की गिनती नहीं हो सकी। फिर से कोशिश करें।"
 }

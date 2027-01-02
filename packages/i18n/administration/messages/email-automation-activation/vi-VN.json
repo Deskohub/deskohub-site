@@ -94,5 +94,27 @@
   "emailAutomationActivationRun": "Chạy thử",
   "emailAutomationActivationRunAgain": "Chạy lại",
   "emailAutomationActivationRunning": "Đang chạy thử. Trang sẽ tự cập nhật.",
-  "emailAutomationActivationTruncated": "Có {total} sự kiện trong 30 ngày qua. Lần chạy thử đã phát lại 1.000 sự kiện gần nhất."
+  "emailAutomationActivationTruncated": "Có {total} sự kiện trong 30 ngày qua. Lần chạy thử đã phát lại 1.000 sự kiện gần nhất.",
+  "emailAutomationActivationChecklistHeading": "Trước khi chạy thử",
+  "emailAutomationActivationChecklistCount": [
+    {
+      "declarations": [
+        "input count",
+        "local countPlural = count: plural",
+        "local formattedCount = count: number"
+      ],
+      "selectors": ["countPlural"],
+      "match": {
+        "countPlural=other": "Còn thiếu {formattedCount} mục trước khi có thể chạy thử."
+      }
+    }
+  ],
+  "emailAutomationActivationChecklistItem": "{place}: {message}",
+  "emailAutomationActivationMissingFlow": "Chọn sự kiện kích hoạt và lưu kịch bản.",
+  "emailAutomationActivationMissingAudience": "Chọn nhóm người nhận.",
+  "emailAutomationActivationAudienceArchived": "Nhóm người nhận đã chọn đang được lưu trữ. Vui lòng chọn nhóm đang hoạt động.",
+  "emailAutomationActivationMissingEmail": "Viết nội dung email hoặc chọn email dùng lại đã xuất bản.",
+  "emailAutomationActivationLinkedEmailUnavailable": "Email được liên kết chưa được xuất bản hoặc không khớp mục đích chiến dịch. Vui lòng chọn email khác.",
+  "emailAutomationActivationMissingFallbackContent": "Thêm phiên bản tiếng Séc làm ngôn ngữ dự phòng cho người nhận.",
+  "emailAutomationActivationPassReminderPurpose": "Lời nhắc gói cần mục đích chiến dịch tiếp thị."
 }

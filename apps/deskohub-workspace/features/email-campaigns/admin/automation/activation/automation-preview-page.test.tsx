@@ -10,9 +10,12 @@ import {
 } from "bun:test";
 import assert from "node:assert/strict";
 import type {
+  AdministrationCampaignAudience,
+  AdministrationCampaignDetail,
   AutomationDetail,
   AutomationDryRun,
 } from "@deskohub/workspace-admin-api";
+import { AdministrationCampaignAudienceId } from "@deskohub/workspace-admin-api";
 import { cleanup, fireEvent, render } from "@testing-library/react";
 import { m } from "@/features/administration/i18n";
 import { RouteLocaleProvider } from "@/shared/i18n/route-locale";
@@ -28,6 +31,7 @@ import { describeCampaignOperationFailure } from "../../campaign-operation-failu
 import {
   activeVersionFixture,
   automatedCampaignFixture,
+  automationAudienceFixture,
   automationDetailFixture,
   fixtureCampaignId,
 } from "./automation-detail.test-utils";
@@ -64,14 +68,19 @@ const label = {
   runAgain: m.emailAutomationActivationRunAgain({}, { locale }),
 };
 
-const renderPage = async (automation: AutomationDetail) =>
+const renderPage = async (
+  automation: AutomationDetail,
+  campaign: AdministrationCampaignDetail = automatedCampaignFixture(),
+  audience?: AdministrationCampaignAudience | null
+) =>
   render(
     <RouteLocaleProvider locale={locale}>
       {
         await AutomationPreviewPage({
           automated: {
-            campaign: automatedCampaignFixture(),
+            campaign,
             automation,
+            audience,
           },
         })
       }
@@ -406,5 +415,84 @@ describe("AutomationPreviewPage activation gate", () => {
     assert(bar instanceof HTMLElement, "Expected a progress indicator");
 
     expect(bar.style.width).toBe("30%");
+  });
+
+  test("lists missing trigger, audience, and email with tab links and disables Run dry run", async () => {
+    const view = await renderPage(
+      automationDetailFixture({ flow: null, trigger: null }),
+      automatedCampaignFixture("Title only", {
+        audienceId: null,
+        locales: [],
+      }),
+      null
+    );
+
+    const links = view.getAllByRole("link");
+    const hrefs = links.map((link) => link.getAttribute("href"));
+    expect(hrefs).toContain(
+      `/en-US/admin/email-campaigns/${fixtureCampaignId}`
+    );
+    expect(hrefs).toContain(
+      `/en-US/admin/email-campaigns/${fixtureCampaignId}/email`
+    );
+    expect(
+      view.getByText(
+        new RegExp(m.emailAutomationActivationMissingFlow({}, { locale }))
+      )
+    ).toBeTruthy();
+    expect(
+      view.getByText(
+        new RegExp(m.emailAutomationActivationMissingAudience({}, { locale }))
+      )
+    ).toBeTruthy();
+    expect(
+      view.getByText(
+        new RegExp(m.emailAutomationActivationMissingEmail({}, { locale }))
+      )
+    ).toBeTruthy();
+    expect(controls(view).run?.hasAttribute("disabled")).toBe(true);
+  });
+
+  test("shows no checklist and enables Run dry run once trigger, active audience, and Czech email are ready", async () => {
+    const audienceId = AdministrationCampaignAudienceId.make("active-audience");
+    const view = await renderPage(
+      automationDetailFixture(),
+      automatedCampaignFixture("Ready automation", {
+        audienceId,
+        locales: ["cs-CZ", "en-US"],
+      }),
+      automationAudienceFixture(audienceId, "Active regulars")
+    );
+
+    expect(
+      view.queryByText(
+        m.emailAutomationActivationChecklistHeading({}, { locale })
+      )
+    ).toBeNull();
+    expect(controls(view).run?.hasAttribute("disabled")).toBe(false);
+  });
+
+  test("blocks Run dry run when the selected audience is archived", async () => {
+    const audienceId =
+      AdministrationCampaignAudienceId.make("archived-audience");
+    const view = await renderPage(
+      automationDetailFixture(),
+      automatedCampaignFixture("Archived audience automation", {
+        audienceId,
+        locales: ["cs-CZ"],
+      }),
+      automationAudienceFixture(
+        audienceId,
+        "Old list",
+        "2026-09-01T08:00:00.000Z"
+      )
+    );
+
+    expect(
+      view.getByText(
+        new RegExp(m.emailAutomationActivationAudienceArchived({}, { locale }))
+      )
+    ).toBeTruthy();
+    expect(controls(view).run?.hasAttribute("disabled")).toBe(true);
   });
 });

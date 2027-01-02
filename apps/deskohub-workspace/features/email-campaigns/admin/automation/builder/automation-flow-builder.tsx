@@ -12,6 +12,7 @@ import { get, useController, useForm } from "react-hook-form";
 import { AdministrationLink } from "@/features/administration/admin-link";
 import { administrationHref } from "@/features/administration/administration-href";
 import { m } from "@/features/administration/i18n";
+import { useAdminUnsavedChanges } from "@/features/administration/use-admin-unsaved-changes";
 import { Button } from "@/shared/components/ui/button";
 import { useRouteLocale } from "@/shared/i18n/route-locale";
 import { cn } from "@/shared/utils";
@@ -100,6 +101,10 @@ export function AutomationFlowBuilder({
     >(createAutomationFlowFormSchema(locale), {
       onExcessProperty: "error",
     }),
+  });
+  useAdminUnsavedChanges({
+    dirty: form.formState.isDirty,
+    enabled: !readOnly,
   });
   const { field: triggerField } = useController({
     control: form.control,

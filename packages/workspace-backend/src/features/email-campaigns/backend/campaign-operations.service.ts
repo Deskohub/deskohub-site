@@ -13,6 +13,7 @@ import {
   type AudienceFilter,
   audienceFilterSchema,
 } from "@deskohub/workspace-domain/features/email-campaigns/audience-filter";
+import { ensureSavedAudienceFilter } from "@deskohub/workspace-domain/features/email-campaigns/audience-filter-usage";
 import {
   CalendarExpressionPhrasing,
   previewCalendarExpression,
@@ -349,6 +350,29 @@ const makeCampaignOperationHandlers = Effect.gen(function* () {
         .pipe(Effect.map(toAdministrationAudience)),
     deleteCampaignAudience: ({ audienceId }) =>
       audiences.delete(audienceId).pipe(Effect.as({ id: audienceId })),
+    countCampaignAudienceRecipients: ({ filter }) =>
+      decodeAudienceFilter(filter).pipe(
+        Effect.tap(ensureSavedAudienceFilter),
+        Effect.flatMap((decoded) =>
+          Effect.all(
+            {
+              operational: recipients.resolve({
+                purpose: "operational",
+                filter: decoded,
+              }),
+              marketing: recipients.resolve({
+                purpose: "marketing",
+                filter: decoded,
+              }),
+            },
+            { concurrency: 1 }
+          )
+        ),
+        Effect.map(({ operational, marketing }) => ({
+          totalRecipients: operational.recipients.length,
+          marketingRecipients: marketing.recipients.length,
+        }))
+      ),
     listCampaignTemplates: () =>
       Effect.succeed(
         Object.values(campaignTemplates).map(({ key, name, description }) => ({
