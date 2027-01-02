@@ -37,7 +37,7 @@ import {
 import { requireLinkedCustomerAccount } from "./backend/linked-customer-account";
 import { rpcCurrentCustomerAccount } from "./backend/rpc-current-customer-account";
 import { requireVerifiedSession } from "./backend/verified-customer-session";
-import { avatarHost } from "./profile-host";
+import { customerApiHost } from "./customer-api-host";
 
 /** What the avatar handlers run against; tests provide their own. */
 export type AvatarRpcDependencies =
@@ -182,7 +182,7 @@ export const makeAvatarRpcHandlers = <E extends { readonly _tag: string }, R>(
         orAvatarRefused
       ),
     })
-  ).pipe(Layer.merge(avatarHost));
+  ).pipe(Layer.merge(customerApiHost));
 
 const avatarAccountDependencies = Layer.mergeAll(
   ContainerCustomerAvatarSettings,

@@ -1,5 +1,5 @@
 import { Schema } from "effect";
-import { Rpc, RpcGroup } from "effect/rpc";
+import { Rpc, RpcGroup, RpcMiddleware } from "effect/rpc";
 import { AccountAccessRefused } from "./account";
 import { Mutation } from "./cache-tags";
 import { CallerContext, RequireCustomer } from "./caller";
@@ -184,6 +184,20 @@ export const EntryPackGiftInvitation = Schema.NullOr(
   })
 );
 
+/**
+ * Where a gift link takes this visitor: the login email to offer and the pass
+ * to open once signed in. Null when the link isn't usable, or when the
+ * visitor is signed in to an account that can't open the gift, which are
+ * deliberately the same answer. It never names the holder's account.
+ */
+export const EntryPackGiftSignIn = Schema.NullOr(
+  Schema.Struct({
+    orderId,
+    email: Schema.String,
+    alreadySignedIn: Schema.Boolean,
+  })
+);
+
 export const PassOrderRequest = Schema.Struct({ orderId });
 
 export const EntryPackInvitationResend = Schema.Literals([
@@ -201,6 +215,32 @@ export class PassesUnavailable extends Schema.TaggedError<PassesUnavailable>()(
   {}
 ) {}
 
+/** Verifies the host before `CallerContext` reads a session. */
+export class RequirePassesHost extends RpcMiddleware.Service<RequirePassesHost>()(
+  "@deskohub/workspace-rpc/RequirePassesHost",
+  { error: PassesUnavailable }
+) {}
+
+// The last middleware runs first, before CallerContext reads a session.
+const HostGuardedPassesRpcs = RpcGroup.make(
+  // Any caller may ask: one without an active session holds no pass and may
+  // buy one, as on the website's own form.
+  Rpc.make("Passes.coworkBookingPasses", {
+    payload: CoworkBookingPassesRequest,
+    success: CoworkBookingPasses,
+    error: PassesUnavailable,
+  }),
+  // Decides with the caller's own session. A session that can't be read fails
+  // the call rather than reading as signed out.
+  Rpc.make("Passes.entryPackGiftSignIn", {
+    payload: EntryPackGiftInvitationRequest,
+    success: EntryPackGiftSignIn,
+    error: PassesUnavailable,
+  })
+)
+  .middleware(CallerContext)
+  .middleware(RequirePassesHost);
+
 export class PassesRpcs extends RpcGroup.make(
   Rpc.make("Passes.accountEntryPacks", {
     payload: Schema.Struct({}),
@@ -212,13 +252,6 @@ export class PassesRpcs extends RpcGroup.make(
     success: Mutation(AccountUnlimitedPasses),
     error: PassesUnavailable,
   }).middleware(RequireCustomer),
-  // Any caller may ask: one without an active session holds no pass and may
-  // buy one, as on the website's own form.
-  Rpc.make("Passes.coworkBookingPasses", {
-    payload: CoworkBookingPassesRequest,
-    success: CoworkBookingPasses,
-    error: PassesUnavailable,
-  }),
   Rpc.make("Passes.unlimitedStartDates", {
     payload: UnlimitedStartDatesRequest,
     success: UnlimitedStartDates,
@@ -243,4 +276,6 @@ export class PassesRpcs extends RpcGroup.make(
     success: UnlimitedAutoRenewalCancellation,
     error: AccountAccessRefused,
   })
-).middleware(CallerContext) {}
+)
+  .middleware(CallerContext)
+  .merge(HostGuardedPassesRpcs) {}

@@ -456,6 +456,40 @@ describe("Account.agentConsent", () => {
     }
   );
 
+  test("reads the caller's own consent inputs on an ordinary host", async () => {
+    const host = await installedHost(1984, {
+      role: "ordinary",
+      administratorLogins: ["ada"],
+      deletionRequestedByLogin: { lin: true },
+    });
+    const ask = (who: typeof Caller.Service) =>
+      requestAgentConsent(host, who, {
+        clientId: agentClientId,
+        administration: true,
+      });
+    const client = {
+      status: "found",
+      client: { name: "Example Agent", host: "agent.example" },
+    };
+    expect(await ask(signedIn("ada"))).toMatchObject({
+      _tag: "Success",
+      success: { decoded: { client, administrator: true } },
+    });
+    expect(await ask(signedIn("grace"))).toMatchObject({
+      _tag: "Success",
+      success: { decoded: { client, administrator: false } },
+    });
+    expect(await ask(signedIn("lin"))).toMatchObject({
+      _tag: "Failure",
+      failure: { reason: "link-required", linkReason: "deletion-requested" },
+    });
+    expect(await ask(caller())).toMatchObject({
+      _tag: "Failure",
+      failure: { reason: "unauthenticated" },
+    });
+    expect(host.dotyposRequests).toEqual([]);
+  });
+
   test("fails readAgentConsent directly when Caller carries no resolved session", async () => {
     const database = await makeRecordingWorkspaceDatabase(() => []);
     const result = await Effect.runPromise(
@@ -479,12 +513,15 @@ describe("Account.agentConsent", () => {
   });
 
   test.each([
-    ["ordinary host", { role: "ordinary" }],
+    [
+      "task publication without providers",
+      { role: "ordinary", taskPublicationOnly: true },
+    ],
     ["worker", { role: "tasks-worker" }],
     ["wrong PR settings", { runtimePr: 1989 }],
     ["missing customer provider", { dotypos: false }],
   ] as const)(
-    "refuses %s in RequireAccountPageHost before reading session, directory, or DB",
+    "refuses %s before reading session, directory, or DB",
     async (_, options) => {
       const host = await installedHost(1982, {
         ...options,

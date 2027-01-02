@@ -112,8 +112,9 @@ const accountPageHistory = (
   );
 
 const { loadAccountStateWithHistory } = makeAccountStateLoaders({
-  // The API is the backend: avatar bytes come through it.
-  avatarUploadsDirectly: Effect.succeed(false),
+  // A browser page uploads through the avatar RPCs, which only sign the
+  // upload: no photo bytes pass through the API.
+  avatarUploadsDirectly: Effect.succeed(true),
   referralOverview: (account) =>
     Effect.zipWith(
       accountReferralSummary(account),

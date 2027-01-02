@@ -43,6 +43,8 @@ When the comparison fails on a new setting:
 2. When the deploy job supplies it, bind it in `scripts/production-stack-config.ts` (a secret with its consumers, or a plain variable), add the plain variable to `BackendPlainEnvironment`, and pass it in the deploy workflow's `gcp-env`.
 3. Have the owner create the secret and set the GitHub variable before merging. Merging a required setting without its variable stops the next release.
 
+Never give a production, development or sandbox service a setting whose name starts with `WORKSPACE_PREVIEW_`. It doesn't start, and its log names the setting. The API's candidate then never becomes ready, so the release stops before traffic moves. The production settings tests fail first if the stack, the image or the deploy workflow adds such a name.
+
 The test doesn't check which service gets a secret: `consumers` must cover every service whose routes read it.
 
 Don't add database branch swapping unless the user asks for it. Don't put migrations in the Vercel build.

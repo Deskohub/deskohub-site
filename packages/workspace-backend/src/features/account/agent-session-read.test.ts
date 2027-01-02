@@ -180,6 +180,28 @@ describe("Account.agentSession", () => {
     }
   );
 
+  test.each([
+    { state: "signed-in", options: {} },
+    { state: "deletion-pending", options: { deletionRequested: true } },
+    { state: "signed-in", options: { review: true } },
+    { state: "signed-out", options: { stale: true } },
+  ])(
+    "answers $state on an ordinary host for $options",
+    async ({ state, options }) => {
+      const host = await installedHost(1966, { ...options, role: "ordinary" });
+      expect(await requestAgentSession(host, signedIn("ada"))).toMatchObject({
+        _tag: "Success",
+        success: { decoded: state },
+      });
+      expect(await requestAgentSession(host, caller())).toMatchObject({
+        _tag: "Success",
+        success: { decoded: "signed-out" },
+      });
+      expect(host.database.statements).toEqual([]);
+      expect(host.dotyposRequests).toEqual([]);
+    }
+  );
+
   test("fails readAgentSession directly when Caller carries no resolved session", async () => {
     const result = await Effect.runPromise(
       Effect.result(readAgentSession).pipe(
@@ -193,26 +215,26 @@ describe("Account.agentSession", () => {
   });
 
   test.each([
-    ["ordinary host", { role: "ordinary" }],
+    [
+      "task publication without providers",
+      { role: "ordinary", taskPublicationOnly: true },
+    ],
     ["worker", { role: "tasks-worker" }],
     ["wrong PR settings", { runtimePr: 1969 }],
     ["missing customer provider", { dotypos: false }],
-  ] as const)(
-    "refuses %s in RequireAccountPageHost before reading the session",
-    async (_, options) => {
-      const host = await installedHost(1966, {
-        ...options,
-        sessionFailure: new Error("Unexpected session read on unverified host"),
-      });
-      expect(await requestAgentSession(host, signedIn("ada"))).toMatchObject({
-        _tag: "Failure",
-        failure: { _tag: "AccountAccessRefused", reason: "unavailable" },
-      });
-      expect(host.sessionReads()).toBe(0);
-      expect(host.database.statements).toEqual([]);
-      expect(host.dotyposRequests).toEqual([]);
-    }
-  );
+  ] as const)("refuses %s before reading the session", async (_, options) => {
+    const host = await installedHost(1966, {
+      ...options,
+      sessionFailure: new Error("Unexpected session read on unverified host"),
+    });
+    expect(await requestAgentSession(host, signedIn("ada"))).toMatchObject({
+      _tag: "Failure",
+      failure: { _tag: "AccountAccessRefused", reason: "unavailable" },
+    });
+    expect(host.sessionReads()).toBe(0);
+    expect(host.database.statements).toEqual([]);
+    expect(host.dotyposRequests).toEqual([]);
+  });
 
   test("isolates concurrent callers and forgets the preceding session across requests", async () => {
     const host = await installedHost(1967, {

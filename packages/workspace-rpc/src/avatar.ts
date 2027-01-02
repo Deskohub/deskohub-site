@@ -1,6 +1,6 @@
 import { Schema } from "effect";
-import { Rpc, RpcGroup, RpcMiddleware } from "effect/rpc";
-import { AccountAccessRefused } from "./account";
+import { Rpc, RpcGroup } from "effect/rpc";
+import { AccountAccessRefused, RequireCustomerApiHost } from "./account";
 import { Mutation } from "./cache-tags";
 import { CallerContext, RequireCustomer } from "./caller";
 
@@ -57,12 +57,6 @@ const AvatarRemoveOutcome = Schema.Union([
   Schema.Struct({ status: Schema.Literal("retryable") }),
 ]);
 
-/** Authenticate the API host before CallerContext reads the customer's session. */
-export class RequireAvatarHost extends RpcMiddleware.Service<RequireAvatarHost>()(
-  "@deskohub/workspace-rpc/RequireAvatarHost",
-  { error: AccountAccessRefused }
-) {}
-
 export class AvatarRpcs extends RpcGroup.make(
   Rpc.make("Avatar.prepareUpload", {
     payload: {},
@@ -81,4 +75,4 @@ export class AvatarRpcs extends RpcGroup.make(
   }).middleware(RequireCustomer)
 )
   .middleware(CallerContext)
-  .middleware(RequireAvatarHost) {}
+  .middleware(RequireCustomerApiHost) {}

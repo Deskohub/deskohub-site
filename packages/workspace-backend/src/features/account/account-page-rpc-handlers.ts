@@ -1,12 +1,23 @@
 import { AccountPageRpcs } from "@deskohub/workspace-rpc";
-import { Layer } from "effect";
+import { Effect, Layer } from "effect";
 import { collectCacheInvalidation } from "../../shared/cache-invalidation";
+import { checkoutAccountAuthentication } from "../checkout/checkout-discount-runtime";
+import {
+  ContainerCurrentAccount,
+  ContainerCustomerProfile,
+} from "../customer-api/container-customer-account";
 import { readAccountPage } from "./account-page-read";
 import { orAccountAccessRefused } from "./account-rpc-handlers";
 import { readAgentConsent } from "./agent-consent-read";
 import { readAgentSession } from "./agent-session-read";
-import { accountPageHost } from "./profile-host";
+import { readStoredCustomerProfile } from "./backend/stored-customer-profile";
+import { customerApiHost } from "./customer-api-host";
 import { readCallerReservationCheckoutAccount } from "./reservation-checkout-account";
+
+const storedProfileDependencies = Layer.merge(
+  ContainerCurrentAccount,
+  ContainerCustomerProfile
+).pipe(Layer.provide(checkoutAccountAuthentication));
 
 // Account loading can link the session's account or retry a referral.
 // Only the website that initiated this request can revalidate its own tags.
@@ -23,5 +34,11 @@ export const AccountPageRpcHandlers = AccountPageRpcs.toLayer(
     "Account.agentSession": () => readAgentSession.pipe(orAccountAccessRefused),
     "Account.agentConsent": (request) =>
       readAgentConsent(request).pipe(orAccountAccessRefused),
+    "Account.storedProfile": () =>
+      readStoredCustomerProfile.pipe(
+        Effect.map((profile) => ({ profile })),
+        Effect.provide(storedProfileDependencies),
+        orAccountAccessRefused
+      ),
   })
-).pipe(Layer.merge(accountPageHost));
+).pipe(Layer.merge(customerApiHost));

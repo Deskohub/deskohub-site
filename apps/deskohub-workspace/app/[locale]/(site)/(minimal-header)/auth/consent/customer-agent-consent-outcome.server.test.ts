@@ -18,6 +18,7 @@ import type { AuthoritySession } from "@deskohub/workspace-backend/features/acco
 import { WorkspaceSessionAuthority } from "@deskohub/workspace-backend/features/account/auth/rpc-session";
 import { ReviewAccounts } from "@deskohub/workspace-backend/features/review-accounts/backend/review-accounts.repository";
 import { previewExternalProviders } from "@deskohub/workspace-backend/shared/preview-external-providers";
+import { installedPreviewStatement } from "@deskohub/workspace-backend/shared/preview-host-markers.test-utils";
 import { previewApiRoutes } from "@deskohub/workspace-cloud-run/preview-api-routes";
 import {
   backendRevisionHeader,
@@ -279,6 +280,7 @@ const serveInstalledConsentApi = async (
           isReviewAccount: () => Effect.succeed(options.review ?? false),
         }),
         readersLayer,
+        installedPreviewStatement(bindingFor(expected)),
         previewExternalProviders({
           binding: bindingFor(expected),
           role: options.hostRole ?? "api",

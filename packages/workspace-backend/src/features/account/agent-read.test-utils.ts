@@ -9,11 +9,17 @@ import { makeRecordingWorkspaceDatabase } from "../../db/recording-database.test
 import { previewExternalProviders } from "../../shared/preview-external-providers";
 import { makePreviewHarness } from "../../shared/preview-external-providers.test-utils";
 import {
+  installedPreviewStatement,
+  ordinaryHostStatement,
+  validTaskPublicationFor,
+} from "../../shared/preview-host-markers.test-utils";
+import {
   bindingFor,
   configured,
   runtimeFor,
   runtimeSettingsFor,
 } from "../../shared/preview-runtime.test-utils";
+import { workspaceHost } from "../../shared/workspace-host";
 import { ReviewAccounts } from "../review-accounts/backend/review-accounts.repository";
 import {
   type DirectoryOutcome,
@@ -68,6 +74,25 @@ export type HostOptions = {
   readonly dotypos?: false;
   readonly role?: "ordinary" | "api" | "tasks-worker";
   readonly runtimePr?: number;
+  /** An installation whose external providers are missing. */
+  readonly taskPublicationOnly?: true;
+};
+
+/** What the host states it is, with the task publication it was given. */
+const statementOf = (
+  options: HostOptions,
+  runtime: ReturnType<typeof runtimeFor>,
+  role: "api" | "tasks-worker"
+) => {
+  if (options.taskPublicationOnly) {
+    return Layer.merge(
+      workspaceHost("installed-preview"),
+      validTaskPublicationFor(runtime, "api")
+    );
+  }
+  return options.role === "ordinary"
+    ? ordinaryHostStatement
+    : installedPreviewStatement(bindingFor(runtime), role);
 };
 
 export const installedHost = async (
@@ -173,9 +198,12 @@ export const installedHost = async (
             dotypos: Layer.succeed(DotyposService, service),
           }),
         }),
-    configured({
-      ...runtimeSettingsFor(runtimeFor(options.runtimePr ?? prNumber, role)),
-    })
+    statementOf(options, runtime, role),
+    configured(
+      options.role === "ordinary"
+        ? { WORKSPACE_DEPLOYMENT_STAGE: "production" }
+        : runtimeSettingsFor(runtimeFor(options.runtimePr ?? prNumber, role))
+    )
   );
 
   return {

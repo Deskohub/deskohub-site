@@ -1,4 +1,4 @@
-import { describe, expect, test } from "bun:test";
+import { afterEach, describe, expect, test } from "bun:test";
 import {
   DotyposCustomerIdSchema,
   DotyposCustomerSchema,
@@ -16,22 +16,31 @@ import {
   WorkspaceRpcSerialization,
 } from "@deskohub/workspace-rpc";
 import { Effect, Layer, Option, Schema } from "effect";
+import { FetchHttpClient } from "effect/http";
 import { RpcSerialization, RpcTest } from "effect/rpc";
 import { makeRecordingAdvisoryLock } from "../../db/postgres-advisory-lock.test-utils";
 import { makeRecordingWorkspaceDatabase } from "../../db/recording-database.test-utils";
 import { previewExternalProviders } from "../../shared/preview-external-providers";
 import { makePreviewHarness } from "../../shared/preview-external-providers.test-utils";
 import {
+  installedPreviewStatement,
+  ordinaryHostStatement,
+  validTaskPublicationFor,
+} from "../../shared/preview-host-markers.test-utils";
+import {
   bindingFor,
   configured,
   runtimeFor,
   runtimeSettingsFor,
 } from "../../shared/preview-runtime.test-utils";
+import { workspaceHost } from "../../shared/workspace-host";
 import { CallerContextLive } from "../../workspace-rpc-handlers";
 import { workspaceCheckoutCustomerNetworkDetails } from "../checkout/backend/fulfillment/network-details.service";
 import { checkoutAccountAuthentication } from "../checkout/checkout-discount-runtime";
 import { forbidCheckoutNetwork } from "../checkout/checkout-payment-host.test-utils";
 import { onlyReleased } from "../feature-flags/backend/fixed-release-switches.test-utils";
+import { standaloneFeatureFlagSources } from "../feature-flags/backend/standalone-feature-flag-sources";
+import { WorkspaceFeatureFlagSourcesLoader } from "../feature-flags/backend/workspace-feature-flag.service";
 import { ReviewAccounts } from "../review-accounts/backend/review-accounts.repository";
 import { readAccountPage } from "./account-page-read";
 import { AccountPageRpcHandlers } from "./account-page-rpc-handlers";
@@ -86,9 +95,12 @@ type HostOptions = {
   readonly bookedBy?: string;
   readonly getSession?: (login: string) => Promise<never>;
   readonly listPasskeys?: () => Promise<unknown>;
+  /** A preview without the provider; an ordinary host whose provider refuses. */
   readonly dotypos?: false;
   readonly role?: "ordinary" | "api" | "tasks-worker";
   readonly runtimePr?: number;
+  /** An installation whose external providers are missing. */
+  readonly taskPublicationOnly?: true;
 };
 
 /** The history's booking list, whose select list holds subqueries of its own. */
@@ -114,7 +126,82 @@ const bookingRow = (login: string) => [
 /** A booking under way, whose door code a history that resolves codes shows. */
 const startedAt = Temporal.Now.instant().subtract({ hours: 1 });
 
-/** A verified installed preview API with its own synthetic data. */
+const ordinaryCustomer = {
+  id: customerId,
+  _cloudId: "2",
+  firstName: "Customer 1961",
+  points: "0",
+  flags: "0",
+  display: true,
+  deleted: false,
+};
+
+/** The provider an ordinary host reaches over its own connection. */
+const ordinaryDotypos = (requests: string[], refusing: boolean) =>
+  Layer.succeed(
+    FetchHttpClient.Fetch,
+    Object.assign(
+      async (input: RequestInfo | URL, init?: RequestInit) => {
+        const { pathname } = new URL(new Request(input, init).url);
+        if (pathname.endsWith("/signin/token")) {
+          return Response.json({ accessToken: "synthetic-access" });
+        }
+        requests.push(pathname.replace(/^.*\/clouds\/[^/]+\//, ""));
+        if (refusing) return Response.json({}, { status: 403 });
+        return pathname.endsWith(`/customers/${customerId}`)
+          ? Response.json(ordinaryCustomer)
+          : Response.json({ data: [] });
+      },
+      { preconnect: globalThis.fetch.preconnect }
+    )
+  );
+
+const processFlagSources = { ...standaloneFeatureFlagSources };
+afterEach(() => {
+  Object.assign(standaloneFeatureFlagSources, processFlagSources);
+});
+
+/** Opens only these switches in the process, which an ordinary host reads. */
+const releaseInProcess = async (...open: readonly PostHogFeatureFlagKey[]) => {
+  const load = await Effect.runPromise(
+    WorkspaceFeatureFlagSourcesLoader.pipe(
+      Effect.provide(onlyReleased(...open))
+    )
+  );
+  Object.assign(standaloneFeatureFlagSources, await load());
+};
+
+/** What production configures, with no trace of a preview installation. */
+const ordinarySettings = {
+  WORKSPACE_DEPLOYMENT_STAGE: "production",
+  WORKSPACE_PUBLIC_ORIGIN: publicOrigin,
+  DOTYPOS_API_URL: "https://dotypos.test.invalid/v2",
+  DOTYPOS_BRANCH_ID: "1",
+  DOTYPOS_CLIENT_ID: "synthetic-client",
+  DOTYPOS_CLIENT_SECRET: "synthetic-secret",
+  DOTYPOS_CLOUD_ID: "2",
+  DOTYPOS_EMPLOYEE_ID: "3",
+  DOTYPOS_REFRESH_TOKEN: "synthetic-refresh",
+};
+
+/** What the host states it is, with the task publication it was given. */
+const statementOf = (
+  options: HostOptions,
+  runtime: ReturnType<typeof runtimeFor>,
+  role: "api" | "tasks-worker"
+) => {
+  if (options.taskPublicationOnly) {
+    return Layer.merge(
+      workspaceHost("installed-preview"),
+      validTaskPublicationFor(runtime, "api")
+    );
+  }
+  return options.role === "ordinary"
+    ? ordinaryHostStatement
+    : installedPreviewStatement(bindingFor(runtime), role);
+};
+
+/** An API with its own synthetic data; a verified installed preview's by default. */
 const installedHost = async (prNumber: number, options: HostOptions = {}) => {
   const database = await makeRecordingWorkspaceDatabase((sql) => {
     if (isHistoryList(sql)) {
@@ -178,6 +265,9 @@ const installedHost = async (prNumber: number, options: HostOptions = {}) => {
         }),
     }
   );
+  if (options.role === "ordinary") {
+    await releaseInProcess(...(options.released ?? []));
+  }
   const readerHeaders: (readonly [string, string])[][] = [];
   const recorded = (headers: Headers) => {
     readerHeaders.push([...headers.entries()]);
@@ -229,7 +319,7 @@ const installedHost = async (prNumber: number, options: HostOptions = {}) => {
       "referrals"
     ),
     options.role === "ordinary"
-      ? Layer.empty
+      ? ordinaryDotypos(dotyposRequests, options.dotypos === false)
       : previewExternalProviders({
           binding: bindingFor(runtime),
           role,
@@ -243,13 +333,22 @@ const installedHost = async (prNumber: number, options: HostOptions = {}) => {
             }),
           }),
         }),
-    configured({
-      ...runtimeSettingsFor(runtimeFor(options.runtimePr ?? prNumber, role)),
-      WORKSPACE_PUBLIC_ORIGIN: publicOrigin,
-      POSTHOG_FEATURE_FLAG_OVERRIDES: JSON.stringify(
-        Object.fromEntries((options.released ?? []).map((key) => [key, true]))
-      ),
-    })
+    configured(
+      options.role === "ordinary"
+        ? ordinarySettings
+        : {
+            ...runtimeSettingsFor(
+              runtimeFor(options.runtimePr ?? prNumber, role)
+            ),
+            WORKSPACE_PUBLIC_ORIGIN: publicOrigin,
+            POSTHOG_FEATURE_FLAG_OVERRIDES: JSON.stringify(
+              Object.fromEntries(
+                (options.released ?? []).map((key) => [key, true])
+              )
+            ),
+          }
+    ),
+    statementOf(options, runtime, role)
   );
   return {
     database,
@@ -329,16 +428,13 @@ describe("a linked account", () => {
     });
   });
 
-  test("shows an unreadable avatar as available through the backend only", async () => {
+  test("offers a direct photo upload even while the avatar is unreadable", async () => {
     // No media account is configured on this host.
     const host = await installedHost(1913, { released: ["account_avatars"] });
     expect(await host.read(signedIn("ada"))).toMatchObject({
       kind: "linked",
-      avatar: { kind: "available", avatar: null },
+      avatar: { kind: "available", avatar: null, directUpload: true },
     });
-    expect(await host.read(signedIn("ada"))).not.toHaveProperty(
-      "avatar.directUpload"
-    );
   });
 
   test.each([
@@ -617,19 +713,246 @@ test("the installed account response includes released referral and avatar secti
         kind: "linked",
         referralsEnabled: true,
         referrals: { summary: { code: referralCode } },
-        avatar: { kind: "available" },
+        avatar: { kind: "available", directUpload: true },
       },
     },
   });
 });
 
+describe("an ordinary host", () => {
+  const states: readonly (readonly [string, HostOptions])[] = [
+    ["a linked account", {}],
+    [
+      "released sections",
+      {
+        released: [
+          "account_avatars",
+          "login_passkeys",
+          "online_withdrawal",
+          "referrals",
+        ],
+      },
+    ],
+    ["an account without a profile", { unlinked: true }],
+    ["a review account", { review: true, released: ["login_passkeys"] }],
+    [
+      "an account awaiting deletion",
+      { deletionRequested: true, released: ["login_passkeys"] },
+    ],
+    [
+      "a failed passkey read",
+      {
+        released: ["login_passkeys"],
+        listPasskeys: () => Promise.reject(new Error("synthetic outage")),
+      },
+    ],
+    [
+      "a failed session read",
+      { getSession: () => Promise.reject(new Error("synthetic outage")) },
+    ],
+  ];
+
+  test.each(states)(
+    "answers what an installed preview answers for %s",
+    async (_, options) => {
+      const ordinary = await installedHost(1961, {
+        ...options,
+        role: "ordinary",
+      });
+      const installed = await installedHost(1961, options);
+      for (const who of [signedIn("ada"), caller()]) {
+        const answered = await requestPage(ordinary, who);
+        expect(answered._tag).toBe("Success");
+        expect(answered).toEqual(await requestPage(installed, who));
+      }
+    }
+  );
+
+  test("reads the signed-in customer's own profile through its own provider", async () => {
+    const host = await installedHost(1961, { role: "ordinary" });
+    expect(await requestPage(host, signedIn("ada"))).toMatchObject({
+      success: {
+        result: {
+          kind: "linked",
+          email: userOf("ada").email,
+          profile: { firstName: "Customer 1961" },
+        },
+      },
+    });
+    expect(host.dotyposRequests).toContain(`customers/${customerId}`);
+  });
+
+  test("keeps the session's settings while Dotypos refuses it", async () => {
+    const host = await installedHost(1961, {
+      role: "ordinary",
+      dotypos: false,
+      released: ["login_passkeys"],
+    });
+    expect(await requestPage(host, signedIn("ada"))).toMatchObject({
+      _tag: "Success",
+      success: {
+        result: {
+          kind: "authenticated-unavailable",
+          email: userOf("ada").email,
+          passkeys: { passkeys: [{ id: "ada" }] },
+        },
+      },
+    });
+  });
+});
+
+const requestStoredProfile = (
+  host: Awaited<ReturnType<typeof installedHost>>,
+  who: typeof Caller.Service
+) =>
+  Effect.runPromise(
+    RpcTest.makeClient(AccountPageRpcs).pipe(
+      Effect.flatMap((client) => client["Account.storedProfile"]()),
+      Effect.result,
+      Effect.scoped,
+      Effect.provide(
+        Layer.mergeAll(
+          AccountPageRpcHandlers,
+          CallerContextLive,
+          layerCallerContextClient(who)
+        ).pipe(Layer.provide(host.layer))
+      )
+    )
+  );
+
+describe("the stored profile", () => {
+  test.each(["ordinary", "api"] as const)(
+    "is the signed-in customer's own on the %s host",
+    async (role) => {
+      const host = await installedHost(1961, { role });
+      expect(await requestStoredProfile(host, signedIn("ada"))).toMatchObject({
+        _tag: "Success",
+        success: { profile: { firstName: "Customer 1961" } },
+      });
+      const links = host.database.statements.filter(({ sql }) =>
+        sql.includes(' from "customer_accounts"')
+      );
+      expect(links.length).toBeGreaterThan(0);
+      for (const { params } of links) expect(params).toContain("account-ada");
+    }
+  );
+
+  test.each(["ordinary", "api"] as const)(
+    "is none for an unlinked account on the %s host, which it never links",
+    async (role) => {
+      const host = await installedHost(1961, { role, unlinked: true });
+      expect(await requestStoredProfile(host, signedIn("ada"))).toMatchObject({
+        _tag: "Success",
+        success: { profile: null },
+      });
+      expect(host.dotyposRequests).toEqual([]);
+      expect(
+        host.database.statements.every(({ sql }) => /^select\b/i.test(sql))
+      ).toBe(true);
+    }
+  );
+
+  test.each([
+    ["a signed-out caller", caller(), {}, { reason: "unauthenticated" }],
+    [
+      "an account awaiting deletion",
+      signedIn("ada"),
+      { deletionRequested: true },
+      { reason: "link-required", linkReason: "deletion-requested" },
+    ],
+    [
+      "a review account",
+      signedIn("ada"),
+      { review: true },
+      { reason: "unavailable", code: "account.review" },
+    ],
+    [
+      "an unreadable session",
+      signedIn("ada"),
+      { getSession: () => Promise.reject(new Error("synthetic outage")) },
+      { reason: "unavailable", code: "authentication.session" },
+    ],
+  ] as const)("is refused to %s", async (_, who, options, refusal) => {
+    const host = await installedHost(1961, { ...options, role: "ordinary" });
+    expect(await requestStoredProfile(host, who)).toMatchObject({
+      _tag: "Failure",
+      failure: { _tag: "AccountAccessRefused", ...refusal },
+    });
+    expect(host.dotyposRequests).toEqual([]);
+  });
+});
+
+const requestReservationCheckout = (
+  host: Awaited<ReturnType<typeof installedHost>>,
+  who: typeof Caller.Service
+) =>
+  Effect.runPromise(
+    RpcTest.makeClient(AccountPageRpcs).pipe(
+      Effect.flatMap((client) =>
+        client["Account.reservationCheckout"]({ kind: "table" })
+      ),
+      Effect.result,
+      Effect.scoped,
+      Effect.provide(
+        Layer.mergeAll(
+          AccountPageRpcHandlers,
+          CallerContextLive,
+          layerCallerContextClient(who)
+        ).pipe(Layer.provide(host.layer))
+      )
+    )
+  );
+
+describe("the reservation form's account", () => {
+  test.each([
+    ["a signed-out caller", caller(), {}, { status: "signed-out" }],
+    ["a linked account", signedIn("ada"), {}, { status: "linked" }],
+    [
+      "a review account",
+      signedIn("ada"),
+      { review: true },
+      { status: "review-account" },
+    ],
+    [
+      "an account awaiting deletion",
+      signedIn("ada"),
+      { deletionRequested: true },
+      { status: "signed-out" },
+    ],
+    [
+      "an unreadable session",
+      signedIn("ada"),
+      { getSession: () => Promise.reject(new Error("synthetic outage")) },
+      { status: "unavailable" },
+    ],
+  ] as const)(
+    "is the same on an ordinary and an installed host for %s",
+    async (_, who, options, result) => {
+      const ordinary = await requestReservationCheckout(
+        await installedHost(1961, { ...options, role: "ordinary" }),
+        who
+      );
+      expect(ordinary).toMatchObject({ _tag: "Success", success: { result } });
+      expect(ordinary).toEqual(
+        await requestReservationCheckout(
+          await installedHost(1961, options),
+          who
+        )
+      );
+    }
+  );
+});
+
 test.each([
-  ["ordinary host", { role: "ordinary" }],
+  [
+    "task publication without providers",
+    { role: "ordinary", taskPublicationOnly: true },
+  ],
   ["worker", { role: "tasks-worker" }],
   ["wrong PR settings", { runtimePr: 1953 }],
   ["missing customer provider", { dotypos: false }],
 ] as const)(
-  "the account page RPC refuses %s before reading the customer's profile",
+  "the account RPCs refuse %s before reading the customer's profile",
   async (_, options) => {
     let sessions = 0;
     const host = await installedHost(1952, {
@@ -641,10 +964,16 @@ test.each([
         );
       },
     });
-    expect(await requestPage(host, signedIn("ada"))).toMatchObject({
-      _tag: "Failure",
-      failure: { _tag: "AccountAccessRefused", reason: "unavailable" },
-    });
+    for (const request of [
+      requestPage,
+      requestStoredProfile,
+      requestReservationCheckout,
+    ]) {
+      expect(await request(host, signedIn("ada"))).toMatchObject({
+        _tag: "Failure",
+        failure: { _tag: "AccountAccessRefused", reason: "unavailable" },
+      });
+    }
     expect(host.dotyposRequests).toEqual([]);
     expect(host.readerHeaders).toEqual([]);
     expect(sessions).toBe(0);

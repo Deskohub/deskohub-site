@@ -62,7 +62,9 @@ type Migrated = Bind<
         | "PassesCheckout.beginEntryPack"
         | "passes.beginPassPurchase";
       "customer.passes.buyUnlimited": "PassesCheckout.beginUnlimited";
-      "customer.passes.claimGift": "Passes.resolveEntryPackGiftInvitation";
+      "customer.passes.claimGift":
+        | "Passes.entryPackGiftSignIn"
+        | "Passes.resolveEntryPackGiftInvitation";
       "customer.passes.resendGift":
         | "Passes.resendEntryPackInvitation"
         | "passes.resendPassInvitation";

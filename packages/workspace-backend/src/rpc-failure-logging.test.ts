@@ -60,6 +60,7 @@ import { ReservationPricingRpcHandlers } from "./features/reservation/pricing-rp
 import { ReservationInviteeRpcHandlers } from "./features/reservation-invitees/invitee-rpc-handlers";
 import { ReviewAccounts } from "./features/review-accounts/backend/review-accounts.repository";
 import { WithdrawalRpcHandlers } from "./features/withdrawal/withdrawal-rpc-handlers";
+import { ordinaryHostStatement } from "./shared/preview-host-markers.test-utils";
 import {
   capturedCloudLog,
   databaseFailure,
@@ -250,6 +251,7 @@ const run = async (
       ).pipe(
         Layer.provide(
           Layer.mergeAll(
+            ordinaryHostStatement,
             database.layer,
             Layer.succeed(
               WorkspaceDatabaseAdvisoryLock,

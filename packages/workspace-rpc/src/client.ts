@@ -465,6 +465,9 @@ export const makeWorkspaceRpcClient = () =>
         withBackendFailures(
           client("Passes.resolveEntryPackGiftInvitation", payload)
         ),
+      entryPackGiftSignIn: (
+        payload: typeof EntryPackGiftInvitationRequest.Type
+      ) => withBackendFailures(client("Passes.entryPackGiftSignIn", payload)),
       resendEntryPackInvitation: (payload: typeof PassOrderRequest.Type) =>
         withBackendFailures(
           client("Passes.resendEntryPackInvitation", payload)
@@ -865,6 +868,8 @@ export const makeWorkspaceRpcClient = () =>
         withBackendFailures(client("Account.agentSession", undefined)),
       accountAgentConsent: (payload: typeof AccountAgentConsentRequest.Type) =>
         withBackendFailures(client("Account.agentConsent", payload)),
+      accountStoredProfile: () =>
+        withBackendFailures(client("Account.storedProfile", undefined)),
       accountIsSignedIn: () =>
         withBackendFailures(client("Account.isSignedIn", undefined)),
       describeCliApproval: (payload: typeof DescribeCliApprovalRequest.Type) =>
