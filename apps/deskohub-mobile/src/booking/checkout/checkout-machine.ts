@@ -1216,9 +1216,13 @@ const answers = (
   operationId: CheckoutOperationId
 ) => command.operationId === operationId;
 
-/** How long after the first and each later read of a hold the next one waits. */
+/**
+ * How long after each read of a hold the next one waits. The server usually
+ * settles the hold within the first few; after those, a hold it can't settle
+ * mustn't use up the account's reads, which the whole app shares.
+ */
 const holdAskSpacingMillis = (asks: number) =>
-  Math.min(10_000 * 2 ** (asks - 1), 60_000);
+  asks < 4 ? 10_000 * 2 ** (asks - 1) : 300_000;
 
 /**
  * Follows the countdown. At zero the server is asked, again and again until

@@ -10,8 +10,12 @@ import {
 import { Effect, Match, Option, type Schema } from "effect";
 import type { HttpClientError } from "effect/http";
 import { Platform, type PlatformOSType } from "react-native";
-import { readOrderStatus } from "../../account/reservations/order-status-state";
+import {
+  readOrderStatus,
+  remainingReadBudget,
+} from "../../account/reservations/order-status-state";
 import { trackBookingSubmitted } from "../../analytics/events";
+import { allowsAutomaticRefresh } from "../../customer-api/account-read-budget";
 import { CustomerApi } from "../../customer-api/customer-api.service";
 import type { CustomerDataServices } from "../../customer-api/customer-data-runtime";
 import {
@@ -235,8 +239,14 @@ const openPayment = ({
     answerOf(operationId)
   );
 
+// The app asks on its own, so not with the reads kept for the customer; the
+// machine then asks again later.
 const checkHold = ({ operationId, orderId }: CheckHoldCommand) =>
-  readOrderStatus(CustomerReservationOrderId.make(orderId)).pipe(
+  remainingReadBudget.pipe(
+    Effect.filterOrFail(allowsAutomaticRefresh, () =>
+      CustomerRequestFailure.RequestUnavailable()
+    ),
+    Effect.andThen(readOrderStatus(CustomerReservationOrderId.make(orderId))),
     Effect.map((order) => CheckoutEvent.HoldChecked({ operationId, order })),
     // An order the account can't see says nothing of the hold.
     Effect.catchTag("CustomerReservationNotFound", () =>

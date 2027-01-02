@@ -11,6 +11,10 @@ import {
 } from "@deskohub/workspace-customer-api";
 import { Effect, Option } from "effect";
 import { analytics } from "../../analytics/analytics";
+import {
+  AccountReadBudget,
+  allowsAutomaticRefresh,
+} from "../../customer-api/account-read-budget";
 import { CustomerApi } from "../../customer-api/customer-api.service";
 import type { FakeRequestOutcome } from "../../customer-api/testing/fake-workspace";
 import { PaymentBrowserUnavailable } from "../payment-browser.service";
@@ -668,6 +672,35 @@ describe("OpenPayment", () => {
     expect(await run(checkout, openCommand)).toEqual(
       failed(8, BookingProblem.Retryable({ kind: "unexpected" }))
     );
+  });
+});
+
+describe("CheckHold", () => {
+  test("reads the order, but never with the reads kept for the customer", async () => {
+    const checkout = await harness();
+    const held = await run(checkout, createCommand(checkout));
+    const created = Option.getOrThrow(held);
+    if (created._tag !== "CheckoutCreated") throw new Error("expected a hold");
+    const { orderId } = created.start;
+    const ask = () =>
+      run(checkout, CheckoutCommand.CheckHold({ operationId: 2, orderId }));
+    const statusReads = () =>
+      checkout.workspace.calls.filter((call) => call === "getReservationStatus")
+        .length;
+
+    expect(Option.getOrThrow(await ask())._tag).toBe("HoldChecked");
+    expect(statusReads()).toBe(1);
+
+    await checkout.inRuntime(
+      Effect.flatMap(Effect.service(AccountReadBudget), (budget) =>
+        budget.spend.pipe(
+          Effect.andThen(budget.remaining),
+          Effect.repeat({ while: allowsAutomaticRefresh })
+        )
+      )
+    );
+    expect(Option.getOrThrow(await ask())._tag).toBe("CommandFailed");
+    expect(statusReads()).toBe(1);
   });
 });
 

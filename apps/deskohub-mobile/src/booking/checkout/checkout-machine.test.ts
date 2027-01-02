@@ -2115,7 +2115,7 @@ describe("hold expiry", () => {
   ] as const)("a server that %s is asked again, ever more rarely", (_, ask) => {
     let { state } = ask();
     const askedAt: number[] = [];
-    for (let second = 1; second <= 200; second += 1) {
+    for (let second = 1; second <= 1800; second += 1) {
       const ticked = run(state, tickAt(holdExpiresAtMillis + second * 1000));
       state = ticked.state;
       expect(canPay(review(ticked))).toBe(false);
@@ -2129,7 +2129,7 @@ describe("hold expiry", () => {
         })
       ).state;
     }
-    expect(askedAt).toEqual([10, 30, 70, 130, 190]);
+    expect(askedAt).toEqual([10, 30, 70, 370, 670, 970, 1270, 1570]);
   });
 
   test("asks once at a time, and drops an answer it no longer waits for", () => {

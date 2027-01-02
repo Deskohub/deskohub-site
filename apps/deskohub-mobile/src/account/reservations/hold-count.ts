@@ -1,10 +1,12 @@
-import { useAtomValue } from "@effect/atom-react";
+import { useAtomSet, useAtomValue } from "@effect/atom-react";
 import { Clock, Duration, Effect, Option, Stream } from "effect";
 import { AsyncResult, Atom } from "effect/reactivity";
 import { useIsFocused } from "expo-router";
 import { useEffect, useEffectEvent, useState } from "react";
+import { allowsAutomaticRefresh } from "../../customer-api/account-read-budget";
 import { customerDataRuntime } from "../../customer-api/customer-data-runtime";
 import { WorkspaceClock } from "../../customer-api/workspace-clock";
+import { remainingReadBudget } from "./order-status-state";
 import type { ReservationOrder } from "./status-refresh";
 
 /**
@@ -72,6 +74,18 @@ const holdEndAtom = Atom.family((expiresAt: string) =>
 const notHeldAtom = Atom.make("");
 
 /**
+ * Runs the read the count asks for on the app's own account, unless only the
+ * reads kept for the customer are left.
+ */
+export const readHoldAtom = customerDataRuntime.fn((read: () => void) =>
+  Effect.flatMap(remainingReadBudget, (remaining) =>
+    Effect.sync(() => {
+      if (allowsAutomaticRefresh(remaining)) read();
+    })
+  )
+);
+
+/**
  * Counts the order's hold down and, at zero, has the order read until its
  * status moves on, while the screen is in view.
  */
@@ -86,11 +100,12 @@ export const useHoldCount = (
   const focused = useIsFocused();
   const over = end === "over";
   const [unanswered, setUnanswered] = useState(false);
+  const readHold = useAtomSet(readHoldAtom);
   const read = useEffectEvent((delay: Duration.Duration) => {
     // The server just said itself that the time is up.
     const justRead =
       Duration.isZero(delay) && (order.holdRemainingSeconds ?? 1) <= 0;
-    if (!justRead) onRead();
+    if (!justRead) readHold(onRead);
   });
   useEffect(() => {
     if (!over || !focused) return;
