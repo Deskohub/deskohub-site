@@ -6,8 +6,10 @@ import {
   setSystemTime,
   test,
 } from "bun:test";
+import { Option } from "effect";
 import type { AtomRegistry } from "effect/reactivity";
 import { automaticRefreshReserve } from "../../customer-api/account-read-budget";
+import { CustomerViewError } from "../../customer-api/customer-view-error";
 import {
   makeFakeCustomerData,
   remainingAccountReads,
@@ -18,7 +20,9 @@ import { invitedReservationsAtom } from "./invited-reservations";
 import { reservationHistoryAtom } from "./reservations-list-state";
 
 mock.module("expo-router", () => expoRouterStandIn());
-const { refreshOnReturnAtom } = await import("./refresh-on-return");
+const { refreshBookingOnReturnAtom, refreshOnReturnAtom } = await import(
+  "./refresh-on-return"
+);
 
 const start = new Date("2027-01-04T08:00:00Z");
 const seconds = (count: number) => {
@@ -138,5 +142,42 @@ test("a refused read waits for the time the server named", async () => {
   seconds(600);
   await comeBack();
   expect(count("listReservations")).toBe(3);
+  registry.dispose();
+});
+
+test("an open booking is read again once a minute old, unless refused or out of reads", async () => {
+  const { registry } = await openScreen();
+  registry.mount(refreshBookingOnReturnAtom);
+  let reads = 0;
+  const comeBack = async (
+    failure: Option.Option<CustomerViewError> = Option.none()
+  ) => {
+    registry.set(refreshBookingOnReturnAtom, {
+      since: start.getTime(),
+      failure,
+      read: () => {
+        reads += 1;
+      },
+    });
+    await settle(registry, refreshBookingOnReturnAtom);
+  };
+
+  seconds(59);
+  await comeBack();
+  expect(reads).toBe(0);
+  seconds(60);
+  await comeBack(
+    Option.some(
+      CustomerViewError.RateLimited({
+        retryAt: new Date(start.getTime() + 61_000).toISOString(),
+      })
+    )
+  );
+  expect(reads).toBe(0);
+  await comeBack();
+  expect(reads).toBe(1);
+  await spendReads(registry, automaticRefreshReserve - 1);
+  await comeBack();
+  expect(reads).toBe(1);
   registry.dispose();
 });

@@ -2,7 +2,7 @@ import { useAtomSet } from "@effect/atom-react";
 import { Clock, Duration, Effect, Option } from "effect";
 import { AsyncResult, Atom } from "effect/reactivity";
 import { useFocusEffect } from "expo-router";
-import { useCallback } from "react";
+import { useCallback, useEffect, useEffectEvent, useRef } from "react";
 import {
   AccountReadBudget,
   allowsAutomaticRefresh,
@@ -40,20 +40,12 @@ const readAt = (result: AsyncResult.AsyncResult<unknown, unknown>): number => {
 };
 
 /** The server named a time before which it refuses this read. */
-const isRefusedAt = (
-  result: AsyncResult.AsyncResult<unknown, CustomerRequestFailure>,
-  now: number
-) => {
-  if (!AsyncResult.isFailure(result)) return false;
-  const error = viewErrorOf(result.cause);
-  return (
-    CustomerViewError.$is("RateLimited")(error) &&
-    Option.exists(
-      Option.flatMap(Option.fromUndefinedOr(error.retryAt), parseInstant),
-      (retryAt) => retryAt.epochMilliseconds > now
-    )
+const isRefusedAt = (error: CustomerViewError, now: number) =>
+  CustomerViewError.$is("RateLimited")(error) &&
+  Option.exists(
+    Option.flatMap(Option.fromUndefinedOr(error.retryAt), parseInstant),
+    (retryAt) => retryAt.epochMilliseconds > now
   );
-};
 
 const isOutOfDate = (
   result: AsyncResult.AsyncResult<unknown, CustomerRequestFailure>,
@@ -63,7 +55,9 @@ const isOutOfDate = (
   !AsyncResult.isInitial(result) &&
   !result.waiting &&
   now - readAt(result) >= Duration.toMillis(returnRefreshAge) &&
-  !isRefusedAt(result, now);
+  !(
+    AsyncResult.isFailure(result) && isRefusedAt(viewErrorOf(result.cause), now)
+  );
 
 /** When a return last read anything, so failed reads aren't repeated sooner. */
 const lastReturnReadAtom = Atom.make(0).pipe(Atom.keepAlive);
@@ -115,4 +109,73 @@ export const useRefreshReservationsOnReturn = (available: boolean) => {
       return onAppReturn(refreshList);
     }, [available, refresh])
   );
+};
+
+/** What decides whether returning to an open booking reads it again. */
+interface OpenBookingRead {
+  /** When it was last read, or last asked for. */
+  readonly since: number;
+  /** Why its last read failed, if it did. */
+  readonly failure: Option.Option<CustomerViewError>;
+  readonly read: () => void;
+}
+
+/** Reads an open booking again, under the rules of `refreshOnReturnAtom`. */
+export const refreshBookingOnReturnAtom = customerDataRuntime.fn(
+  ({ since, failure, read }: OpenBookingRead) =>
+    Effect.Do.pipe(
+      Effect.bind("now", () => Clock.currentTimeMillis),
+      Effect.bind("remaining", () =>
+        Effect.flatMap(
+          Effect.service(AccountReadBudget),
+          (budget) => budget.remaining
+        )
+      ),
+      Effect.flatMap(({ now, remaining }) =>
+        Effect.sync(() => {
+          if (
+            now - since >= Duration.toMillis(returnRefreshAge) &&
+            !Option.exists(failure, (error) => isRefusedAt(error, now)) &&
+            allowsAutomaticRefresh(remaining)
+          )
+            read();
+        })
+      )
+    )
+);
+
+/**
+ * Keeps an open booking true: coming back to the app or its window after the
+ * booking stopped checking on its own reads it again. `order` is what was
+ * last read; `read` starts the screen's visit again.
+ */
+export const useRefreshBookingOnReturn = ({
+  order,
+  stopped,
+  failure,
+  read,
+}: {
+  readonly order: unknown;
+  readonly stopped: boolean;
+  readonly failure: Option.Option<CustomerViewError>;
+  readonly read: () => void;
+}) => {
+  const refresh = useAtomSet(refreshBookingOnReturnAtom);
+  const since = useRef(0);
+  // biome-ignore lint/correctness/useExhaustiveDependencies: each answer is a new order, which restarts its age.
+  useEffect(() => {
+    since.current = Date.now();
+  }, [order]);
+  const returned = useEffectEvent(() => {
+    if (!stopped) return;
+    refresh({
+      since: since.current,
+      failure,
+      read: () => {
+        since.current = Date.now();
+        read();
+      },
+    });
+  });
+  useFocusEffect(useCallback(() => onAppReturn(() => returned()), []));
 };

@@ -90,6 +90,7 @@ import {
 import { bookedSelectionOf } from "./payment-recovery";
 import { PostOrderInvoiceAction } from "./post-order-invoice-action";
 import { orderRebookingHref } from "./rebooking";
+import { useRefreshBookingOnReturn } from "./refresh-on-return";
 import { nextReservationView } from "./reservation-list-model";
 import {
   canRefreshManually,
@@ -693,6 +694,15 @@ export function OrderStatusScreen({
   const refreshable = Option.match(AsyncResult.value(result), {
     onNone: () => AsyncResult.isFailure(result),
     onSome: canRefreshManually,
+  });
+
+  useRefreshBookingOnReturn({
+    order: Option.getOrUndefined(AsyncResult.value(result))?.order,
+    stopped: refreshable,
+    failure: AsyncResult.isFailure(result)
+      ? Option.some(viewErrorOf(result.cause))
+      : Option.flatMap(AsyncResult.value(result), (state) => state.failure),
+    read: retryRead,
   });
 
   // Automatic reads show in the steps; the pull indicator is for the reads

@@ -1,5 +1,6 @@
 import { Option } from "effect";
 import { AsyncResult } from "effect/reactivity";
+import Hourglass from "lucide-react-native/icons/hourglass";
 import type { ReactElement, ReactNode } from "react";
 import { useAppLocale } from "../i18n/locale-context";
 import { m } from "../i18n/messages";
@@ -7,7 +8,7 @@ import { ErrorState, RefreshingIndicator } from "../ui/async-states";
 import { Notice } from "../ui/notice";
 import {
   type CustomerRequestFailure,
-  type CustomerViewError,
+  CustomerViewError,
   isPassingViewError,
   viewErrorOf,
 } from "./customer-view-error";
@@ -82,6 +83,12 @@ export function AsyncView<A, E extends CustomerRequestFailure>({
           retryLabel={m.account_retry({}, { locale })}
           onRetry={onRetry}
           retrying={result.waiting}
+          // The server answered, so the connection is fine.
+          icon={
+            CustomerViewError.$is("RateLimited")(failure)
+              ? Hourglass
+              : undefined
+          }
         />
       )}
       {failure !== undefined && Option.isNone(shown) && fallback}
