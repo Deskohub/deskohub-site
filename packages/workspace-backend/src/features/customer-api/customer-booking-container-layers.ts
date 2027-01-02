@@ -6,6 +6,7 @@ import type { WorkspaceDatabaseAdvisoryLock } from "../../db/postgres-advisory-l
 import { ConfiguredCloudTasksPublisher } from "../../shared/backend/queue/configured-cloud-tasks-publisher";
 import {
   ContainerAvailabilityInventory,
+  ContainerBookingInventory,
   containerCalendarLimitations,
 } from "../../shared/container-availability-inventory";
 import { ContainerCheckoutGoogleCalendar } from "../../shared/container-calendar";
@@ -369,7 +370,7 @@ export const CustomerBookingContainerLayers = Layer.unwrap(
       Layer.succeed(CustomerBookingCheckoutLayers, {
         operations: withBackend(operations),
         checkout: withBackend(requestCheckout),
-        inventory: ContainerAvailabilityInventory,
+        inventory: ContainerBookingInventory,
         passes: releases.coworkPasses,
         releases: {
           office: releases.office,
@@ -398,7 +399,8 @@ export const CustomerBookingContainerServices = Layer.unwrap(
       availabilityService,
       reservationBooking,
       anonymousPricing,
-      ContainerAvailabilityInventory
+      // Quotes and bookings resolve the same selection, so both read live.
+      ContainerBookingInventory
     ).pipe(
       Layer.provideMerge(
         Layer.mergeAll(

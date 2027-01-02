@@ -10,9 +10,10 @@ import type {
 } from "@deskohub/google-calendar";
 import {
   Cache,
+  Clock,
   Context,
   Data,
-  type Duration,
+  Duration,
   Effect,
   Layer,
   Option,
@@ -77,10 +78,17 @@ export const makeProviderInventory = Effect.gen(function* () {
   } satisfies AvailabilityInventory;
 });
 
+/** A provider read, and the moment it stops counting as recent. */
+interface Snapshot<A> {
+  readonly value: A;
+  readonly expiresAt: number;
+}
+
 /**
- * Successful provider reads shared across requests for `timeToLive` from
- * completion. Concurrent reads of one key share a lookup. A failed read, or
- * one whose last waiter cancels, is never kept.
+ * Successful provider reads shared across requests. A request never receives
+ * a read that started `timeToLive` or longer before the request did, however
+ * slow the provider was. Concurrent requests for one key share a lookup. A
+ * failed read, or one whose last waiter cancels, is never kept.
  */
 const makeReadSnapshots = <Key, A, E, R>({
   timeToLive,
@@ -90,27 +98,49 @@ const makeReadSnapshots = <Key, A, E, R>({
   readonly read: (key: Key) => Effect.Effect<A, E, R>;
 }) =>
   Effect.gen(function* () {
+    const load = Effect.fnUntraced(function* (key: Key) {
+      const startedAt = yield* Clock.currentTimeMillis;
+      const value = yield* read(key);
+      return {
+        value,
+        expiresAt: startedAt + Duration.toMillis(timeToLive),
+      } satisfies Snapshot<A>;
+    });
     const completed = yield* Cache.make({
       capacity: 128,
       requireServicesAt: "lookup",
+      // Only bounds memory. `expiresAt` decides whether a read is recent.
       timeToLive,
-      lookup: read,
+      lookup: load,
     });
 
     // Effect's capacity limit can evict a pending lookup. Share active reads
     // separately and remove each one as soon as it settles or loses its last waiter.
-    return yield* Cache.make({
+    const recent = yield* Cache.make({
       capacity: Number.POSITIVE_INFINITY,
       requireServicesAt: "lookup",
       timeToLive: 0,
       lookup: Effect.fnUntraced(function* (key: Key) {
         const snapshot = yield* Cache.getSuccess(completed, key);
-        if (Option.isSome(snapshot)) return snapshot.value;
-        const value = yield* read(key);
-        yield* Cache.set(completed, key, value);
-        return value;
+        const now = yield* Clock.currentTimeMillis;
+        if (Option.isSome(snapshot) && now < snapshot.value.expiresAt)
+          return snapshot.value;
+        const loaded = yield* load(key);
+        yield* Cache.set(completed, key, loaded);
+        return loaded;
       }),
     });
+
+    return {
+      get: Effect.fnUntraced(function* (key: Key) {
+        const requestedAt = yield* Clock.currentTimeMillis;
+        // A request can join a lookup that was already too old. Read again then.
+        const snapshot = yield* Cache.get(recent, key).pipe(
+          Effect.repeat({ until: ({ expiresAt }) => requestedAt < expiresAt })
+        );
+        return snapshot.value;
+      }),
+    };
   }).pipe(
     // Cache captures its construction context. Keep the first request out of
     // the process cache and supply the current providers only on a lookup.
@@ -195,14 +225,12 @@ export class AdvisoryAvailabilityInventory extends Context.Service<
         yield* CalendarResourceConfig;
       const snapshots = yield* BrowsingSnapshots;
       return {
-        tables: Cache.get(
-          snapshots.tables,
-          new VenueTables({ calendarId })
-        ).pipe(Effect.provideService(DotyposService, dotypos)),
+        tables: snapshots.tables
+          .get(new VenueTables({ calendarId }))
+          .pipe(Effect.provideService(DotyposService, dotypos)),
         listActiveReservationsOverlapping: ({ startDate, endDate }) =>
           Effect.suspend(() =>
-            Cache.get(
-              snapshots.reservations,
+            snapshots.reservations.get(
               new OccupancyInterval({
                 calendarId,
                 startsAt: startDate.toISOString(),
@@ -212,15 +240,14 @@ export class AdvisoryAvailabilityInventory extends Context.Service<
             )
           ).pipe(Effect.provideService(DotyposService, dotypos)),
         listLimitations: ({ from, to }) =>
-          Cache.get(
-            snapshots.limitations,
-            new LimitationRange({ calendarId, from, to })
-          ).pipe(
-            Effect.provideService(
-              GoogleCalendarWorkspaceLimitationsService,
-              calendar
-            )
-          ),
+          snapshots.limitations
+            .get(new LimitationRange({ calendarId, from, to }))
+            .pipe(
+              Effect.provideService(
+                GoogleCalendarWorkspaceLimitationsService,
+                calendar
+              )
+            ),
       } satisfies AvailabilityInventory;
     })
   ).pipe(Layer.provide(BrowsingSnapshots.Default));

@@ -103,8 +103,7 @@ export interface CustomerBookingCheckoutLayerSet {
     ReferralReleaseGate | CustomerAuthentication
   >;
   /**
-   * The shared advisory snapshots that give an office selection its seat
-   * maximum, as the quote read them.
+   * The tables that give an office or Team Table selection its seat maximum.
    */
   readonly inventory: Layer.Layer<AdvisoryAvailabilityInventory>;
   readonly passes: Layer.Layer<CoworkPassesReleaseGate>;

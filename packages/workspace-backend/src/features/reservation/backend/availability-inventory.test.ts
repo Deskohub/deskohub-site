@@ -7,7 +7,7 @@ import {
 } from "@deskohub/dotypos";
 import { GoogleCalendarAPIError } from "@deskohub/google-calendar";
 import { instantStringSchema } from "@deskohub/workspace-domain/shared/utils/temporal";
-import { Deferred, Effect, Fiber, Layer, Schema } from "effect";
+import { Deferred, type Duration, Effect, Fiber, Layer, Schema } from "effect";
 import { TestClock } from "effect/testing";
 import {
   CalendarResourceConfig,
@@ -191,11 +191,37 @@ describe("calendar closures while browsing", () => {
         const first = yield* Effect.forkChild(request);
         yield* TestClock.adjust("10 seconds");
         expect(yield* Fiber.join(first)).toEqual([]);
-        yield* TestClock.adjust("29999 millis");
+        // The slow read already used ten of its thirty seconds.
+        yield* TestClock.adjust("19999 millis");
         expect(yield* request).toEqual([]);
         yield* TestClock.adjust("1 millis");
         expect(yield* request).toEqual([closure]);
         expect(yield* request).toEqual([closure]);
+        expect(reads).toBe(2);
+      }).pipe(Effect.provide(TestClock.layer()))
+    );
+  });
+
+  test("a request that joins a lookup already 30 seconds old reads again", async () => {
+    let reads = 0;
+    await Effect.runPromise(
+      Effect.gen(function* () {
+        const request = read("slow-join", () =>
+          Effect.gen(function* () {
+            if (++reads !== 1) return [closure];
+            yield* Effect.sleep("40 seconds");
+            return [];
+          })
+        );
+        const first = yield* Effect.forkChild(request);
+        yield* TestClock.adjust("29 seconds");
+        const recent = yield* Effect.forkChild(request);
+        yield* TestClock.adjust("1 second");
+        const late = yield* Effect.forkChild(request);
+        yield* TestClock.adjust("10 seconds");
+        expect(yield* Fiber.join(first)).toEqual([]);
+        expect(yield* Fiber.join(recent)).toEqual([]);
+        expect(yield* Fiber.join(late)).toEqual([closure]);
         expect(reads).toBe(2);
       }).pipe(Effect.provide(TestClock.layer()))
     );
@@ -391,7 +417,7 @@ describe("Dotypos reads while browsing", () => {
   };
 
   /** One venue whose Dotypos reads are counted, and whose bookings change. */
-  const makeVenue = (id: string) => {
+  const makeVenue = (id: string, replyDelay: Duration.Input = 0) => {
     const reads = { tables: 0, reservations: 0 };
     const bookings = [booking];
     const dotypos = ReservationWriteInvalidation.pipe(
@@ -406,7 +432,7 @@ describe("Dotypos reads while browsing", () => {
             Effect.sync(() => {
               reads.reservations++;
               return [...bookings];
-            }),
+            }).pipe(Effect.tap(Effect.sleep(replyDelay))),
           // The reply is lost after Dotypos applied the cancellation.
           cancelReservation: () =>
             Effect.suspend(() => {
@@ -479,6 +505,23 @@ describe("Dotypos reads while browsing", () => {
         expect(yield* venue.reservations()).toEqual([]);
         expect(venue.reads.reservations).toBe(2);
       })
+    );
+  });
+
+  test("a read still pending during a cancellation never answers later requests", async () => {
+    const venue = makeVenue("dotypos-pending-write", "5 seconds");
+    await Effect.runPromise(
+      Effect.gen(function* () {
+        const before = yield* Effect.forkChild(venue.reservations());
+        yield* TestClock.adjust("1 second");
+        yield* venue.cancel;
+        const during = yield* Effect.forkChild(venue.reservations());
+        yield* TestClock.adjust("5 seconds");
+        expect(yield* Fiber.join(before)).toHaveLength(1);
+        expect(yield* Fiber.join(during)).toEqual([]);
+        expect(yield* venue.reservations()).toEqual([]);
+        expect(venue.reads.reservations).toBe(2);
+      }).pipe(Effect.provide(TestClock.layer()))
     );
   });
 
