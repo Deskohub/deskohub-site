@@ -1,4 +1,5 @@
-import { Duration, Effect, Layer, Schedule } from "effect";
+import { Cause, Duration, Effect, Layer, Option, Schedule } from "effect";
+import { waitWithinRequest } from "../../request-time";
 import {
   QueueMessageSendError,
   type QueuePublication,
@@ -73,26 +74,6 @@ export const retryingQueuePublisher = (
   });
 
 /**
- * Publishes collected queue messages under their original idempotency keys.
- * A message that still fails after retries, or within
- * {@link requestPublishBudget}, fails the caller, so none is dropped silently.
- */
-export const publishQueuePublications = Effect.fnUntraced(function* (
-  publications: readonly QueuePublication[]
-) {
-  if (!publications.length) return;
-  const publisher = yield* QueuePublisher;
-  yield* Effect.forEach(
-    publications,
-    publishWithRetries(publisher, requestPublishBudget),
-    {
-      concurrency: "unbounded",
-      discard: true,
-    }
-  );
-});
-
-/**
  * Topics whose lost message a scheduled job makes up for within minutes: it
  * finds the paid order or late payment in the database and follows it up.
  */
@@ -119,6 +100,67 @@ export const publishPaymentPublications = Effect.fnUntraced(function* (
     publications,
     (publication) =>
       sweptTopics.has(publication.topic)
+        ? Effect.ignore(publish(publication))
+        : publish(publication),
+    { concurrency: "unbounded", discard: true }
+  );
+});
+
+/**
+ * A request's answer waits this long for a message even when a slow payment
+ * check used up its time, because a payment it just saved should not wait for
+ * a scheduled job.
+ */
+const leastPublishWait = Duration.seconds(1);
+
+/**
+ * Publishes with the usual tries, for a request whose answer waits for the
+ * message. A message not queued by the end of that wait fails. The queue may
+ * still take it later, and its key keeps a second try from queueing it twice.
+ */
+const publishInRequest =
+  (
+    publisher: QueuePublisher["Service"]
+  ): QueuePublisher["Service"]["publish"] =>
+  (publication) =>
+    waitWithinRequest(
+      publishWithRetries(publisher, requestPublishBudget)(publication),
+      { atLeast: leastPublishWait }
+    ).pipe(
+      Effect.flatMap(
+        Option.match({
+          onNone: () =>
+            Effect.fail(
+              new QueueMessageSendError({
+                topic: publication.topic,
+                cause: new Cause.TimeoutError(),
+              })
+            ),
+          onSome: Effect.succeed,
+        })
+      )
+    );
+
+/** A publisher that keeps a request's answer no longer than it has time. */
+export const requestQueuePublisher = (publisher: QueuePublisher["Service"]) =>
+  Layer.succeed(QueuePublisher, { publish: publishInRequest(publisher) });
+
+/**
+ * Publishes what a payment step collected, in the time its request has left.
+ * A message a scheduled job makes up for is only logged when it can't be
+ * queued, and so is every message once the payment is `recorded`: a payment
+ * that was taken must not look failed. Any other one fails the step.
+ */
+export const publishRequestPublications = Effect.fnUntraced(function* (
+  publications: readonly QueuePublication[],
+  { recorded }: { readonly recorded: boolean }
+) {
+  if (!publications.length) return;
+  const publish = publishInRequest(yield* QueuePublisher);
+  yield* Effect.forEach(
+    publications,
+    (publication) =>
+      recorded || sweptTopics.has(publication.topic)
         ? Effect.ignore(publish(publication))
         : publish(publication),
     { concurrency: "unbounded", discard: true }

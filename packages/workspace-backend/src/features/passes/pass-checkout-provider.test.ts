@@ -23,6 +23,7 @@ import {
   previewExternalProviders,
 } from "../../shared/preview-external-providers";
 import { makePreviewHarness } from "../../shared/preview-external-providers.test-utils";
+import { ordinaryHostStatement } from "../../shared/preview-host-markers.test-utils";
 import {
   bindingFor,
   configured,
@@ -30,6 +31,7 @@ import {
   runtimeSettingsFor,
   type Settings,
 } from "../../shared/preview-runtime.test-utils";
+import { workspaceHost } from "../../shared/workspace-host";
 import { CallerContextLive } from "../../workspace-rpc-handlers";
 import { PaymentSubmitDocuments } from "../checkout/backend/checkout/payment-submit-documents";
 import { mockHostedPaymentPath } from "../checkout/backend/payment/mock-payment-provider";
@@ -320,6 +322,9 @@ const runRpc = <A, E>(
             Layer.mergeAll(
               options.database ?? unusedWorkspaceDatabase,
               Layer.mock(WorkspaceDatabaseAdvisoryLock)({}),
+              options.providers
+                ? workspaceHost("installed-preview")
+                : ordinaryHostStatement,
               options.providers ?? Layer.empty,
               configured(options.settings)
             )

@@ -29,6 +29,7 @@ import { exchangeCapability } from "./features/reservation/backend/exchange-capa
 import { ReviewAccounts } from "./features/review-accounts/backend/review-accounts.repository";
 import { logUnavailableFailure } from "./shared/answer-unavailable";
 import { CurrentAgentTraffic } from "./shared/backend/workspace-request-context";
+import { startRequestTime } from "./shared/request-time";
 
 /** A crash whose reason is already logged and must not reach the website. */
 class LoggedCrash extends Error {}
@@ -83,7 +84,7 @@ export const CallerContextLive = Layer.effect(
             rpcMethod: rpc._tag,
           })
         )
-      );
+      ).pipe(startRequestTime);
   })
 );
 

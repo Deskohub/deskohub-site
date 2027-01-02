@@ -349,12 +349,33 @@ Every failed Nexi try logs `Nexi request try failed` with its status, `retryAfte
 1. Decode the provider envelope and record its identity in `webhook_events`, scoped to the provider. A processed duplicate succeeds without changing payment state. It queues the follow-up again only while the paid order's fulfillment is `not_started` and nothing is being refunded, or while its late-payment recovery is `pending`. Older releases could mark an event processed without queuing its message.
 2. Load the attempt by provider and `provider_order_id`. Nexi marks `securityToken` optional: accept a missing token, compare a present one in constant time, and reject a mismatch (including any token for an attempt that was never issued one).
 3. Ask the stored provider to verify the payment. Nexi uses `GET /orders/{orderId}`. Only an authoritative verification moves payment state. A lookup that still fails marks the event `failed`. Don't count on Nexi to notify again: the sandbox was seen not to. The 15-minute late-payment sweep, or the 15-minute pass sweep, asks about the order instead (`hasUnsettledNotification`).
-4. In one transaction, mark attempt and reservation paid and redeem the claim; then queue `workspace-paid-fulfillment` or `workspace-late-payment-recovery`. Pass purchases fulfill in the request instead.
+4. In one transaction, mark attempt and reservation paid and redeem the claim; then queue `workspace-paid-fulfillment` or `workspace-late-payment-recovery`. A paid pass is delivered as [Pass delivery](#pass-delivery) describes.
 5. Mark the event processed last. If the message can't be queued, the event is marked failed and the answer is a 500, so a repeated delivery runs these steps again and queues it. Never mark the event processed before its message is queued.
 
 A checkout referral's invitation claim stores its referrer and code. Every paid transaction that redeems it (including the zero-total internal payment and late-recovery settlement) records the referral attribution through `ReferralInvitationLedger.redeem`, whatever the `referrals` flag says; a conflicting referrer or a cycle keeps the existing graph and never fails the payment. Lock order is in the referrals skill. The paid status page and the zero-total payment action clear the remembered referral-code cookie.
 
 Never store the notification body, token, `customerInfo`, warnings, `additionalData`, or card data.
+
+#### Pass delivery
+
+The Workspace API delivers a paid pass on every host: the Unlimited days, the gift invitation, the receipt and the invoice.
+
+On an ordinary host the request never delivers. `makeRequestPassPurchaseOrderPaymentHandler` (`packages/workspace-backend/src/workers/pass-purchase-order-payment-handler.ts`) queues a `workspace-paid-fulfillment` message and then only reads the order until the worker has recorded the buyer's receipt, so the buyer normally returns to a finished pass. A request that delivered itself would hold the order's advisory lock: interrupting it means waiting for the rollback, and leaving it behind means Cloud Run can take the CPU away while the lock is still held. When the queue takes no message, the request answers at once and the 15-minute pass job delivers.
+
+The queue runs one job at a time. A buyer whose delivery waits behind another job gets the saved payment within the request's time, with the order still listed as being delivered.
+
+One clock bounds all of this (`shared/request-time.ts`):
+
+- `CallerContextLive` starts it before the session lookup. `requireProvenHost` starts it first for the calls it guards, and an inner middleware keeps a running clock.
+- Waiting ends 20 seconds after that, because a preview's website gives up on a call after 25 seconds. A payment check may use up the time (the status page allows it 40 of its 60 seconds), so a message still gets one second and payment analytics two.
+- `waitWithinRequest` stops waiting without interrupting the work. Give it only work that may stop anywhere, such as a read or a message queued under its own key. Work that takes a lock belongs to a worker.
+- Time before the API sees the call, such as the start of a cold instance, is not counted.
+
+Installed previews queue no deliveries. They deliver in the request and stop waiting at the same limit. A delivery that outlasts it can be paused with the order's lock until the next request, which holds up synthetic orders only.
+
+- `consumeWorkerPaidOrderMessage` (`workers/paid-fulfillment-triggers.ts`) looks up the order's kind and delivers the pass or fulfills the reservation. A failed pass delivery is redelivered with backoff. The 15-minute pass job finishes anything left.
+- Any number of processes may deliver one order at once. Each step takes `WorkspaceLockSections.passPurchaseFulfillment`, reads the stored state again and does only what is missing. A receipt or invitation repeated after a crash carries the same idempotency key.
+- The website still delivers the orders listed in an answer's `fulfillments` and then finds nothing left to do. Keep the field until no supported website release reads it.
 
 Status-page and cleanup reconciliation go through provider payment finalization. After marking an attempt paid, or finding a paid order whose fulfillment is `not_started` or `processing`, it enqueues one `workspace-paid-fulfillment` message with idempotency key `paid-fulfillment:<orderId>`, and fulfills inline only when the enqueue is rejected. An order already in `awaiting_delivery`, `fulfilled`, or `failed` triggers no work from the status page.
 

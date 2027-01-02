@@ -28,3 +28,11 @@ export const findOrderKind = Effect.fn("orders.findKind")(function* (
     .limit(1);
   return order?.kind satisfies OrderKind | undefined;
 });
+
+/** The order `orderId` names when that order is a pass purchase. */
+export const findPassPurchaseOrderId = Effect.fn("orders.findPassPurchaseId")(
+  function* (orderId: string) {
+    const kind = yield* findOrderKind(orderId);
+    return kind === "pass-purchase" ? decodeOrderId(orderId) : Option.none();
+  }
+);

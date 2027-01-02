@@ -509,9 +509,9 @@ glossary defines the customer account, reservation author, and tombstone.
   reservation access codes behind their separate authorized request.
   The ordinary website keeps its existing account loaders.
 - The host check covers `AccountPageRpcs`, `AvatarRpcs`,
-  `Passes.coworkBookingPasses`, `Passes.entryPackGiftSignIn` and
-  `ReservationPricing.advertisedPrices`. Each composition root states what
-  its host is (`shared/workspace-host.ts`):
+  `Passes.coworkBookingPasses`, `Passes.entryPackGiftSignIn`,
+  `PassesCheckout.readPage` and `ReservationPricing.advertisedPrices`. Each
+  composition root states what its host is (`shared/workspace-host.ts`):
   - `ordinary`: reads with its own settings. Only `ordinaryWorkspaceHost`
     can state it. It checks the names of all settings present and fails on
     any that starts with `WORKSPACE_PREVIEW_`, known to the code or not. The

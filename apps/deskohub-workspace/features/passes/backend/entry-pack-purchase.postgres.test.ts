@@ -52,7 +52,7 @@ import type { ReservationBillingSelection } from "@deskohub/workspace-domain/fea
 import type { LegalEvidenceAcknowledgements } from "@deskohub/workspace-domain/features/checkout/legal-evidence";
 import { getLastConsumerWithdrawalDate } from "@deskohub/workspace-domain/features/legal/early-performance";
 import { eq } from "drizzle-orm";
-import { ConfigProvider, Context, Effect, Layer, Schema } from "effect";
+import { ConfigProvider, Context, Effect, Exit, Layer, Schema } from "effect";
 import { TestClock } from "effect/testing";
 import { WorkspaceDatabase } from "@/db/database.service";
 import { WorkspaceDatabaseAdvisoryLock } from "@/db/postgres-advisory-lock";
@@ -166,7 +166,10 @@ import {
 } from "./entry-pack-gift";
 import { requestEntryPackGiftResend } from "./entry-pack-gift-resend";
 import { readOwnedPassPurchaseOrderLocale } from "./entry-pack-order";
-import { makeEntryPackOrderPaymentHandler } from "./entry-pack-order-payment-handler";
+import {
+  makeEntryPackOrderPaymentHandler,
+  makePassPurchaseFulfillment,
+} from "./entry-pack-order-payment-handler";
 import {
   beginEntryPackPurchase,
   displayPassPurchasePrice,
@@ -466,6 +469,8 @@ describe.skipIf(!process.env.WORKSPACE_TEST_DATABASE_URL)(
       let failSend = false;
       let failInvitationSend = false;
       let failInternalInvoice = false;
+      let stopBeforeDelivery = false;
+      let afterAcceptedEmail = (_key: string) => Effect.void;
       let refuseInvoices = false;
       let beforeAdmission = Effect.void;
       let beforeProviderCreation = Effect.void;
@@ -573,7 +578,7 @@ describe.skipIf(!process.env.WORKSPACE_TEST_DATABASE_URL)(
                   );
                 }
               }
-              return Effect.succeed({
+              return Effect.as(afterAcceptedEmail(key), {
                 id: EmailDeliveryIdSchema.make(crypto.randomUUID()),
                 status: "sent" as const,
                 provider: "fixture",
@@ -614,7 +619,21 @@ describe.skipIf(!process.env.WORKSPACE_TEST_DATABASE_URL)(
             layer: Layer.succeed(
               OrderPaymentHandlers,
               OrderPaymentHandlers.make(
-                { "pass-purchase": handler },
+                {
+                  "pass-purchase": {
+                    ...handler,
+                    fulfill: (id) =>
+                      Effect.suspend(() =>
+                        stopBeforeDelivery ? Effect.void : handler.fulfill(id)
+                      ),
+                    scheduleFulfillment: (input) =>
+                      Effect.suspend(() =>
+                        stopBeforeDelivery
+                          ? Effect.void
+                          : handler.scheduleFulfillment(input)
+                      ),
+                  },
+                },
                 (orderId) =>
                   findOrderKind(orderId).pipe(Effect.provide(db.layer))
               )
@@ -979,6 +998,21 @@ describe.skipIf(!process.env.WORKSPACE_TEST_DATABASE_URL)(
         rejectNextEmail: () => {
           failSend = true;
         },
+        /** The process that takes the payment stops once it is saved. */
+        stopBeforeDelivery: () => {
+          stopBeforeDelivery = true;
+        },
+        /** Runs once the mail server has an email, by its key. */
+        afterAcceptedEmail: (run: typeof afterAcceptedEmail) => {
+          afterAcceptedEmail = run;
+        },
+        /** One process delivering the order over connections of its own. */
+        deliver: () =>
+          Effect.runPromise(
+            Effect.flatMap(makePassPurchaseFulfillment, (fulfill) =>
+              fulfill(orderId)
+            ).pipe(Effect.provide(handlerServices), Effect.exit)
+          ),
         rejectNextInvitation: () => {
           failInvitationSend = true;
         },
@@ -3548,6 +3582,103 @@ describe.skipIf(!process.env.WORKSPACE_TEST_DATABASE_URL)(
         expect(purchase.mail[0]?.to).toEqual({ email });
       }
     });
+
+    /** A paid gift that no process has delivered. */
+    const payUndeliveredGift = async (recipient: string) => {
+      const db = requireTestDatabase(database);
+      const gift = await integration(
+        db,
+        2_000,
+        undefined,
+        requestedInvoice,
+        undefined,
+        testEmailAddress(recipient)
+      );
+      gift.stopBeforeDelivery();
+      await gift.pay();
+      await gift.notify("success");
+      const fulfillmentState = async () =>
+        (
+          await db.pool.query(
+            "select payment_state, fulfillment_state from orders where id = $1",
+            [gift.orderId]
+          )
+        ).rows;
+      expect(await fulfillmentState()).toEqual([
+        { payment_state: "paid", fulfillment_state: "not_started" },
+      ]);
+      expect([...gift.mail, ...gift.invitations]).toEqual([]);
+      return { ...gift, fulfillmentState };
+    };
+    const expectGiftDelivered = async (
+      gift: Awaited<ReturnType<typeof payUndeliveredGift>>
+    ) => {
+      expect(await gift.fulfillmentState()).toEqual([
+        { payment_state: "paid", fulfillment_state: "fulfilled" },
+      ]);
+      expect(gift.invitations).toHaveLength(1);
+      expect(gift.invoiceDeliveries.size).toBe(1);
+      // One customer invoice and one for the operator.
+      expect(new Set(gift.deliveryAttempts).size).toBe(2);
+      expect(gift.deliveryAttempts).toHaveLength(2);
+    };
+
+    test("the website and the backend deliver one gift once between them", async () => {
+      const gift = await payUndeliveredGift("two-runner-gift-recipient");
+      const runs = await Promise.all([
+        gift.deliver(),
+        gift.deliver(),
+        gift.deliver(),
+      ]);
+      expect(runs.every(Exit.isSuccess)).toBe(true);
+      await gift.deliver();
+      await expectGiftDelivered(gift);
+      expect(gift.mail).toHaveLength(1);
+    });
+
+    test.each([
+      {
+        step: "the gift invitation",
+        isStep: (key: string) => key.startsWith("entry-pack-gift-invitation:"),
+      },
+      {
+        step: "the buyer's receipt",
+        isStep: (key: string) => key.startsWith("entry-pack-purchase:"),
+      },
+    ])(
+      "another process finishes a gift whose delivery stopped after $step",
+      async ({ step, isStep }) => {
+        const gift = await payUndeliveredGift(
+          `stopped-gift-${step.split(" ").at(-1)}`
+        );
+        gift.afterAcceptedEmail((key) =>
+          isStep(key) ? Effect.interrupt : Effect.void
+        );
+        expect(Exit.isFailure(await gift.deliver())).toBe(true);
+        expect(await gift.fulfillmentState()).toEqual([
+          { payment_state: "paid", fulfillment_state: "not_started" },
+        ]);
+
+        gift.afterAcceptedEmail(() => Effect.void);
+        await Promise.all([gift.deliver(), gift.deliver()]);
+        await expectGiftDelivered(gift);
+        // A receipt sent again repeats its key, so the mail server drops it.
+        expect(new Set(gift.attemptedKeys)).toEqual(
+          new Set([`entry-pack-purchase:${gift.orderId}`])
+        );
+
+        // So does an invitation whose sending was never recorded: the
+        // scheduled job asks for it once more and then has it recorded.
+        const later = Temporal.Now.instant().add({ minutes: 20 });
+        await gift.reconcile(later);
+        const asked = gift.invitations.length;
+        await gift.reconcile(later);
+        expect(gift.invitations).toHaveLength(asked);
+        expect(
+          new Set(gift.invitations.map(({ idempotencyKey }) => idempotencyKey))
+        ).toEqual(new Set([`entry-pack-gift-invitation:${gift.orderId}:0`]));
+      }
+    );
 
     test.each([2_000, 115_000])(
       "issues a holder-only gift after paid settlement with voucher value %i",

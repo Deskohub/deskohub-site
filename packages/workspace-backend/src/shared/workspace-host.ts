@@ -13,6 +13,7 @@ import {
 } from "./env/inherited-configuration";
 import { onPreviewCustomerApi } from "./preview-external-providers";
 import { previewHostConfiguration } from "./preview-host-configuration";
+import { startRequestTime } from "./request-time";
 
 /**
  * - `ordinary`: a host such as production that reads with its own settings.
@@ -110,8 +111,9 @@ const customerReadConfiguration: (
 
 /**
  * Wraps a call in the host check, for an RPC middleware outside
- * `CallerContext`: a refused host reads no session. `refuse` words the
- * refusal in the call's own error.
+ * `CallerContext`: a refused host reads no session. It is the first to see the
+ * call, so it starts the request's time. `refuse` words the refusal in the
+ * call's own error.
  */
 export const requireProvenHost = <Refusal>(
   refuse: (
@@ -126,6 +128,7 @@ export const requireProvenHost = <Refusal>(
           refuse,
           Effect.flatMap((configuration) =>
             call.pipe(Effect.provide(configuration))
-          )
+          ),
+          startRequestTime
         )
   );

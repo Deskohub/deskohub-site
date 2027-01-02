@@ -16,12 +16,21 @@ import {
 } from "@deskohub/workspace-backend/shared/preview-external-providers";
 import { makePreviewHarness } from "@deskohub/workspace-backend/shared/preview-external-providers.test-utils";
 import {
+  installedPreviewStatement,
+  ordinaryHostStatement,
+} from "@deskohub/workspace-backend/shared/preview-host-markers.test-utils";
+import {
   bindingFor,
   configured,
   runtimeFor,
   runtimeSettingsFor,
   type Settings,
 } from "@deskohub/workspace-backend/shared/preview-runtime.test-utils";
+import {
+  type WorkspaceHost,
+  type WorkspaceHostKind,
+  workspaceHost,
+} from "@deskohub/workspace-backend/shared/workspace-host";
 import { customerAccountIdSchema } from "@deskohub/workspace-domain/features/account/customer-account";
 import { paymentAttemptIdSchema } from "@deskohub/workspace-domain/features/checkout/checkout-identifiers";
 import { canonicalPromotionCodeSchema } from "@deskohub/workspace-domain/features/discounts/contracts";
@@ -42,7 +51,10 @@ import { monitorWebsiteProviders } from "@/features/administration/website-provi
 import { orderIdSchema } from "@/features/order";
 import { runWorkspaceEffect } from "@/shared/backend/workspace-effect";
 import { own } from "@/shared/rpc/preview-frontend-session.test-utils";
-import { previewCallerLayer } from "@/shared/rpc/preview-frontend-startup.test-utils";
+import {
+  previewCallerLayer,
+  previewPassPageHostLayer,
+} from "@/shared/rpc/preview-frontend-startup.test-utils";
 import {
   publicApiPreviews,
   runInInstalledPreview,
@@ -54,8 +66,10 @@ type PassPageRequest = typeof PassCheckoutRequests.readPage.Type;
 type PassPage = typeof PassCheckoutResults.readPage.Type;
 
 interface PassApiHost {
+  /** What the API states it is. */
+  readonly statement: Layer.Layer<WorkspaceHost>;
   readonly settings: Settings;
-  readonly providers?: Layer.Layer<PreviewExternalProviders>;
+  readonly providers?: Layer.Layer<PreviewExternalProviders> | undefined;
 }
 
 const sealedStateKey = `k1:${Buffer.alloc(32, 1).toString("base64url")}`;
@@ -69,6 +83,7 @@ const installedPassApi = (): PassApiHost => {
   const runtime = runtimeFor(1878, "api");
   const { dotypos, calendarResources, calendar } = makePreviewHarness("pages");
   return {
+    statement: installedPreviewStatement(bindingFor(runtime)),
     settings: runtimeSettingsFor(runtime),
     providers: previewExternalProviders({
       binding: bindingFor(runtime),
@@ -82,14 +97,18 @@ const installedPassApi = (): PassApiHost => {
 };
 
 /** A shared API: no installation, but every setting its own reads need. */
-const ordinaryPassApi = (): PassApiHost => ({
+const sharedPassApi = (
+  kind: WorkspaceHostKind,
+  stage: "preview" | "production" | "sandbox"
+): PassApiHost => ({
+  statement: kind === "ordinary" ? ordinaryHostStatement : workspaceHost(kind),
   settings: withNexiCredentials({
     ...dotyposEnvironment,
     GOOGLE_CALENDAR_SERVICE_ACCOUNT_EMAIL: testEmailAddress("pages-calendar"),
     GOOGLE_CALENDAR_PRIVATE_KEY: "synthetic-private-key",
     GOOGLE_CALENDAR_WORKSPACE_LIMITATIONS_ID: "synthetic-limitations",
     GOOGLE_CALENDAR_SALES_ID: "synthetic-sales",
-    WORKSPACE_DEPLOYMENT_STAGE: "preview",
+    WORKSPACE_DEPLOYMENT_STAGE: stage,
     DATABASE_URL: runtimeSettingsFor(runtimeFor(1878, "api")).DATABASE_URL,
   }),
 });
@@ -103,7 +122,7 @@ const passPagePreviews = () => {
 
   return {
     /** The real handlers on `host`. No read may reach a database unspied. */
-    onHost: async ({ settings, providers }: PassApiHost) => {
+    onHost: async ({ statement, settings, providers }: PassApiHost) => {
       // Loaded late, once the test has replaced the reads behind the handlers.
       const { PassesCheckoutRpcHandlers } = await import(
         "@deskohub/workspace-backend/features/passes/passes-checkout-rpc-handlers"
@@ -130,6 +149,7 @@ const passPagePreviews = () => {
             Layer.mergeAll(
               unusedWorkspaceDatabase,
               Layer.mock(WorkspaceDatabaseAdvisoryLock)({}),
+              statement,
               providers ?? Layer.empty,
               configured({ ...checkoutSettings, ...settings })
             )
@@ -169,6 +189,7 @@ const passPagePreviews = () => {
           Layer.provide(
             Layer.mergeAll(
               handlers,
+              previewPassPageHostLayer,
               previewCallerLayer,
               unusedCustomer,
               WorkspaceRpcSerialization
@@ -682,10 +703,25 @@ describe("an installed pass page never falls back to the website", () => {
   });
 
   const refusedHosts: readonly (readonly [string, PassApiHost])[] = [
-    ["an ordinary API", ordinaryPassApi()],
-    ["an API without its providers", { settings: installedPassApi().settings }],
+    [
+      "an API without its providers",
+      { ...installedPassApi(), providers: undefined },
+    ],
+    [
+      "an API that names no task publication",
+      { ...installedPassApi(), statement: workspaceHost("installed-preview") },
+    ],
+    [
+      "an ordinary API holding an installation",
+      { ...installedPassApi(), statement: ordinaryHostStatement },
+    ],
+    ["an API that proves no host", sharedPassApi("unproven", "preview")],
     ...refusedCheckoutProviders().map(
-      (host, index) => [`unproven installation ${index + 1}`, host] as const
+      (host, index) =>
+        [
+          `unproven installation ${index + 1}`,
+          { ...host, statement: installedPassApi().statement },
+        ] as const
     ),
   ];
   test.each(refusedHosts)(
@@ -699,6 +735,34 @@ describe("an installed pass page never falls back to the website", () => {
     }
   );
 });
+
+test.each(["sandbox", "production"] as const)(
+  "an ordinary %s API answers every page read",
+  async (stage) => {
+    const signedOut = { kind: "signed-out" } as const;
+    readBuyer.mockImplementation(() => Effect.succeed(signedOut));
+    readLocale.mockImplementation(() => Effect.succeed("de-DE"));
+    readContinuation.mockImplementation(() =>
+      Effect.succeed({ kind: "status", locale: "cs-CZ" })
+    );
+    readRenewal.mockImplementation(() =>
+      Effect.succeed({ kind: "in-progress" })
+    );
+    const api = await previews.onHost(sharedPassApi("ordinary", stage));
+    const answers: unknown[] = [];
+    for (const read of everyRead) {
+      answers.push(Object(await visit(api, read)).success);
+    }
+    expect(answers).toMatchObject([
+      "de-DE",
+      { buyer: signedOut },
+      { buyer: signedOut },
+      { buyer: signedOut },
+      { kind: "status", locale: "cs-CZ" },
+      { kind: "in-progress" },
+    ]);
+  }
+);
 
 test("an ordinary page keeps reading on the website", async () => {
   readRenewal.mockImplementation(() =>

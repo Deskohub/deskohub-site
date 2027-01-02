@@ -4048,9 +4048,9 @@ const getCallSample = (tag: string) => {
     case "PassesCheckout.readPage":
       return {
         request: {
-          kind: "order-locale",
-          product: "entry-pack",
-          orderId: passOrderId,
+          kind: "entry-pack",
+          order: { orderId: passOrderId, step: "pay" },
+          provider: "mock",
         },
         rejected: new PassCheckoutRefused(),
       };

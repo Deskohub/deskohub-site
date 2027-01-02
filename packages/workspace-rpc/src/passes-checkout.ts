@@ -1,6 +1,6 @@
 import { supportedLocales } from "@deskohub/i18n/locale-registry";
 import { Schema } from "effect";
-import { Rpc, RpcGroup } from "effect/rpc";
+import { Rpc, RpcGroup, RpcMiddleware } from "effect/rpc";
 import { Mutation } from "./cache-tags";
 import { CallerContext, RequireCustomer } from "./caller";
 import { PaymentAnalytics } from "./checkout";
@@ -380,8 +380,10 @@ const PassPurchaseStatus = Schema.Union([
 ]);
 
 /**
- * The website records payment analytics and delivers receipts, invoices
- * and gift invitations for paid passes. The backend publishes queue messages.
+ * The backend sends payment analytics and queue messages, and delivers paid
+ * passes, itself. `fulfillments` names the passes a step found paid for the
+ * website releases that deliver them too. Remove both fields once no supported
+ * release reads them.
  */
 const PassPaymentEffects = {
   analytics: Schema.Array(PaymentAnalytics),
@@ -405,6 +407,11 @@ export const PassPageRequest = Schema.Union([
       Schema.Struct({ orderId, step: Schema.Literals(["details", "pay"]) })
     ),
     handoffToken: Schema.optionalKey(handoffToken),
+    /**
+     * Who the payment step asks about an earlier payment. Without it the host
+     * asks its own provider.
+     */
+    provider: Schema.optionalKey(Schema.Literals(["nexi", "mock", "fallback"])),
   }),
   Schema.Struct({
     kind: Schema.Literal("unlimited"),
@@ -578,6 +585,24 @@ export const PassCheckoutRequests = {
   readPage: PassPageRequest,
 };
 
+/** Verifies the host before `CallerContext` reads a session. */
+export class RequirePassPageHost extends RpcMiddleware.Service<RequirePassPageHost>()(
+  "@deskohub/workspace-rpc/RequirePassPageHost",
+  { error: PassCheckoutRefused }
+) {}
+
+// The last middleware runs first, before CallerContext reads a session.
+const HostGuardedPassCheckoutRpcs = RpcGroup.make(
+  // A signed-out visitor may ask.
+  Rpc.make("PassesCheckout.readPage", {
+    payload: PassPageRequest,
+    success: Mutation(PassPage),
+    error: PassCheckoutRefused,
+  })
+)
+  .middleware(CallerContext)
+  .middleware(RequirePassPageHost);
+
 export class PassesCheckoutRpcs extends RpcGroup.make(
   Rpc.make("PassesCheckout.beginEntryPack", {
     payload: BeginEntryPackCheckoutRequest,
@@ -605,12 +630,6 @@ export class PassesCheckoutRpcs extends RpcGroup.make(
     ),
     error: PassCheckoutRefused,
   }).middleware(RequireCustomer),
-  /** Only an installed preview answers; a signed-out visitor may ask. */
-  Rpc.make("PassesCheckout.readPage", {
-    payload: PassPageRequest,
-    success: Mutation(PassPage),
-    error: PassCheckoutRefused,
-  }),
   Rpc.make("PassesCheckout.refreshPurchaseStatus", {
     payload: Schema.Struct({
       orderId,
@@ -627,4 +646,6 @@ export class PassesCheckoutRpcs extends RpcGroup.make(
     ),
     error: PassCheckoutRefused,
   })
-).middleware(CallerContext) {}
+)
+  .middleware(CallerContext)
+  .merge(HostGuardedPassCheckoutRpcs) {}
