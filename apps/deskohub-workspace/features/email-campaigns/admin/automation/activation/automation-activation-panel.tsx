@@ -107,6 +107,13 @@ export function AutomationActivationPanel({
 }) {
   const { activation, readinessBlockers: blockers } = automation;
   const blocked = blockers.length > 0;
+  const checklist = blocked && (
+    <ReadinessChecklist
+      blockers={blockers}
+      campaignId={automation.campaignId}
+      locale={locale}
+    />
+  );
   const running = activation._tag === "PreviewRunning" && !settled;
   const progress =
     activation._tag === "PreviewRunning"
@@ -118,13 +125,16 @@ export function AutomationActivationPanel({
   // A paired preview may have saved results, but no worker to run or publish a forecast.
   if (!allowExecutionControls && settled) {
     return (
-      <AdministrationAlert
-        status={settled.status === "failed" ? "error" : "warning"}
-      >
-        {settled.status === "failed"
-          ? m.emailAutomationActivationJobFailed({}, { locale })
-          : m.emailAutomationActivationRequired({}, { locale })}
-      </AdministrationAlert>
+      <div className="space-y-4 text-sm leading-6">
+        <AdministrationAlert
+          status={settled.status === "failed" ? "error" : "warning"}
+        >
+          {settled.status === "failed"
+            ? m.emailAutomationActivationJobFailed({}, { locale })
+            : m.emailAutomationActivationRequired({}, { locale })}
+        </AdministrationAlert>
+        {checklist}
+      </div>
     );
   }
   return (
@@ -150,13 +160,7 @@ export function AutomationActivationPanel({
       </p>
       <div className="space-y-4 text-sm leading-6">
         {settled && <SettledDryRunAlert locale={locale} settled={settled} />}
-        {blocked && (
-          <ReadinessChecklist
-            blockers={blockers}
-            campaignId={automation.campaignId}
-            locale={locale}
-          />
-        )}
+        {checklist}
         {activation._tag === "PreviewRequired" && (
           <DryRunRequiredExplanation automation={automation} locale={locale} />
         )}

@@ -240,6 +240,13 @@ describe("installed campaign page reads", () => {
     expect(ownResult.recipients).toMatchObject({
       kind: "resolved",
       audienceTitle: "Own Czech regulars",
+      resolution: {
+        campaignTitle: "Own Autumn draft",
+        campaignPurpose: "marketing",
+        audienceTitle: "Own Czech regulars",
+        totalRecipients: 1,
+        locales: ["cs-CZ"],
+      },
     });
     expect(ownResult.sent).toEqual({
       send: ownPreview.api.fixtures.send,

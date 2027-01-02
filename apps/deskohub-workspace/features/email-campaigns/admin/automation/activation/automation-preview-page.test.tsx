@@ -518,6 +518,50 @@ describe("AutomationPreviewPage activation gate", () => {
     ).toBeTruthy();
   });
 
+  test.each(["failed", "superseded"] as const)(
+    "keeps the archived audience link beside a %s dry run on an installed preview",
+    async (status) => {
+      const preview = await previewScope.open();
+      const path = `/${locale}/admin/email-campaigns/${fixtureCampaignId}`;
+      loadAutomationDryRun.mockImplementation(async () => ({
+        status,
+        errorCode: status === "failed" ? "preview-stalled" : null,
+      }));
+      const view = await preview.run(`${path}/preview`, () =>
+        renderPage(
+          automationDetailFixture({
+            readinessBlockers: [
+              {
+                code: "archived-audience",
+                section: "email",
+                message: "Choose an active audience.",
+              },
+            ],
+          })
+        )
+      );
+
+      expect(
+        view.getByText(
+          status === "failed"
+            ? m.emailAutomationActivationJobFailed({}, { locale })
+            : m.emailAutomationActivationRequired({}, { locale })
+        )
+      ).toBeTruthy();
+      expect(
+        view
+          .getByRole("link", {
+            name: new RegExp(
+              m.emailAutomationActivationAudienceArchived({}, { locale })
+            ),
+          })
+          .getAttribute("href")
+      ).toBe(`${path}/email`);
+      expect(view.queryAllByRole("button")).toEqual([]);
+      expect(controls(view).polling).toBeNull();
+    }
+  );
+
   test("keeps dry-run and activation controls hidden on stale and closed installed preview scopes", async () => {
     const preview = await previewScope.open();
     const path = `/${locale}/admin/email-campaigns/${fixtureCampaignId}/preview`;
