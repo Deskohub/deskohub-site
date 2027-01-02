@@ -22,53 +22,61 @@ export const ContainerBrowsingInventory =
     Layer.provide(ContainerCalendarResources)
   );
 
-const providerInventory = ContainerBrowsingInventory.pipe(
-  Layer.provide(
-    Layer.merge(
-      ContainerDotypos,
-      containerCalendarLimitations(ContainerGoogleCalendar)
-    )
-  )
+const inventoryProviders = Layer.merge(
+  ContainerDotypos,
+  containerCalendarLimitations(ContainerGoogleCalendar)
 );
 
-/** Resolve the current configuration on each read, even when closures are cached. */
-const readInventory = <A, E>(
-  operation: string,
-  read: (
-    inventory: AdvisoryAvailabilityInventory["Service"]
-  ) => Effect.Effect<A, E>
-) =>
-  Effect.scoped(
-    Layer.build(providerInventory).pipe(
-      Effect.mapError(
-        (cause) =>
-          new SharedSnapshotLoadFailure({
-            service: "availability-inventory",
-            operation,
-            cause,
-          })
-      ),
-      Effect.flatMap((built) =>
-        read(Context.get(built, AdvisoryAvailabilityInventory))
-      )
-    )
-  );
-
 /**
- * The advisory inventory, with live Dotypos reads and short-lived closures.
- * A provider that isn't configured fails only the read, as unavailable.
+ * Resolves the current configuration on each read, even when closures are
+ * cached. A provider that isn't configured fails only the read, as
+ * unavailable.
  */
-export const ContainerAvailabilityInventory = Layer.succeed(
-  AdvisoryAvailabilityInventory,
-  {
-    tables: readInventory("getTables", (inventory) => inventory.tables),
+const resolvingOnEachRead = <E>(
+  inventoryLayer: Layer.Layer<AdvisoryAvailabilityInventory, E>
+) => {
+  const read = <A, ReadError>(
+    operation: string,
+    use: (
+      inventory: AdvisoryAvailabilityInventory["Service"]
+    ) => Effect.Effect<A, ReadError>
+  ) =>
+    Effect.scoped(
+      Layer.build(inventoryLayer).pipe(
+        Effect.mapError(
+          (cause) =>
+            new SharedSnapshotLoadFailure({
+              service: "availability-inventory",
+              operation,
+              cause,
+            })
+        ),
+        Effect.flatMap((built) =>
+          use(Context.get(built, AdvisoryAvailabilityInventory))
+        )
+      )
+    );
+  return Layer.succeed(AdvisoryAvailabilityInventory, {
+    tables: read("getTables", (inventory) => inventory.tables),
     listActiveReservationsOverlapping: (interval) =>
-      readInventory("listActiveReservationsOverlapping", (inventory) =>
+      read("listActiveReservationsOverlapping", (inventory) =>
         inventory.listActiveReservationsOverlapping(interval)
       ),
     listLimitations: (query) =>
-      readInventory("listLimitations", (inventory) =>
-        inventory.listLimitations(query)
-      ),
-  }
+      read("listLimitations", (inventory) => inventory.listLimitations(query)),
+  });
+};
+
+/** The advisory inventory for browsing, which shares recent provider reads. */
+export const ContainerAvailabilityInventory = resolvingOnEachRead(
+  ContainerBrowsingInventory.pipe(Layer.provide(inventoryProviders))
+);
+
+/**
+ * Reads every provider live. Listing offerings and resolving a selection
+ * refuse seats above the tables' capacity, so an older table list would refuse
+ * a booking that fits.
+ */
+export const ContainerBookingInventory = resolvingOnEachRead(
+  AdvisoryAvailabilityInventory.Provider.pipe(Layer.provide(inventoryProviders))
 );

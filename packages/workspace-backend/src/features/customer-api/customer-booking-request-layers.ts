@@ -36,8 +36,8 @@ export interface CustomerBookingCatalogLayerSet {
   /** Anonymous pricing: the catalog prices and any public sale. */
   readonly pricing: RequestLayer<CheckoutPricingService, ReferralReleaseGate>;
   /**
-   * The shared advisory snapshots of tables and reservations, which give the
-   * office its seat maximum.
+   * The tables that give listed offerings and quotes their seat maximum. The
+   * app refuses more seats than an offering lists.
    */
   readonly inventory: Layer.Layer<AdvisoryAvailabilityInventory>;
   /** Availability and the replacement hold it may ignore. */
@@ -106,8 +106,7 @@ export interface CustomerBookingCheckoutLayerSet {
     ReferralReleaseGate | CustomerAuthentication
   >;
   /**
-   * The shared advisory snapshots that give an office selection its seat
-   * maximum, as the quote read them.
+   * The tables that give an office or Team Table selection its seat maximum.
    */
   readonly inventory: Layer.Layer<AdvisoryAvailabilityInventory>;
   readonly passes: Layer.Layer<CoworkPassesReleaseGate>;

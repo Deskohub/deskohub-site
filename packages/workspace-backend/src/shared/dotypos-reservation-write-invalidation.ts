@@ -10,6 +10,7 @@ import {
 import { Effect, Layer, Option } from "effect";
 import { CacheInvalidation } from "./cache-invalidation";
 import { expireCacheTags } from "./cache-tag-expiry";
+import { advanceReservationRevision } from "./reservation-revision";
 
 /**
  * Every Dotypos operation that can change something. Only a write can end
@@ -31,6 +32,8 @@ type DotyposWrite = {
  * cancelled reservation occupies its seats again, so it expires both.
  * `writes` names every Dotypos write, so a new one doesn't compile until it
  * says what it expires. Customer writes change no reservation.
+ * Each one, a confirmation included, also advances this process's reservation
+ * revision, because the reservations it shares while browsing carry a status.
  * Outside a request's invalidation collector the tags go to `CacheTagExpiry`.
  */
 export const ReservationWriteInvalidation = Layer.effect(
@@ -51,7 +54,10 @@ export const ReservationWriteInvalidation = Layer.effect(
         write: (...args: Args) => Effect.Effect<A, E, R>
       ) =>
         (...args: Args) =>
-          write(...args).pipe(Effect.ensuring(invalidate));
+          write(...args).pipe(
+            Effect.ensuring(Effect.sync(advanceReservationRevision)),
+            Effect.ensuring(invalidate)
+          );
     };
     const expiringOccupancy = expiringTags(
       workspaceCacheTags.reservations,

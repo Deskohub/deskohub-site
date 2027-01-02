@@ -4,6 +4,7 @@ import { WorkspaceDatabase } from "../../db/database.service";
 import { ConfiguredCloudTasksPublisher } from "../../shared/backend/queue/configured-cloud-tasks-publisher";
 import {
   ContainerAvailabilityInventory,
+  ContainerBookingInventory,
   containerCalendarLimitations,
 } from "../../shared/container-availability-inventory";
 import { ContainerCheckoutGoogleCalendar } from "../../shared/container-calendar";
@@ -264,7 +265,8 @@ export const CustomerBookingContainerLayers = Layer.unwrap(
     return Layer.mergeAll(
       Layer.succeed(CustomerBookingCatalogLayers, {
         pricing: withBackend(anonymousPricing),
-        inventory: ContainerAvailabilityInventory,
+        // The app refuses more seats than an offering lists, so offerings read live.
+        inventory: ContainerBookingInventory,
         availability: withBackend(
           Layer.mergeAll(availabilityService, payableCheckout).pipe(
             Layer.provide(
@@ -291,7 +293,7 @@ export const CustomerBookingContainerLayers = Layer.unwrap(
       Layer.succeed(CustomerBookingCheckoutLayers, {
         operations: withBackend(operations),
         checkout: withBackend(requestCheckout),
-        inventory: ContainerAvailabilityInventory,
+        inventory: ContainerBookingInventory,
         passes: releases.coworkPasses,
         releases: {
           office: releases.office,
@@ -316,7 +318,8 @@ export const CustomerBookingContainerServices = Layer.unwrap(
       availabilityService,
       reservationBooking,
       anonymousPricing,
-      ContainerAvailabilityInventory
+      // Quotes and bookings resolve the same selection, so both read live.
+      ContainerBookingInventory
     ).pipe(
       Layer.provideMerge(
         Layer.mergeAll(
