@@ -2,9 +2,15 @@ import { DotyposService } from "@deskohub/dotypos";
 import { GoogleCalendarAPIError } from "@deskohub/google-calendar";
 import type { OrderId } from "@deskohub/workspace-domain/features/order/order";
 import { workspaceReservationIdSchema } from "@deskohub/workspace-domain/features/reservation/persistence-contracts";
-import { Data, Effect, Layer, Option } from "effect";
+import {
+  workspaceCacheTag,
+  workspaceCacheTags,
+} from "@deskohub/workspace-rpc/cache-tags";
+import { eq } from "drizzle-orm";
+import { Data, Duration, Effect, Layer, Option, Schedule } from "effect";
 import { WorkspaceDatabase } from "../db/database.service";
 import { WorkspaceDatabaseAdvisoryLock } from "../db/postgres-advisory-lock";
+import { orders, passPurchases } from "../db/schema";
 import { CustomerAccountLinkRepository } from "../features/account/backend/customer-account-link.repository";
 import { CustomerAccountSections } from "../features/account/backend/customer-account-sections";
 import { CustomerAuthentication } from "../features/account/backend/customer-authentication.service";
@@ -23,17 +29,15 @@ import { GoogleCalendarWorkspaceLimitationsService } from "../features/reservati
 import { WorkspaceServerAnalyticsLayer } from "../shared/backend/analytics/workspace-server-analytics";
 import { WorkspaceDotyposLayer } from "../shared/backend/config/dotypos.config";
 import { WorkspaceEmailOverDatabase } from "../shared/backend/config/email.config";
-import {
-  requestPublishBudget,
-  retryingQueuePublisher,
-} from "../shared/backend/queue/collected-queue-publisher";
+import { requestQueuePublisher } from "../shared/backend/queue/collected-queue-publisher";
 import { QueuePublisher } from "../shared/backend/queue/queue-publisher";
+import { CacheInvalidation } from "../shared/cache-invalidation";
 import {
   ContainerCalendarResources,
   ContainerGoogleCalendar,
 } from "../shared/container-calendar";
 import { catchRecoverableCause } from "../shared/recoverable-cause";
-import type { RequestFollowUp } from "../shared/request-follow-up";
+import { requestTimeLeft, waitWithinRequest } from "../shared/request-time";
 
 const database = WorkspaceDatabase.Default;
 const emailOverDatabase = WorkspaceEmailOverDatabase.pipe(
@@ -145,51 +149,88 @@ const makePassPurchaseDelivery = Effect.gen(function* () {
   );
 });
 
-/** Deliver paid passes using this host's database and providers. The caller
- * supplies the documents and calendar used to admit the payment. */
-export const makePassPurchaseOrderPaymentHandler = Effect.flatMap(
-  makePassPurchaseDelivery,
-  makeEntryPackOrderPaymentHandler
-);
+/** How often a request looks whether the worker has delivered its pass. */
+const deliveryReads = Schedule.min([
+  Schedule.exponential("250 millis", 1.5),
+  Schedule.spaced("1 second"),
+]);
 
 /**
- * Takes a pass payment in a customer's request. A paid order is queued first,
- * so its delivery survives this process, and then delivered here in the time
- * `withinRequest` has left. Most deliveries fit, so the page the customer
- * returns to shows the pass and its gift invitation as done. The payment is
- * already saved, so neither step can fail the request: the queued task, and
- * after it the scheduled pass reconciliation, finish what this one leaves.
- * `onPaid` hears of each order.
+ * Waits until the worker has delivered a paid pass, or the request's time is
+ * up. It only reads, so the worker stays the one that delivers, and the
+ * request holds no lock. The worker records the buyer's receipt after the
+ * Unlimited days and the gift invitation, so once the order has left
+ * `not_started` the page shows them as done. An order that ended otherwise,
+ * such as one that is refunded, has nothing left to wait for either.
+ */
+const waitForDelivery = Effect.fn("passPurchase.waitForDelivery")(function* (
+  db: WorkspaceDatabase["Service"]["db"],
+  orderId: OrderId
+) {
+  const readPass = db
+    .select({
+      product: passPurchases.product,
+      paymentState: orders.paymentState,
+      fulfillmentState: orders.fulfillmentState,
+    })
+    .from(orders)
+    .innerJoin(passPurchases, eq(passPurchases.id, orders.id))
+    .where(eq(orders.id, orderId))
+    .pipe(
+      Effect.map(([pass]) => ({
+        product: pass?.product,
+        isWaiting:
+          pass?.paymentState === "paid" &&
+          pass.fulfillmentState === "not_started",
+      }))
+    );
+  const pass = yield* waitWithinRequest(
+    Effect.zip(readPass, requestTimeLeft).pipe(
+      // The reads end with the request's time, also once nobody waits.
+      Effect.repeat({
+        schedule: deliveryReads,
+        until: ([{ isWaiting }, left]) => !isWaiting || Duration.isZero(left),
+      }),
+      Effect.map(([last]) => last)
+    )
+  );
+  if (Option.isSome(pass) && !pass.value.isWaiting) {
+    // The worker expires what it changed through a queue of its own. The page
+    // this answer leads to must already read the confirmed Unlimited days.
+    const cache = yield* Effect.serviceOption(CacheInvalidation);
+    if (pass.value.product === "unlimited" && Option.isSome(cache))
+      yield* cache.value.invalidate([
+        workspaceCacheTag(workspaceCacheTags.reservationRecords),
+      ]);
+    return;
+  }
+  yield* Effect.logInfo("Paid pass left for its queued delivery", { orderId });
+});
+
+/**
+ * Takes a pass payment in a customer's request. The request queues the
+ * delivery and then waits for the worker, so the page the customer returns to
+ * normally shows the pass and its gift invitation as done. The payment is
+ * already saved, so nothing here fails the request or outlasts its time. When
+ * the queue takes no message, the request answers without waiting and the
+ * scheduled pass reconciliation delivers. `onPaid` hears of each order.
  */
 export const makeRequestPassPurchaseOrderPaymentHandler = Effect.fn(
   "passPurchase.makeRequestOrderPaymentHandler"
-)(function* ({
-  onPaid,
-  withinRequest,
-}: {
-  readonly onPaid: (orderId: OrderId) => void;
-  readonly withinRequest: RequestFollowUp;
-}) {
-  const publisher = yield* QueuePublisher;
-  const deliver = yield* makePassPurchaseDelivery;
-  const enqueue = (orderId: OrderId) =>
-    paidFulfillmentTopic
-      // The topic takes any paid order; its consumer looks up the kind.
-      .publish({ orderId: workspaceReservationIdSchema.make(orderId) })
-      .pipe(
-        Effect.provide(
-          retryingQueuePublisher(publisher, { within: requestPublishBudget })
-        ),
-        // The publisher logs a message it could not queue.
-        Effect.ignore
-      );
+)(function* (onPaid: (orderId: OrderId) => void) {
+  const { db } = yield* WorkspaceDatabase;
+  const publisher = requestQueuePublisher(yield* QueuePublisher);
   return yield* makeEntryPackOrderPaymentHandler((orderId) =>
     Effect.sync(() => onPaid(orderId)).pipe(
-      // Queued even when the payment check used up the request's time.
-      Effect.andThen(enqueue(orderId)),
-      Effect.andThen(withinRequest(deliver(orderId))),
+      Effect.andThen(
+        paidFulfillmentTopic
+          // The topic takes any paid order; its consumer looks up the kind.
+          .publish({ orderId: workspaceReservationIdSchema.make(orderId) })
+          .pipe(Effect.provide(publisher))
+      ),
+      Effect.andThen(waitForDelivery(db, orderId)),
       catchRecoverableCause((cause) =>
-        Effect.logWarning("Paid pass left for its queued delivery", {
+        Effect.logWarning("Paid pass left for the scheduled reconciliation", {
           orderId,
           cause,
         })
@@ -197,6 +238,29 @@ export const makeRequestPassPurchaseOrderPaymentHandler = Effect.fn(
     )
   );
 });
+
+/**
+ * The same on an installed preview, which queues no deliveries: it delivers
+ * in the request. An answer that runs out of time leaves the delivery
+ * running. Its host may then pause it, with the order's lock, until the next
+ * request; that holds up synthetic orders only.
+ */
+export const makeInstalledPassPurchaseOrderPaymentHandler = Effect.flatMap(
+  makePassPurchaseDelivery,
+  (deliver) =>
+    makeEntryPackOrderPaymentHandler((orderId) =>
+      waitWithinRequest(deliver(orderId)).pipe(
+        Effect.tap((delivered) =>
+          Option.isNone(delivered)
+            ? Effect.logWarning("Paid pass is still being delivered", {
+                orderId,
+              })
+            : Effect.void
+        ),
+        Effect.asVoid
+      )
+    )
+);
 
 /** Delivers the paid pass a queued task names, in a worker process. */
 export const deliverPassPurchaseInWorker = (orderId: OrderId) =>
@@ -210,7 +274,7 @@ export const deliverPassPurchaseInWorker = (orderId: OrderId) =>
     )
   );
 
-export const makeWorkerPassPurchaseOrderPaymentHandler =
-  makePassPurchaseOrderPaymentHandler.pipe(
-    Effect.provide(Layer.merge(passTerms, passRecoveryCalendar))
-  );
+export const makeWorkerPassPurchaseOrderPaymentHandler = Effect.flatMap(
+  makePassPurchaseDelivery,
+  makeEntryPackOrderPaymentHandler
+).pipe(Effect.provide(Layer.merge(passTerms, passRecoveryCalendar)));

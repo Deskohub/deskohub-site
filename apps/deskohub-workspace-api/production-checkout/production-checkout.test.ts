@@ -255,8 +255,8 @@ const expectations: Readonly<
     },
     records: {
       ...paidPass,
-      // The website's call queues the delivery in case its process stops, then
-      // delivers the pass itself. The queued run finds nothing left to do.
+      // The website's call queues the delivery and waits for the worker. The
+      // app's call still delivers the pass itself.
       followUps:
         surface === "website" ? ["workspace-paid-fulfillment: 200"] : [],
     },

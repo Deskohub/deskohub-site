@@ -5,6 +5,7 @@ import {
   collectQueuePublications,
   publishPaymentPublications,
   publishQueuePublications,
+  publishRequestPublications,
   requestPublishBudget,
   retryingQueuePublisher,
 } from "./collected-queue-publisher";
@@ -110,4 +111,27 @@ test("stops waiting for a queue that never answers", async () => {
   // A scheduled job makes up for the paid order's message.
   expect(Exit.isSuccess(outcomes.paid)).toBe(true);
   expect(Exit.isFailure(outcomes.other)).toBe(true);
+});
+
+test("a request fails on a lost message only when nothing makes up for it and no payment was taken", async () => {
+  const lost = { ...publication("order-3"), topic: "workspace-fio-poll" };
+  const outcomes = await Effect.runPromise(
+    Effect.all(
+      [
+        publishRequestPublications([publication("order-3")], {
+          recorded: false,
+        }),
+        publishRequestPublications([lost], { recorded: false }),
+        publishRequestPublications([lost], { recorded: true }),
+      ].map(Effect.exit)
+    ).pipe(
+      Effect.provide(
+        Layer.succeed(QueuePublisher, {
+          publish: ({ topic }) =>
+            Effect.fail(new QueueMessageSendError({ topic })),
+        })
+      )
+    )
+  );
+  expect(outcomes.map(Exit.isSuccess)).toEqual([true, false, true]);
 });

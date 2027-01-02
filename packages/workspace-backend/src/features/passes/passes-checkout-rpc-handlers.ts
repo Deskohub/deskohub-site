@@ -16,18 +16,14 @@ import {
 } from "@deskohub/workspace-rpc";
 import { Effect, Layer, Option, Predicate, Schema } from "effect";
 import { answerFailure } from "../../shared/answer-unavailable";
-import { publishQueuePublications } from "../../shared/backend/queue/collected-queue-publisher";
+import { publishRequestPublications } from "../../shared/backend/queue/collected-queue-publisher";
 import { ConfiguredCloudTasksPublisher } from "../../shared/backend/queue/configured-cloud-tasks-publisher";
 import type { QueuePublication } from "../../shared/backend/queue/queue-publisher";
 import { collectCacheInvalidation } from "../../shared/cache-invalidation";
 import { ContainerDotypos } from "../../shared/container-dotypos";
-import {
-  type RequestFollowUp,
-  startRequestFollowUp,
-} from "../../shared/request-follow-up";
 import { requireProvenHost } from "../../shared/workspace-host";
 import {
-  makePassPurchaseOrderPaymentHandler,
+  makeInstalledPassPurchaseOrderPaymentHandler,
   makeRequestPassPurchaseOrderPaymentHandler,
 } from "../../workers/pass-purchase-order-payment-handler";
 import { decideReleaseForCaller } from "../account/auth/caller-release";
@@ -105,20 +101,13 @@ type PassPaymentEffects = {
   readonly analytics: RecordedPaymentAnalytics[];
   readonly publications: QueuePublication[];
   readonly fulfillments: OrderId[];
-  /** Bounds the delivery of a paid pass by what the request has left. */
-  readonly withinRequest: RequestFollowUp;
 };
 
-/** Made first in each step, since it starts the request's clock. */
-const makeEffects = Effect.map(
-  startRequestFollowUp,
-  (withinRequest): PassPaymentEffects => ({
-    analytics: [],
-    publications: [],
-    fulfillments: [],
-    withinRequest,
-  })
-);
+const makeEffects = (): PassPaymentEffects => ({
+  analytics: [],
+  publications: [],
+  fulfillments: [],
+});
 
 const accountDependencies = Layer.mergeAll(
   CustomerAccountSections.Default,
@@ -133,8 +122,8 @@ const accountDependencies = Layer.mergeAll(
 /**
  * What a pass checkout step runs with: the signed-in buyer, the pass and
  * reservation payment handlers, the providers, the release decisions and the
- * documents the website showed. Every host delivers a paid pass itself. An
- * ordinary host queues the delivery first and also names the pass in its
+ * documents the website showed. The backend delivers a paid pass on every host.
+ * An ordinary host leaves it to its worker and also names the pass in its
  * answer, for the website releases that deliver it too.
  */
 const passCheckoutRuntime = (
@@ -157,12 +146,9 @@ const passCheckoutRuntime = (
       ...channel,
       passPurchase: ({ installed }) =>
         installed
-          ? makePassPurchaseOrderPaymentHandler
-          : makeRequestPassPurchaseOrderPaymentHandler({
-              onPaid: (orderId) => {
-                effects.fulfillments.push(orderId);
-              },
-              withinRequest: effects.withinRequest,
+          ? makeInstalledPassPurchaseOrderPaymentHandler
+          : makeRequestPassPurchaseOrderPaymentHandler((orderId) => {
+              effects.fulfillments.push(orderId);
             }),
     },
     buyer: accountDependencies,
@@ -198,10 +184,10 @@ const websiteEffects = (effects: PassPaymentEffects) => ({
  * queue outage must not make a paid pass look unpaid: once a pass is paid, a
  * message that cannot be published is logged and the step still answers.
  */
-const publishStepMessages = (effects: PassPaymentEffects) => {
-  const published = publishQueuePublications(effects.publications);
-  return effects.fulfillments.length > 0 ? Effect.ignore(published) : published;
-};
+const publishStepMessages = (effects: PassPaymentEffects) =>
+  publishRequestPublications(effects.publications, {
+    recorded: effects.fulfillments.length > 0,
+  });
 
 const orPassCheckoutRefused = answerFailure(
   () => new PassCheckoutRefused(),
@@ -283,7 +269,7 @@ export const PassesCheckoutRpcHandlers = PassesCheckoutRpcs.toLayer(
       discountCodeOrderId,
       ...input
     }) {
-      const effects = yield* makeEffects;
+      const effects = makeEffects();
       const release = yield* decideReleaseForCaller(decidePassCheckoutRelease);
       const referralCode = promotionCode(rememberedReferralCode);
       return yield* refused(
@@ -324,7 +310,7 @@ export const PassesCheckoutRpcHandlers = PassesCheckoutRpcs.toLayer(
       legacyPredecessorOrderIds,
       ...input
     }) {
-      const effects = yield* makeEffects;
+      const effects = makeEffects();
       const release = yield* decideReleaseForCaller(decidePassCheckoutRelease);
       const referralCode = promotionCode(rememberedReferralCode);
       return yield* refused(
@@ -373,7 +359,7 @@ export const PassesCheckoutRpcHandlers = PassesCheckoutRpcs.toLayer(
       orderId: id,
       ...input
     }) {
-      const effects = yield* makeEffects;
+      const effects = makeEffects();
       const release = yield* decideReleaseForCaller(decidePassCheckoutRelease);
       const referralCode = promotionCode(rememberedReferralCode);
       return yield* refused(
@@ -407,7 +393,7 @@ export const PassesCheckoutRpcHandlers = PassesCheckoutRpcs.toLayer(
       renewalAuthorization,
       ...input
     }) {
-      const effects = yield* makeEffects;
+      const effects = makeEffects();
       const release = yield* decideReleaseForCaller(decidePassCheckoutRelease);
       const code = promotionCode(submittedCode);
       return yield* refused(
@@ -450,7 +436,7 @@ export const PassesCheckoutRpcHandlers = PassesCheckoutRpcs.toLayer(
       ).pipe(sendPaymentAnalytics(effects.analytics));
     }),
     "PassesCheckout.readPage": Effect.fnUntraced(function* (request) {
-      const effects = yield* makeEffects;
+      const effects = makeEffects();
       return yield* refused(
         // The host is proven; an installation must also bind its test payments.
         onPaymentHost(
@@ -493,7 +479,7 @@ export const PassesCheckoutRpcHandlers = PassesCheckoutRpcs.toLayer(
       provider,
       includeRecordedWithdrawal,
     }) {
-      const effects = yield* makeEffects;
+      const effects = makeEffects();
       return yield* refused(
         collectCacheInvalidation(
           Effect.gen(function* () {
