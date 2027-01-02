@@ -141,6 +141,19 @@ interface IWithdrawalRepository {
     EffectDrizzleQueryError | SqlError.SqlError | WithdrawalContractChangedError
   >;
   /**
+   * Takes over the claim a recording left at `submittedAt` for one settlement
+   * run. The website and the backend may both try to settle what was just
+   * recorded; only the first gets the withdrawal, and every other caller gets
+   * none.
+   */
+  readonly takeRecordingClaim: (input: {
+    readonly contract: WithdrawableContractRef;
+    readonly submittedAt: Temporal.Instant;
+  }) => Effect.Effect<
+    Option.Option<ContractWithdrawal>,
+    EffectDrizzleQueryError
+  >;
+  /**
    * Claims up to `limit` unsettled withdrawals due for settlement at `now`,
    * taking over claims stamped before `staleClaimBefore`.
    */
@@ -334,6 +347,34 @@ export class WithdrawalRepository extends Context.Service<
               })
             )
         ),
+        takeRecordingClaim: Effect.fn(
+          "WithdrawalRepository.takeRecordingClaim"
+        )(function* ({ contract, submittedAt }) {
+          const now = Temporal.Now.instant();
+          const afterRecording = submittedAt.add({ milliseconds: 1 });
+          // The new claim must differ from the recording's, even on a clock
+          // that lags the one that recorded it.
+          const claimedAt =
+            Temporal.Instant.compare(now, afterRecording) > 0
+              ? now
+              : afterRecording;
+          const [claimed] = yield* db
+            .update(contractWithdrawals)
+            .set({ settlementClaimedAt: claimedAt, updatedAt: now })
+            .where(
+              and(
+                eq(contractWithdrawals.contractKind, contract.kind),
+                eq(contractWithdrawals.contractId, contract.id),
+                isNull(contractWithdrawals.settledAt),
+                eq(contractWithdrawals.settlementClaimedAt, submittedAt)
+              )
+            )
+            .returning();
+          return Option.map(
+            Option.fromNullishOr(claimed),
+            toContractWithdrawal
+          );
+        }),
         claimDue: Effect.fn("WithdrawalRepository.claimDue")(function* (input) {
           // Lock the batch first and claim exactly those rows, so a
           // re-run subquery never claims more than the limit.

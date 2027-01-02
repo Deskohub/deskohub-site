@@ -38,18 +38,18 @@ const released = Effect.fnUntraced(function* (
 }, Effect.provide(installedWithdrawalGates));
 
 /**
- * Quote and record use the same host checks. Only a verified preview API can
- * settle here. Each installed host reads its own release settings, even if a
+ * Quote and record use the same host checks. A partially installed preview is
+ * refused. Each installed host reads its own release settings, even if a
  * different preview or the ordinary process already evaluated these flags.
  */
 export const onWithdrawalHost = <A, E, R>(
   contract: WithdrawableContractRef,
-  run: (host: "ordinary" | "installed") => Effect.Effect<A, E, R>
+  run: () => Effect.Effect<A, E, R>
 ) =>
   onPaymentHost((host) => {
-    if (host === "ordinary") return run(host);
+    if (host === "ordinary") return run();
     return released(contract).pipe(
-      Effect.andThen(() => run(host)),
+      Effect.andThen(run),
       Effect.provideService(CurrentWorkspaceRequestHeaders, new Headers()),
       Effect.provideService(
         CurrentVisitorIdentity,

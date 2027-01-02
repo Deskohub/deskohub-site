@@ -13,7 +13,7 @@ import {
   WithdrawalRpcs,
   WithdrawalUnavailable,
 } from "@deskohub/workspace-rpc";
-import { Cause, Effect, Layer, Option, Predicate } from "effect";
+import { Cause, Duration, Effect, Layer, Option, Predicate } from "effect";
 import { answerFailure } from "../../shared/answer-unavailable";
 import { collectCacheInvalidation } from "../../shared/cache-invalidation";
 import { catchRecoverableCause } from "../../shared/recoverable-cause";
@@ -37,7 +37,7 @@ const recording = ContainerWithdrawalRecording.pipe(
   Layer.provide(checkoutAccountAuthentication)
 );
 
-const installedSettlement = ContainerWithdrawalService.pipe(
+const containerSettlement = ContainerWithdrawalService.pipe(
   Layer.provide(
     Layer.mergeAll(
       checkoutAccountAuthentication,
@@ -67,6 +67,13 @@ const contractRef = (contract: {
   readonly id: string;
 }): WithdrawableContractRef => ({ kind: contract.kind, id: contract.id });
 
+/**
+ * How long a customer's request settles the withdrawal it recorded. The
+ * receipt goes out first, and the scheduled settlement finishes what is left.
+ * It stays below the 25 seconds after which a preview's website gives up.
+ */
+const requestSettlementBudget = Duration.seconds(20);
+
 const settlementFailureTag = (cause: Cause.Cause<unknown>): string =>
   Option.match(Cause.findErrorOption(cause), {
     onSome: (error) =>
@@ -78,9 +85,9 @@ const settlementFailureTag = (cause: Cause.Cause<unknown>): string =>
 
 /**
  * The withdrawal RPCs over `recording`: each runs for the session the
- * customer middleware verified, under the locale the website sent. On a
- * verified installed preview host, enforces the host's release gates and
- * settles newly recorded withdrawals (`recorded: true`) through `settlement`.
+ * customer middleware verified, under the locale the website sent. A newly
+ * recorded withdrawal (`recorded: true`) is then settled through `settlement`
+ * on every host. A verified installed preview also enforces its release gates.
  */
 export const makeWithdrawalRpcHandlers = <
   E,
@@ -113,35 +120,41 @@ export const makeWithdrawalRpcHandlers = <
       });
     });
 
-  const settleInstalled = (input: {
-    readonly contract: WithdrawableContractRef;
-    readonly receiptEmail: string;
-    readonly submittedAt: Temporal.Instant;
-  }) => {
-    const run = settlement
-      ? Effect.flatMap(WithdrawalService, (withdrawals) =>
-          withdrawals.settleRecorded(input)
-        ).pipe(Effect.provide(settlement))
-      : Effect.fail(
-          new WithdrawalUnavailableError({
-            message: "Installed preview withdrawal settlement is unavailable.",
-            cause: null,
-          })
-        );
-    return run.pipe(
-      catchRecoverableCause((cause) =>
-        Effect.logWarning(
-          "Recorded withdrawal could not be settled on the installed preview"
-        ).pipe(
-          Effect.annotateLogs({
-            contractKind: input.contract.kind,
-            contractId: input.contract.id,
-            failureTag: settlementFailureTag(cause),
-          })
+  /**
+   * The withdrawal is already recorded, so nothing here changes the answer.
+   * The scheduled settlement finishes what a failure or the time limit leaves.
+   */
+  const settle = Effect.fn("withdrawals.settleInRequest")(
+    function* (input: {
+      readonly contract: WithdrawableContractRef;
+      readonly receiptEmail: string;
+      readonly submittedAt: Temporal.Instant;
+    }) {
+      if (!settlement)
+        return yield* new WithdrawalUnavailableError({
+          message: "Withdrawal settlement is unavailable.",
+          cause: null,
+        });
+      yield* Effect.flatMap(WithdrawalService, (withdrawals) =>
+        withdrawals.settleRecorded(input)
+      ).pipe(Effect.provide(settlement));
+    },
+    (effect, { contract }) =>
+      effect.pipe(
+        Effect.timeout(requestSettlementBudget),
+        catchRecoverableCause((cause) =>
+          Effect.logWarning(
+            "Recorded withdrawal left for the scheduled settlement"
+          ).pipe(
+            Effect.annotateLogs({
+              contractKind: contract.kind,
+              contractId: contract.id,
+              failureTag: settlementFailureTag(cause),
+            })
+          )
         )
       )
-    );
-  };
+  );
 
   return WithdrawalRpcs.toLayer(
     WithdrawalRpcs.of({
@@ -168,7 +181,7 @@ export const makeWithdrawalRpcHandlers = <
         const ref = contractRef(contract);
         return refusedAs(
           collectCacheInvalidation(
-            onWithdrawalHost(ref, (host) =>
+            onWithdrawalHost(ref, () =>
               forCustomer(({ accountId, locale, recording: service }) =>
                 service.record({
                   accountId,
@@ -179,8 +192,8 @@ export const makeWithdrawalRpcHandlers = <
                 })
               ).pipe(
                 Effect.tap(({ withdrawal, recorded, receiptEmail }) =>
-                  host === "installed" && recorded
-                    ? settleInstalled({
+                  recorded
+                    ? settle({
                         contract: ref,
                         receiptEmail,
                         submittedAt: withdrawal.submittedAt,
@@ -220,5 +233,5 @@ export const makeWithdrawalRpcHandlers = <
 
 export const WithdrawalRpcHandlers = makeWithdrawalRpcHandlers(
   recording,
-  installedSettlement
+  containerSettlement
 );

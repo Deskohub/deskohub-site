@@ -868,16 +868,24 @@ describe.skipIf(!database)(
 
       // Settlement attempt 1 fails during credit-note issuance:
       // future booking cancellation and claim release commit before credit note.
+      // The backend and the website both settle what was just recorded.
       harness.setFailInvoiceCancellation(true);
-      await harness.run(
-        Effect.flatMap(WithdrawalService, (service) =>
-          service.settleRecorded({
-            contract: fullContract,
-            receiptEmail: fullRecorded.receiptEmail,
-            submittedAt: fullRecorded.withdrawal.submittedAt,
-          })
-        )
-      );
+      const settleFull = () =>
+        harness.run(
+          Effect.flatMap(WithdrawalService, (service) =>
+            service.settleRecorded({
+              contract: fullContract,
+              receiptEmail: fullRecorded.receiptEmail,
+              submittedAt: fullRecorded.withdrawal.submittedAt,
+            })
+          )
+        );
+      await Promise.all([settleFull(), settleFull()]);
+      // A website that is told late leaves the rest to the scheduled retry.
+      await settleFull();
+      expect(harness.cancelledInDotypos).toEqual([
+        futureBooking.dotyposReservationId,
+      ]);
       const [claimAfterFail] = await Effect.runPromise(
         db
           .select({ status: passEntryClaims.status })
@@ -999,15 +1007,30 @@ describe.skipIf(!database)(
         )
       );
       expect(partialRecorded.recorded).toBe(true);
-      await harness.run(
-        Effect.flatMap(WithdrawalService, (service) =>
-          service.settleRecorded({
-            contract: partialContract,
-            receiptEmail: partialRecorded.receiptEmail,
-            submittedAt: partialRecorded.withdrawal.submittedAt,
+      const settlePartial = () =>
+        harness.run(
+          Effect.flatMap(WithdrawalService, (service) =>
+            service.settleRecorded({
+              contract: partialContract,
+              receiptEmail: partialRecorded.receiptEmail,
+              submittedAt: partialRecorded.withdrawal.submittedAt,
+            })
+          )
+        );
+      await Promise.all([settlePartial(), settlePartial()]);
+      const [partialAttempt] = await Effect.runPromise(
+        db
+          .select({
+            refundState: paymentAttempts.refundState,
+            refundTargetValue: paymentAttempts.refundTargetValue,
           })
-        )
+          .from(paymentAttempts)
+          .where(eq(paymentAttempts.id, partialSetup.paymentAttemptId))
       );
+      expect(partialAttempt).toEqual({
+        refundState: "required",
+        refundTargetValue: partialQuote.refundAmount.value,
+      });
       const reloadedPartialInvoice = await harness.run(
         Effect.flatMap(InvoiceRepository, (repo) =>
           repo.findById(partialPack.id)

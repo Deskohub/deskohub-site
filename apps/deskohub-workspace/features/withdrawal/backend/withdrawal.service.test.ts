@@ -131,6 +131,22 @@ const makeHarness = (options: {
         rows.set(id, row);
         return { withdrawal: row, recorded: true };
       }),
+    takeRecordingClaim: ({ contract: ref, submittedAt }) =>
+      Effect.sync(() => {
+        const row = [...rows.values()].find(
+          (candidate) =>
+            candidate.contract.kind === ref.kind &&
+            candidate.contract.id === ref.id &&
+            candidate.settlementClaimedAt?.equals(submittedAt)
+        );
+        if (!row) return Option.none();
+        const claimed = {
+          ...row,
+          settlementClaimedAt: submittedAt.add({ seconds: 1 }),
+        };
+        rows.set(row.id, claimed);
+        return Option.some(claimed);
+      }),
     claimDue: ({ now }) =>
       Effect.sync(() =>
         [...rows.values()]

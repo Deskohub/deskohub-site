@@ -81,6 +81,7 @@ const setUp = async () => {
   let outcomeOf: (category: string | undefined) => SendOutcome = () =>
     "answers";
   let contractCancels = true;
+  let cancellations = 0;
   let suspended = Deferred.makeUnsafe<void>();
   const slowAnswer = Deferred.makeUnsafe<void>();
 
@@ -134,8 +135,9 @@ const setUp = async () => {
           get: () => ({
             kind: "reservation",
             cancel: () =>
-              Effect.suspend(() =>
-                contractCancels
+              Effect.suspend(() => {
+                cancellations++;
+                return contractCancels
                   ? Effect.void
                   : Effect.fail(
                       new ContractCancellationError({
@@ -144,8 +146,8 @@ const setUp = async () => {
                         transient: false,
                         message: "Synthetic cancellation refusal.",
                       })
-                    )
-              ),
+                    );
+              }),
           }),
         })
       ),
@@ -201,7 +203,7 @@ const setUp = async () => {
   );
 
   return {
-    /** The run the customer's request starts. */
+    /** The run the customer's request starts, on the backend or the website. */
     firstRun: onService((service) =>
       service.settleRecorded({
         contract,
@@ -258,6 +260,7 @@ const setUp = async () => {
         "update contract_withdrawals set contract_label = 'Office, reworded' where contract_id = $1",
         [id]
       ),
+    cancellations: () => cancellations,
     delivered: () => ({
       receipts: [...delivered.values()].filter((sent) => sent === receipt)
         .length,
@@ -319,6 +322,42 @@ describe.skipIf(!database)("Withdrawal email delivery on Postgres", () => {
       await withdrawal.run(withdrawal.retry);
 
       expect(withdrawal.delivered()).toEqual(once);
+      expect(await withdrawal.progress()).toMatchObject({ settled: true });
+    }
+  );
+
+  test("the backend and the website settling at once send one of each email and cancel once", async () => {
+    const withdrawal = await setUp();
+    await Promise.all([
+      withdrawal.run(withdrawal.firstRun),
+      withdrawal.run(withdrawal.firstRun),
+    ]);
+
+    expect(withdrawal.delivered()).toEqual(once);
+    expect(withdrawal.cancellations()).toBe(1);
+    expect(await withdrawal.progress()).toMatchObject({ settled: true });
+  });
+
+  test.each(emails)(
+    "the website leaves a run that stopped after the %s to the scheduled retry",
+    async (email) => {
+      const withdrawal = await setUp();
+      withdrawal.onSend((category) =>
+        category === email ? "stops after" : "answers"
+      );
+      const backend = withdrawal.fork(withdrawal.firstRun);
+      await withdrawal.untilSuspended();
+      withdrawal.onSend(() => "answers");
+      await withdrawal.run(withdrawal.firstRun);
+      await withdrawal.run(Fiber.interrupt(backend));
+      await withdrawal.run(withdrawal.firstRun);
+      expect(withdrawal.cancellations()).toBe(0);
+      expect(await withdrawal.progress()).toMatchObject({ settled: false });
+
+      await withdrawal.passRetryDelay();
+      await withdrawal.run(withdrawal.retry);
+      expect(withdrawal.delivered()).toEqual(once);
+      expect(withdrawal.cancellations()).toBe(1);
       expect(await withdrawal.progress()).toMatchObject({ settled: true });
     }
   );

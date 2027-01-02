@@ -79,8 +79,9 @@ interface IWithdrawalService {
     | WithdrawalRefundChangedError
   >;
   /**
-   * Settles a withdrawal the backend just recorded for this request, under
-   * the claim its recording took: the same run `withdraw` starts locally.
+   * Settles a withdrawal just recorded for this request: the same run
+   * `withdraw` starts locally. It first takes over the recording's claim, so
+   * when the backend and the website both call this, one of them settles.
    */
   readonly settleRecorded: (input: {
     readonly contract: WithdrawableContractRef;
@@ -429,23 +430,15 @@ export class WithdrawalService extends Context.Service<
         ),
         settleRecorded: Effect.fn("WithdrawalService.settleRecorded")(
           function* ({ contract, receiptEmail, submittedAt }) {
-            const recorded = yield* repository
-              .findByContract(contract)
+            const claimed = yield* repository
+              .takeRecordingClaim({ contract, submittedAt })
               .pipe(Effect.mapError(ledgerUnavailable));
-            if (Option.isNone(recorded)) {
-              return yield* Effect.logWarning(
-                "Recorded withdrawal was not found to settle"
+            if (Option.isNone(claimed)) {
+              return yield* Effect.logInfo(
+                "Recorded withdrawal is settled by another run"
               );
             }
-            const { settlementClaimedAt } = recorded.value;
-            // Only the recording's own claim; a later run's claim is its own.
-            if (
-              !settlementClaimedAt ||
-              Temporal.Instant.compare(settlementClaimedAt, submittedAt) !== 0
-            ) {
-              return;
-            }
-            yield* settle(recorded.value, receiptEmail);
+            yield* settle(claimed.value, receiptEmail);
           }
         ),
         settleNow: Effect.fn("WithdrawalService.settleNow")(

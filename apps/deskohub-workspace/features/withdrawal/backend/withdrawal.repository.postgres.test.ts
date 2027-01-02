@@ -164,6 +164,49 @@ describe.skipIf(!testDatabase)(
       ).toEqual(new Set([withdrawal.contract.id]));
     });
 
+    test.each([
+      ["on time", 0],
+      ["on a clock behind the recording's", 5],
+    ])(
+      "gives the recording's claim to one of several runs at once, %s",
+      async (_, minutesAhead) => {
+        const withdrawal = await newWithdrawal(
+          Temporal.Now.instant()
+            .round("millisecond")
+            .add({ minutes: minutesAhead })
+        );
+        await run((repository) => repository.record(withdrawal));
+        const take = () =>
+          run((repository) => repository.takeRecordingClaim(withdrawal));
+
+        const taken = (
+          await Promise.all([take(), take(), take(), take()])
+        ).filter(Option.isSome);
+        expect(taken).toHaveLength(1);
+        const winner = taken[0]?.value;
+        const claimedAt = winner?.settlementClaimedAt;
+        if (!claimedAt) throw new Error("The winner holds no claim");
+        // A run that compares the claim with the recording's sees it taken.
+        expect(
+          Temporal.Instant.compare(claimedAt, withdrawal.submittedAt)
+        ).toBeGreaterThan(0);
+        expect(await take()).toEqual(Option.none());
+
+        // The winner's claim fences its steps, and nobody else's does.
+        const markReceipt = (at: Temporal.Instant) =>
+          run((repository) =>
+            repository.markStepDone({
+              id: winner.id,
+              claimedAt: at,
+              step: "receipt",
+              doneAt: Temporal.Now.instant(),
+            })
+          );
+        expect(await markReceipt(withdrawal.submittedAt)).toBe(false);
+        expect(await markReceipt(claimedAt)).toBe(true);
+      }
+    );
+
     test("fences steps by the claim and retries a failed step once it is due", async () => {
       const withdrawal = await newWithdrawal();
       const { withdrawal: recorded } = await run((repository) =>

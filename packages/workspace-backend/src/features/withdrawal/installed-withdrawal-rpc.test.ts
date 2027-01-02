@@ -18,6 +18,7 @@ import {
 } from "@deskohub/workspace-rpc";
 import {
   Effect,
+  Fiber,
   Layer,
   Logger,
   Option,
@@ -26,6 +27,7 @@ import {
   Schema,
 } from "effect";
 import { RpcTest } from "effect/rpc";
+import { TestClock } from "effect/testing";
 import { WorkspaceDatabaseAdvisoryLock } from "../../db/postgres-advisory-lock";
 import {
   makeRecordingWorkspaceDatabase,
@@ -267,7 +269,7 @@ const runWithHandlers = <A, E>(options: {
   );
 };
 
-describe("installed preview withdrawal RPCs", () => {
+describe("withdrawal RPC hosts", () => {
   test("fails closed for every refused/unverified installed host shape before recording or settlement", async () => {
     const forgedUndefinedProviders: Layer.Layer<PreviewExternalProviders> =
       Reflect.apply(Layer.succeed, undefined, [
@@ -713,11 +715,14 @@ describe("installed preview withdrawal RPCs", () => {
   });
 
   test("preserves committed receipts on recoverable settlement failures and defects without logging PII", async () => {
-    const host = installedPreviewHost(1885, {
-      POSTHOG_FEATURE_FLAG_OVERRIDES: JSON.stringify({
-        online_withdrawal: true,
-      }),
-    });
+    const hosts = [
+      installedPreviewHost(1885, {
+        POSTHOG_FEATURE_FLAG_OVERRIDES: JSON.stringify({
+          online_withdrawal: true,
+        }),
+      }).layer,
+      configured({ WORKSPACE_DEPLOYMENT_STAGE: "production" }),
+    ];
 
     const failureCases: readonly {
       readonly label: string;
@@ -753,9 +758,12 @@ describe("installed preview withdrawal RPCs", () => {
       },
     ];
 
-    for (const testCase of failureCases) {
+    const runs = hosts.flatMap((host) =>
+      failureCases.map((testCase) => ({ host, testCase }))
+    );
+    for (const { host, testCase } of runs) {
       const run = await runWithHandlers({
-        host: host.layer,
+        host,
         ...(testCase.settleRecorded && {
           settleRecorded: testCase.settleRecorded,
         }),
@@ -793,47 +801,93 @@ describe("installed preview withdrawal RPCs", () => {
     }
   });
 
-  test("ordinary non-installed hosts stay identical and never enforce preview gates or settle RPCs here", async () => {
-    const ordinaryHost = configured({
-      WORKSPACE_DEPLOYMENT_STAGE: "preview",
-      POSTHOG_FEATURE_FLAG_OVERRIDES: JSON.stringify({
-        online_withdrawal: false,
-        cowork_passes: false,
-      }),
-    });
-
-    for (const contract of allContracts) {
-      const quoteRun = await runWithHandlers({
-        host: ordinaryHost,
-        call: (client) => client["Withdrawals.quote"]({ contract }),
+  test.each(["preview", "production"])(
+    "an ordinary %s host settles what it records and enforces no preview gates",
+    async (stage) => {
+      const ordinaryHost = configured({
+        WORKSPACE_DEPLOYMENT_STAGE: stage,
+        POSTHOG_FEATURE_FLAG_OVERRIDES: JSON.stringify({
+          online_withdrawal: false,
+          cowork_passes: false,
+        }),
       });
-      expect(quoteRun.exit._tag).toBe("Success");
-      expect(quoteRun.settlementBuilds).toBe(0);
 
-      const recordRun = await runWithHandlers({
-        host: ordinaryHost,
-        call: (client) =>
-          client["Withdrawals.record"]({ contract, refundTermsKey: "terms" }),
-      });
-      expect(recordRun.exit).toMatchObject({
-        _tag: "Success",
-        value: {
-          result: {
-            status: "withdrawn",
-            recorded: true,
-            receipt: {
-              withdrawalId,
-              submittedAt: "2026-06-02T08:00:00Z",
-              refundAmount: currencyCZK(120_000),
-              receiptEmail,
+      for (const contract of allContracts) {
+        const quoteRun = await runWithHandlers({
+          host: ordinaryHost,
+          call: (client) => client["Withdrawals.quote"]({ contract }),
+        });
+        expect(quoteRun.exit._tag).toBe("Success");
+        expect(quoteRun.settlementBuilds).toBe(0);
+
+        const recordRun = await runWithHandlers({
+          host: ordinaryHost,
+          call: (client) =>
+            client["Withdrawals.record"]({ contract, refundTermsKey: "terms" }),
+        });
+        expect(recordRun.exit).toMatchObject({
+          _tag: "Success",
+          value: {
+            result: {
+              status: "withdrawn",
+              recorded: true,
+              receipt: {
+                withdrawalId,
+                submittedAt: "2026-06-02T08:00:00Z",
+                refundAmount: currencyCZK(120_000),
+                receiptEmail,
+              },
             },
+            invalidated: [],
           },
-          invalidated: [],
-        },
+        });
+        expect(recordRun.settledCalls).toEqual([
+          { contract, receiptEmail, submittedAt },
+        ]);
+      }
+
+      const replay = await runWithHandlers({
+        host: ordinaryHost,
+        record: (input) =>
+          Effect.succeed({
+            withdrawal: contractWithdrawalFixture({
+              id: withdrawalId,
+              contract: input.contract,
+              accountId: input.accountId,
+              submittedAt,
+            }),
+            recorded: false,
+            receiptEmail,
+          }),
+        call: (client) =>
+          client["Withdrawals.record"]({ contract: reservationContract }),
       });
-      expect(recordRun.settlementBuilds).toBe(0);
-      expect(recordRun.settledCalls).toEqual([]);
+      expect(replay.exit._tag).toBe("Success");
+      expect(replay.settlementBuilds).toBe(0);
     }
+  );
+
+  test("a settlement that outlasts the request leaves the receipt as recorded", async () => {
+    const run = await runWithHandlers({
+      host: Layer.mergeAll(
+        configured({ WORKSPACE_DEPLOYMENT_STAGE: "production" }),
+        TestClock.layer()
+      ),
+      settleRecorded: () => Effect.never,
+      call: (client) =>
+        Effect.gen(function* () {
+          const recording = yield* Effect.forkChild(
+            client["Withdrawals.record"]({ contract: reservationContract })
+          );
+          yield* TestClock.adjust("20 seconds");
+          return yield* Fiber.join(recording);
+        }),
+    });
+    expect(run.exit).toMatchObject({
+      _tag: "Success",
+      value: { result: { status: "withdrawn", recorded: true } },
+    });
+    expect(run.settledCalls).toHaveLength(1);
   });
 
   test("real WithdrawalRpcHandlers fails closed when installed preview omits dotypos even with ambient DOTYPOS credentials", async () => {
@@ -959,9 +1013,15 @@ describe("installed preview withdrawal RPCs", () => {
       updatedAt: submittedAt,
     };
     const withdrawalTuple = rowValues(contractWithdrawals, storedRow);
-    const database = await makeRecordingWorkspaceDatabase((sql) => {
-      if (sql.includes('from "contract_withdrawals"')) {
-        return [withdrawalTuple];
+    const database = await makeRecordingWorkspaceDatabase((sql, params) => {
+      if (
+        sql.includes('update "contract_withdrawals"') &&
+        sql.includes('"contract_label"')
+      ) {
+        // Only a run that names the recording's instant takes its claim.
+        return Temporal.Instant.from(String(params.at(-1))).equals(submittedAt)
+          ? [withdrawalTuple]
+          : [];
       }
       if (
         sql.includes('update "contract_withdrawals"') &&
