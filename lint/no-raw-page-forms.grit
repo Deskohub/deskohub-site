@@ -12,7 +12,7 @@ language js(typescript, jsx)
 // `<dialog>` element, which an early submit would close. The exceptions are:
 // - PageForm itself.
 // - AdministrationFilterForm: the one form that sends GET, on purpose.
-// - CustomerSearch and ReservationLookup: changing in separate work.
+// - CustomerSearch: its field has no name, and its button waits for the page.
 file($name, $body) where {
   $name <: r".*apps/deskohub-workspace/.*\.[cm]?[jt]sx?$",
   not $name <: r".*(?:\.(?:test|test-fixture|test-utils|browser-harness)\.[cm]?[jt]sx?|/e2e/.*)$",
@@ -35,7 +35,7 @@ file($name, $body) where {
     }
   } where {
     not $found <: within JsFunctionDeclaration(id = $component) where {
-      $component <: r"^(?:PageForm|AdministrationFilterForm|PasskeyRenameForm|InvoiceCancellationForm|InvoicePayment|RenameCliSession|RevokeCliSession|ReservationCancellationDialog|ReservationRestorationDialog|CtaButtonForm|PassOfferForm|CampaignConfirmSendDialog|TestSendRecipientForm|PassActionDialog|WithdrawalStatementForm|CustomerSearch|ReservationLookup)$"
+      $component <: r"^(?:PageForm|AdministrationFilterForm|PasskeyRenameForm|InvoiceCancellationForm|InvoicePayment|RenameCliSession|RevokeCliSession|ReservationCancellationDialog|ReservationRestorationDialog|CtaButtonForm|PassOfferForm|CampaignConfirmSendDialog|TestSendRecipientForm|PassActionDialog|WithdrawalStatementForm|CustomerSearch)$"
     },
     register_diagnostic(
       span = $found,
