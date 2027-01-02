@@ -33,6 +33,7 @@ import { accountAtom } from "../../customer-api/customer-data-runtime";
 import {
   type CustomerRequestFailure,
   CustomerViewError,
+  isPassingViewError,
 } from "../../customer-api/customer-view-error";
 import { sharedViewErrorMessage } from "../../customer-api/customer-view-error-message";
 import {
@@ -68,7 +69,12 @@ import {
   orderCheckingOf,
   orderTicketModel,
 } from "./booking-ticket-model";
-import { moneyNoteText, ticketBadge, ticketSteps } from "./booking-ticket-text";
+import {
+  countdownText,
+  moneyNoteText,
+  ticketBadge,
+  ticketSteps,
+} from "./booking-ticket-text";
 import { type BookingEvent, calendarShareAtom } from "./calendar-event";
 import { establishmentAtom } from "./establishment";
 import { invoiceShareAtom } from "./invoice-share";
@@ -77,6 +83,7 @@ import { offersAccessLink, offersInvoice } from "./order-status-kind";
 import {
   focusGained,
   focusLost,
+  focusReturned,
   focusVisibility,
   orderStatusAtoms,
   restartStatusVisit,
@@ -89,6 +96,8 @@ import {
 import { bookedSelectionOf } from "./payment-recovery";
 import { PostOrderInvoiceAction } from "./post-order-invoice-action";
 import { orderRebookingHref } from "./rebooking";
+import { useRefreshBookingOnReturn } from "./refresh-on-return";
+import { nextReservationView } from "./reservation-list-model";
 import {
   canRefreshManually,
   type ReservationOrder,
@@ -432,6 +441,9 @@ function OrderTicket({
     announce ? statusAnnouncement : undefined,
     "polite"
   );
+  const readFailed =
+    recovery.notice === undefined &&
+    Option.exists(state.failure, isPassingViewError);
   // A payment action's answer, else the last read's own failure; a 429
   // reads as "temporarily limited".
   const failureMessage =
@@ -447,7 +459,15 @@ function OrderTicket({
   return (
     <View style={styles.stack}>
       {/* Kept mounted so assistive tech announces each change. */}
-      <Notice tone="warning" message={announce ? failureMessage : undefined} />
+      <Notice
+        tone="warning"
+        message={announce ? failureMessage : undefined}
+        action={
+          readFailed && canRefreshManually(state)
+            ? { label: m.account_retry({}, { locale }), onPress: onCheckAgain }
+            : undefined
+        }
+      />
       <BookingTicket
         lead={view.lead}
         badge={badge}
@@ -503,6 +523,44 @@ function OrderTicket({
         />
       )}
       {model.followUp === "contact" && <ContactLink />}
+    </View>
+  );
+}
+
+/**
+ * The booking as the reservations list last showed it, while its own status
+ * can't be read: what was booked and when, without a PIN or actions that need
+ * the order's current state.
+ */
+function ListedBooking({
+  orderId,
+}: {
+  readonly orderId: CustomerReservationOrderId;
+}) {
+  const locale = useAppLocale();
+  const row = Option.getOrUndefined(
+    useAtomValue(reservationOfOrderAtom(orderId))
+  );
+  if (row === undefined) return null;
+  const view = nextReservationView(row, DateTime.nowUnsafe(), locale, {
+    fresh: false,
+  });
+  return (
+    <View style={styles.stack}>
+      <BookingTicket
+        lead={Option.getOrUndefined(
+          Option.map(view.countdown, (countdown) => ({
+            kind: "countdown" as const,
+            text: countdownText(countdown, locale),
+          }))
+        )}
+        title={view.title}
+        date={Option.getOrUndefined(view.date)}
+        dateTone={row.status === "cancelled" ? "dim" : "strong"}
+        lines={[view.when]}
+        badge={ticketBadge(view.badge, locale)}
+      />
+      <ContactLink />
     </View>
   );
 }
@@ -603,6 +661,7 @@ export function OrderStatusScreen({
   const registry = useContext(RegistryContext);
   const [owner] = useState(() => Symbol());
   const visible = useRef(active);
+  const opened = useRef<CustomerReservationOrderId | undefined>(undefined);
   const focusAtom = orderStatusAtoms.focus(orderId);
   const currentFocus = useAtomValue(focusAtom);
   const result = useAtomValue(orderStatusAtoms.status(orderId));
@@ -616,9 +675,11 @@ export function OrderStatusScreen({
 
   useFocusEffect(
     useCallback(() => {
-      setFocus(focusGained(visit, owner, visible.current));
+      const focus = opened.current === orderId ? focusReturned : focusGained;
+      opened.current = orderId;
+      setFocus(focus(visit, owner, visible.current));
       return () => setFocus(focusLost(owner));
-    }, [owner, setFocus, visit])
+    }, [orderId, owner, setFocus, visit])
   );
 
   const ownsRefresh = () => {
@@ -646,6 +707,12 @@ export function OrderStatusScreen({
   const refreshable = Option.match(AsyncResult.value(result), {
     onNone: () => AsyncResult.isFailure(result),
     onSome: canRefreshManually,
+  });
+
+  useRefreshBookingOnReturn({
+    order: Option.getOrUndefined(AsyncResult.value(result))?.order,
+    stopped: refreshable,
+    read: retryRead,
   });
 
   // Automatic reads show in the steps; the pull indicator is for the reads
@@ -676,6 +743,7 @@ export function OrderStatusScreen({
           <AsyncView
             result={shown}
             onRetry={retryRead}
+            fallback={<ListedBooking orderId={orderId} />}
             loading={
               <BookingTicketSkeleton
                 label={m.account_loading({}, { locale })}

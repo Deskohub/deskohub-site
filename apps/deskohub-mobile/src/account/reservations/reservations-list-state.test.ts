@@ -299,7 +299,7 @@ describe("reservationsListAtom", () => {
 
     expect(result._tag).toBe("Failure");
     expect(viewErrorOf(result)).toEqual(
-      Option.some(CustomerViewError.RateLimited())
+      Option.some(CustomerViewError.RateLimited({}))
     );
     const list = Option.getOrThrow(AsyncResult.value(result));
     expect(Option.isNone(list.savedAt)).toBe(true);

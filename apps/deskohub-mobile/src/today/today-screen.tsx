@@ -21,6 +21,7 @@ import {
   openDirections,
 } from "../account/reservations/establishment";
 import { invitedReservationsAtom } from "../account/reservations/invited-reservations";
+import { useRefreshReservationsOnReturn } from "../account/reservations/refresh-on-return";
 import { reservationProductTitle } from "../account/reservations/reservation-labels";
 import {
   nextReservationView,
@@ -92,6 +93,7 @@ function TodayVisits({ available }: { readonly available: boolean }) {
   const refreshHistory = useAtomRefresh(reservationHistoryAtom);
   const refreshInvited = useAtomRefresh(invitedReservationsAtom);
   const passes = useReservationPasses(available);
+  useRefreshReservationsOnReturn(available);
   const refresh = () => {
     if (available) refreshHistory();
     else refreshAccount();

@@ -49,9 +49,10 @@ import {
   pragueToday,
 } from "../../booking/selection/prague-date";
 import { MonthCalendarSkeleton } from "../../booking/ui/month-calendar";
-import { AsyncView } from "../../customer-api/async-view";
+import { AsyncView, viewErrorOf } from "../../customer-api/async-view";
 import { accountAtom } from "../../customer-api/customer-data-runtime";
 import type { CustomerRequestFailure } from "../../customer-api/customer-view-error";
+import { sharedViewErrorMessage } from "../../customer-api/customer-view-error-message";
 import type { AppLocale } from "../../i18n/app-locale";
 import { formatInstant } from "../../i18n/date-time-format";
 import { useAppLocale } from "../../i18n/locale-context";
@@ -105,6 +106,7 @@ import {
   ReservationPaneHeading,
 } from "./order-status-screen";
 import { PastSavingsFooter } from "./past-savings-footer";
+import { useRefreshReservationsOnReturn } from "./refresh-on-return";
 import {
   type NextAccess,
   nextReservationView,
@@ -374,6 +376,7 @@ function ReservationsBeforeAccount({
 }: {
   readonly selection: ReservationListSelection | undefined;
 }) {
+  useRefreshReservationsOnReturn(false);
   return (
     <ReservationsListView
       result={useAtomValue(savedReservationsBeforeAccountAtom)}
@@ -389,6 +392,7 @@ function ReservationsHistory({
 }: {
   readonly selection: ReservationListSelection | undefined;
 }) {
+  useRefreshReservationsOnReturn(true);
   return (
     <ReservationsListView
       result={useAtomValue(reservationsListAtom)}
@@ -475,8 +479,12 @@ function ReservationsListView<E extends CustomerRequestFailure>({
     selection ??
     (isExpanded ? { orderId: previewOrderId, onSelect: open } : undefined);
   const savedAt = Option.flatMap(value, (shown) => shown.savedAt);
-  // The saved list says it is the one on this device; a failed refresh
-  // under it needs no second notice.
+  // The saved list's own notice says why it isn't fresh; a failed refresh
+  // under it needs no second one.
+  const savedBecause =
+    Option.isSome(savedAt) && AsyncResult.isFailure(list)
+      ? sharedViewErrorMessage(viewErrorOf(list.cause), locale)
+      : undefined;
   const shown = Option.match(value, {
     onSome: (value) =>
       Option.isSome(value.savedAt) && AsyncResult.isFailure(list)
@@ -518,12 +526,23 @@ function ReservationsListView<E extends CustomerRequestFailure>({
                     tone="info"
                     message={Option.getOrUndefined(
                       Option.map(savedAt, (time) =>
-                        m.reservations_last_updated(
-                          { time: formatInstant(time, locale, "date-time") },
-                          { locale }
-                        )
+                        [
+                          m.reservations_last_updated(
+                            { time: formatInstant(time, locale, "date-time") },
+                            { locale }
+                          ),
+                          ...(savedBecause === undefined ? [] : [savedBecause]),
+                        ].join(" ")
                       )
                     )}
+                    action={
+                      savedBecause === undefined
+                        ? undefined
+                        : {
+                            label: m.account_retry({}, { locale }),
+                            onPress: refreshAll,
+                          }
+                    }
                   />
                 }
               />

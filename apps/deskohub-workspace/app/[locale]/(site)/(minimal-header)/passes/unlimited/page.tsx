@@ -2,7 +2,7 @@ import { Effect, Schema } from "effect";
 import type { Metadata } from "next";
 import { notFound, redirect } from "next/navigation";
 import { connection } from "next/server";
-import { cache, Suspense } from "react";
+import { cache } from "react";
 import {
   getAccountSectionPath,
   getAccountSignInPath,
@@ -19,6 +19,7 @@ import {
   readUnlimitedPage,
   readUnlimitedRenewal,
 } from "@/features/passes/backend/pass-page-transport.server";
+import { PassCheckoutBoundary } from "@/features/passes/components/pass-checkout-fallback";
 import { UnlimitedPassCheckout } from "@/features/passes/components/unlimited-pass-checkout";
 import { passCheckoutHandoffTokenSchema } from "@/features/passes/entry-pack-checkout";
 import { unlimitedPassDays } from "@/features/passes/pass-offer";
@@ -217,9 +218,13 @@ export default async function UnlimitedPassPage({
   return runWithRequestLocale(async (locale) => {
     await requirePageOpen(searchParams);
     return (
-      <Suspense fallback={null}>
+      <PassCheckoutBoundary
+        kind="unlimited"
+        locale={locale}
+        searchParams={searchParams}
+      >
         <UnlimitedPassPageContent searchParams={searchParams} locale={locale} />
-      </Suspense>
+      </PassCheckoutBoundary>
     );
   });
 }

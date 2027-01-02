@@ -377,7 +377,7 @@ test.each(["service-unavailable", "unreadable-answer"] as const)(
 test.each([
   ["service-unavailable", Option.none()],
   ["session-required", Option.some(CustomerViewError.SessionRequired())],
-  ["rate-limited", Option.some(CustomerViewError.RateLimited())],
+  ["rate-limited", Option.some(CustomerViewError.RateLimited({}))],
 ] as const)(
   "a stop with an unclear answer stays unknown while the check is %s",
   async (check, reason) => {

@@ -273,6 +273,10 @@ export {
 } from "./customer-team-table-selection";
 export { ReferralCode } from "./referral-code";
 export {
+  orderReservationLists,
+  type ReservationPlace,
+} from "./reservation-list-order";
+export {
   customerApiPathPrefix,
   WorkspaceCustomerApi,
   WorkspaceCustomerApiWithTeamTable,

@@ -17,7 +17,7 @@ const mainBranch = "main";
 const mainRef = `refs/remotes/origin/${mainBranch}`;
 
 /** `e2e/nightly` is long-lived and normally fully in main. */
-const isKeptBranch = (branch: string) =>
+export const isKeptBranch = (branch: string) =>
   branch === mainBranch ||
   branch === "e2e/nightly" ||
   branch.startsWith("release-please--");
@@ -65,6 +65,8 @@ export type GitHub = {
 };
 
 export type Repository = {
+  /** Every branch on the remote now, with the commit it points at. */
+  readonly listBranches: () => ReadonlyMap<string, string>;
   readonly mainStatus: (sha: string) => MainStatus;
   /** Deletes the branch only while it still points at `sha`. */
   readonly deleteBranchAt: (branch: string, sha: string) => "deleted" | "moved";
@@ -245,6 +247,13 @@ export const openRepository = (directory: string): Repository => {
   const mainCommits = new Set(lines(read("rev-list", mainRef)));
 
   return {
+    listBranches: () =>
+      new Map(
+        lines(read("ls-remote", "--heads", "origin")).map((line) => {
+          const [sha = "", ref = ""] = line.split("\t");
+          return [ref.replace("refs/heads/", ""), sha];
+        })
+      ),
     mainStatus: (sha) => {
       if (!mainCommits.has(sha)) return { kind: "not-in-main" };
       if (mainLine.includes(sha)) return { kind: "main-commit" };
@@ -322,23 +331,22 @@ type OpenPullRequestsPage = {
   };
 };
 
-export const connectGitHub = ({
-  apiUrl,
-  repository: slug,
-  token,
-}: {
+export type GitHubAccess = {
   readonly apiUrl: string;
+  /** As `owner/name`. */
   readonly repository: string;
   readonly token: string;
-}): GitHub => {
-  const [owner, name] = slug.split("/");
-  const request = async (method: string, path: string, body?: unknown) => {
+};
+
+export const createGitHubRequest =
+  ({ apiUrl, token }: GitHubAccess) =>
+  async (method: string, path: string, body?: unknown) => {
     const response = await fetch(`${apiUrl}${path}`, {
       method,
       headers: {
         accept: "application/vnd.github+json",
         authorization: `Bearer ${token}`,
-        "user-agent": "close-merged-pull-requests",
+        "user-agent": "deskohub-branch-cleanup",
       },
       body: body === undefined ? undefined : JSON.stringify(body),
       signal: AbortSignal.timeout(30_000),
@@ -350,6 +358,11 @@ export const connectGitHub = ({
     }
     return response.json();
   };
+
+export const connectGitHub = (access: GitHubAccess): GitHub => {
+  const { repository: slug } = access;
+  const [owner, name] = slug.split("/");
+  const request = createGitHubRequest(access);
   const repo = `/repos/${slug}`;
 
   return {

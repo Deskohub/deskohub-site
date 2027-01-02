@@ -2,7 +2,7 @@ import { Effect, Schema } from "effect";
 import type { Metadata } from "next";
 import { notFound, redirect } from "next/navigation";
 import { connection } from "next/server";
-import { cache, Suspense } from "react";
+import { cache } from "react";
 import { getAccountSignInPath } from "@/features/account/routes";
 import { getDiscountCodeEntryEnabled } from "@/features/discounts/discount-code-entry.server";
 import { type Locale, m } from "@/features/i18n";
@@ -14,6 +14,7 @@ import {
   readPassOrderLocale,
 } from "@/features/passes/backend/pass-page-transport.server";
 import { EntryPackCheckout } from "@/features/passes/components/entry-pack-checkout";
+import { PassCheckoutBoundary } from "@/features/passes/components/pass-checkout-fallback";
 import {
   getEntryPackDetailsPath,
   getEntryPackPayPath,
@@ -84,9 +85,13 @@ export default async function EntryPackPage({
   return runWithRequestLocale(async (locale) => {
     await requireEntryPackPageOpen(searchParams);
     return (
-      <Suspense fallback={null}>
+      <PassCheckoutBoundary
+        kind="entry-pack"
+        locale={locale}
+        searchParams={searchParams}
+      >
         <EntryPackPageContent locale={locale} searchParams={searchParams} />
-      </Suspense>
+      </PassCheckoutBoundary>
     );
   });
 }

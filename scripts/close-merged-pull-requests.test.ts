@@ -386,6 +386,20 @@ describe("closeMergedPullRequests", () => {
   });
 });
 
+test("openRepository lists the remote's branches as they are now", () => {
+  commit("feat/one", "main");
+  git(clone, "fetch", "origin");
+  const repository = openRepository(clone);
+  commit("feat/one");
+
+  expect(repository.listBranches()).toEqual(
+    new Map([
+      ["feat/one", head("feat/one")],
+      ["main", head("main")],
+    ])
+  );
+});
+
 describe("connectGitHub", () => {
   /** Serves one merged pull request, `one`, with an unmerged one on top. */
   const serveGitHub = (closeStatus = 200) => {
