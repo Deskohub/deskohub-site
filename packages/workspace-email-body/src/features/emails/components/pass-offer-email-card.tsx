@@ -152,6 +152,8 @@ function PassOfferTextCell({
         </span>
         <br />
         <span
+          // On the narrowest phones a long word fits its line only smaller.
+          className="max-[370px]:text-[17px] max-[370px]:leading-[23px]"
           style={{
             color,
             fontFamily,
@@ -185,8 +187,8 @@ function PassOfferTextCell({
 
 /**
  * The Entry pack as a golden perforated admission ticket: the body carries the
- * text, the tear-off stub the arrow. Gold stands in where gradients and the
- * logo watermark don't render.
+ * text, the tear-off stub the arrow. The gold is solid: a client that darkens
+ * the email flips the text but not a gradient behind it.
  */
 function EntryPackTicket({
   copy,
@@ -199,13 +201,13 @@ function EntryPackTicket({
   return (
     <table
       {...presentationTable}
-      bgcolor="#f9cb70"
+      bgcolor="#fddc96"
       style={{
-        backgroundColor: "#f9cb70",
-        backgroundImage: `url('${ticketMarkUrl}'), linear-gradient(105deg, #ffe2a4 5%, #f9cb70 71%, #ebb25a)`,
-        backgroundPosition: "right top, 0 0",
-        backgroundRepeat: "no-repeat, no-repeat",
-        backgroundSize: "191px auto, auto",
+        backgroundColor: "#fddc96",
+        backgroundImage: `url('${ticketMarkUrl}')`,
+        backgroundPosition: "right top",
+        backgroundRepeat: "no-repeat",
+        backgroundSize: "191px auto",
         borderCollapse: "separate",
         borderRadius: 14,
         marginTop: 22,
@@ -256,7 +258,8 @@ function EntryPackTicket({
 /**
  * The Unlimited pass as a burgundy Workspace ID card: issuer line and foil
  * stripe on top, the logo as the holder's portrait, the arrow on the right.
- * Burgundy stands in where gradients don't render; the portrait is decoration.
+ * The burgundy is solid for the same reason as the ticket's gold; the portrait
+ * is decoration.
  */
 function UnlimitedPassCard({
   copy,
@@ -272,8 +275,6 @@ function UnlimitedPassCard({
       bgcolor="#761730"
       style={{
         backgroundColor: "#761730",
-        backgroundImage:
-          "radial-gradient(ellipse at 100% 0%, #942941 0%, transparent 58%), linear-gradient(158deg, #83223a 5%, #761730 85%)",
         border: "1px solid #b06c7d",
         borderCollapse: "separate",
         borderRadius: 14,

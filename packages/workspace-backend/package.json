@@ -16,6 +16,8 @@
     "./emails/_components/workspace-campaign-footer": "./src/emails/_components/workspace-campaign-footer.tsx",
     "./emails/_components/workspace-email-content": "./src/emails/_components/workspace-email-content.tsx",
     "./emails/_components/workspace-email-layout": "./src/emails/_components/workspace-email-layout.tsx",
+    "./emails/_fixtures/preview-props": "./src/emails/_fixtures/preview-props.ts",
+    "./emails/_fixtures/reservation-invitee-preview-props": "./src/emails/_fixtures/reservation-invitee-preview-props.ts",
     "./emails/contact-business": "./src/emails/contact-business.tsx",
     "./emails/contact-confirmation": "./src/emails/contact-confirmation.tsx",
     "./emails/contract-withdrawal-notice": "./src/emails/contract-withdrawal-notice.tsx",

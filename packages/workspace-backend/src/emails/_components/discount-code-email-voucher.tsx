@@ -12,8 +12,9 @@ const voucherTextStyle = {
 /**
  * A recipient's discount code as a mint-edge voucher that books with it: the
  * whole voucher links to the booking, and a handwritten cue below links there
- * too. Solid colours stand in where gradients don't render, and the code,
- * validity, and cue stay text, so they read with styles and images stripped.
+ * too. The fill is solid: a client that darkens the email flips the text but
+ * not a gradient behind it. The code, validity, and cue stay text, so they
+ * read with styles and images stripped.
  */
 export function DiscountCodeEmailVoucher({
   code,
@@ -48,8 +49,6 @@ export function DiscountCodeEmailVoucher({
           role="presentation"
           style={{
             backgroundColor: "#dcfbef",
-            backgroundImage:
-              "linear-gradient(180deg, #dcfbef 0%, #c6f6e2 100%)",
             borderBottom: "4px solid #006b55",
             borderCollapse: "separate",
             borderLeft: "6px solid #00df99",

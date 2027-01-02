@@ -57,8 +57,8 @@ import {
  * only for a deliberate change to delivery.
  */
 const pinnedOneOffPayloadHashes = {
-  replayed: "8c05cadec89241e0bc4ab73c76ad57c79e82ea0e37ef1e8e5cb1d16d1e75fb32",
-  inFlight: "b9f887ab22de50c9180ad5edc309e0779a5b405dc058a70a886b2bb3a31c9fe9",
+  replayed: "458e992f2759972880cca5125fb66744174fb5cc35c4f267aa3464bf1bd2467d",
+  inFlight: "fc39072a6c28bdc4443face6b1460ee3ec7afabea43dab698d2fceb60666bb70",
 } as const;
 
 /** Fixed sends, so their keys and payloads are fixed too. */

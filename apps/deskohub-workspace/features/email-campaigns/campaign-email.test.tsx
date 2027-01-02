@@ -572,8 +572,7 @@ describe("campaign pass offer cards", () => {
     expect(entryPackUrl).not.toMatch(/\/en-US\//);
     expect(hrefs.filter((href) => href === entryPackUrl)).toHaveLength(3);
     expect(hrefs.filter((href) => href === unlimitedUrl)).toHaveLength(4);
-    // Solid colours stand in where gradients don't render.
-    expect(email.html).toContain('bgcolor="#f9cb70"');
+    expect(email.html).toContain('bgcolor="#fddc96"');
     expect(email.html).toContain('bgcolor="#761730"');
     // The portrait is decoration.
     expect(email.html).toMatch(

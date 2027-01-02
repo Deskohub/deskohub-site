@@ -34,7 +34,7 @@ const cards = {
       detail: "a synthetic detail line long enough to wrap on a phone",
     }),
     url: getWorkspacePageUrl("/passes/entry-pack", { size: "5" }),
-    background: "#f9cb70",
+    background: "#fddc96",
   },
   unlimited: {
     node: offer({

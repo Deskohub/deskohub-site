@@ -8,7 +8,7 @@ import {
 import { makePreviewHosts } from "@deskohub/workspace-backend/features/accounting/backend/preview-invoice-hosts.test-utils";
 import type { WorkspaceCurrencyCode } from "@deskohub/workspace-domain/shared/money/currencies";
 import { Effect } from "effect";
-import { m } from "@/features/i18n";
+import { type Locale, m } from "@/features/i18n";
 import { extractPdfText } from "@/shared/testing/pdf-text.test-utils";
 import { plainDateStringSchema } from "@/shared/utils/temporal";
 import { correctiveDocumentNumberSchema } from "../corrective-document";
@@ -18,8 +18,16 @@ import {
   makeTestManualInvoiceDocument,
 } from "../invoice.test-utils";
 import { getInvoicePresentation } from "../invoice-presentation";
+import { formatInvoiceTotal } from "../invoice-settlement";
 import { findInvoicePaymentAccount } from "../manual-invoice";
 import { renderInvoicePdf } from "./invoice-pdf";
+
+const money = (amount: string, locale: Locale) =>
+  formatInvoiceTotal({ amount, currency: "CZK" }, locale);
+
+/** The amount as `extractPdfText` returns it, with plain spaces. */
+const printedMoney = (amount: string, locale: Locale) =>
+  money(amount, locale).replaceAll(/\s+/g, " ");
 
 describe("invoice PDF", () => {
   // Sequence 1 uses the digit 7 in the payment date before sequence 7
@@ -128,6 +136,25 @@ describe("invoice PDF", () => {
   // Issued invoices are re-rendered on demand instead of stored, so the same
   // issued document must always yield the same content, also when renders
   // share the registered font concurrently.
+  test("prints Czech payment details with Czech money and dates", async () => {
+    const document = {
+      ...makeTestManualInvoiceDocument("cs-CZ", "1234.50"),
+      dueDate: plainDateStringSchema.make("2026-09-01"),
+    };
+    const { text } = await extractPdfText(
+      await Effect.runPromise(renderInvoicePdf(document, null))
+    );
+
+    expect(text).toContain(
+      `${m.invoiceAmountLabel({}, { locale: "cs-CZ" })}: 1 234,50 Kč`
+    );
+    expect(text).toContain(
+      `${m.invoicePaymentRequestDueDate({}, { locale: "cs-CZ" })}: 1. 9. 2026`
+    );
+    expect(text).not.toContain("2026-09-01");
+    expect(text).not.toContain("1234.50");
+  });
+
   test("preserves the same extracted presentation across repeat renders", async () => {
     const document = makeCoworkInvoiceDocument("cs-CZ", {
       businessBuyer: true,
@@ -207,21 +234,21 @@ describe("invoice PDF", () => {
       ]);
       expect(unpaidPresentation.creditSummary).toEqual({
         issuedTotalLabel: m.invoiceManualTotal({}, { locale }),
-        issuedTotal: "1000.00 CZK",
+        issuedTotal: money("1000", locale),
         credits: [
           {
             label: m.invoicePartialCreditDeduction(
               { documentNumber: partialCredit.documentNumber },
               { locale }
             ),
-            amount: "−300.00 CZK",
+            amount: `−${money("300", locale)}`,
           },
         ],
       });
       expect(unpaidPresentation.totalLabel).toBe(
         m.invoiceManualTotalDue({}, { locale })
       );
-      expect(unpaidPresentation.total).toBe("700.00 CZK");
+      expect(unpaidPresentation.total).toBe(money("700", locale));
 
       const paidPresentation = getInvoicePresentation(document, { paidOn }, [
         partialCredit,
@@ -229,17 +256,17 @@ describe("invoice PDF", () => {
       expect(paidPresentation.totalLabel).toBe(
         m.invoiceTotalPaidLabel({}, { locale })
       );
-      expect(paidPresentation.total).toBe("700.00 CZK");
+      expect(paidPresentation.total).toBe(money("700", locale));
 
       const unpaidBuffer = await Effect.runPromise(
         renderInvoicePdf(document, null, [partialCredit])
       );
       const unpaid = await extractPdfText(unpaidBuffer);
       expectSinglePagePdf(unpaidBuffer, unpaid.pageCount);
-      expect(unpaid.text).toContain("1000.00 CZK");
+      expect(unpaid.text).toContain(printedMoney("1000", locale));
       expect(unpaid.text).toContain(partialCredit.documentNumber);
-      expect(unpaid.text).toContain("−300.00 CZK");
-      expect(unpaid.text).toContain("700.00 CZK");
+      expect(unpaid.text).toContain(`−${printedMoney("300", locale)}`);
+      expect(unpaid.text).toContain(printedMoney("700", locale));
       expect(unpaid.text).toContain("IBAN:");
 
       const paidBuffer = await Effect.runPromise(
@@ -247,28 +274,28 @@ describe("invoice PDF", () => {
       );
       const paid = await extractPdfText(paidBuffer);
       expectSinglePagePdf(paidBuffer, paid.pageCount);
-      expect(paid.text).toContain("1000.00 CZK");
+      expect(paid.text).toContain(printedMoney("1000", locale));
       expect(paid.text).toContain(partialCredit.documentNumber);
-      expect(paid.text).toContain("−300.00 CZK");
-      expect(paid.text).toContain("700.00 CZK");
+      expect(paid.text).toContain(`−${printedMoney("300", locale)}`);
+      expect(paid.text).toContain(printedMoney("700", locale));
       expect(paid.text).not.toContain("IBAN:");
 
       // The shared accounting-document font covers Latin script only.
       if (getLocaleDefinition(locale).script !== "latin") return;
       expect(unpaid.text).toContain(
-        `${m.invoiceManualTotalDue({}, { locale })} 700.00 CZK`
+        `${m.invoiceManualTotalDue({}, { locale })} ${printedMoney("700", locale)}`
       );
       expect(unpaid.text).toContain(
-        `${m.invoiceAmountLabel({}, { locale })}: 700.00 CZK`
+        `${m.invoiceAmountLabel({}, { locale })}: ${printedMoney("700", locale)}`
       );
       expect(unpaid.text).not.toContain(
-        `${m.invoiceManualTotalDue({}, { locale })} 1000.00 CZK`
+        `${m.invoiceManualTotalDue({}, { locale })} ${printedMoney("1000", locale)}`
       );
       expect(paid.text).toContain(
-        `${m.invoiceTotalPaidLabel({}, { locale })} 700.00 CZK`
+        `${m.invoiceTotalPaidLabel({}, { locale })} ${printedMoney("700", locale)}`
       );
       expect(paid.text).not.toContain(
-        `${m.invoiceTotalPaidLabel({}, { locale })} 1000.00 CZK`
+        `${m.invoiceTotalPaidLabel({}, { locale })} ${printedMoney("1000", locale)}`
       );
       expect(paid.text).not.toContain(
         m.invoicePaymentRequestHeading({}, { locale })
@@ -285,9 +312,9 @@ describe("invoice PDF", () => {
     );
     const { pageCount, text } = await extractPdfText(buffer);
     expectSinglePagePdf(buffer, pageCount);
-    expect(text).toContain("1000.00 CZK");
+    expect(text).toContain("CZK 1,000");
     expect(text).toContain(partialCredit.documentNumber);
-    expect(text).toContain("0.00 CZK");
+    expect(text).toContain("CZK 0");
     expect(text).not.toContain("Payment details");
   });
 
@@ -339,12 +366,12 @@ describe("invoice PDF", () => {
       expect(dueDateFact != null && text.includes(dueDateFact.value)).toBe(
         true
       );
-      expect(text.includes("1000.00 CZK")).toBe(true);
+      expect(text.includes("1 000 Kč")).toBe(true);
       expect(text.includes(partialCredit.documentNumber)).toBe(true);
-      expect(text.includes("−300.00 CZK")).toBe(true);
+      expect(text.includes("−300 Kč")).toBe(true);
       expect(
         text.includes(
-          `${m.invoiceManualTotalDue({}, { locale: "cs-CZ" })} 700.00 CZK`
+          `${m.invoiceManualTotalDue({}, { locale: "cs-CZ" })} 700 Kč`
         )
       ).toBe(true);
     };
@@ -372,7 +399,7 @@ describe("invoice PDF", () => {
     ).toBe(true);
     expect(
       plainDue.text.includes(
-        `${m.invoiceManualTotalDue({}, { locale: "cs-CZ" })} 450.00 CZK`
+        `${m.invoiceManualTotalDue({}, { locale: "cs-CZ" })} 450 Kč`
       )
     ).toBe(true);
 

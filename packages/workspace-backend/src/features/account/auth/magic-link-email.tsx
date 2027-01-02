@@ -1,7 +1,8 @@
 import type { SupportedLocale as Locale } from "@deskohub/i18n/locale-registry";
 import * as m from "@deskohub/i18n/paraglide/messages";
+import { EmailButton } from "@deskohub/workspace-email-body/features/emails/components/email-button";
 import { Effect } from "effect";
-import { Link, Section, Text } from "react-email";
+import { Section, Text } from "react-email";
 import {
   WorkspaceEmailBody,
   WorkspaceEmailHeading,
@@ -35,14 +36,9 @@ function MagicLinkEmail({ locale, url, code }: MagicLinkEmailProps) {
         {m.accountMagicLinkEmailBody({}, { locale })}
       </WorkspaceEmailBody>
       <Section className="mt-6 text-center">
-        <Link
-          className="inline-block rounded-full bg-aquamarine px-7 py-3 text-sm font-bold leading-5 text-navy no-underline"
-          href={url}
-          rel="noopener"
-          target="_blank"
-        >
+        <EmailButton href={url}>
           {m.accountMagicLinkEmailButton({}, { locale })}
-        </Link>
+        </EmailButton>
       </Section>
       {code && (
         <Section className="mt-7 rounded-2xl bg-cream px-5 py-5 text-center">

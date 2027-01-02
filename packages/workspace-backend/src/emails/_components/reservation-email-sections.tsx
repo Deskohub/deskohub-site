@@ -7,6 +7,7 @@ import {
   workspaceLocationMapEmailWidth,
   workspaceLocationMapImagePath,
 } from "@deskohub/workspace-domain/shared/utils/workspace-location-map";
+import { EmailButton } from "@deskohub/workspace-email-body/features/emails/components/email-button";
 import { Img, Link, Section, Text } from "react-email";
 import type { CustomerReservationPlacement } from "../../features/reservation/backend/customer-reservation-placement";
 import { WorkspaceEmailLabel } from "./workspace-email-content";
@@ -60,11 +61,7 @@ export function ReservationEmailActionPanel({
         className="bg-navy px-4 py-6 text-center sm:px-6"
         style={{ backgroundColor: "#00024f" }}
       >
-        <Link
-          className="inline-block rounded-full px-7 py-3 text-[14px] font-bold leading-[20px] text-white no-underline"
-          href={action.url}
-          style={{ backgroundColor: "#b83b06", color: "#ffffff" }}
-        >
+        <EmailButton href={action.url}>
           <Img
             alt=""
             height="16"
@@ -78,7 +75,7 @@ export function ReservationEmailActionPanel({
             width="16"
           />
           {action.button}
-        </Link>
+        </EmailButton>
         {action.note && (
           <Text className="m-0 mt-4 text-[14px] leading-[22px] text-white">
             {action.note}
@@ -147,12 +144,9 @@ export function ReservationEmailLocationPanel({
         width={workspaceLocationMapEmailWidth}
       />
       <Section className="px-5 py-5 text-center">
-        <Link
-          className="inline-block rounded-full bg-navy px-7 py-3 text-[14px] font-bold leading-[20px] text-white no-underline"
-          href={workspaceGoogleDirectionsUrl}
-        >
+        <EmailButton href={workspaceGoogleDirectionsUrl} variant="secondary">
           {m.checkoutEmailLocationMapLink({}, { locale })}
-        </Link>
+        </EmailButton>
       </Section>
     </Section>
   );

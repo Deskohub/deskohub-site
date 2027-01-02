@@ -3,7 +3,6 @@ import * as m from "@deskohub/i18n/paraglide/messages";
 import type { RecordedInvoicePayment } from "@deskohub/workspace-domain/features/accounting/invoice-payment";
 import type { WorkspaceCoworkProductTier } from "@deskohub/workspace-domain/features/checkout/product-catalog";
 import { getWorkspaceProductTierTitle } from "@deskohub/workspace-domain/features/checkout/product-catalog.i18n";
-import { findWorkspaceCurrencyDefinition } from "@deskohub/workspace-domain/shared/money/currencies";
 import {
   formatMoney,
   moneyToDecimalString,
@@ -30,7 +29,6 @@ import {
   getInvoiceSettlement,
   getInvoiceTotal,
   type InvoicePartialCreditAdjustment,
-  type InvoiceTotal,
 } from "./invoice-settlement";
 
 export interface InvoicePresentationParty {
@@ -274,7 +272,10 @@ const getLineItemInvoicePresentation = (
     copy,
     partialCredits
   );
-  const issuedTotal = formatDecimalAmount(getInvoiceTotal(document));
+  const issuedTotal = formatInvoiceTotal(
+    getInvoiceTotal(document),
+    document.locale
+  );
   const effectiveTotal = getInvoiceEffectiveTotal(document, partialCredits);
   const creditSummary: InvoicePresentationCreditSummary | undefined =
     partialCredits.length > 0
@@ -283,10 +284,13 @@ const getLineItemInvoicePresentation = (
           issuedTotal,
           credits: partialCredits.map((credit) => ({
             label: copy.creditNoteDeduction(credit.documentNumber),
-            amount: `−${formatDecimalAmount({
-              amount: credit.creditedAmount,
-              currency: credit.currency,
-            })}`,
+            amount: `−${formatInvoiceTotal(
+              {
+                amount: credit.creditedAmount,
+                currency: credit.currency,
+              },
+              document.locale
+            )}`,
           })),
         }
       : undefined;
@@ -319,15 +323,18 @@ const getLineItemInvoicePresentation = (
     lines: document.lines.map((line) => ({
       kind: "item" as const,
       description: line.description,
-      amount: formatDecimalAmount({
-        amount: line.price,
-        currency: document.currency,
-      }),
+      amount: formatInvoiceTotal(
+        {
+          amount: line.price,
+          currency: document.currency,
+        },
+        document.locale
+      ),
     })),
     ...(creditSummary && { creditSummary }),
     status: settlement.status,
     totalLabel: settlement.totalLabel,
-    total: formatDecimalAmount(effectiveTotal),
+    total: formatInvoiceTotal(effectiveTotal, document.locale),
     vatStatement: getVatStatement(document),
     footer: `${document.supplier.legalName} · ${document.supplier.contactEmail}`,
   };
@@ -589,15 +596,5 @@ const formatCountry = (country: string, locale: Locale) =>
     Option.getOrElse(() => country)
   );
 
-const formatInvoicePlainDate = (value: string, locale: Locale) =>
+export const formatInvoicePlainDate = (value: string, locale: Locale) =>
   formatPlainDate({ date: Temporal.PlainDate.from(value), locale });
-
-/**
- * Exact decimal amounts print as plain decimal text and the code, such as
- * "1234.50 CZK"; manual invoices and corrective documents state them so.
- */
-export const formatDecimalAmount = ({ amount, currency }: InvoiceTotal) => {
-  const exponent = findWorkspaceCurrencyDefinition(currency)?.exponent ?? 0;
-  const [integer, fraction = ""] = amount.split(".");
-  return `${integer}${exponent > 0 ? `.${fraction.padEnd(exponent, "0")}` : ""} ${currency}`;
-};

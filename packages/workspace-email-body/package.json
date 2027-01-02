@@ -7,6 +7,7 @@
     "./features/email-campaigns/body/campaign-body-content": "./src/features/email-campaigns/body/campaign-body-content.tsx",
     "./features/emails/body/email-rich-text": "./src/features/emails/body/email-rich-text.tsx",
     "./features/emails/components/email-arrow-badge": "./src/features/emails/components/email-arrow-badge.tsx",
+    "./features/emails/components/email-button": "./src/features/emails/components/email-button.tsx",
     "./features/emails/components/pass-offer-email-card": "./src/features/emails/components/pass-offer-email-card.tsx",
     "./features/*": "./src/features/*.ts"
   },

@@ -5,12 +5,12 @@ import { temporalInstantToPlainDate } from "@deskohub/workspace-domain/shared/ut
 import { BigDecimal, Match } from "effect";
 import type { CorrectiveDocument } from "./corrective-document-schema";
 import {
-  formatDecimalAmount,
   formatDocumentInstant,
   getAccountingDocumentPartiesPresentation,
   getSupplierVatStatement,
   type InvoicePresentationParty,
 } from "./invoice-presentation";
+import { formatInvoiceTotal } from "./invoice-settlement";
 
 interface CorrectiveDocumentPresentationFact {
   readonly label: string;
@@ -71,7 +71,7 @@ export const getCorrectiveDocumentPresentation = (
   const { locale } = document;
   const isPartial = document.documentKind === "invoice-partial-credit";
   const amount = (value: string) =>
-    formatCorrectiveAmount(value, document.currency);
+    formatCorrectiveAmount(value, document.currency, locale);
   const invoiceDate = formatDocumentInstant(
     document.correctedInvoice.issuedAt,
     locale
@@ -189,12 +189,15 @@ export const getCorrectiveDocumentSettlementSentence = (
   }
 ): string => {
   const { locale } = document;
-  const formattedAmount = formatDecimalAmount({
-    amount: BigDecimal.format(
-      BigDecimal.abs(BigDecimal.fromStringUnsafe(document.total))
-    ),
-    currency: document.currency,
-  });
+  const formattedAmount = formatInvoiceTotal(
+    {
+      amount: BigDecimal.format(
+        BigDecimal.abs(BigDecimal.fromStringUnsafe(document.total))
+      ),
+      currency: document.currency,
+    },
+    locale
+  );
   return Match.value(document.settlement).pipe(
     Match.when("refund_due", () => {
       if (document.refundedAt !== undefined) {
@@ -227,5 +230,8 @@ export const getCorrectiveDocumentSettlementSentence = (
 };
 
 /** A negated amount prints with a minus sign, like an invoice discount. */
-const formatCorrectiveAmount = (amount: string, currency: string) =>
-  formatDecimalAmount({ amount, currency }).replace(/^-/, "−");
+const formatCorrectiveAmount = (
+  amount: string,
+  currency: string,
+  locale: Locale
+) => formatInvoiceTotal({ amount, currency }, locale).replace(/^-/, "−");

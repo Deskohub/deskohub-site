@@ -6,11 +6,14 @@ import { Effect } from "effect";
 import type { ReactElement } from "react";
 import type { InvoiceDocument } from "../invoice-document-schema";
 import {
-  formatDecimalAmount,
+  formatInvoicePlainDate,
   getInvoicePresentation,
   type InvoicePresentation,
 } from "../invoice-presentation";
-import type { InvoicePartialCreditAdjustment } from "../invoice-settlement";
+import {
+  formatInvoiceTotal,
+  type InvoicePartialCreditAdjustment,
+} from "../invoice-settlement";
 import {
   AccountingDocumentFooter,
   AccountingDocumentHeader,
@@ -164,9 +167,9 @@ const PaymentRequest = ({
         <Text>{`${labels.account}: ${payment.accountNumber}`}</Text>
         <Text>{`${labels.iban}: ${payment.iban}`}</Text>
         <Text>{`BIC: ${payment.bic}`}</Text>
-        <Text>{`${labels.amount}: ${formatDecimalAmount({ amount: payment.amount, currency: payment.currency })}`}</Text>
+        <Text>{`${labels.amount}: ${formatInvoiceTotal(payment, locale)}`}</Text>
         <Text>{`${labels.variableSymbol}: ${payment.variableSymbol}`}</Text>
-        <Text>{`${labels.dueDate}: ${payment.dueDate}`}</Text>
+        <Text>{`${labels.dueDate}: ${formatInvoicePlainDate(payment.dueDate, locale)}`}</Text>
       </View>
       {payment.qrCode ? (
         <Image

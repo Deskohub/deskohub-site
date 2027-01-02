@@ -103,9 +103,7 @@ export function PassOfferNodeView({
 const passOfferCardStyles = {
   "entry-pack": {
     card: {
-      backgroundColor: "#f9cb70",
-      backgroundImage:
-        "linear-gradient(105deg, #ffe2a4 5%, #f9cb70 71%, #ebb25a)",
+      backgroundColor: "#fddc96",
       borderLeft: "4px solid #a43810",
       color: "#5b2407",
     },
@@ -116,8 +114,6 @@ const passOfferCardStyles = {
   unlimited: {
     card: {
       backgroundColor: "#761730",
-      backgroundImage:
-        "radial-gradient(ellipse at 100% 0%, #942941 0%, transparent 58%), linear-gradient(158deg, #83223a 5%, #761730 85%)",
       border: "1px solid #b06c7d",
       color: "#fff6f8",
     },

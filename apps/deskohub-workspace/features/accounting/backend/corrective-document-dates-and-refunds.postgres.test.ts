@@ -214,7 +214,9 @@ describe.skipIf(!testDatabase)(
         await Effect.runPromise(renderCorrectiveDocumentPdfFile(refundedDoc))
       ).bytes;
       const pdfText = (await extractPdfText(pdfBytes)).text;
-      expect(pdfText).toContain(refundedPresentation.settlement);
+      expect(pdfText).toContain(
+        refundedPresentation.settlement.replace(/\s/gu, " ")
+      );
 
       // Customer email includes the exact same already-refunded settlement sentence.
       const customerEmail = mailbox.sent.find(

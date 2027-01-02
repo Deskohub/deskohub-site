@@ -48,6 +48,9 @@ export function WorkspaceEmailLayout({
                 aquamarine: "#00df99",
                 cream: "#f4f1ea",
                 green: "#006b55",
+                // Pale, so it stays readable on navy when a client swaps
+                // light and dark; aquamarine stays bright on both.
+                "header-mint": "#c6f6e2",
                 ink: "#373a59",
                 "ink-muted": "#565975",
                 "ink-strong": "#1c1f3b",
@@ -86,13 +89,18 @@ export function WorkspaceEmailLayout({
             content="width=device-width, initial-scale=1.0"
             name="viewport"
           />
+          {/* The email has one design; clients that ask keep it as it is. */}
+          <meta content="light only" name="color-scheme" />
+          <meta content="light only" name="supported-color-schemes" />
         </Head>
         <Preview>{preview}</Preview>
         <Body
           className="m-0 bg-cream px-2 py-4 text-navy sm:px-3 sm:py-8"
           style={{ fontFamily: "Arial, Helvetica, sans-serif" }}
         >
-          <Container className="mx-auto w-full max-w-[600px]">
+          {/* Lines break between words, and inside one only when it alone is
+              wider than the line, such as a long ID, link, or address. */}
+          <Container className="mx-auto w-full max-w-[600px] [overflow-wrap:anywhere]">
             <Section
               bgcolor="#00024f"
               className="rounded-t-[24px] bg-navy px-5 py-6 sm:px-8 sm:py-7"
@@ -103,7 +111,7 @@ export function WorkspaceEmailLayout({
                 backgroundSize: "43% auto",
               }}
             >
-              <Text className="m-0 text-[12px] font-bold leading-[16px] tracking-[2.6px] text-aquamarine uppercase">
+              <Text className="m-0 text-[12px] font-bold leading-[16px] tracking-[2.6px] text-header-mint uppercase">
                 Deskohub
               </Text>
               <Text className="m-0 mt-1 text-[20px] font-bold leading-[26px] text-white">

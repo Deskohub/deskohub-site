@@ -53,20 +53,11 @@ export function WorkspaceEmailPanel({
 
 export function WorkspaceEmailLabel({
   children,
-  inverse = false,
 }: {
   readonly children: ReactNode;
-  readonly inverse?: boolean;
 }) {
   return (
-    <Text
-      className={
-        inverse
-          ? "m-0 text-[12px] font-bold leading-[16px] tracking-[2.4px] text-aquamarine uppercase"
-          : "m-0 text-[12px] font-bold leading-[16px] tracking-[2px] text-green uppercase"
-      }
-      style={inverse ? { color: "#00df99" } : undefined}
-    >
+    <Text className="m-0 text-[12px] font-bold leading-[16px] tracking-[2px] text-green uppercase">
       {children}
     </Text>
   );

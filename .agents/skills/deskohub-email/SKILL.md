@@ -1,6 +1,6 @@
 ---
 name: deskohub-email
-description: Email sending, @deskohub/email, @deskohub/email-resend, @deskohub/email-posthog, EmailServiceTag, provider chain, transactional or marketing stream, provider fallback, EmailDeliveryObserver, email provider timeouts or retries.
+description: Email sending, Workspace email template look, email button, email dark mode, contrast, word wrapping, @deskohub/email, @deskohub/email-resend, @deskohub/email-posthog, EmailServiceTag, provider chain, transactional or marketing stream, provider fallback, EmailDeliveryObserver, email provider timeouts or retries.
 ---
 
 # Email providers and chains
@@ -123,6 +123,13 @@ to record PostHog-accepted messages for status polling
 to `makeWorkspaceEmailLayer`, which must be the instance its callers'
 transactions use (`WorkspaceEmailLayer` passes `WorkspaceDatabase.Default`);
 without PostHog the layer never builds it.
+
+## Workspace template look
+
+- Buttons are `EmailButton` (`packages/workspace-email-body/src/features/emails/components/email-button.tsx`) and the header is `WorkspaceEmailLayout`. Both cover campaigns and staff previews.
+- Mail clients may darken an email whatever it declares: some invert every colour, some only light fills and dark text. Put text on a clearly dark or clearly light solid fill. A bright fill such as aquamarine keeps its colour while its label flips, and a gradient is never recoloured, so neither goes behind text.
+- The layout wraps at words and breaks inside one only when it is wider than its line. Don't add `break-all`.
+- `apps/deskohub-workspace/emails/email-readability.browser.test.tsx` measures both in Chromium. Add a new template to it.
 
 ## Related
 

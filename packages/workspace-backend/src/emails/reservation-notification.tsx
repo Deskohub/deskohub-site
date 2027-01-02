@@ -14,8 +14,9 @@ import {
   formatPlainDate,
   formatPlainDateRange,
 } from "@deskohub/workspace-domain/shared/utils/date-time-format";
+import { EmailButton } from "@deskohub/workspace-email-body/features/emails/components/email-button";
 import { Match } from "effect";
-import { Link, Section } from "react-email";
+import { Section } from "react-email";
 import {
   type ReservationEmailReservation,
   reservationEmailDetails,
@@ -168,13 +169,9 @@ export function ReservationNotificationEmail(
       </WorkspaceEmailBody>
       {adminUrl && (
         <Section className="mt-5">
-          <Link
-            className="inline-block rounded-full bg-navy px-6 py-3 text-[14px] font-bold leading-[20px] text-white no-underline"
-            href={adminUrl}
-            style={{ backgroundColor: "#00024f", color: "#ffffff" }}
-          >
+          <EmailButton href={adminUrl} variant="secondary">
             {m.withdrawalNoticeOpenAdmin({}, { locale: staffLocale })}
-          </Link>
+          </EmailButton>
         </Section>
       )}
       <WorkspaceEmailDetails details={details} />
