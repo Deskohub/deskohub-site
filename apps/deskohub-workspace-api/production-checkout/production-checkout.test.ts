@@ -247,13 +247,19 @@ const expectations: Readonly<
     analytics: paidEvents(surface),
     errors: refusedWebhook,
   }),
-  "pass paid, then Nexi's webhook": () => ({
+  "pass paid, then Nexi's webhook": (surface) => ({
     answers: {
       returned: { status: "paid" },
       webhook: 200,
       later: { status: "paid" },
     },
-    records: paidPass,
+    records: {
+      ...paidPass,
+      // The website's call queues the delivery in case its process stops, then
+      // delivers the pass itself. The queued run finds nothing left to do.
+      followUps:
+        surface === "website" ? ["workspace-paid-fulfillment: 200"] : [],
+    },
   }),
   "pass paid while Nexi can't confirm it": () => ({
     answers: {
