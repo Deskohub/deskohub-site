@@ -3,6 +3,7 @@ import "@/shared/testing/workspace-test-environment";
 import { beforeEach, describe, expect, mock, test } from "bun:test";
 import { EmailServiceError } from "@deskohub/email/backend/service";
 import { resendSimulatorAddress, testEmailAddress } from "@deskohub/test-email";
+import { workspaceEmailRecipient } from "@deskohub/workspace-backend/shared/backend/email/workspace-email-recipients";
 import { ConfigProvider, Effect, Predicate, Schema } from "effect";
 import { decodeJson } from "@/shared/testing/json-file.test-utils";
 import { requireValue } from "@/shared/testing/require-value.test-utils";
@@ -12,6 +13,7 @@ mock.module("server-only", () => ({}));
 
 type SendPayload = {
   from?: string;
+  replyTo?: string;
   to?: readonly string[];
   subject?: string;
   html?: string;
@@ -172,6 +174,7 @@ describe("Recipient-based provider routing", () => {
     expect(resendSend).toHaveBeenCalledTimes(1);
     const payload = resendSend.mock.calls[0]?.[0];
     expect(payload?.to).toEqual([request.email]);
+    expect(payload?.replyTo).toBe(workspaceEmailRecipient.email);
     expect(payload?.subject).toBe("Sign in");
     expect(payload?.html).toContain("Sign in link");
     expect(payload?.text).toContain(request.url);
