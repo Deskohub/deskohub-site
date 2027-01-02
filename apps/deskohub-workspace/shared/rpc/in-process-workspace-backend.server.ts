@@ -2,7 +2,6 @@ import "server-only";
 
 import { WorkspaceDatabase } from "@deskohub/workspace-backend/db/database.service";
 import { WorkspaceDatabaseAdvisoryLock } from "@deskohub/workspace-backend/db/postgres-advisory-lock";
-import { HostFeatureFlagSources } from "@deskohub/workspace-backend/features/feature-flags/backend/host-feature-flag-sources";
 import { ReviewAccounts } from "@deskohub/workspace-backend/features/review-accounts/backend/review-accounts.repository";
 import { ConfigProvider, Effect, Layer } from "effect";
 import { env } from "@/env";
@@ -11,6 +10,7 @@ import {
   customerMcpResource,
 } from "@/features/account/server/auth.server";
 import { BundledAgentToolViewDocuments } from "@/features/agent-tools/agent-tool-view-documents";
+import { WebsiteFeatureFlagSources } from "@/features/feature-flags/backend/workspace-feature-flag.service";
 import { InProcessQueuePublisher } from "@/shared/backend/queue/in-process-queue-publisher";
 import { toWorkspaceWebHandler } from "@/shared/backend/workspace-effect";
 import {
@@ -60,12 +60,8 @@ const serveBackend = ({
     BundledAgentToolViewDocuments,
     CampaignUnsubscribeService.Configured,
     InProcessQueuePublisher,
-    Layer.succeed(HostFeatureFlagSources, () =>
-      import(
-        "@/features/feature-flags/backend/workspace-feature-flag-sources.server"
-      ).then(({ nextServerFeatureFlagSources }) => nextServerFeatureFlagSources)
-    ),
     ReviewAccounts.Default,
+    WebsiteFeatureFlagSources,
     websiteSignIn
   ).pipe(
     Layer.provideMerge(
