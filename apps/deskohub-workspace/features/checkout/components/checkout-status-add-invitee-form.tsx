@@ -41,6 +41,7 @@ export function CheckoutStatusAddInviteeForm({
   const [isRefreshing, startRefresh] = useTransition();
   const {
     clearErrors,
+    control,
     formState: { errors, isSubmitting },
     getValues,
     handleSubmit,
@@ -107,7 +108,7 @@ export function CheckoutStatusAddInviteeForm({
         <PageForm
           aria-label={m.checkoutStatusTableInviteeAdd({}, { locale })}
           className="mt-4 space-y-2 border-t border-navy-blue/10 pt-4"
-          form={{ getValues, setValue }}
+          form={{ control, getValues, setValue }}
           noValidate
           onSubmit={submit}
         >

@@ -30,6 +30,7 @@ function EarlyEntryForms() {
         <output>{JSON.stringify(form.watch())}</output>
       </PageForm>
       <PageForm
+        earlyFields={["local"]}
         onEarlyEntries={(entries) =>
           setLocal(String(entries.get("local") ?? local))
         }

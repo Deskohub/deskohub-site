@@ -1,4 +1,5 @@
 import { effectSchemaResolver } from "@deskohub/effect-schema-resolver";
+import type { InvoiceBuyerAddressInput } from "@deskohub/workspace-domain/features/accounting/billing-identity";
 import { defaultReservationBillingSelection } from "@deskohub/workspace-domain/features/accounting/reservation-billing-selection.i18n";
 import { Gift } from "lucide-react";
 import Link from "next/link";
@@ -36,6 +37,36 @@ import { PassCheckoutContinue } from "./pass-checkout-continue";
 type DetailsSchema = ReturnType<typeof passPurchaseDetailsSchema>;
 type DetailsDraft = DetailsSchema["Encoded"];
 
+/**
+ * The details without optional billing lines that are empty, as one emptied
+ * before the page was ready is.
+ */
+const withoutEmptyLines = ({ billing, ...details }: DetailsDraft) => {
+  if (billing.purpose === "business") {
+    const { address, vatId, ...buyer } = billing.buyer;
+    return {
+      ...details,
+      billing: {
+        ...billing,
+        buyer: {
+          ...buyer,
+          ...(vatId && { vatId }),
+          address: withoutEmptyLine2(address),
+        },
+      },
+    };
+  }
+  return billing.invoice === "requested"
+    ? {
+        ...details,
+        billing: { ...billing, address: withoutEmptyLine2(billing.address) },
+      }
+    : { ...details, billing };
+};
+
+const withoutEmptyLine2 = ({ line2, ...address }: InvoiceBuyerAddressInput) =>
+  line2 ? { ...address, line2 } : address;
+
 export type PassPurchaseDetailsProps = {
   readonly buyer: PassPurchaseBuyer;
   readonly locale: Locale;
@@ -67,8 +98,10 @@ export function PassPurchaseDetails({
   readonly summary: ReactNode;
 }) {
   const schema = passPurchaseDetailsSchema(locale, product.kind);
+  const resolve = effectSchemaResolver(schema);
   const form = useForm<typeof schema.Encoded, unknown, typeof schema.Type>({
-    resolver: effectSchemaResolver(schema),
+    resolver: (values, context, options) =>
+      resolve(withoutEmptyLines(values), context, options),
     defaultValues: initialValues ?? {
       billing: defaultReservationBillingSelection,
       ...(buyer.kind === "profile-required" && {

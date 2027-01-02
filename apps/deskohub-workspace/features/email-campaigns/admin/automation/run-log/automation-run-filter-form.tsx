@@ -1,7 +1,10 @@
 "use client";
 
+import {
+  type AdministrationCampaignId,
+  AdministrationDotyposCustomerId,
+} from "@deskohub/workspace-admin-api";
 import { type ReactNode, useRef, useState } from "react";
-import { findAdministrationCustomerId } from "@/features/administration/actions";
 import { AdministrationLink } from "@/features/administration/admin-link";
 import type { AdministrationHref } from "@/features/administration/administration-href";
 import {
@@ -13,20 +16,22 @@ import { m } from "@/features/administration/i18n";
 import { useClientReady } from "@/shared/browser/use-client-ready";
 import { Button } from "@/shared/components/ui/button";
 import { useRouteLocale } from "@/shared/i18n/route-locale";
-import { useWorkspaceAction } from "@/shared/utils/use-workspace-action";
+import { useCampaignOperation } from "../../use-campaign-operation";
 
 /**
  * The run log's filters. Staff can type anything in the customer field, a
- * phone number included, so it has no field name, and the address takes the
- * customer only once the server has found one with that ID.
+ * phone number included, so it has no field name. The address takes only a
+ * customer ID that one of the campaign's own run records holds.
  */
 export function AutomationRunFilterForm({
   action,
   appliedCustomerId,
+  campaignId,
   children,
 }: {
   readonly action: AdministrationHref;
   readonly appliedCustomerId: string;
+  readonly campaignId: AdministrationCampaignId;
   /** The filters that offer choices only. */
   readonly children: ReactNode;
 }) {
@@ -42,18 +47,15 @@ export function AutomationRunFilterForm({
     // Doesn't run `onSubmit` again.
     formRef.current?.submit();
   };
-  const lookup = useWorkspaceAction(findAdministrationCustomerId, {
-    onSuccess: ({ data }) => {
-      if (data.customerId) apply(data.customerId);
+  const lookup = useCampaignOperation("listAutomationRuns", {
+    failureCopy: {
+      fallback: () => m.administrationCustomerSearchFailed({}, { locale }),
+    },
+    onSuccess: ({ runs: [run] }) => {
+      if (run) apply(run.customerId);
       else setError(m.administrationCustomerSearchEmpty({}, { locale }));
     },
-    onError: ({ error: actionError }) =>
-      setError(
-        actionError.serverError ??
-          m.administrationCustomerSearchFailed({}, { locale })
-      ),
-    onTransportError: () =>
-      setError(m.administrationCustomerSearchFailed({}, { locale })),
+    onFailure: setError,
   });
 
   return (
@@ -65,7 +67,12 @@ export function AutomationRunFilterForm({
         setError(undefined);
         const typed = typedRef.current?.value.trim() ?? "";
         if (typed === "" || typed === appliedCustomerId) apply(typed);
-        else lookup.execute({ customerId: typed });
+        else
+          lookup.execute({
+            campaignId,
+            customerId: AdministrationDotyposCustomerId.make(typed),
+            limit: 1,
+          });
       }}
       ref={formRef}
       variant="standalone"

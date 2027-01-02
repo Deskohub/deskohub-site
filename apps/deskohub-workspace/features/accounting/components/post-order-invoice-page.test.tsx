@@ -7,10 +7,10 @@ import {
   mock,
   test,
 } from "bun:test";
-import { renderToString } from "react-dom/server";
 import { m } from "@/features/i18n";
 import { workspaceReservationIdSchema } from "@/features/reservation/persistence-contracts";
 import { elementOf } from "@/shared/testing/dom-element.test-utils";
+import { visitEarly } from "@/shared/testing/early-visitor.test-utils";
 import {
   type WorkspaceActionExecute,
   workspaceActionCallbacks,
@@ -178,43 +178,46 @@ describe("PostOrderInvoicePage", () => {
     expect(view.container.querySelector("output")).toBeNull();
   });
 
-  test("sends an address entered before the page was ready, with its optional line", async () => {
-    const { execute } = captureAction();
-    const page = (
-      <PostOrderInvoicePage
-        initialState="create"
-        locale={locale}
-        orderId={orderId}
-      />
-    );
-    const container = document.createElement("div");
-    document.body.append(container);
-    container.innerHTML = renderToString(page);
-    const early = {
-      "address.line1": "Test street 1",
-      "address.line2": "Floor 2",
-      "address.city": "Prague",
-      "address.postalCode": "110 00",
-    };
-    for (const [name, value] of Object.entries(early)) {
-      elementOf(
-        container.querySelector(`[name="${name}"]`),
-        HTMLInputElement
-      ).value = value;
+  test.each(["Floor 2", ""])(
+    "sends the address shown, entered before the page was ready (line 2 %p)",
+    async (line2) => {
+      const { execute } = captureAction();
+      const entries = {
+        "address.line1": "Test street 1",
+        "address.line2": line2,
+        "address.city": "Bratislava",
+        "address.postalCode": "811 01",
+        "address.country": "SK",
+      };
+      const { container, shown } = await visitEarly(
+        <PostOrderInvoicePage
+          initialState="create"
+          locale={locale}
+          orderId={orderId}
+        />,
+        entries
+      );
+      expect(shown()).toEqual(entries);
+      await act(async () => {
+        fireEvent.submit(
+          elementOf(container.querySelector("form"), HTMLFormElement)
+        );
+      });
+
+      expect(execute.mock.calls[0]?.[0]).toEqual({
+        locale,
+        orderId,
+        operation: "create",
+        address: {
+          line1: "Test street 1",
+          ...(line2 && { line2 }),
+          city: "Bratislava",
+          postalCode: "811 01",
+          country: "SK",
+        },
+      });
     }
-
-    const view = render(page, { container, hydrate: true });
-    await submitAddress(view);
-
-    expect(execute.mock.calls[0]?.[0]).toMatchObject({
-      address: {
-        line1: "Test street 1",
-        line2: "Floor 2",
-        city: "Prague",
-        postalCode: "110 00",
-      },
-    });
-  });
+  );
 
   test.each([false, true])(
     "shows the created invoice and offers a resend only on failed delivery (delivered %s)",

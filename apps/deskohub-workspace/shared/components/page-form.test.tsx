@@ -92,6 +92,7 @@ function ChoiceForm({ request }: { readonly request: Promise<void> }) {
   if (pending) use(pending);
   return (
     <PageForm
+      earlyFields={["choice"]}
       onEarlyEntries={(entries) => setChoice(String(entries.get("choice")))}
     >
       {["first", "second"].map((value) => (
@@ -131,7 +132,8 @@ type Values = {
   readonly name: string;
   readonly email: string;
   readonly kind: string;
-  readonly seats: number;
+  readonly phone?: string;
+  readonly billing: { readonly city: string };
 };
 
 function ContactForm({
@@ -140,10 +142,19 @@ function ContactForm({
   readonly onValues: (values: Values) => void;
 }) {
   const form = useForm<Values>({
-    defaultValues: { name: "", email: "", kind: "old", seats: 1 },
+    defaultValues: {
+      name: "",
+      email: "",
+      kind: "old",
+      billing: { city: "Praha" },
+    },
   });
   return (
-    <PageForm form={form} onSubmit={form.handleSubmit(onValues)}>
+    <PageForm
+      form={form}
+      formFieldOf={(name) => (name === "city" ? "billing.city" : undefined)}
+      onSubmit={form.handleSubmit(onValues)}
+    >
       <Input {...form.register("name")} />
       <Controller
         control={form.control}
@@ -152,16 +163,11 @@ function ContactForm({
       />
       <input type="radio" value="old" {...form.register("kind")} />
       <input type="radio" value="new" {...form.register("kind")} />
+      <Input {...form.register("phone")} />
       <Controller
         control={form.control}
-        name="seats"
-        render={({ field }) => (
-          <Input
-            {...field}
-            onChange={(event) => field.onChange(Number(event.target.value))}
-            type="number"
-          />
-        )}
+        name="billing.city"
+        render={({ field }) => <Input {...field} name="city" />}
       />
       <output>{form.watch("name")}</output>
     </PageForm>
@@ -176,7 +182,8 @@ test("registered and controlled fields keep and submit what was typed early", as
     (early) => {
       field(early, "name").value = "Test Person";
       field(early, "email").value = EMAIL;
-      field(early, "seats").value = "3";
+      field(early, "phone").value = "+420 777 000 000";
+      field(early, "city").value = "Brno";
       const choice = early.querySelector<HTMLInputElement>('[value="new"]');
       if (choice) choice.checked = true;
       for (const type of ["input", "change", "click", "focusout"]) {
@@ -190,12 +197,12 @@ test("registered and controlled fields keep and submit what was typed early", as
   expect(field(form, "email").value).toBe(EMAIL);
   expect(form.querySelector("output")?.textContent).toBe("Test Person");
   await act(async () => form.requestSubmit());
-  // A value the form derives from the text stays the form's own.
   expect(onValues.mock.calls[0]?.[0]).toEqual({
     name: "Test Person",
     email: EMAIL,
     kind: "new",
-    seats: 1,
+    phone: "+420 777 000 000",
+    billing: { city: "Brno" },
   });
 });
 
@@ -205,6 +212,7 @@ function Choices() {
   return (
     <PageForm
       data-choice={`${size} ${months}`}
+      earlyFields={["size", "months"]}
       onEarlyEntries={(entries) => {
         setSize(String(entries.get("size") ?? size));
         setMonths(String(entries.get("months") ?? months));
@@ -246,7 +254,10 @@ test("a form with its own state takes over the choices made early", async () => 
 test("an untouched form reports nothing", async () => {
   const onEarlyEntries = mock(() => {});
   await hydrateAfter(
-    <PageForm onEarlyEntries={onEarlyEntries}>
+    <PageForm
+      earlyFields={["name", "size", "months"]}
+      onEarlyEntries={onEarlyEntries}
+    >
       <Input defaultValue="kept" name="name" />
       <input defaultChecked name="size" type="radio" value="5" />
       <input name="size" type="radio" value="10" />
@@ -259,4 +270,50 @@ test("an untouched form reports nothing", async () => {
   );
 
   expect(onEarlyEntries).not.toHaveBeenCalled();
+});
+
+function UnknownFieldForm() {
+  const form = useForm({ defaultValues: { name: "", seats: 1 } });
+  return (
+    <PageForm form={form}>
+      <Input {...form.register("name")} />
+      <Input aria-label="city" name="city" />
+      <Controller
+        control={form.control}
+        name="seats"
+        render={({ field }) => (
+          <Input
+            {...field}
+            onChange={(event) => field.onChange(Number(event.target.value))}
+            type="number"
+          />
+        )}
+      />
+      <Input name="fixed" readOnly />
+      <Input disabled name="closed" />
+      <input name="token" type="hidden" />
+    </PageForm>
+  );
+}
+
+test("a field the form can't take over fails outside production", async () => {
+  await expect(hydrateAfter(<UnknownFieldForm />, () => {})).rejects.toThrow(
+    "in: city, seats."
+  );
+});
+
+test("a field the form can't take over doesn't break the page in production", async () => {
+  const environment = process.env.NODE_ENV;
+  Reflect.set(process.env, "NODE_ENV", "production");
+  try {
+    const form = await hydrateAfter(<UnknownFieldForm />, (early) => {
+      field(early, "name").value = "Test Person";
+      field(early, "city").value = "Brno";
+    });
+
+    expect(field(form, "name").value).toBe("Test Person");
+    expect(field(form, "city").value).toBe("Brno");
+  } finally {
+    Reflect.set(process.env, "NODE_ENV", environment);
+  }
 });

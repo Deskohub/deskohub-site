@@ -24,6 +24,15 @@ const serverHtml = `<!doctype html><meta charset="utf-8"><script>
   for (const type of ["input", "change", "click", "focusout", "compositionend"]) {
     addEventListener(type, () => fieldEvents.push(type), true);
   }
+  // Even writing the text a field already shows can disturb an input method.
+  const value = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value");
+  Object.defineProperty(HTMLInputElement.prototype, "value", {
+    ...value,
+    set(text) {
+      fieldEvents.push("write");
+      value.set.call(this, text);
+    },
+  });
 </script><div id="page-form-root">${renderToString(<EarlyEntryPage />)}</div><script src="/page-form.js" async></script>`;
 
 let script = "";
@@ -57,7 +66,7 @@ const openEarlyPage = async (context: BrowserContext) => {
   await page.goto(`${origin}/`, { waitUntil: "commit" });
   return {
     page,
-    /** Lets the scripts run and returns the events the fields got from it. */
+    /** Lets the scripts run and returns the events and writes the fields got. */
     hydrate: async () => {
       await page.evaluate("fieldEvents.length = 0");
       arrival.resolve();

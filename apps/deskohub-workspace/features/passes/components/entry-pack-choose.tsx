@@ -299,6 +299,7 @@ export function EntryPackChoose({
     <ReservationFormCard flushBottom>
       <PageForm
         className="@container space-y-6"
+        earlyFields={["entry-pack-size", "entry-pack-tier"]}
         onEarlyEntries={(entries) => {
           const size = entries.get("entry-pack-size") ?? String(product.size);
           const tier = entries.get("entry-pack-tier") ?? product.tier;

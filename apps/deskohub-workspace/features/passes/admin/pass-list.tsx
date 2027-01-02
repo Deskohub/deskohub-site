@@ -131,6 +131,8 @@ export function AdminPassFilters({
   return (
     <>
       <PageForm
+        earlyFields={["product", "tier", "status", "source"]}
+        readOnSubmit={["query"]}
         onEarlyEntries={(entries) => {
           for (const [name, setFilter] of [
             ["product", setProduct],

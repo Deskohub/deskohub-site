@@ -173,6 +173,7 @@ export function CheckoutPayPage({
       ) : (
         <PageForm
           className="space-y-6"
+          earlyFields={[savedCardChoiceName]}
           onEarlyEntries={(entries) => {
             const position = entries.get(savedCardChoiceName);
             const card = payableSavedCards?.find(

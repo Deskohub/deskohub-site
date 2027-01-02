@@ -6,7 +6,6 @@ import type {
   InvoiceBuyerAddressInput,
 } from "@deskohub/workspace-domain/features/accounting/billing-identity";
 import { postOrderInvoiceAddressFormSchema } from "@deskohub/workspace-domain/features/accounting/post-order-invoice";
-import { Predicate } from "effect";
 import { CircleCheck, FileText } from "lucide-react";
 import { useState } from "react";
 import { useForm } from "react-hook-form";
@@ -231,11 +230,6 @@ function PostOrderInvoiceAddressForm({
         form={form}
         className="mt-8 space-y-6"
         noValidate
-        onEarlyEntries={(entries) => {
-          // Optional, so the form has no value for it to take over.
-          const line2 = entries.get("address.line2");
-          if (Predicate.isString(line2)) form.setValue("address.line2", line2);
-        }}
         onSubmit={form.handleSubmit(({ address }) => onSubmit(address))}
       >
         <ReservationBillingAddressFields address="address" locale={locale} />

@@ -1,4 +1,5 @@
 import {
+  type AdministrationCampaignId,
   type AutomationFlow,
   type AutomationRunOutcome,
   type AutomationRunState,
@@ -65,12 +66,14 @@ const outcomeOptions = [
 
 function AutomationRunFilterChoices({
   action,
+  campaignId,
   filters,
   flow,
   locale,
   versions,
 }: {
   readonly action: AdministrationHref;
+  readonly campaignId: AdministrationCampaignId;
   readonly filters: AutomationRunFilters;
   readonly flow: AutomationFlow | null;
   readonly locale: Locale;
@@ -80,6 +83,7 @@ function AutomationRunFilterChoices({
     <AutomationRunFilterForm
       action={action}
       appliedCustomerId={Option.getOrElse(filters.customerId, () => "")}
+      campaignId={campaignId}
     >
       <AdministrationFilterField
         htmlFor="automation-run-state"
@@ -331,6 +335,7 @@ function RunTable({
  */
 export function AutomationRunList({
   basePath,
+  campaignId,
   filtered,
   filters,
   flow,
@@ -342,6 +347,7 @@ export function AutomationRunList({
   versions,
 }: {
   readonly basePath: AdministrationHref;
+  readonly campaignId: AdministrationCampaignId;
   readonly filtered: boolean;
   readonly filters: AutomationRunFilters;
   readonly flow: AutomationFlow | null;
@@ -394,6 +400,7 @@ export function AutomationRunList({
         filters={
           <AutomationRunFilterChoices
             action={basePath}
+            campaignId={campaignId}
             filters={filters}
             flow={flow}
             locale={locale}

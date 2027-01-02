@@ -113,6 +113,7 @@ export function UnlimitedPassChoose({
     <ReservationFormCard>
       <PageForm
         className="space-y-7"
+        earlyFields={["tier", "purchaseMode", "monitorOption"]}
         onEarlyEntries={(entries) => {
           const tier = passTiers.find(
             (option) => option === entries.get("tier")

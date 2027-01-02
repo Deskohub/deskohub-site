@@ -373,6 +373,7 @@ export function ProfileForm({
     <Form {...form}>
       <PageForm
         form={form}
+        formFieldOf={profileFormFieldOfInputName}
         aria-busy={isRefreshPending}
         aria-describedby="account-profile-feedback"
         id="account-profile-form"

@@ -1,4 +1,5 @@
 import { afterAll, afterEach, describe, expect, mock, test } from "bun:test";
+import { AdministrationCampaignId } from "@deskohub/workspace-admin-api";
 import { renderToString } from "react-dom/server";
 import { administrationHref } from "@/features/administration/administration-href";
 import { m } from "@/features/administration/i18n";
@@ -14,8 +15,8 @@ import {
   unregisterWorkspaceComponentTestEnv,
 } from "@/shared/testing/workspace-component-test-env";
 
-mock.module("@/features/administration/actions", () => ({
-  findAdministrationCustomerId: async () => ({}),
+mock.module("../../campaign-operations.actions", () => ({
+  runCampaignOperation: mock(),
 }));
 
 registerWorkspaceComponentTestEnv();
@@ -29,13 +30,32 @@ const { AutomationRunFilterForm } = await import(
 const locale = "en-US";
 const phone = "2025550148";
 
-type LookupResult = { readonly customerId: string | undefined };
+const campaignId = AdministrationCampaignId.make(
+  "01990000-0000-7000-8000-000000000001"
+);
+
+type LookupResult =
+  | {
+      readonly _tag: "Success";
+      readonly output: { readonly runs: readonly { customerId: string }[] };
+    }
+  | {
+      readonly _tag: "Failure";
+      readonly category: string;
+      readonly code: string;
+      readonly message: string;
+    };
+const runsOf = (...customerIds: string[]): LookupResult => ({
+  _tag: "Success",
+  output: { runs: customerIds.map((customerId) => ({ customerId })) },
+});
 
 const filterForm = (appliedCustomerId = "") => (
   <RouteLocaleProvider locale={locale}>
     <AutomationRunFilterForm
       action={administrationHref("/[locale]/admin/orders")}
       appliedCustomerId={appliedCustomerId}
+      campaignId={campaignId}
     >
       <select defaultValue="" name="state">
         <option value="">any</option>
@@ -78,8 +98,7 @@ const renderFilter = (appliedCustomerId?: string) => {
       );
       fireEvent.submit(form);
     },
-    found: (customerId: string | undefined) =>
-      act(() => callbacks?.onSuccess({ data: { customerId } })),
+    answer: (data: LookupResult) => act(() => callbacks?.onSuccess({ data })),
   };
 };
 
@@ -105,25 +124,43 @@ describe("AutomationRunFilterForm", () => {
   });
 
   test("a phone number of digits never reaches the address", () => {
-    const { execute, found, search, sent, view } = renderFilter();
+    const { answer, execute, search, sent, view } = renderFilter();
 
     search(phone);
-    expect(execute).toHaveBeenCalledWith({ customerId: phone });
+    expect(execute).toHaveBeenCalledWith({
+      operation: "listAutomationRuns",
+      input: { campaignId, customerId: phone, limit: 1 },
+    });
     expect(sent).toEqual([]);
-    found(undefined);
+    answer(runsOf());
+
+    expect(sent).toEqual([]);
+    expect(view.getByRole("alert").textContent).not.toBe("");
+  });
+
+  test("a failed lookup leaves the address alone and says so", () => {
+    const { answer, search, sent, view } = renderFilter();
+
+    search(phone);
+    answer({
+      _tag: "Failure",
+      category: "OperationUnavailable",
+      code: "backend-unavailable",
+      message: "Unavailable",
+    });
 
     expect(sent).toEqual([]);
     expect(view.getByRole("alert").textContent).not.toBe("");
   });
 
   test("a known customer's ID reaches the address with the other choices", () => {
-    const { found, search, sent, view } = renderFilter();
+    const { answer, search, sent, view } = renderFilter();
     fireEvent.change(view.getByRole("combobox"), {
       target: { value: "ended" },
     });
 
     search(" 9000000000000001 ");
-    found("9000000000000001");
+    answer(runsOf("9000000000000001"));
 
     expect(sent).toEqual(["state=ended&customer=9000000000000001"]);
   });

@@ -149,6 +149,7 @@ export function SignInEmailStep({
         <PageForm
           id="account-sign-in-form"
           className="mt-8 space-y-5"
+          form={form}
           noValidate
           onSubmit={onSubmit}
         >

@@ -410,6 +410,7 @@ export function PassPurchasePay({
         ) : (
           <PageForm
             className="space-y-2"
+            earlyFields={["discountCode"]}
             onEarlyEntries={(entries) => {
               const code = entries.get("discountCode");
               if (Predicate.isString(code)) setDraft(code);

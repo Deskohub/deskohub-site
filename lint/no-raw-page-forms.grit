@@ -8,7 +8,8 @@ language js(typescript, jsx)
 //
 // The components named below may hold a raw `<form>`, because each renders it
 // inside a dialog that opens on a click, after scripts run. Don't add a
-// component here; `PageForm` works in a dialog too. The exceptions are:
+// component here; `PageForm` works in these dialogs too, but not inside a native
+// `<dialog>` element, which an early submit would close. The exceptions are:
 // - PageForm itself.
 // - AdministrationFilterForm: the one form that sends GET, on purpose.
 // - CustomerSearch and ReservationLookup: changing in separate work.

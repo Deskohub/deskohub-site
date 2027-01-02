@@ -1,9 +1,8 @@
 "use server";
 
-import { DotyposCustomerIdSchema } from "@deskohub/dotypos";
 import { AdministrationWorkspaceReservationId } from "@deskohub/workspace-admin-api";
 import { ReservationWithdrawalNotFoundError } from "@deskohub/workspace-backend/features/administration/reservation-withdrawal-settlement";
-import { Effect, Layer, Option, Schema } from "effect";
+import { Effect, Layer, Schema } from "effect";
 import { administrationRpcChange } from "@/features/admin-cli/administration-action-record.server";
 import { defineAdministrationAction } from "@/features/administrators/server/administration-request.server";
 import { WithdrawalUnavailableError } from "@/features/withdrawal/backend/withdrawal.service";
@@ -19,10 +18,7 @@ import {
   reservationWithdrawalSettlementStandardSchema,
 } from "./contracts";
 import { customerSearchQuerySchema } from "./customer-search-query";
-import {
-  findAdministrationCustomer,
-  searchAdministrationCustomers as searchCustomersWhereTransportPlaces,
-} from "./customer-transport.server";
+import { searchAdministrationCustomers as searchCustomersWhereTransportPlaces } from "./customer-transport.server";
 import { m } from "./i18n";
 import { ReservationAccessAdministrationError } from "./reservation-access-administration.service";
 import { ReservationAdministrationError } from "./reservation-administration.service";
@@ -88,36 +84,6 @@ export const searchAdministrationCustomers: typeof searchAdministrationCustomers
   async (...args: Parameters<typeof searchAdministrationCustomersAction>) => {
     "use server";
     return await searchAdministrationCustomersAction(...args);
-  };
-
-const customerLookupStandardSchema = Schema.toStandardSchemaV1(
-  Schema.Struct({ customerId: DotyposCustomerIdSchema }),
-  { parseOptions: { errors: "all", onExcessProperty: "error" } }
-);
-
-/** The ID of the customer an administrator typed, when there is one. */
-const findAdministrationCustomerIdAction = defineAdministrationAction(
-  {
-    operation: "administration.find-customer",
-    change: (input) =>
-      administrationRpcChange("AdminCustomers.getCustomer", input),
-    failureCopy,
-    schema: customerLookupStandardSchema,
-    logInput: false,
-    capabilities: Layer.empty,
-    publicFailure: (_, locale) =>
-      m.administrationCustomerSearchUnavailable({}, { locale }),
-  },
-  ({ customerId }, { locale }) =>
-    Effect.map(findAdministrationCustomer(locale, customerId), (customer) => ({
-      customerId: Option.getOrUndefined(customer)?.id,
-    }))
-);
-
-export const findAdministrationCustomerId: typeof findAdministrationCustomerIdAction =
-  async (...args: Parameters<typeof findAdministrationCustomerIdAction>) => {
-    "use server";
-    return await findAdministrationCustomerIdAction(...args);
   };
 
 const reservationPath = ({ reservationId }: { reservationId: string }) => [
