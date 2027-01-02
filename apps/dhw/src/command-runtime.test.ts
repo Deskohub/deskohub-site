@@ -271,6 +271,30 @@ const confirmedCommands: ReadonlyArray<ConfirmedCommand> = [
         Effect.succeed({
           id: campaignId,
           title: "Synthetic campaign",
+          purpose: "marketing",
+          audienceId: campaignAudienceId,
+          locales: ["cs-CZ", "en-US"],
+        } as never),
+      getCampaignAudience: () =>
+        Effect.succeed({
+          id: campaignAudienceId,
+          title: "Synthetic audience",
+        } as never),
+      previewCampaignRecipients: () =>
+        Effect.succeed({
+          recipients: [
+            {
+              customerId: "synthetic-customer",
+              locale: "cs-CZ",
+              email: testEmailAddress("send-confirm-preview"),
+            },
+          ],
+          exclusions: [],
+          duplicates: [],
+          audienceTitle: "Synthetic audience",
+          totalRecipients: 1,
+          locales: ["cs-CZ", "en-US"],
+          previewToken: "synthetic-preview-token",
         } as never),
     },
   },
@@ -286,6 +310,7 @@ const confirmedCommands: ReadonlyArray<ConfirmedCommand> = [
         Effect.succeed({
           activation: { _tag: "PreviewRequired" },
           trigger: null,
+          readinessBlockers: [],
         } as never),
     },
   },

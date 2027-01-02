@@ -15,6 +15,7 @@ export const loadCampaignSigningKeys = (
     | "confirmation-code"
     | "unsubscribe-token"
     | "recipient-payload"
+    | "recipient-preview"
 ) =>
   Config.String("BETTER_AUTH_SECRETS").pipe(
     Effect.map(parseBetterAuthSecrets),

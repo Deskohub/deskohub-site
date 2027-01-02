@@ -51,6 +51,7 @@ import {
   type CampaignPublishedEmailInvalid,
   CampaignReadOnly,
   type CampaignRecipientResolutionError,
+  CampaignRecipientsChanged,
   type CampaignRecipientsOutsideTestDomain,
   type CampaignSigningKeyInvalid,
   type CampaignTestRecipientInvalid,
@@ -102,6 +103,7 @@ export type CampaignOperationCause =
   | CampaignPublishedEmailInvalid
   | CampaignReadOnly
   | CampaignRecipientResolutionError
+  | CampaignRecipientsChanged
   | CampaignRecipientsOutsideTestDomain
   | CampaignSigningKeyInvalid
   | CampaignTestRecipientInvalid
@@ -552,6 +554,15 @@ const toSendOperationError = (
         new OperationConflict({
           code: "no-recipients",
           message: "The campaign's audience doesn't reach any recipient.",
+          cause,
+        })
+    ),
+    Match.tag(
+      "CampaignRecipientsChanged",
+      ({ recipientCount }) =>
+        new OperationConflict({
+          code: CampaignRecipientsChanged.code,
+          message: `The campaign's eligible recipients changed before sending (now ${recipientCount}). Refresh the preview and confirm again. Nothing was sent.`,
           cause,
         })
     ),

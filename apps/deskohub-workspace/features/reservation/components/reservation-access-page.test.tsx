@@ -96,6 +96,43 @@ describe("ReservationAccessPage", () => {
     expect(markupFor("lookup-failed")).toBe(markupFor("reservation-state"));
   });
 
+  test.each([
+    [
+      { state: "invalid_link" },
+      ["/en-US/account/reservations", "/en-US/contact"],
+    ],
+    [
+      { state: "unavailable", reason: "reservation-state" },
+      ["/en-US/reservation/status/reservation-access-page", "/en-US/contact"],
+    ],
+    [
+      {
+        state: "unavailable",
+        reason: "reservation-state",
+        viewer: "invitee",
+      },
+      ["/en-US/contact"],
+    ],
+  ] as const)(
+    "leads somewhere that opens without a PIN (%#)",
+    (access, expected) => {
+      const view = render(
+        <ReservationAccessPage
+          access={access}
+          locale="en-US"
+          orderId="reservation-access-page"
+        />
+      );
+
+      expect(
+        Array.from(
+          view.container.querySelectorAll('a[href^="/en-US/"]'),
+          (link) => link.getAttribute("href")?.split("?")[0]
+        ).filter((href) => /account|contact|status/.test(href ?? ""))
+      ).toEqual([...expected]);
+    }
+  );
+
   test("before its day says when the PIN shows, and asks again then", async () => {
     jest.useFakeTimers({ now: new Date("2026-08-12T21:59:59Z") });
     workspaceRouterRefresh.mockClear();
