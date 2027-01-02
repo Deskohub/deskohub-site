@@ -17,6 +17,7 @@ import {
   type AdministrationDataTableColumn,
 } from "@/features/administration/data-table";
 import { m } from "@/features/administration/i18n";
+import { MoneyInput } from "@/features/administration/money-input";
 import type { DiscountAdjustment } from "@/features/discounts/contracts";
 import {
   type DiscountLabels,
@@ -48,6 +49,7 @@ import { StatusBadge } from "@/shared/components/ui/status-badge";
 import { useRouteLocale } from "@/shared/i18n/route-locale";
 import {
   findWorkspaceCurrencyDefinition,
+  unitOf,
   workspaceCurrencyDefinitions,
 } from "@/shared/money/currencies";
 import { formatMoney, type Money } from "@/shared/money/money";
@@ -972,6 +974,7 @@ export function DiscountDefinitionFields({
   const locale = useRouteLocale();
   const { control } = useFormContext<DiscountDefinitionFormValues>();
   const kind = useWatch({ control, name: "adjustmentKind" });
+  const fixedCurrency = useWatch({ control, name: "fixedAmountCurrency" });
   const existingFixedCurrency =
     discount?.adjustment.kind === "fixed"
       ? discount.adjustment.amount.currency
@@ -1094,13 +1097,11 @@ export function DiscountDefinitionFields({
                       {m.discountsFixedValueLabel({}, { locale })}
                     </FormLabel>
                     <FormControl>
-                      <Input
+                      <MoneyInput
                         {...field}
                         id={fieldId("fixedAmountValue", discount?.id)}
-                        min={1}
                         required
-                        step={1}
-                        type="number"
+                        unit={Option.getOrUndefined(unitOf(fixedCurrency))}
                         variant={fieldState.error ? "error" : "default"}
                       />
                     </FormControl>
@@ -1154,11 +1155,6 @@ export function DiscountDefinitionFields({
             </>
           )}
         </div>
-        {kind === "fixed" && (
-          <p className="mt-3 text-xs leading-5 text-navy-blue/70">
-            {m.discountsFixedValueHint({}, { locale })}
-          </p>
-        )}
       </fieldset>
 
       <FormField
@@ -1427,6 +1423,7 @@ export function DiscountCodeConfigurationFields({
 function VoucherCreditFields(_props: { readonly credit?: Money | null }) {
   const locale = useRouteLocale();
   const { control } = useFormContext<VoucherFormValues>();
+  const currency = useWatch({ control, name: "voucherCurrency" });
 
   return (
     <fieldset>
@@ -1443,13 +1440,11 @@ function VoucherCreditFields(_props: { readonly credit?: Money | null }) {
                 {m.discountsVoucherValueLabel({}, { locale })}
               </FormLabel>
               <FormControl>
-                <Input
+                <MoneyInput
                   {...field}
                   id="voucherValue"
-                  min={1}
                   required
-                  step={1}
-                  type="number"
+                  unit={Option.getOrUndefined(unitOf(currency))}
                   variant={fieldState.error ? "error" : "default"}
                 />
               </FormControl>

@@ -1413,8 +1413,8 @@ describe("discount administration pages", () => {
       view.getByText("The new voucher will only be available to Test Customer.")
     ).toBeDefined();
     expect(view.queryByRole("combobox", { name: "Discount" })).toBeNull();
-    fireEvent.change(view.getByRole("spinbutton", { name: /Value/ }), {
-      target: { value: "25000" },
+    fireEvent.change(view.getByRole("textbox", { name: "Value" }), {
+      target: { value: "250" },
     });
     fireEvent.change(view.getByRole("textbox", { name: "Code" }), {
       target: { value: "gift250" },
@@ -2485,7 +2485,7 @@ describe("discount administration pages", () => {
     );
 
     execute.mockClear();
-    fireEvent.input(view.getByRole("spinbutton", { name: "Fixed value" }), {
+    fireEvent.input(view.getByRole("textbox", { name: "Fixed value" }), {
       target: { value: "" },
     });
     fireEvent.change(view.getByRole("combobox", { name: "Type" }), {

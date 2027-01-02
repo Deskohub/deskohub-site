@@ -26,7 +26,11 @@ function createMiddlewareChainAtIndex(
   index: number
 ): NextMiddleware {
   const factory = factories[index];
-  if (!factory) return (request) => NextResponse.next(request);
+  if (!factory) {
+    // Headers passed directly to `next()` become response headers. Nested under
+    // `request`, they reach only the render.
+    return ({ headers }) => NextResponse.next({ request: { headers } });
+  }
 
   return factory((request, event, response) =>
     createMiddlewareChainAtIndex(factories, index + 1)(request, event, response)

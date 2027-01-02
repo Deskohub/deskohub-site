@@ -6,11 +6,12 @@ import {
   isSupportedLocale,
   supportedLocales,
 } from "@deskohub/i18n/locale-registry";
-import { BigDecimal, Option, Schema } from "effect";
+import { findMoneyEntryProblem } from "@deskohub/workspace-domain/features/administration/money-entry-message";
+import { readMoneyEntry } from "@deskohub/workspace-domain/shared/money/money-entry";
+import { BigDecimal, Option, Result, Schema } from "effect";
 import { Minus, Plus, Search } from "lucide-react";
 import { useRouter } from "next/navigation";
-import type * as React from "react";
-import { useEffect, useId, useRef, useState } from "react";
+import { useId, useRef, useState } from "react";
 import {
   type Control,
   useFieldArray,
@@ -20,6 +21,7 @@ import {
 import type { InvoiceAdministrationCustomer } from "@/features/accounting/admin/invoice-administration.service";
 import { AdministrationAlert } from "@/features/administration/components";
 import { m } from "@/features/administration/i18n";
+import { MoneyInput } from "@/features/administration/money-input";
 import type { Locale } from "@/features/i18n";
 import { getLocalizedPagePath } from "@/features/i18n/routing";
 import { FormDateInput } from "@/shared/components/date-time/form-fields";
@@ -38,6 +40,7 @@ import { Input } from "@/shared/components/ui/input";
 import { Label } from "@/shared/components/ui/label";
 import { SegmentedControl } from "@/shared/components/ui/segmented-control";
 import { useRouteLocale } from "@/shared/i18n/route-locale";
+import { type MoneyUnit, toPlainDecimalString } from "@/shared/money/money";
 import { formatCount } from "@/shared/utils/number";
 import { useWorkspaceAction } from "@/shared/utils/use-workspace-action";
 import {
@@ -59,7 +62,11 @@ const isCalendarDate = (value: string) => {
   );
 };
 
-export const createInvoiceFormSchema = (locale: Locale) => {
+/** The form's rules while its prices are in a currency of `currencyExponent`. */
+export const createInvoiceFormSchema = (
+  locale: Locale,
+  currencyExponent: number
+) => {
   const requiredMessage = m.accountingInvoiceFormRequired({}, { locale });
   const calendarDateMessage = m.accountingInvoiceFormCalendarDateInvalid(
     {},
@@ -142,11 +149,15 @@ export const createInvoiceFormSchema = (locale: Locale) => {
       Schema.Struct({
         id: Schema.String,
         description: requiredText(1000),
-        price: Schema.Trim.check(
-          Schema.isNonEmpty({ message: requiredMessage }),
-          Schema.isPattern(/^[+-]?\d+(?:\.\d+)?$/, {
-            message: m.accountingInvoiceFormPriceInvalid({}, { locale }),
-          })
+        price: Schema.String.check(
+          Schema.makeFilter(
+            (price) =>
+              findMoneyEntryProblem(
+                price,
+                { exponent: currencyExponent },
+                locale
+              ) ?? true
+          )
         ),
       })
     ).check(
@@ -224,7 +235,11 @@ export function InvoiceCreationForm({
     },
     mode: "onBlur",
     reValidateMode: "onChange",
-    resolver: effectSchemaResolver(createInvoiceFormSchema(locale)),
+    // The chosen currency decides which prices are valid.
+    resolver: (values, ...rest) =>
+      effectSchemaResolver(
+        createInvoiceFormSchema(locale, getCurrencyExponent(values.currency))
+      )(values, ...rest),
   });
   const currency =
     useWatch({ control: form.control, name: "currency" }) ?? defaultCurrency;
@@ -330,7 +345,6 @@ export function InvoiceCreationForm({
     }
   };
 
-  const currencyExponent = getCurrencyExponent(currency);
   const reviewTotal = review
     ? getInvoiceReviewTotal(review.lines, getCurrencyExponent(review.currency))
     : null;
@@ -367,7 +381,7 @@ export function InvoiceCreationForm({
           />
           <InvoiceLinesSection
             control={form.control}
-            currencyExponent={currencyExponent}
+            currencyUnit={{ currency, exponent: getCurrencyExponent(currency) }}
             locale={locale}
           />
 
@@ -1199,11 +1213,11 @@ function InvoiceDetailsSection({
 
 function InvoiceLinesSection({
   control,
-  currencyExponent,
+  currencyUnit,
   locale,
 }: {
   readonly control: InvoiceFormControl;
-  readonly currencyExponent: number;
+  readonly currencyUnit: MoneyUnit;
   readonly locale: Locale;
 }) {
   const { fields, append, remove } = useFieldArray({ control, name: "lines" });
@@ -1216,7 +1230,7 @@ function InvoiceLinesSection({
           </h2>
           <p className="mt-1 text-sm text-navy-blue/65">
             {m.accountingInvoiceFormLinesHint(
-              { decimalPlaces: currencyExponent },
+              { decimalPlaces: currencyUnit.exponent },
               { locale }
             )}
           </p>
@@ -1240,7 +1254,7 @@ function InvoiceLinesSection({
       <div className="mt-5 space-y-3">
         {fields.map((line, index) => (
           <div
-            className="grid gap-3 sm:grid-cols-[minmax(0,1fr)_12rem_auto] sm:items-end"
+            className="grid gap-3 sm:grid-cols-[minmax(0,1fr)_12rem_auto] sm:items-start"
             key={line.id}
           >
             <FormField
@@ -1275,12 +1289,11 @@ function InvoiceLinesSection({
                     {m.accountingInvoiceFormLinePrice({}, { locale })}
                   </FormLabel>
                   <FormControl>
-                    <InvoicePriceInput
-                      exponent={currencyExponent}
-                      onBlur={field.onBlur}
-                      onChange={onChange}
-                      ref={field.ref}
-                      value={field.value}
+                    <MoneyInput
+                      {...field}
+                      onInput={onChange}
+                      required
+                      unit={currencyUnit}
                       variant={fieldState.error ? "error" : "default"}
                     />
                   </FormControl>
@@ -1294,6 +1307,7 @@ function InvoiceLinesSection({
                 { locale }
               )}
               disabled={fields.length === 1}
+              className="sm:mt-7"
               onClick={() => remove(index)}
               size="icon"
               type="button"
@@ -1324,85 +1338,13 @@ export const getInvoiceReviewTotal = (
 export const getInvoiceDraftId = (current: string | null) =>
   current ?? crypto.randomUUID();
 
-export const isInvoicePriceInput = (value: string, exponent: number) =>
-  new RegExp(
-    exponent === 0 ? "^[+-]?\\d*$" : `^[+-]?\\d*(?:\\.\\d{0,${exponent}})?$`
-  ).test(value);
-
-/** Czech operators type a decimal comma; the price keeps the canonical dot. */
-const normalizeInvoicePriceInput = (value: string) => value.replace(",", ".");
-
-const invoicePricePattern = (exponent: number) =>
-  exponent === 0 ? "[+-]?\\d+" : `[+-]?\\d+(?:\\.\\d{1,${exponent}})?`;
-
-// The price gate must also observe native `change` events (typed into the
-// field without a preceding `input` event, as some browsers and automation
-// dispatch them): React's synthetic `onChange` does not fire for those here,
-// so the DOM value could drift from the form state it is supposed to gate.
-function InvoicePriceInput({
-  exponent,
-  onBlur,
-  onChange,
-  ref,
-  value,
-  variant,
-  ...labelProps
-}: {
-  readonly exponent: number;
-  readonly onBlur: () => void;
-  readonly onChange: (price: string) => void;
-  readonly ref?: (node: HTMLInputElement | null) => void;
-  readonly value: string;
-  readonly variant: "default" | "error";
-} & Omit<React.ComponentProps<"input">, "onChange" | "ref" | "value">) {
-  const inputRef = useRef<HTMLInputElement | null>(null);
-
-  useEffect(() => {
-    const input = inputRef.current;
-    if (!input) return;
-    const handleNativeChange = () => {
-      const price = normalizeInvoicePriceInput(input.value);
-      if (!isInvoicePriceInput(price, exponent)) {
-        // Rejected input never reaches form state, so restore the DOM to the
-        // accepted value instead of letting it drift.
-        input.value = value;
-        return;
-      }
-      if (price !== value) onChange(price);
-    };
-    input.addEventListener("change", handleNativeChange);
-    return () => input.removeEventListener("change", handleNativeChange);
-  }, [exponent, onChange, value]);
-
-  return (
-    <Input
-      inputMode="decimal"
-      onBlur={onBlur}
-      onChange={(event) => {
-        const price = normalizeInvoicePriceInput(event.target.value);
-        if (!isInvoicePriceInput(price, exponent)) return;
-        onChange(price);
-      }}
-      onInput={(event) => {
-        // Mirrors the other form fields: real typing dispatches input
-        // events, which React's synthetic onChange does not always surface.
-        const price = normalizeInvoicePriceInput(event.currentTarget.value);
-        if (!isInvoicePriceInput(price, exponent)) return;
-        if (price !== value) onChange(price);
-      }}
-      pattern={invoicePricePattern(exponent)}
-      placeholder="0.00"
-      ref={(node) => {
-        inputRef.current = node;
-        ref?.(node);
-      }}
-      required
-      value={value}
-      variant={variant}
-      {...labelProps}
-    />
-  );
-}
+/** A validated line price as the plain decimal text the server takes. */
+const toInvoiceLinePrice = (price: string) =>
+  Result.match(readMoneyEntry(price, { exponent: Number.POSITIVE_INFINITY }), {
+    // Unvalidated text stays as typed, and the server refuses it.
+    onFailure: () => price,
+    onSuccess: toPlainDecimalString,
+  });
 
 export function readInvoiceForm(input: {
   readonly customer: InvoiceAdministrationCustomer | null;
@@ -1484,7 +1426,7 @@ function readInvoiceFormPayload(input: {
     ...(variableSymbol && { variableSymbol }),
     lines: input.values.lines.map(({ description, price }) => ({
       description,
-      price,
+      price: toInvoiceLinePrice(price),
     })),
   };
 }

@@ -6,6 +6,7 @@ export { m } from "./paraglide/messages.js";
 export {
   assertIsLocale,
   baseLocale,
+  cookieName,
   extractLocaleFromRequest,
   getLocale,
   isLocale,
