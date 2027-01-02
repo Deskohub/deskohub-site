@@ -114,6 +114,12 @@ const versionedSecrets = [
     consumers: backendWorkloads,
   },
   {
+    environmentVariable: "POSTHOG_PERSON_PRIVACY_API_KEY",
+    secretId: "workspace-posthog-person-privacy-api-key",
+    // It can delete persons, so only the worker that does so holds it.
+    consumers: ["scheduler-worker"],
+  },
+  {
     environmentVariable: "MOBILE_UPDATES_SIGNING_PRIVATE_KEY",
     secretId: "workspace-mobile-updates-signing-private-key",
     // Only the API serves the mobile update RPCs.
