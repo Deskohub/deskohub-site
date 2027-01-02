@@ -225,6 +225,18 @@ export const installedReservations = ({
       canRestore: false,
       restoration: null,
       restorationOwed: null,
+      paymentFacts: {
+        funding: "paid",
+        amounts: [
+          {
+            paid: { value: 45_000, exponent: 2, currency: "CZK" },
+            returned: { value: 0, exponent: 2, currency: "CZK" },
+            toReturn: { value: 45_000, exponent: 2, currency: "CZK" },
+            dropped: { value: 0, exponent: 2, currency: "CZK" },
+          },
+        ],
+        passEntry: null,
+      },
       invoice: null,
       reservation: reservationSummary(label),
       booking: bookingSummary(label),

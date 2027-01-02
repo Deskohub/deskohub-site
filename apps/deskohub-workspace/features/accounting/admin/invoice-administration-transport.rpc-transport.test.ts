@@ -1,6 +1,7 @@
 import "@/shared/testing/workspace-test-env";
 
 import { beforeEach, describe, expect, mock, test } from "bun:test";
+import { AdministrationDotyposCustomerId } from "@deskohub/workspace-admin-api";
 import {
   AdminInvoiceArchiveRejected,
   AdminInvoiceCustomerRejected,
@@ -67,6 +68,7 @@ type InvoicesClient = Pick<
   | "getAdministrationInvoiceBreadcrumb"
   | "getAdministrationInvoicePdf"
   | "getAdministrationInvoicePreviewPdf"
+  | "listAdministrationInvoices"
   | "markAdministrationInvoicePaid"
   | "previewAdministrationInvoiceCancellation"
   | "resendAdministrationInvoice"
@@ -97,6 +99,7 @@ const remote = mock(
       getAdministrationInvoiceBreadcrumb: answer("getInvoiceBreadcrumb"),
       getAdministrationInvoicePdf: answer("getInvoicePdf"),
       getAdministrationInvoicePreviewPdf: answer("getInvoicePreviewPdf"),
+      listAdministrationInvoices: answer("listInvoices"),
       markAdministrationInvoicePaid: answer("markInvoicePaid"),
       previewAdministrationInvoiceCancellation: answer(
         "previewInvoiceCancellation"
@@ -117,8 +120,12 @@ const {
   previewAdministrationInvoiceCancellation,
   retryAdministrationInvoice,
 } = await import("./actions");
-const { loadInvoiceAdministrationDetail, loadInvoiceAdministrationPdf } =
-  await import("./page-data.server");
+const {
+  loadInvoiceAdministrationDetail,
+  loadInvoiceAdministrationList,
+  loadInvoiceAdministrationPdf,
+  loadLinkedInvoices,
+} = await import("./page-data.server");
 
 const { loadInvoiceAdministrationBreadcrumbLabel } = await import(
   "./invoice-breadcrumb.server"
@@ -126,6 +133,7 @@ const { loadInvoiceAdministrationBreadcrumbLabel } = await import(
 
 const invoiceId = "8f1d5a4e-2b7c-4c1e-9a3f-1d2e3f4a5b6c";
 const reservationId = "reservation-1";
+const linkedCustomerId = AdministrationDotyposCustomerId.make("customer-1");
 const locale = "en-US";
 
 const createInput = {
@@ -209,6 +217,42 @@ beforeEach(() => {
 });
 
 describe("invoice administration over the Workspace backend", () => {
+  describe("an invoice list the backend may not know how to filter", () => {
+    const everyInvoice = {
+      items: [],
+      total: 0,
+      page: 1,
+      pageSize: 25,
+      pageCount: 1,
+    };
+    const load = (searchParams: Record<string, string>) =>
+      loadInvoiceAdministrationList(Promise.resolve(searchParams)).invoices;
+
+    test("is read by an older backend only without filters", async () => {
+      remoteResult = Effect.succeed(everyInvoice);
+
+      expect(await load({ sort: "total" })).toEqual(everyInvoice);
+      expect(load({ payment: "overdue" })).rejects.toBeDefined();
+      expect(
+        await loadLinkedInvoices({ customerId: linkedCustomerId }, 5)
+      ).toBeNull();
+    });
+
+    test("is trusted once the backend says it filtered", async () => {
+      remoteResult = Effect.succeed({ ...everyInvoice, filtersApplied: true });
+
+      expect(await load({ payment: "overdue" })).toMatchObject({ total: 0 });
+      expect(remoteCalls.at(-1)?.payload).toEqual({ payment: "overdue" });
+      expect(
+        await loadLinkedInvoices({ customerId: linkedCustomerId }, 5)
+      ).toEqual([]);
+      expect(remoteCalls.at(-1)?.payload).toMatchObject({
+        customerId: linkedCustomerId,
+        newest: 5,
+      });
+    });
+  });
+
   test("creates an invoice remotely and replays the backend's cache tags", async () => {
     remoteResult = Effect.succeed({
       result: {
@@ -400,35 +444,56 @@ describe("invoice administration over the Workspace backend", () => {
     });
   });
 
-  test("names the reservation a remote cancellation preview cancels", async () => {
-    remoteResult = Effect.succeed({
-      state: "live",
-      invoiceNumber: "2026000001",
-      customerNotice: "owed",
-      reservation: {
-        reservationId,
-        type: "meeting-room",
-        product: { kind: "meeting-room" },
-        date: null,
-        startsAt: null,
-        endsAt: null,
-      },
-    });
-
-    const preview = await previewAdministrationInvoiceCancellation({
-      invoiceId,
-    });
-    expect(preview).toEqual({
-      data: {
+  test.each([
+    ["that reports its payment", true],
+    ["that predates it", false],
+  ])(
+    "names the reservation a remote cancellation preview cancels, from a backend %s",
+    async (_backend, reportsPayment) => {
+      const paymentFacts = {
+        funding: "free",
+        amounts: [],
+        passEntry: null,
+      } as const;
+      remoteResult = Effect.succeed({
         state: "live",
         invoiceNumber: "2026000001",
         customerNotice: "owed",
-        reservation: { reservationId, label: expect.any(String) },
-        // The backend above predates the field.
-        passStaysActive: null,
-      },
-    });
-  });
+        reservation: {
+          reservationId,
+          type: "meeting-room",
+          product: { kind: "meeting-room" },
+          date: null,
+          startsAt: null,
+          endsAt: null,
+          ...(reportsPayment && { customer: null, paymentFacts }),
+        },
+      });
+
+      const preview = await previewAdministrationInvoiceCancellation({
+        invoiceId,
+      });
+      expect(preview).toEqual({
+        data: {
+          state: "live",
+          invoiceNumber: "2026000001",
+          customerNotice: "owed",
+          reservation: {
+            reservationId,
+            label: expect.any(String),
+            subject: {
+              customer: expect.any(String),
+              product: expect.any(String),
+              when: expect.any(String),
+              paymentFacts: reportsPayment ? paymentFacts : null,
+            },
+          },
+          // The backend above predates the field.
+          passStaysActive: null,
+        },
+      });
+    }
+  );
 
   test("previews the active pass a remote cancellation leaves active", async () => {
     remoteResult = Effect.succeed({

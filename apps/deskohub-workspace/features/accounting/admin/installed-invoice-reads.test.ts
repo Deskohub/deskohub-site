@@ -1,6 +1,7 @@
 import "@/shared/testing/workspace-test-env";
 
 import { afterAll, beforeEach, describe, expect, mock, test } from "bun:test";
+import { AdministrationDotyposCustomerId } from "@deskohub/workspace-admin-api";
 import { withAmbientEnv } from "@deskohub/workspace-backend/shared/preview-runtime.test-utils";
 import { recordAdministratorAccess } from "@deskohub/workspace-backend/shared/testing/administration-rpc.test-utils";
 import {
@@ -117,6 +118,7 @@ InvoiceAdministrationService.Live = Layer.mock(InvoiceAdministrationService, {
     Effect.sync(() => {
       localServiceCalls.push({ method: "listWithUnreadable", args: [query] });
       return {
+        filtersApplied: true,
         items: [],
         total: 0,
         page: 1,
@@ -188,6 +190,7 @@ const {
   loadInvoiceAdministrationPdf,
   loadInvoiceCreationPage,
   loadInvoicePreviewPdf,
+  loadLinkedInvoices,
 } = await import("./page-data.server");
 const { loadInvoiceAdministrationBreadcrumbLabel } = await import(
   "./invoice-breadcrumb.server"
@@ -205,6 +208,16 @@ afterAll(() => {
   InvoicePreviews.Live = originalPreviewsLive;
 });
 
+const readInvoiceList = async () => {
+  const { query, invoices } = loadInvoiceAdministrationList(
+    Promise.resolve({ sort: "issuedAt", direction: "desc", page: "2" })
+  );
+  return { query: await query, invoices: await invoices };
+};
+
+const linkedCustomer = {
+  customerId: AdministrationDotyposCustomerId.make("customer-1"),
+};
 const allReadLoaders: ReadonlyArray<readonly [string, () => Promise<unknown>]> =
   [
     [
@@ -212,8 +225,9 @@ const allReadLoaders: ReadonlyArray<readonly [string, () => Promise<unknown>]> =
       () =>
         loadInvoiceAdministrationList(
           Promise.resolve({ sort: "issuedAt", direction: "desc", page: "2" })
-        ),
+        ).invoices,
     ],
+    ["linked", () => loadLinkedInvoices(linkedCustomer, 5)],
     ["defaults", () => loadInvoiceCreationPage()],
     ["detail", () => loadInvoiceAdministrationDetail(syntheticInvoiceId)],
     [
@@ -306,9 +320,7 @@ describe("installed preview invoice administration reads", () => {
       { WORKSPACE_ADMIN_TRANSPORT: "local" },
       () =>
         runInInstalledPreview(preview, headers, async () => ({
-          list: await loadInvoiceAdministrationList(
-            Promise.resolve({ sort: "issuedAt", direction: "desc", page: "2" })
-          ),
+          list: await readInvoiceList(),
           defaults: await loadInvoiceCreationPage(),
           detail: await loadInvoiceAdministrationDetail(syntheticInvoiceId),
           chain: await loadInvoiceAdministrationChainLinks({
@@ -350,7 +362,7 @@ describe("installed preview invoice administration reads", () => {
       direction: "desc",
       page: 2,
     });
-    expect(results.list.items).toEqual({
+    expect(results.list.invoices).toEqual({
       ...installedInvoicePageFixture,
       items: [
         { ...installedInvoiceRowFixture, passProduct: null },
@@ -577,6 +589,28 @@ describe("installed preview invoice administration reads", () => {
     expectNoLocalExecution();
   });
 
+  test("requires the paired API to confirm invoice filters before showing any linked documents", async () => {
+    access.set("signed-out");
+    const headers = new Headers({ cookie: syntheticSessionCookie });
+    const preview = await openInstalledInvoicesPreview(own, {
+      getSession: async () => ({ user: syntheticAdminUser }),
+    });
+    await runInInstalledPreview(preview, headers, async () => {
+      await expectFailedClosed(
+        () =>
+          loadInvoiceAdministrationList(Promise.resolve({ payment: "overdue" }))
+            .invoices
+      );
+      expect(await loadLinkedInvoices(linkedCustomer, 5)).toBeNull();
+    });
+    expect(preview.api.handlerCalls.map((call) => call.payload)).toEqual([
+      { payment: "overdue" },
+      { ...linkedCustomer, newest: 5, sort: "issuedAt", direction: "desc" },
+    ]);
+    expectNoLocalExecution();
+    expectLogsExcludeCredentials();
+  });
+
   test("redirects signed-out and unverified callers to sign-in on all read loaders", async () => {
     access.set("administrator");
     const preview = await openInstalledInvoicesPreview(own, {
@@ -739,7 +773,7 @@ describe("installed preview invoice administration reads", () => {
     };
 
     const sampleReads: ReadonlyArray<() => Promise<unknown>> = [
-      () => loadInvoiceAdministrationList(Promise.resolve({})),
+      () => loadInvoiceAdministrationList(Promise.resolve({})).invoices,
       () => loadInvoiceAdministrationDetail(syntheticInvoiceId),
       () => loadInvoiceAdministrationPdf("cs-CZ", syntheticInvoiceId),
       () => loadInvoicePreviewPdf("cs-CZ", syntheticPreviewId),
@@ -806,7 +840,7 @@ describe("ordinary non-installed invoice administration reads", () => {
     const result = await withAmbientEnv(
       { WORKSPACE_ADMIN_TRANSPORT: "local" },
       async () => ({
-        list: await loadInvoiceAdministrationList(Promise.resolve({})),
+        list: await loadInvoiceAdministrationList(Promise.resolve({})).invoices,
         defaults: await loadInvoiceCreationPage(),
         detail: await loadInvoiceAdministrationDetail(syntheticInvoiceId),
         chain: await loadInvoiceAdministrationChainLinks({

@@ -56,6 +56,43 @@ describe("reservationListQuery", () => {
     });
   });
 
+  test("narrows to a customer with the chosen filters and order, on the first page", () => {
+    const customerId = DotyposCustomerIdSchema.make("customer-7");
+    const narrowed = (params: Record<string, string>) =>
+      reservationListQuery.parse(
+        fromHref(
+          reservationListQuery.customerHref(
+            reservationListQuery.parse(params),
+            customerId
+          )
+        )
+      );
+    const chosen = {
+      customerId: "customer-1",
+      type: "office",
+      status: "cancelled",
+      from: "2026-02-01",
+      to: "2026-03-01",
+      sort: "date",
+      direction: "asc",
+    };
+
+    expect(narrowed({ ...chosen, page: "3" })).toEqual(
+      reservationListQuery.parse({ ...chosen, customerId })
+    );
+    // Sort links name the default range too, though nobody chose it.
+    for (const params of [{}, { from: "2026-01-01" }, { date: "nonsense" }]) {
+      expect(narrowed(params)).toEqual(
+        reservationListQuery.parse({ customerId })
+      );
+      expect(narrowed(params).from).toBeUndefined();
+    }
+    expect(narrowed({ to: "2026-03-01" })).toMatchObject({ to: "2026-03-01" });
+    expect(
+      narrowed({ customerId: "customer-1", from: "2026-01-01" })
+    ).toMatchObject({ from: "2026-01-01" });
+  });
+
   test("keeps a customer's complete history and the whole refund queue", () => {
     expect(
       reservationListQuery.parse({ customerId: "dotypos-customer-1" })

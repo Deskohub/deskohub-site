@@ -23,10 +23,11 @@ import {
 } from "@deskohub/workspace-domain/features/accounting/manual-invoice";
 import { plainDateStringSchema } from "@deskohub/workspace-domain/shared/utils/temporal";
 import type { AdminInvoiceDetail } from "@deskohub/workspace-rpc";
-import { Effect, Layer, Option, Schema } from "effect";
+import { Data, Effect, Layer, Option, Schema } from "effect";
 import { AdministrationService } from "@/features/administration/administration.service";
 import { currentAdministrationProvenance } from "@/features/administration/administration-provenance";
 import { ReservationAdministrationError } from "@/features/administration/reservation-administration.service";
+import { getReservationChangeSubject } from "@/features/administration/reservation-change-subject";
 import { updateInvalidatedTags } from "@/shared/backend/cache-invalidation";
 import { VercelQueuePublisher } from "@/shared/backend/queue/vercel-queue-publisher";
 import { withAdministrationTransport } from "@/shared/rpc/administration-transport.server";
@@ -42,7 +43,10 @@ import {
   readInvoiceCancellationPreview,
   toCancelledReservationLabel,
 } from "./invoice-cancellation-preview";
-import type { InvoiceListQuery } from "./invoice-list-query";
+import {
+  type InvoiceListQuery,
+  isInvoiceListFiltered,
+} from "./invoice-list-query";
 import { InvoicePreviews } from "./invoice-previews.service";
 
 /** The app's own invoice administration, for the local transport. */
@@ -120,12 +124,27 @@ const detailFromWire = (detail: typeof AdminInvoiceDetail.Type) =>
     )
   );
 
+/** The backend predates invoice filters, so it answered with every invoice. */
+class InvoiceFiltersUnsupported extends Data.TaggedError(
+  "InvoiceFiltersUnsupported"
+)<{ readonly message: string }> {}
+
+type InvoicePageRequest = InvoiceListQuery & { readonly newest?: number };
+
 /** One page of the Admin UI's invoice list read from a connected backend client. */
 export const listAdministrationInvoicesFromBackend = (
   client: Pick<WorkspaceRpcClient, "listAdministrationInvoices">,
-  query: InvoiceListQuery
+  query: InvoicePageRequest
 ) =>
   client.listAdministrationInvoices(query).pipe(
+    Effect.filterOrFail(
+      ({ filtersApplied }) =>
+        filtersApplied === true || !isInvoiceListFiltered(query),
+      () =>
+        new InvoiceFiltersUnsupported({
+          message: "The workspace backend can't filter invoices yet.",
+        })
+    ),
     Effect.map((page) => ({
       ...page,
       items: page.items.map((item) =>
@@ -139,7 +158,7 @@ export const listAdministrationInvoicesFromBackend = (
 /** One page of the Admin UI's invoice list, hidden invoices left out. */
 export const listAdministrationInvoices = (
   locale: SupportedLocale,
-  query: InvoiceListQuery
+  query: InvoicePageRequest
 ) =>
   withAdministrationTransport(
     locale,
@@ -471,6 +490,16 @@ export const previewAdministrationInvoiceCancellationFromBackend = (
                     reservationId: preview.reservation.reservationId,
                     label: toCancelledReservationLabel(
                       preview.reservation,
+                      locale
+                    ),
+                    subject: getReservationChangeSubject(
+                      {
+                        paymentFacts: preview.reservation.paymentFacts ?? null,
+                        reservation: {
+                          ...preview.reservation,
+                          customer: preview.reservation.customer ?? null,
+                        },
+                      },
                       locale
                     ),
                   },

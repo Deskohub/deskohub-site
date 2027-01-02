@@ -215,7 +215,7 @@ function ReservationTimelineEntry({
             {formatAdministrationDateTime(item.occurredAt, locale)}
           </time>
         </div>
-        <p className="mt-1 text-sm leading-5 text-navy-blue/65">
+        <p className="mt-1 text-sm leading-5 text-navy-blue/65 wrap-anywhere">
           {description}
         </p>
       </div>
@@ -383,7 +383,7 @@ export function Pagination({
   return (
     <nav
       aria-label={m.administrationPaginationLabel({}, { locale })}
-      className="mt-5 flex items-center justify-between"
+      className="mt-5 flex flex-wrap items-center justify-between gap-2"
     >
       <Button
         asChild={page > 1}
