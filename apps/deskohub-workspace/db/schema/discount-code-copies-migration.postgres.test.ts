@@ -1,9 +1,11 @@
 import "@/shared/testing/workspace-test-env";
 
-import { afterAll, describe, expect, test } from "bun:test";
+import { describe, expect, test } from "bun:test";
 import assert from "node:assert/strict";
+import { rm } from "node:fs/promises";
 import {
   DotyposCloudIdSchema,
+  type DotyposCustomerId,
   DotyposCustomerIdSchema,
 } from "@deskohub/dotypos";
 import { DotyposServiceMock } from "@deskohub/dotypos/backend/service.mock";
@@ -13,15 +15,28 @@ import {
   AdministrationDiscountCodeUpdateInput,
 } from "@deskohub/workspace-admin-api";
 import { WorkspaceDatabase } from "@deskohub/workspace-backend/db/database.service";
+import {
+  discountApplications,
+  paymentAttempts,
+} from "@deskohub/workspace-backend/db/schema";
 import { DiscountAdministration } from "@deskohub/workspace-backend/features/discounts/admin/discount-administration.service";
 import {
   disableDiscountCode,
   insertGeneratedDiscountCode,
 } from "@deskohub/workspace-backend/features/discounts/discount-code-issuance";
+import { PromotionClaims } from "@deskohub/workspace-backend/features/discounts/promotion-claims";
 import { PromotionCodeRepository } from "@deskohub/workspace-backend/features/discounts/promotion-code.repository";
+import { getPromotionTiming } from "@deskohub/workspace-domain/features/discounts/promotion-code";
+import { drizzle } from "drizzle-orm/node-postgres";
+import { migrate } from "drizzle-orm/node-postgres/migrator";
 import { Effect, Layer, Option, Schema } from "effect";
+import type { Pool } from "pg";
+import type { AppliedDiscount } from "@/features/discounts/contracts";
 import {
   canonicalPromotionCodeSchema,
+  discountApplicationIdSchema,
+  discountCodeIdSchema,
+  promotionCodeIdSchema,
   storedDiscountIdSchema,
 } from "@/features/discounts/persistence-contracts";
 import {
@@ -30,275 +45,464 @@ import {
   workspaceLimitationsCalendarIdSchema,
 } from "@/shared/backend/config/calendar-resource.config";
 import {
-  createWorkspacePostgresSuiteDatabase,
-  type WorkspacePostgresTestDatabase,
-} from "@/shared/testing/workspace-postgres-test-database.test-utils";
+  makeDatabaseClient,
+  openDatabasePool,
+} from "@/shared/testing/workspace-database-pool.test-utils";
+import {
+  fixtureReservationAuthorId,
+  workspaceFixtures,
+} from "@/shared/testing/workspace-fixtures.test-utils";
+import {
+  linkMigrationsBefore,
+  withScratchDatabase,
+  workspaceMigrationsFolder,
+} from "../migration-scratch-database.test-utils";
 
-const synchronized = await createWorkspacePostgresSuiteDatabase(
-  "discount_code_copies"
-);
-const withoutCopies = await createWorkspacePostgresSuiteDatabase(
-  "discount_code_no_copies"
-);
-await withoutCopies?.pool.query(`
-  drop function sync_discount_code_to_promotion() cascade;
-  drop function sync_promotion_to_discount_code() cascade;
-  drop function delete_discount_promotion() cascade;
-  drop function sync_legacy_discount_code_customer() cascade;
-  drop function sync_promotion_discount_code_customer() cascade;
-  drop table discount_code_customers;
-  alter table discount_codes
-    drop column code,
-    drop column enabled,
-    drop column valid_from,
-    drop column valid_until,
-    drop column updated_at;
-`);
+const migration = "20270102114534_drop_discount_code_copies";
+const testDatabaseUrl = process.env.WORKSPACE_TEST_DATABASE_URL;
 
-afterAll(async () => {
-  await Promise.all([synchronized?.close(), withoutCopies?.close()]);
-});
+const migrateTo = (pool: Pool, migrationsFolder: string) =>
+  migrate(drizzle({ client: pool }), { migrationsFolder });
 
 const discountId = storedDiscountIdSchema.make(
   "6f0c5a1e-8f0b-4c39-9a53-0f5b7a5f6d11"
 );
+const oldCodeId = discountCodeIdSchema.make(
+  "7c3d9b12-3f4e-4a8b-9c21-1a2b3c4d5e6f"
+);
+const oldPromotionId = promotionCodeIdSchema.make(oldCodeId);
+const liveCodeId = discountCodeIdSchema.make(
+  "8d4e0c23-4a5f-4b9c-8d32-2b3c4d5e6f70"
+);
+const livePromotionId = promotionCodeIdSchema.make(liveCodeId);
 const customerA = DotyposCustomerIdSchema.make("900000001");
 const customerB = DotyposCustomerIdSchema.make("900000002");
+const product = { kind: "cowork", tier: "basic" } as const;
+const now = Temporal.Instant.from("2027-03-01T08:00:00Z");
 
-const seedDiscount = (database: WorkspacePostgresTestDatabase) =>
-  database.pool.query(
-    "insert into discounts (id, labels, percentage_basis_points) values ($1, $2, 1000) on conflict do nothing",
-    [discountId, { "cs-CZ": "Synthetic", "en-US": "Synthetic" }]
-  );
+const discountApplication: AppliedDiscount = {
+  discount: {
+    id: discountId,
+    label: "Synthetic",
+    adjustment: { kind: "percentage", basisPoints: 1000 },
+    ...getPromotionTiming(Temporal.Instant.from("2099-01-01T00:00:00Z")),
+  },
+  subtotalBefore: { value: 35_000, exponent: 2, currency: "CZK" },
+  amount: { value: 3_500, exponent: 2, currency: "CZK" },
+  subtotalAfter: { value: 31_500, exponent: 2, currency: "CZK" },
+};
 
-/** Creates, edits, restricts and issues codes as this release does. */
-const useDiscountCodes = (database: WorkspacePostgresTestDatabase) =>
-  Effect.runPromise(
-    Effect.gen(function* () {
-      const administration = yield* DiscountAdministration;
-      const promotions = yield* PromotionCodeRepository;
-      const { transaction } = yield* WorkspaceDatabase;
-      const input = {
-        code: "COPIES_CREATED",
-        enabled: true,
-        validFrom: null,
-        validUntil: null,
-        maxUses: 3,
-        maxUsesPerCustomer: 1,
-      };
-      const codeId = yield* administration.createCode(
-        Schema.decodeUnknownSync(AdministrationDiscountCodeCreateInput)({
-          code: input,
-          discount: { kind: "existing", discountId },
-        })
-      );
-      yield* administration.updateCode(
-        Schema.decodeUnknownSync(AdministrationDiscountCodeUpdateInput)({
-          ...input,
-          id: codeId,
-          discountId,
-          code: "COPIES_EDITED",
-          validUntil: "2099-01-01T00:00:00Z",
-        })
-      );
-      yield* administration.addCodeCustomer({ codeId, customerId: customerA });
-      yield* administration.addCodeCustomer({ codeId, customerId: customerB });
-      yield* administration.removeCodeCustomer({
-        codeId,
-        customerId: customerA,
-      });
-      const issued = yield* transaction(
-        insertGeneratedDiscountCode({
-          discountId,
-          enabled: true,
-          validFrom: null,
-          validUntil: null,
-          serviceDateFrom: null,
-          serviceDateUntil: null,
-          maxUses: 1,
-          maxUsesPerCustomer: 1,
-          audience: [customerA],
-        })
-      );
-      const beforeDisabling = yield* promotions.findByCode({
-        code: issued.code,
-      });
-      const disabled = yield* transaction(disableDiscountCode(issued.code));
-      const removedCodeId = yield* administration.createCode(
-        Schema.decodeUnknownSync(AdministrationDiscountCodeCreateInput)({
-          code: { ...input, code: "COPIES_REMOVED" },
-          discount: { kind: "existing", discountId },
-        })
-      );
-      yield* administration.deleteCode({ id: removedCodeId });
-      return {
-        edited: (yield* administration.loadCodeDetail({ codeId })).code,
-        replacedValue: yield* promotions.findByCode({
-          code: canonicalPromotionCodeSchema.make("COPIES_CREATED"),
-        }),
-        issued,
-        beforeDisabling,
-        disabled,
-        afterDisabling: yield* promotions.findByCode({ code: issued.code }),
-        audience: yield* promotions.loadDiscountCodeAvailability({
-          promotionCodeId: issued.promotionCodeId,
-          codeId: issued.id,
-          dotyposCustomerId: customerB,
-        }),
-      };
-    }).pipe(
-      Effect.provide(
-        Layer.mergeAll(
-          PromotionCodeRepository.Default,
-          DiscountAdministration.Default
-        ).pipe(
-          Layer.provideMerge(
-            Layer.mergeAll(
-              database.layer,
-              GoogleCalendarServiceMock({}),
-              DotyposServiceMock({
-                getCustomersByIds: () => Effect.succeed(new Map()),
-                getCustomer: (id) =>
-                  Effect.succeed(
-                    Option.some({
-                      id,
-                      _cloudId: DotyposCloudIdSchema.make("synthetic-cloud"),
-                      points: null,
-                      flags: "0",
-                      display: true,
-                      deleted: false,
-                    })
-                  ),
-              }),
-              Layer.succeed(CalendarResourceConfig, {
-                salesCalendarId: salesCalendarIdSchema.make("sales"),
-                workspaceLimitationsCalendarId:
-                  workspaceLimitationsCalendarIdSchema.make("limitations"),
+const makeServiceLayer = (databaseLayer: Layer.Layer<WorkspaceDatabase>) =>
+  Layer.mergeAll(
+    PromotionCodeRepository.Default,
+    DiscountAdministration.Default
+  ).pipe(
+    Layer.provideMerge(
+      Layer.mergeAll(
+        databaseLayer,
+        GoogleCalendarServiceMock({}),
+        DotyposServiceMock({
+          getCustomersByIds: () => Effect.succeed(new Map()),
+          getCustomer: (id) =>
+            Effect.succeed(
+              Option.some({
+                id,
+                _cloudId: DotyposCloudIdSchema.make("synthetic-cloud"),
+                points: null,
+                flags: "0",
+                display: true,
+                deleted: false,
               })
-            )
-          )
-        )
+            ),
+        }),
+        Layer.succeed(CalendarResourceConfig, {
+          salesCalendarId: salesCalendarIdSchema.make("sales"),
+          workspaceLimitationsCalendarId:
+            workspaceLimitationsCalendarIdSchema.make("limitations"),
+        })
       )
     )
   );
 
-const expectCodesInUse = (
-  result: Awaited<ReturnType<typeof useDiscountCodes>>
-) => {
-  expect(result.edited).toMatchObject({
-    code: "COPIES_EDITED",
-    maxUses: 3,
-    audienceCustomerIds: [customerB],
+describe.skipIf(!testDatabaseUrl)("discount code copies removal", () => {
+  test("migrates old-style data, supports full lifecycle and leaves nothing dropped behind", async () => {
+    if (!testDatabaseUrl) return;
+    const earlier = await linkMigrationsBefore(migration);
+    try {
+      await withScratchDatabase(
+        testDatabaseUrl,
+        "discount_code_copies",
+        async (pool) => {
+          await migrateTo(pool, earlier);
+          await pool.query(
+            "insert into customer_accounts (id) values ($1) on conflict do nothing",
+            [fixtureReservationAuthorId]
+          );
+          await pool.query(
+            "insert into discounts (id, labels, percentage_basis_points) values ($1, $2, 1000)",
+            [discountId, { "cs-CZ": "Synthetic", "en-US": "Synthetic" }]
+          );
+          await pool.query(
+            "insert into discount_targets (discount_id, product_target) values ($1, $2::jsonb)",
+            [discountId, JSON.stringify({ kind: "cowork" })]
+          );
+
+          // Seed one code in old-style copy tables and one as the previous release writes it.
+          await pool.query(
+            `insert into discount_codes
+               (id, promotion_code_id, code, enabled, valid_until, discount_id, max_uses, max_uses_per_customer)
+             values ($1, $2, 'OLD_RESTRICTED', true, '2099-01-01T00:00:00Z', $3, 3, 1)`,
+            [oldCodeId, oldPromotionId, discountId]
+          );
+          await pool.query(
+            "insert into discount_code_customers (code_id, dotypos_customer_id) values ($1, $2)",
+            [oldCodeId, customerA]
+          );
+          await pool.query(
+            `insert into promotion_codes (id, kind, code, enabled)
+             values ($1, 'discount', 'LIVE_OPEN', true)`,
+            [livePromotionId]
+          );
+          await pool.query(
+            `insert into discount_codes (id, promotion_code_id, discount_id, max_uses)
+             values ($1, $2, $3, 2)`,
+            [liveCodeId, livePromotionId, discountId]
+          );
+
+          await migrateTo(pool, workspaceMigrationsFolder);
+
+          const connectionString = pool.options.connectionString;
+          assert(
+            connectionString,
+            "Expected scratch database connectionString"
+          );
+          const databasePool = await openDatabasePool({
+            connectionString,
+            maxConnections: 4,
+          });
+          try {
+            const db = await Effect.runPromise(
+              makeDatabaseClient(databasePool)
+            );
+            const databaseLayer = Layer.succeed(
+              WorkspaceDatabase,
+              WorkspaceDatabase.make(db)
+            );
+            const serviceLayer = makeServiceLayer(databaseLayer);
+
+            const reserveAndRedeem = async (customer: DotyposCustomerId) => {
+              const reservation = await Effect.runPromise(
+                workspaceFixtures(db).reservation({
+                  stage: { reservation: "held" },
+                  customer,
+                })
+              );
+              const [attempt] = await Effect.runPromise(
+                db
+                  .insert(paymentAttempts)
+                  .values({
+                    workspaceReservationId: reservation.id,
+                    provider: "nexi",
+                    providerOrderId: `order-${crypto.randomUUID()}`,
+                    state: "created",
+                    amountValue: discountApplication.subtotalAfter.value,
+                    amountExponent: 2,
+                    currency: "CZK",
+                  })
+                  .returning({ id: paymentAttempts.id })
+              );
+              assert(attempt);
+              const [persisted] = await Effect.runPromise(
+                db
+                  .insert(discountApplications)
+                  .values({
+                    paymentAttemptId: attempt.id,
+                    workspaceReservationId: reservation.id,
+                    sequence: 0,
+                    publicDiscountId: discountApplication.discount.id,
+                    label: discountApplication.discount.label,
+                    adjustment: discountApplication.discount.adjustment,
+                    productIdentity: product,
+                    subtotalBeforeValue:
+                      discountApplication.subtotalBefore.value,
+                    subtotalBeforeExponent: 2,
+                    subtotalBeforeCurrency: "CZK",
+                    appliedAmountValue: discountApplication.amount.value,
+                    appliedAmountExponent: 2,
+                    appliedAmountCurrency: "CZK",
+                    subtotalAfterValue: discountApplication.subtotalAfter.value,
+                    subtotalAfterExponent: 2,
+                    subtotalAfterCurrency: "CZK",
+                    provenance: {
+                      providerNamespace: "test",
+                      providerReference: "test",
+                    },
+                  })
+                  .returning({ id: discountApplications.id })
+              );
+              assert(persisted);
+              const applicationId = discountApplicationIdSchema.make(
+                persisted.id
+              );
+              return Effect.runPromise(
+                Effect.gen(function* () {
+                  const { transaction } = yield* WorkspaceDatabase;
+                  return yield* transaction(
+                    Effect.gen(function* () {
+                      yield* PromotionClaims.admit({
+                        applicationId,
+                        paymentAttemptId: attempt.id,
+                        locale: "en-US",
+                        reservationCustomerId: customer,
+                        reservationExpiresAt: Temporal.Now.instant().add({
+                          hours: 1,
+                        }),
+                        firstServiceDate: "2027-03-01",
+                        claim: {
+                          kind: "discount_code",
+                          codeId: oldCodeId,
+                          storedDiscountId: discountId,
+                          dotyposCustomerId: customer,
+                          product,
+                        },
+                        application: discountApplication,
+                      });
+                      yield* PromotionClaims.redeem({
+                        paymentAttemptId: attempt.id,
+                        redeemedAt: now,
+                      });
+                      return attempt.id;
+                    })
+                  );
+                }).pipe(Effect.provide(databaseLayer), Effect.result)
+              );
+            };
+
+            const lifecycle = await Effect.runPromise(
+              Effect.gen(function* () {
+                const administration = yield* DiscountAdministration;
+                const promotions = yield* PromotionCodeRepository;
+                const { transaction } = yield* WorkspaceDatabase;
+
+                const oldDetail = (yield* administration.loadCodeDetail({
+                  codeId: oldCodeId,
+                })).code;
+                const liveDetail = (yield* administration.loadCodeDetail({
+                  codeId: liveCodeId,
+                })).code;
+                const oldAvailabilityForA =
+                  yield* promotions.loadDiscountCodeAvailability({
+                    promotionCodeId: oldPromotionId,
+                    codeId: oldCodeId,
+                    dotyposCustomerId: customerA,
+                  });
+                const oldAvailabilityForB =
+                  yield* promotions.loadDiscountCodeAvailability({
+                    promotionCodeId: oldPromotionId,
+                    codeId: oldCodeId,
+                    dotyposCustomerId: customerB,
+                  });
+
+                const input = {
+                  code: "POST_DROP_CREATED",
+                  enabled: true,
+                  validFrom: null,
+                  validUntil: null,
+                  maxUses: 3,
+                  maxUsesPerCustomer: 1,
+                };
+                const createdId = yield* administration.createCode(
+                  Schema.decodeUnknownSync(
+                    AdministrationDiscountCodeCreateInput
+                  )({
+                    code: input,
+                    discount: { kind: "existing", discountId },
+                  })
+                );
+                yield* administration.updateCode(
+                  Schema.decodeUnknownSync(
+                    AdministrationDiscountCodeUpdateInput
+                  )({
+                    ...input,
+                    id: createdId,
+                    discountId,
+                    code: "POST_DROP_EDITED",
+                    validUntil: "2099-01-01T00:00:00Z",
+                  })
+                );
+                yield* administration.addCodeCustomer({
+                  codeId: createdId,
+                  customerId: customerA,
+                });
+                yield* administration.addCodeCustomer({
+                  codeId: createdId,
+                  customerId: customerB,
+                });
+                yield* administration.removeCodeCustomer({
+                  codeId: createdId,
+                  customerId: customerA,
+                });
+
+                const issued = yield* transaction(
+                  insertGeneratedDiscountCode({
+                    discountId,
+                    enabled: true,
+                    validFrom: null,
+                    validUntil: null,
+                    serviceDateFrom: null,
+                    serviceDateUntil: null,
+                    maxUses: 1,
+                    maxUsesPerCustomer: 1,
+                    audience: [customerA],
+                  })
+                );
+                const beforeDisabling = yield* promotions.findByCode({
+                  code: issued.code,
+                });
+                const disabled = yield* transaction(
+                  disableDiscountCode(issued.code)
+                );
+                const afterDisabling = yield* promotions.findByCode({
+                  code: issued.code,
+                });
+
+                const removableId = yield* administration.createCode(
+                  Schema.decodeUnknownSync(
+                    AdministrationDiscountCodeCreateInput
+                  )({
+                    code: { ...input, code: "POST_DROP_REMOVED" },
+                    discount: { kind: "existing", discountId },
+                  })
+                );
+                yield* administration.deleteCode({ id: removableId });
+
+                return {
+                  oldDetail,
+                  liveDetail,
+                  oldAvailabilityForA,
+                  oldAvailabilityForB,
+                  edited: (yield* administration.loadCodeDetail({
+                    codeId: createdId,
+                  })).code,
+                  replacedCode: yield* promotions.findByCode({
+                    code: canonicalPromotionCodeSchema.make(
+                      "POST_DROP_CREATED"
+                    ),
+                  }),
+                  beforeDisabling,
+                  disabled,
+                  afterDisabling,
+                  removedLookup: yield* promotions.findByCode({
+                    code: canonicalPromotionCodeSchema.make(
+                      "POST_DROP_REMOVED"
+                    ),
+                  }),
+                };
+              }).pipe(Effect.provide(serviceLayer))
+            );
+
+            expect(lifecycle.oldDetail).toMatchObject({
+              code: "OLD_RESTRICTED",
+              enabled: true,
+              maxUses: 3,
+              maxUsesPerCustomer: 1,
+              audienceCustomerIds: [customerA],
+            });
+            expect(lifecycle.liveDetail).toMatchObject({
+              code: "LIVE_OPEN",
+              enabled: true,
+              maxUses: 2,
+              audienceCustomerIds: [],
+            });
+            expect(lifecycle.oldAvailabilityForA).toMatchObject({
+              allowlistSize: 1,
+              customerAllowed: true,
+            });
+            expect(lifecycle.oldAvailabilityForB).toMatchObject({
+              allowlistSize: 1,
+              customerAllowed: false,
+            });
+            expect(lifecycle.edited).toMatchObject({
+              code: "POST_DROP_EDITED",
+              maxUses: 3,
+              audienceCustomerIds: [customerB],
+            });
+            expect(Option.isNone(lifecycle.replacedCode)).toBe(true);
+            expect(Option.getOrThrow(lifecycle.beforeDisabling)).toMatchObject({
+              enabled: true,
+            });
+            expect(lifecycle.disabled).toBe(true);
+            expect(Option.getOrThrow(lifecycle.afterDisabling)).toMatchObject({
+              enabled: false,
+            });
+            expect(Option.isNone(lifecycle.removedLookup)).toBe(true);
+
+            // Ineligible customer is refused, eligible customer redeems once,
+            // and per-customer limit blocks a second redemption.
+            expect(await reserveAndRedeem(customerB)).toMatchObject({
+              _tag: "Failure",
+              failure: { reason: "customer_ineligible" },
+            });
+            const redeemed = await reserveAndRedeem(customerA);
+            expect(redeemed._tag).toBe("Success");
+            assert(redeemed._tag === "Success");
+            const { rows: redemptions } = await pool.query<{
+              readonly state: string;
+            }>(
+              "select state from discount_code_redemptions where payment_attempt_id = $1",
+              [redeemed.success]
+            );
+            expect(redemptions).toEqual([{ state: "redeemed" }]);
+            expect(await reserveAndRedeem(customerA)).toMatchObject({
+              _tag: "Failure",
+              failure: { reason: "usage_limit_reached" },
+            });
+
+            const { rows: leftovers } = await pool.query<{
+              readonly name: string;
+            }>(
+              `select column_name as name from information_schema.columns
+                 where table_schema = 'public'
+                   and table_name = 'discount_codes'
+                   and column_name in ('code', 'enabled', 'valid_from', 'valid_until', 'updated_at')
+               union all
+               select table_name from information_schema.tables
+                 where table_schema = 'public'
+                   and table_name = 'discount_code_customers'
+               union all
+               select indexname from pg_indexes
+                 where schemaname = 'public'
+                   and indexname = 'discount_codes_code_unique_idx'
+               union all
+               select conname from pg_constraint
+                 where conrelid = 'discount_codes'::regclass
+                   and conname in ('discount_codes_code_check', 'discount_codes_valid_window_check')
+               union all
+               select tgname from pg_trigger
+                 where tgrelid in (
+                     'discount_codes'::regclass,
+                     'promotion_codes'::regclass,
+                     'promotion_code_customers'::regclass
+                   )
+                   and not tgisinternal
+               union all
+               select proname from pg_proc
+                 where proname in (
+                   'sync_discount_code_to_promotion',
+                   'sync_promotion_to_discount_code',
+                   'delete_discount_promotion',
+                   'sync_legacy_discount_code_customer',
+                   'sync_promotion_discount_code_customer'
+                 )`
+            );
+            expect(leftovers).toEqual([]);
+          } finally {
+            await databasePool.close();
+          }
+        }
+      );
+    } finally {
+      await rm(earlier, { recursive: true, force: true });
+    }
   });
-  expect(Option.isNone(result.replacedValue)).toBe(true);
-  expect(Option.getOrThrow(result.beforeDisabling)).toMatchObject({
-    enabled: true,
-  });
-  expect(result.disabled).toBe(true);
-  expect(Option.getOrThrow(result.afterDisabling)).toMatchObject({
-    enabled: false,
-  });
-  expect(result.audience).toMatchObject({
-    allowlistSize: 1,
-    customerAllowed: false,
-  });
-};
-
-/** Discount codes whose copies differ from their promotion or its customers. */
-const differingCopies = async (database: WorkspacePostgresTestDatabase) =>
-  (
-    await database.pool.query<{ codes: number; customers: number }>(`
-      select
-        (select count(*)::int from discount_codes d
-           left join promotion_codes p on p.id = d.promotion_code_id
-          where (d.code, d.enabled, d.valid_from, d.valid_until, d.updated_at)
-            is distinct from (p.code, p.enabled, p.valid_from, p.valid_until, p.updated_at)) as codes,
-        (select count(*)::int from (
-            select d.promotion_code_id, c.dotypos_customer_id
-              from discount_code_customers c join discount_codes d on d.id = c.code_id
-          ) copied full join (
-            select c.promotion_code_id, c.dotypos_customer_id
-              from promotion_code_customers c join discount_codes d using (promotion_code_id)
-          ) source using (promotion_code_id, dotypos_customer_id)
-          where copied.dotypos_customer_id is null or source.dotypos_customer_id is null) as customers
-    `)
-  ).rows[0];
-
-describe.skipIf(!synchronized || !withoutCopies)(
-  "discount codes and their copies of the promotion",
-  () => {
-    assert(synchronized && withoutCopies);
-
-    test("a release that leaves the copies out still gives earlier releases equal ones", async () => {
-      await seedDiscount(synchronized);
-      expectCodesInUse(await useDiscountCodes(synchronized));
-
-      const { rows } = await synchronized.pool.query(
-        "select d.code, d.enabled, d.valid_until is not null as expires, count(c.*)::int as customers from discount_codes d left join discount_code_customers c on c.code_id = d.id group by d.id"
-      );
-      expect(rows).toHaveLength(2);
-      expect(rows).toEqual(
-        expect.arrayContaining([
-          {
-            code: "COPIES_EDITED",
-            enabled: true,
-            expires: true,
-            customers: 1,
-          },
-          expect.objectContaining({ enabled: false, customers: 1 }),
-        ])
-      );
-      expect(await differingCopies(synchronized)).toEqual({
-        codes: 0,
-        customers: 0,
-      });
-    });
-
-    test("an earlier release's writes to the copies still reach the promotion", async () => {
-      await seedDiscount(synchronized);
-      const { pool } = synchronized;
-      await pool.query(
-        "insert into discount_codes (id, promotion_code_id, code, enabled, discount_id) values ('copies-old', 'copies-old', 'COPIES_OLD', true, $1)",
-        [discountId]
-      );
-      await pool.query(
-        "insert into discount_code_customers (code_id, dotypos_customer_id) values ('copies-old', $1)",
-        [customerA]
-      );
-      await pool.query(
-        "update discount_codes set enabled = false, valid_until = '2099-01-01', updated_at = now() where id = 'copies-old'"
-      );
-
-      const { rows } = await pool.query(
-        "select p.code, p.enabled, p.valid_until is not null as expires, c.dotypos_customer_id as customer from promotion_codes p left join promotion_code_customers c on c.promotion_code_id = p.id where p.id = 'copies-old'"
-      );
-      expect(rows).toEqual([
-        {
-          code: "COPIES_OLD",
-          enabled: false,
-          expires: true,
-          customer: customerA,
-        },
-      ]);
-      expect(await differingCopies(synchronized)).toEqual({
-        codes: 0,
-        customers: 0,
-      });
-    });
-
-    test("a code without a promotion is refused", async () => {
-      await seedDiscount(synchronized);
-      await expect(
-        synchronized.pool.query(
-          "insert into discount_codes (id, promotion_code_id, discount_id) values ('copies-orphan', 'copies-orphan', $1)",
-          [discountId]
-        )
-      ).rejects.toMatchObject({ code: "23502" });
-    });
-
-    test("codes are created, edited, issued and disabled once the copies are gone", async () => {
-      await seedDiscount(withoutCopies);
-      expectCodesInUse(await useDiscountCodes(withoutCopies));
-    });
-  }
-);
+});

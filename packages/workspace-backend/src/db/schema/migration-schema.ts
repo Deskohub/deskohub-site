@@ -4,7 +4,6 @@
  * that still read them. The application's tables leave them out, so no query
  * can name them, and this module keeps `db:generate` from dropping them:
  *
- * - the copies of a promotion's fields and customers on discount codes;
  * - the second copy of an access grant's start;
  * - the first Nexi event ID column of webhook events;
  * - the two tables that recorded automatic Unlimited renewal per payment,
@@ -14,7 +13,6 @@
  * columns, tables and triggers, and this module, pointing drizzle-kit back at
  * `./index`, with the last of them.
  */
-import type { DotyposCustomerId } from "@deskohub/dotypos";
 import type {
   AlgoPin,
   IgloohomeDeviceId,
@@ -25,12 +23,6 @@ import type {
   PaymentAttemptId,
   StoredWebhookEventId,
 } from "@deskohub/workspace-domain/features/checkout/checkout-identifiers";
-import type {
-  CanonicalPromotionCode,
-  DiscountCodeId,
-  PromotionCodeId,
-  StoredDiscountId,
-} from "@deskohub/workspace-domain/features/discounts/persistence-contracts";
 import type { OrderId } from "@deskohub/workspace-domain/features/order/order";
 import type { WorkspaceReservationId } from "@deskohub/workspace-domain/features/reservation/persistence-contracts";
 import type {
@@ -41,10 +33,8 @@ import { reservationAccessGrantStates } from "@deskohub/workspace-domain/feature
 import type { PlainDate } from "@deskohub/workspace-domain/shared/utils/temporal";
 import { sql } from "drizzle-orm";
 import {
-  boolean,
   check,
   date,
-  foreignKey,
   index,
   integer,
   pgTable,
@@ -55,7 +45,6 @@ import {
 import { instant } from "../instant";
 import { sensitiveText } from "../sensitive-text";
 import { postgresUuidV7 } from "../uuid-v7";
-import { discounts, promotionCodes } from "./discounts";
 import { orders } from "./orders";
 import { paymentAttempts } from "./payment-attempts";
 import { quotedSqlList } from "./sql-list";
@@ -165,98 +154,6 @@ export const unlimitedAutoRenewalReminderDeliveries = pgTable(
     check(
       "unlimited_auto_renewal_reminder_attempt_count_check",
       sql`${t.attemptCount} >= 0`
-    ),
-  ]
-);
-
-/** Replaces the application's `discountCodes` from `./index`. */
-export const discountCodes = pgTable(
-  "discount_codes",
-  {
-    id: text("id").primaryKey().default(postgresUuidV7).$type<DiscountCodeId>(),
-    code: sensitiveText("code").notNull().$type<CanonicalPromotionCode>(),
-    enabled: boolean("enabled").notNull(),
-    validFrom: instant("valid_from"),
-    validUntil: instant("valid_until"),
-    promotionCodeId: text("promotion_code_id")
-      .notNull()
-      .unique()
-      .$type<PromotionCodeId>(),
-    promotionKind: text("promotion_kind")
-      .notNull()
-      .default("discount")
-      .$type<"discount">(),
-    discountId: text("discount_id")
-      .notNull()
-      .$type<StoredDiscountId>()
-      .references(() => discounts.id),
-    maxUses: integer("max_uses"),
-    maxUsesPerCustomer: integer("max_uses_per_customer"),
-    /** First Prague reservation start date the code covers, inclusive. */
-    serviceDateFrom: date("service_date_from", {
-      mode: "string",
-    }).$type<PlainDate>(),
-    /** Last Prague reservation start date the code covers, inclusive. */
-    serviceDateUntil: date("service_date_until", {
-      mode: "string",
-    }).$type<PlainDate>(),
-    createdAt: instant("created_at").notNull().default(sql`now()`),
-    updatedAt: instant("updated_at").notNull().default(sql`now()`),
-  },
-  (t) => [
-    uniqueIndex("discount_codes_code_unique_idx").on(t.code),
-    index("discount_codes_discount_idx").on(t.discountId),
-    foreignKey({
-      name: "discount_codes_promotion_fk",
-      columns: [t.promotionCodeId, t.promotionKind],
-      foreignColumns: [promotionCodes.id, promotionCodes.kind],
-    }).onDelete("cascade"),
-    check(
-      "discount_codes_promotion_kind_check",
-      sql`${t.promotionKind} = 'discount'`
-    ),
-    check(
-      "discount_codes_code_check",
-      sql`${t.code} ~ '^[A-Z0-9][A-Z0-9_-]{2,63}$'`
-    ),
-    check(
-      "discount_codes_valid_window_check",
-      sql`${t.validFrom} is null or ${t.validUntil} is null or ${t.validUntil} > ${t.validFrom}`
-    ),
-    check(
-      "discount_codes_service_date_window_check",
-      sql`(${t.serviceDateFrom} is null and ${t.serviceDateUntil} is null) or (${t.serviceDateFrom} is not null and ${t.serviceDateUntil} is not null and ${t.serviceDateUntil} >= ${t.serviceDateFrom})`
-    ),
-    check(
-      "discount_codes_max_uses_check",
-      sql`${t.maxUses} is null or ${t.maxUses} > 0`
-    ),
-    check(
-      "discount_codes_max_uses_per_customer_check",
-      sql`${t.maxUsesPerCustomer} is null or ${t.maxUsesPerCustomer} > 0`
-    ),
-  ]
-);
-
-export const discountCodeCustomers = pgTable(
-  "discount_code_customers",
-  {
-    codeId: text("code_id")
-      .notNull()
-      .$type<DiscountCodeId>()
-      .references(() => discountCodes.id, { onDelete: "cascade" }),
-    dotyposCustomerId: text("dotypos_customer_id")
-      .notNull()
-      .$type<DotyposCustomerId>(),
-  },
-  (t) => [
-    primaryKey({
-      name: "discount_code_customers_pk",
-      columns: [t.codeId, t.dotyposCustomerId],
-    }),
-    check(
-      "discount_code_customers_customer_check",
-      sql`btrim(${t.dotyposCustomerId}) <> ''`
     ),
   ]
 );
