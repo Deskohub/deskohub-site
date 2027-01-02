@@ -1,0 +1,60 @@
+name: Check preview databases
+
+# Deletes branches that are fully in main and have no open pull request, so the
+# Neon/Vercel integration can remove their preview databases. Opens an issue
+# when branches are abandoned, databases are left over or there are too many.
+# The rules are in scripts/check-preview-databases.ts.
+on:
+  schedule:
+    - cron: "37 5 * * *"
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: Report without deleting branches or touching the issue
+        type: boolean
+        default: true
+
+permissions: {}
+
+concurrency:
+  group: check-preview-databases
+  cancel-in-progress: false
+
+jobs:
+  check:
+    # main is mirrored to another repository, where this must not run.
+    if: github.repository_id == '1015951989'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+      issues: write
+      pull-requests: read
+
+    steps:
+      # The script needs main's full history. It pushes the branch deletions
+      # with this checkout's credentials, and only main's code runs here.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: main
+          fetch-depth: 0
+          filter: blob:none
+          sparse-checkout: |
+            scripts/check-preview-databases.ts
+            scripts/close-merged-pull-requests.ts
+            scripts/require-env.ts
+          sparse-checkout-cone-mode: false
+          persist-credentials: true
+
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version: 1.4.4
+
+      - name: Delete merged branches and report the rest
+        env:
+          ALERT_ASSIGNEE: totalolage
+          DRY_RUN: ${{ inputs.dry_run && '1' || '' }}
+          GH_TOKEN: ${{ github.token }}
+          NEON_API_KEY: ${{ secrets.NEON_API_KEY }}
+          NEON_PROJECT_ID: ${{ vars.NEON_PROJECT_ID }}
+        run: bun scripts/check-preview-databases.ts
