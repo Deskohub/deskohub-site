@@ -35,6 +35,11 @@ export type WorkspaceE2EAccountLifecycleHandoff = {
    */
   passkeySignIn?: WorkspaceE2EPasskeySignInOffer;
   /**
+   * Whether the paid reservation's page offered a withdrawal. The preview's
+   * `online_withdrawal` flag decides it, so the lane reads it from the UI.
+   */
+  onlineWithdrawal?: "offered" | "absent";
+  /**
    * The second unknown email's request, whose emailed code the sign-in code
    * case enters while the form still shows that request's code step.
    */

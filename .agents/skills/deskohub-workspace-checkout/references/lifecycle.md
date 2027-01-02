@@ -371,9 +371,36 @@ One clock bounds all of this (`shared/request-time.ts`):
 
 Installed previews queue no deliveries. They deliver in the request and stop waiting at the same limit. A delivery that outlasts it can be paused with the order's lock until the next request, which holds up synthetic orders only.
 
-- `consumeWorkerPaidOrderMessage` (`workers/paid-fulfillment-triggers.ts`) looks up the order's kind and delivers the pass or fulfills the reservation. A failed pass delivery is redelivered with backoff. The 15-minute pass job finishes anything left.
+- `consumeWorkerPaidFulfillmentMessage` (`workers/paid-fulfillment-triggers.ts`) looks up a paid order's kind and delivers the pass or fulfills the reservation. A failed pass delivery is redelivered with backoff. The 15-minute pass job finishes anything left.
 - Any number of processes may deliver one order at once. Each step takes `WorkspaceLockSections.passPurchaseFulfillment`, reads the stored state again and does only what is missing. A receipt or invitation repeated after a crash carries the same idempotency key.
 - The website still delivers the orders listed in an answer's `fulfillments` and then finds nothing left to do. Keep the field until no supported website release reads it.
+
+#### Withdrawal settlement
+
+A withdrawal counts from the moment it is recorded. Settling it sends the receipt and the staff notice and cancels the contract. The answer never depends on that.
+
+On an ordinary host `handOverRecordedWithdrawal` (`packages/workspace-backend/src/features/withdrawal/backend/recorded-withdrawal-hand-off.ts`) passes the work to the worker:
+
+- The request takes over the claim that recording left, queues `RecordedWithdrawal` with that claim, then only reads until the withdrawal is settled, its claim is free again or the request's time ends. The website asks for the same settlement after the answer and finds the claim taken.
+- When the queue takes no message, the request puts the recording's claim back. The website then settles, or else the 15-minute schedule.
+- The worker (`settleQueued`) starts only if it holds the exact claim in the message, so a late or repeated delivery does nothing. The queue key names the withdrawal and its claim: a new claim gets a new key and a repeat of the same claim doesn't.
+- One run has 2 minutes (`queuedSettlementLimit`). Provider timeouts give no useful bound, because an Entry pack cancels several bookings with several requests each. At the limit the run stops, frees its claim and leaves the open steps to the schedule. Finished steps stay finished.
+
+The queue carries both cases of `PaidFulfillmentMessage`, a paid order and a withdrawal. Know its limits:
+
+- It runs one job at a time, so a pass or withdrawal waits for every job ahead of it, and a slow settlement holds up paid reservations for up to 2 minutes. A customer whose job is still waiting gets the recorded payment or withdrawal within the request's time, and the rest follows.
+- A worker from before this message drops it as unreadable. The request's claim then blocks the schedule for 10 minutes, so the settlement starts at most about 25 minutes after the withdrawal. Messages that hold only `orderId` read as before.
+- The manual preview's worker and the website's own queue route handle paid orders only and leave a withdrawal to the schedule.
+
+Installed previews settle in the request and stop waiting at its limit. A settlement that outlasts it can be paused with its locks until the next request, which holds up synthetic contracts only.
+
+A claim can lapse after 10 minutes while a run that held it still waits for a provider. What protects each effect then:
+
+- Receipt and staff notice: each carries one idempotency key per withdrawal. The provider remembers a key for 24 hours and refuses it when the content changed. After that only the stored sent time prevents a second email.
+- Booking cancellation: the reservation has its own cancellation claim. Each write checks that claim, and a booking that Dotypos already reports as cancelled counts as done. Dotypos may still receive the same cancellation twice.
+- Credit note: unique indexes allow one per invoice and withdrawal.
+
+#### Reconciliation
 
 Status-page and cleanup reconciliation go through provider payment finalization. After marking an attempt paid, or finding a paid order whose fulfillment is `not_started` or `processing`, it enqueues one `workspace-paid-fulfillment` message with idempotency key `paid-fulfillment:<orderId>`, and fulfills inline only when the enqueue is rejected. An order already in `awaiting_delivery`, `fulfilled`, or `failed` triggers no work from the status page.
 

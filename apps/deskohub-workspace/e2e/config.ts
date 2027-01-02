@@ -10,6 +10,14 @@ import { workspaceE2ETimeouts } from "./timeouts";
 export const expectsSavedPaymentMethods = (): boolean =>
   postHogFeatureFlagSnapshot.constantValues.saved_payment_methods ?? false;
 
+/**
+ * Read from the flag snapshot, independently of the reservation's page. Once
+ * the release is in the snapshot, a page that offers no withdrawal is a
+ * failure and not a preview with the feature off.
+ */
+export const expectsOnlineWithdrawal = (): boolean =>
+  postHogFeatureFlagSnapshot.constantValues.online_withdrawal ?? false;
+
 export const getConfig = (environment: E2EEnvironment) => {
   const target = parseWorkspaceE2EBaseUrl(environment.WORKSPACE_E2E_BASE_URL);
   const bypassSecret = environment.VERCEL_AUTOMATION_BYPASS_SECRET;

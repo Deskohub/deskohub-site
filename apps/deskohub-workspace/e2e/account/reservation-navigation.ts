@@ -858,7 +858,7 @@ export const verifyWorkspaceE2EReservationHistoryNavigation = (
   input: ReservationHistoryNavigationInput
 ): Promise<void> => verifyReservationHistoryNavigation(input, playwrightExpect);
 
-const pageReservationLink = <Located>(
+export const pageReservationLink = <Located>(
   page: Pick<ReservationHistoryPage<Located>, "locator">,
   statusPath: string
 ) => page.locator(`a[href="${statusPath}"]`);
