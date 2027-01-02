@@ -454,7 +454,7 @@ export class CampaignSendService extends Context.Service<
       const resolveLiveSendRecipients = (input: {
         readonly campaign: CampaignRow;
         readonly audience: CampaignAudienceRow;
-        readonly publication: Publication;
+        readonly publication: CampaignEmailPublication | undefined;
       }) =>
         recipientResolution
           .resolve({
