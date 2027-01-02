@@ -100,6 +100,24 @@ describe("appLinkRoute", () => {
       }
     });
 
+    test("keeps a pass link cut off inside its token's name on the pass", () => {
+      const name = "passAccessToken";
+      for (let length = 1; length <= name.length; length++) {
+        expect(
+          appLinkRoute(
+            `${origin}/en-US/reservation/access/synthetic-pass?${name.slice(0, length)}`
+          )
+        ).toBe("/passes/access/synthetic-pass");
+      }
+      for (const query of ["", "?", "?a", "?accessTo", "?invit"]) {
+        expect(
+          appLinkRoute(
+            `${origin}/en-US/reservation/access/synthetic-order${query}`
+          )
+        ).toBe("/reservations/synthetic-order/access");
+      }
+    });
+
     test("opens account pages on the matching app screens", () => {
       const routes = {
         "/account/reservations": "/reservations",

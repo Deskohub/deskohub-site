@@ -40,6 +40,9 @@ const siteAccountRoutes: Readonly<Record<string, `/${string}`>> = {
 const siteAccessPath = "/reservation/access/";
 /** The website's `unlimitedAccessTokenQueryParam`. */
 const passAccessTokenParam = "passAccessToken";
+/** Also true for the start of the name, as in a link that was cut off there. */
+const isPassAccessToken = (name: string): boolean =>
+  name !== "" && passAccessTokenParam.startsWith(name);
 const localeTags: ReadonlySet<string> = new Set(supportedLocales);
 
 /** The site path without its locale tag, if it has one. */
@@ -55,7 +58,7 @@ const siteRoute = ({ pathname, searchParams }: URL): string | undefined => {
   if (!path.startsWith(siteAccessPath)) return undefined;
   const id = path.slice(siteAccessPath.length).replace(/\/$/, "");
   if (id === "" || id.includes("/")) return "/";
-  return searchParams.has(passAccessTokenParam)
+  return [...searchParams.keys()].some(isPassAccessToken)
     ? `/passes/access/${id}`
     : `/reservations/${id}/access`;
 };
