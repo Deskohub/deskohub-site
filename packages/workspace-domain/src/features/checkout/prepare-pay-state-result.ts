@@ -1,6 +1,7 @@
 import { Schema } from "effect";
 import { moneyCodec } from "../../shared/money/money";
 import { plainDateStringSchema } from "../../shared/utils/temporal";
+import { customerAccountIdSchema } from "../account/customer-account";
 import { workspaceReservationIdSchema } from "../reservation/persistence-contracts";
 import { existingBookingSchema } from "./existing-booking";
 
@@ -13,7 +14,15 @@ const preparedOffice = Schema.Struct({
   discount: Schema.optionalKey(moneyCodec),
 });
 
+/**
+ * The account the backend authenticated this request as. The page that asked
+ * shows or follows the answer only for that account. A backend from before
+ * this field leaves it out.
+ */
+const accountId = Schema.optionalKey(customerAccountIdSchema);
+
 const ready = {
+  accountId,
   orderId: workspaceReservationIdSchema,
   redirectUrl: Schema.String,
   expiresAt: Schema.String,
@@ -59,6 +68,7 @@ export const preparePayStateResponseSchema = Schema.Union([
    */
   Schema.Struct({
     status: Schema.Literal("existing_booking"),
+    accountId,
     ...existingBookingSchema.fields,
     payment: Schema.optionalKey(existingBookingSchema.fields.payment),
   }),

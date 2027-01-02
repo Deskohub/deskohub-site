@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef } from "react";
+import { type RefObject, useLayoutEffect, useRef } from "react";
 import { type Locale, m } from "@/features/i18n";
 import { Button } from "@/shared/components/ui/button";
 import type { ReservationExistingBooking } from "./use-reservation-checkout";
@@ -39,21 +39,30 @@ export function ReservationRepeatedBooking({
   disabled,
   locale,
   onBookAnother,
+  takesFocusRef,
 }: {
   readonly booking: RepeatedBooking;
   readonly disabled?: boolean;
   readonly locale: Locale;
-  /** Absent where the customer is still choosing, which keeps their focus. */
   readonly onBookAnother?: (
     besidesOrderId: ReservationExistingBooking["orderId"]
   ) => void;
+  /**
+   * Whether the notice takes the focus as it appears. It remembers whether it
+   * had the focus when it goes for a session check. Absent where the customer
+   * is still choosing, which keeps their focus.
+   */
+  readonly takesFocusRef?: RefObject<boolean>;
 }) {
   const noticeRef = useRef<HTMLElement>(null);
-  // The form comes back from its loading state at the top of the page.
-  const answersSubmission = onBookAnother !== undefined;
-  useEffect(() => {
-    if (answersSubmission) noticeRef.current?.focus();
-  }, [answersSubmission]);
+  useLayoutEffect(() => {
+    const notice = noticeRef.current;
+    if (!takesFocusRef || !notice) return;
+    if (takesFocusRef.current) notice.focus();
+    return () => {
+      takesFocusRef.current = notice.contains(document.activeElement);
+    };
+  }, [takesFocusRef]);
   const { title, description } = getCopy(booking, locale);
 
   // Large text on a narrow phone leaves long words little room, so the notice

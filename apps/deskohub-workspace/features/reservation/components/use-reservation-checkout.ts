@@ -12,12 +12,11 @@ import {
   useRef,
   useState,
 } from "react";
+import { countAnalyticsAccountChanges } from "@/features/account/analytics-identity";
+import type { CustomerAccountId } from "@/features/account/customer-account";
 import {
   afterAccountCheck,
-  type FollowedAccount,
-  followedAccount,
-  isSameAccount,
-  useFollowedAccount,
+  useAccountIdentity,
 } from "@/features/account/followed-account";
 import {
   type CheckoutSessionId,
@@ -80,7 +79,10 @@ type RepeatedBooking = {
    * The booking as the customer is asked about it: they open it, or say that
    * they want another one beside it. Absent when they can only open it.
    */
-  readonly choice?: ExistingBooking;
+  readonly choice?: ExistingBooking & {
+    /** The account that has the booking, as the server authenticated it. */
+    readonly accountId: CustomerAccountId;
+  };
 };
 
 /**
@@ -128,18 +130,22 @@ export function useReservationCheckout({
     createCheckoutAttemptId
   );
   const [submissionError, setSubmissionError] = useState<string>();
-  // The server answers about the account that sent the submission, so only
-  // that account sees or follows the answer.
-  const account = useFollowedAccount();
-  const senderRef = useRef<FollowedAccount>(undefined);
-  const [answeredBooking, setAnsweredBooking] = useState<{
-    readonly booking: ReservationExistingBooking;
-    readonly sender: FollowedAccount;
-  }>();
+  const accountChangesRef = useRef(0);
+  const [answeredBooking, setAnsweredBooking] = useState<
+    ReservationExistingBooking & { readonly accountId: CustomerAccountId }
+  >();
+  const identity = useAccountIdentity(answeredBooking !== undefined);
+  // Only the verified account the server answered about sees the booking. It
+  // comes back once a repeated check verifies that account again.
   const repeatedBooking =
-    answeredBooking && isSameAccount(answeredBooking.sender, account)
-      ? answeredBooking.booking
+    identity.status === "authenticated" &&
+    identity.accountId === answeredBooking?.accountId
+      ? answeredBooking
       : undefined;
+  const isAnswerWithheld =
+    answeredBooking !== undefined &&
+    repeatedBooking === undefined &&
+    identity.status !== "pending";
   const analyticsProperties = useMemo(
     () => getReservationAnalyticsProperties(searchParams),
     [searchParams]
@@ -179,9 +185,12 @@ export function useReservationCheckout({
         return;
       }
 
-      const sender = senderRef.current ?? followedAccount();
-      afterAccountCheck(sender, (isUnchanged) => {
-        if (!isUnchanged) {
+      const answer = {
+        accountId: data?.accountId,
+        changes: accountChangesRef.current,
+      };
+      afterAccountCheck(answer, (isForCurrentAccount) => {
+        if (!isForCurrentAccount) {
           reset();
           setSubmissionError(m.reservationErrorMessage({}, { locale }));
           return;
@@ -190,15 +199,9 @@ export function useReservationCheckout({
         const existingBooking = getExistingBooking(data);
         if (existingBooking?.choice) {
           setAnsweredBooking({
-            booking: {
-              ...existingBooking.choice,
-              bookingUrl: existingBooking.redirectUrl,
-            },
-            sender,
+            ...existingBooking.choice,
+            bookingUrl: existingBooking.redirectUrl,
           });
-          if (!isSameAccount(sender, followedAccount())) {
-            setSubmissionError(m.reservationErrorMessage({}, { locale }));
-          }
           return;
         }
         if (existingBooking) {
@@ -276,8 +279,8 @@ export function useReservationCheckout({
 
     setSubmissionError(undefined);
     setAnsweredBooking(undefined);
-    const sender = followedAccount();
-    senderRef.current = sender;
+    const changes = countAnalyticsAccountChanges();
+    accountChangesRef.current = changes;
     hasTrackedSuccessfulSubmission.current = false;
     window.scrollTo({ top: 0, behavior: "instant" });
 
@@ -314,20 +317,22 @@ export function useReservationCheckout({
     // reports the same outcome to callers such as a site tool.
     return prepareCheckout({ ...details, ...identifiers }).then(
       ({ data, serverError }) =>
-        new Promise((resolve) =>
-          afterAccountCheck(sender, (isUnchanged) => {
-            if (!isUnchanged) resolve(failedCheckout());
-            else if (data?.status === "error") {
-              resolve(failedCheckout(data.message));
-            } else {
+        new Promise((resolve) => {
+          if (!data || data.status === "error") {
+            resolve(failedCheckout(data?.message ?? serverError));
+            return;
+          }
+          afterAccountCheck(
+            { accountId: data.accountId, changes },
+            (isForCurrentAccount) =>
               resolve(
-                getExistingBooking(data) ??
-                  getPreparedCheckout(data, details.reservation) ??
-                  failedCheckout(serverError)
-              );
-            }
-          })
-        ),
+                (isForCurrentAccount &&
+                  (getExistingBooking(data) ??
+                    getPreparedCheckout(data, details.reservation))) ||
+                  failedCheckout()
+              )
+          );
+        }),
       () => failedCheckout()
     );
   };
@@ -343,13 +348,18 @@ export function useReservationCheckout({
     isSubmittingCheckout: isExecuting,
     setSubmissionError,
     startCheckout,
-    submissionError,
+    submissionError:
+      submissionError ??
+      (isAnswerWithheld
+        ? m.reservationErrorMessage({}, { locale })
+        : undefined),
   };
 }
 
 const getExistingBooking = (
   data:
     | (Partial<ExistingBooking> & {
+        readonly accountId?: CustomerAccountId;
         readonly status: string;
         readonly redirectUrl?: string;
       })
@@ -357,13 +367,19 @@ const getExistingBooking = (
 ): RepeatedBooking | undefined => {
   if (data?.status !== "existing_booking" || !data.redirectUrl)
     return undefined;
-  const { orderId, payment, noOtherPlace, redirectUrl } = data;
+  const { accountId, orderId, payment, noOtherPlace, redirectUrl } = data;
   return {
     status: "existing_booking",
     redirectUrl,
-    ...(orderId &&
+    ...(accountId &&
+      orderId &&
       payment && {
-        choice: { orderId, payment, ...(noOtherPlace && { noOtherPlace }) },
+        choice: {
+          accountId,
+          orderId,
+          payment,
+          ...(noOtherPlace && { noOtherPlace }),
+        },
       }),
   };
 };

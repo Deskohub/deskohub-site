@@ -790,6 +790,7 @@ describe("a booking that failed after the earlier one was released", () => {
 
     const { result } = await prepare(
       new CheckoutAttemptBookedError({
+        accountId,
         orderId: reservationId,
         payment: "pending",
         noOtherPlace: true,
@@ -802,6 +803,7 @@ describe("a booking that failed after the earlier one was released", () => {
       success: {
         result: {
           status: "existing_booking",
+          accountId,
           orderId: reservationId,
           payment: "pending",
           noOtherPlace: true,

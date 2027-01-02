@@ -28,6 +28,7 @@ import { ReservationHoldCleanupScheduleService } from "@/features/checkout/backe
 import { holdReleaseDotypos } from "@/features/checkout/backend/holds/hold-release-dotypos.test-utils";
 import { WorkspaceTableAssignmentServiceMock } from "@/features/checkout/backend/reservation/workspace-table-assignment.service.mock";
 import { checkoutDetailsSchema } from "@/features/checkout/schemas/checkout-details";
+import { m } from "@/features/i18n";
 import type { PreparePayStateInput } from "@/features/reservation/actions/prepare-pay-state.schema";
 import { toExistingBooking } from "@/features/reservation/actions/prepare-pay-state-form";
 import { OpenSpaceTableMoves } from "@/features/team-table/backend/open-space-table-moves";
@@ -35,7 +36,10 @@ import { TeamTableHoldClaims } from "@/features/team-table/backend/team-table-ho
 import { Button } from "@/shared/components/ui/button";
 import { elementOf } from "@/shared/testing/dom-element.test-utils";
 import { TestSealedStateKeys } from "@/shared/testing/sealed-state-keys.test-utils";
-import { workspaceUseAction } from "@/shared/testing/workspace-component-module-mocks";
+import {
+  workspaceRouterPush as push,
+  workspaceUseAction,
+} from "@/shared/testing/workspace-component-module-mocks";
 import {
   registerWorkspaceComponentTestEnv,
   unregisterWorkspaceComponentTestEnv,
@@ -189,7 +193,9 @@ describe.skipIf(!postgresDatabase)(
     afterEach(async () => {
       cleanup();
       browserSession.releaseChecks();
+      browserSession.failChecks(false);
       preparePayState.mockReset();
+      push.mockClear();
       await payments.forget(authors);
       for (const author of authors) {
         await postgres.db
@@ -201,8 +207,8 @@ describe.skipIf(!postgresDatabase)(
     });
     afterAll(unregisterWorkspaceComponentTestEnv);
 
-    /** A signed-in customer, whose every Pay page starts its payment. */
-    const signIn = async () => {
+    /** A signed-in customer, whose every Pay page starts its payment if it does. */
+    const signIn = async ({ startsPayment = true } = {}) => {
       const author = await workspaceFixtures(postgres.db)
         .customerAccount()
         .pipe(Effect.runPromise);
@@ -304,9 +310,10 @@ describe.skipIf(!postgresDatabase)(
                   reservationState === "held" && paymentState === "not_started"
               );
               if (!row) throw new Error("Expected an order");
-              yield* payments.start(row);
+              if (startsPayment) yield* payments.start(row);
               return {
                 status: "ready",
+                accountId: author,
                 redirectUrl: "/en-US/checkout/pay?payState=held",
                 expiresAt: "2099-06-10T07:10:00.000Z",
               };
@@ -376,6 +383,12 @@ describe.skipIf(!postgresDatabase)(
         /** To another page, which Next keeps this one hidden behind, or back. */
         show: (mode: "hidden" | "visible") =>
           act(async () => view.rerender(page(mode))),
+        focus: (selector: string) =>
+          elementOf(element(selector), HTMLElement).focus(),
+        noticeHasFocus: () =>
+          element("[data-existing-booking]")?.contains(
+            document.activeElement
+          ) ?? false,
         bookAnother: () => send("#reservation-repeated-booking-another"),
         close: view.unmount,
         /** Back from the Pay page, with the whole page restored. */
@@ -385,6 +398,10 @@ describe.skipIf(!postgresDatabase)(
               Object.assign(new Event("pageshow"), { persisted: true })
             );
           }),
+        /** What the form says went wrong, while it can be sent again. */
+        retryableError: () =>
+          element("#reservation-submit:not(:disabled)") &&
+          element("[role=alert]")?.textContent,
         submit: () => send("#reservation-submit"),
         toggleCoffee: () => click("#coffee"),
       };
@@ -465,7 +482,7 @@ describe.skipIf(!postgresDatabase)(
 
     describe("while a session check is still running", () => {
       const openBooking = async () => {
-        await signIn();
+        const { payable } = await signIn();
         const first = openForm();
         await first.submit();
         first.close();
@@ -474,7 +491,7 @@ describe.skipIf(!postgresDatabase)(
         const booking = form.opens();
         expect(booking).toBeTruthy();
         browserSession.holdChecks();
-        return { booking, form };
+        return { booking, form, payable };
       };
       const refocus = () => window.dispatchEvent(new Event("focus"));
       const signOut = () => browserSession.changeInAnotherTab(undefined);
@@ -498,16 +515,94 @@ describe.skipIf(!postgresDatabase)(
         expect(form.opens()).toBeUndefined();
       });
 
-      test("keeps the link for the same customer", async () => {
+      test("brings the link back for the same customer", async () => {
         const { booking, form } = await openBooking();
 
         await act(async () => void refocus());
-        expect(form.opens()).toBe(booking);
+        expect(form.opens()).toBeUndefined();
 
         await act(async () => browserSession.releaseChecks());
         expect(form.opens()).toBe(booking);
       });
+
+      test("books nothing when the form is sent in the meantime", async () => {
+        const { booking, form, payable } = await openBooking();
+        await act(async () => void refocus());
+
+        await form.submit();
+        expect(await payable()).toEqual([["held", "pending"]]);
+
+        await act(async () => browserSession.releaseChecks());
+        expect(form.opens()).toBe(booking);
+        expect(await payable()).toEqual([["held", "pending"]]);
+      });
+
+      test.each([
+        [
+          "returns to the notice that had it",
+          "#reservation-repeated-booking-open",
+          true,
+        ],
+        ["stays in the field that had it", "#coffee", false],
+      ])("the keyboard focus %s", async (_label, selector, returns) => {
+        const { form } = await openBooking();
+        expect(form.noticeHasFocus()).toBe(true);
+        form.focus(selector);
+
+        await act(async () => void refocus());
+        await act(async () => browserSession.releaseChecks());
+
+        expect(form.noticeHasFocus()).toBe(returns);
+      });
     });
+
+    test("keeps one hold when its answer was dropped and the form is sent again", async () => {
+      const { payable } = await signIn({ startsPayment: false });
+      const form = openForm();
+      const book = preparePayState.getMockImplementation();
+      preparePayState.mockImplementationOnce(async (input) => {
+        const held = await book?.(input);
+        browserSession.failChecks(true);
+        browserSession.announceChange();
+        return held ?? {};
+      });
+
+      await form.submit();
+      expect(push).not.toHaveBeenCalled();
+      expect(form.retryableError()).toContain(
+        m.reservationErrorMessage({}, { locale: "en-US" })
+      );
+      expect(await payable()).toEqual([["held", "not_started"]]);
+
+      browserSession.failChecks(false);
+      await form.submit();
+      expect(push).toHaveBeenCalledTimes(1);
+      expect(await payable()).toEqual([["held", "not_started"]]);
+    });
+
+    test.each(["pending", "failed"])(
+      "never shows the booking to somebody verified after a %s first check",
+      async (first) => {
+        await signIn();
+        const earlier = openForm();
+        await earlier.submit();
+        earlier.close();
+        if (first === "pending") browserSession.holdChecks();
+        else browserSession.failChecks(true);
+        const form = openForm();
+        await form.submit();
+        expect(form.opens()).toBeUndefined();
+
+        browserSession.signIn(customerAccountIdSchema.make("account-b"));
+        browserSession.failChecks(false);
+        await act(async () => browserSession.releaseChecks());
+        await act(async () => void window.dispatchEvent(new Event("focus")));
+        expect(form.opens()).toBeUndefined();
+
+        await act(async () => void browserSession.announceChange());
+        expect(form.opens()).toBeUndefined();
+      }
+    );
 
     test("asks on a reloaded page, and books another one when told to", async () => {
       const { payable } = await signIn();

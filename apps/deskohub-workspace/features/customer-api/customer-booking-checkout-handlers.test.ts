@@ -29,6 +29,7 @@ import {
   testPeekedStandings,
 } from "@/features/account/backend/current-customer-account.test-utils";
 import { CustomerAuthentication } from "@/features/account/backend/customer-authentication.service";
+import { customerAccountIdSchema } from "@/features/account/customer-account";
 import {
   CheckoutError,
   CheckoutService,
@@ -683,6 +684,7 @@ describe("createCheckout", () => {
       () =>
         Effect.fail(
           new CheckoutAttemptBookedError({
+            accountId: customerAccountIdSchema.make("synthetic-account"),
             orderId: workspaceReservationFixture({}).id,
             payment: "pending",
           })

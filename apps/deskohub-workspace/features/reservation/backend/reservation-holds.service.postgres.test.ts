@@ -2690,6 +2690,7 @@ describe.skipIf(!postgresDatabase)(
           for (const _again of [1, 2]) {
             expect(await holds.holdFailure(request)).toMatchObject({
               _tag: "CheckoutAttemptBookedError",
+              accountId: author,
               orderId: booked.id,
             });
           }

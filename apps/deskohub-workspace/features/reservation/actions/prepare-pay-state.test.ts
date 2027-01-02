@@ -677,6 +677,8 @@ const runReusableReservationScenario = async (input: {
   readonly advertisedPriceToken?: string;
   readonly checkoutSessionId?: string;
   readonly checkoutAttemptId?: string;
+  /** Sent beside the submission's own fields. */
+  readonly requestFields?: object;
   readonly now?: Temporal.Instant;
   /** The submission's locale; en-US by default. */
   readonly locale?: Locale;
@@ -989,6 +991,7 @@ const runReusableReservationScenario = async (input: {
   );
 
   const submission = {
+    ...input.requestFields,
     locale: input.locale ?? "en-US",
     checkoutSessionId: checkoutSessionIdSchema.make(
       input.checkoutSessionId ?? "session-id"
@@ -3770,9 +3773,11 @@ describe("prepareWorkspacePayState", () => {
           findByAttemptKeys: mock(() => Effect.succeed(null)),
           createDraft: createFreshDraft(),
           ...booking(),
+          // The page can't say whose answer it is.
+          requestFields: { accountId: "synthetic-other-account" },
         });
 
-        expect(scenario.result?.status).toBe("ready");
+        expect(scenario.result).toMatchObject({ status: "ready", accountId });
         expect(scenario.createDraft).toHaveBeenCalledTimes(1);
         expect(scenario.createDraft.mock.calls[0]?.[0]).toMatchObject({
           authorAccountId: accountId,

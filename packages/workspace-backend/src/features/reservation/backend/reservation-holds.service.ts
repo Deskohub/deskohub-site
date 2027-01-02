@@ -414,7 +414,9 @@ const explainOwnBookingInTheWay = Effect.fnUntraced(function* <
   return yield* Effect.fail(
     booked
       ? carryEarlierBookingRelease(taken)(
-          toCheckoutAttemptBookedError(booked, { noOtherPlace: true })
+          toCheckoutAttemptBookedError(booked, request.booking.author, {
+            noOtherPlace: true,
+          })
         )
       : taken
   );
@@ -1507,13 +1509,13 @@ const startSessionPass = Effect.fnUntraced(function* (
     isAwaitingPayment(current) &&
     !isAnotherAccountsReservation(current, author.authorAccountId)
   ) {
-    yield* refuseRepeatedBooking([current], choice);
+    yield* refuseRepeatedBooking([current], author.authorAccountId, choice);
   }
   const own = yield* findOwnBookings({
     authorAccountId: author.authorAccountId,
     reservation: input.reservation,
   });
-  yield* refuseRepeatedBooking(own, choice);
+  yield* refuseRepeatedBooking(own, author.authorAccountId, choice);
   return {
     ...pass,
     replaceable: own.filter(
@@ -1829,7 +1831,10 @@ const continueExistingAttempt = Effect.fnUntraced(function* (
     existingAttempt.authorAccountId === authorAccountId &&
     (isAwaitingPayment(existingAttempt) || isPaidBooking(existingAttempt))
   ) {
-    return yield* toCheckoutAttemptBookedError(existingAttempt);
+    return yield* toCheckoutAttemptBookedError(
+      existingAttempt,
+      authorAccountId
+    );
   }
 
   if (!findSupersedableHold(existingAttempt)) {

@@ -462,6 +462,9 @@ function ReservationCheckoutFooter({
   readonly repeatedBooking?: ReservationExistingBooking;
   readonly submissionError?: string;
 }) {
+  // The form comes back from its loading state at the top of the page, with
+  // the answer to its submission further down.
+  const noticeTakesFocusRef = useRef(true);
   if (isContactStep && checkoutCustomer.status === "support-required") {
     return null;
   }
@@ -473,6 +476,7 @@ function ReservationCheckoutFooter({
         disabled={disabled || isAwaitingAvailability}
         locale={locale}
         onBookAnother={onBookAnother}
+        takesFocusRef={noticeTakesFocusRef}
       />
     );
   }

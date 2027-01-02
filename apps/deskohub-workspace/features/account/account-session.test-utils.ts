@@ -4,7 +4,7 @@ import type { CustomerAccountId } from "./customer-account";
 
 type SessionSnapshot = {
   readonly data: object | null;
-  readonly error: null;
+  readonly error: Error | null;
   readonly isPending: false;
   readonly isRefetching: false;
   readonly refetch: () => Promise<void>;
@@ -28,10 +28,11 @@ export const mockBrowserAccountSession = () => {
         }
       : null;
   let account: CustomerAccountId | undefined;
+  let isFailing = false;
   let held: PromiseWithResolvers<void> | undefined;
   const snapshot = (): SessionSnapshot => ({
     data: signedIn(account),
-    error: null,
+    error: isFailing ? new Error("The session check failed.") : null,
     isPending: false,
     isRefetching: false,
     refetch: async () => {
@@ -51,6 +52,10 @@ export const mockBrowserAccountSession = () => {
       },
     },
   }));
+  const announceChange = () =>
+    window.dispatchEvent(
+      new StorageEvent("storage", { key: "deskohub.account-session-change" })
+    );
   return {
     /** Who the session belongs to from the next check on. */
     signIn: (next: CustomerAccountId | undefined) => {
@@ -64,12 +69,16 @@ export const mockBrowserAccountSession = () => {
       held?.resolve();
       held = undefined;
     },
+    /** Whether every session check fails from now on. */
+    failChecks: (fails: boolean) => {
+      isFailing = fails;
+    },
+    /** What another tab tells this one after `signIn`. */
+    announceChange,
     /** Another tab signs in or out, and tells this one. */
     changeInAnotherTab: (next: CustomerAccountId | undefined) => {
       account = next;
-      window.dispatchEvent(
-        new StorageEvent("storage", { key: "deskohub.account-session-change" })
-      );
+      announceChange();
     },
   };
 };

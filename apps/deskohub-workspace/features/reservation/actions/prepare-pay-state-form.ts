@@ -4,6 +4,7 @@ import {
   isSelectionTaken,
 } from "@deskohub/workspace-domain/features/reservation/earlier-booking-release";
 import { Effect, type Layer, Match } from "effect";
+import type { CustomerAccountId } from "@/features/account/customer-account";
 import { getReservationStatusPath } from "@/features/checkout/backend/checkout/reservation-status-url";
 import { type Locale, m } from "@/features/i18n";
 import type {
@@ -74,14 +75,18 @@ export const reservationFailureMessage = <Failure>({
  */
 export const toExistingBooking = (
   {
+    accountId,
     orderId,
     payment,
     noOtherPlace,
   }: Pick<ExistingBooking, "orderId" | "noOtherPlace"> &
-    Partial<Pick<ExistingBooking, "payment">>,
+    Partial<Pick<ExistingBooking, "payment">> & {
+      readonly accountId?: CustomerAccountId;
+    },
   locale: Locale
 ) => ({
   status: "existing_booking" as const,
+  ...(accountId && { accountId }),
   redirectUrl: getReservationStatusPath({ locale, orderId }),
   ...(payment && { orderId, payment, ...(noOtherPlace && { noOtherPlace }) }),
 });

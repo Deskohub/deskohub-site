@@ -27,7 +27,12 @@ import {
  */
 export class CheckoutAttemptBookedError extends Data.TaggedError(
   "CheckoutAttemptBookedError"
-)<ExistingBooking> {}
+)<
+  ExistingBooking & {
+    /** The signed-in account the request was made as, and the only one told. */
+    readonly accountId: CustomerAccountId;
+  }
+> {}
 
 /** A booking a repeat must not stand beside unless its customer says so. */
 const isBeingPaidOrPaid = (reservation: WorkspaceReservation) =>
@@ -35,9 +40,11 @@ const isBeingPaidOrPaid = (reservation: WorkspaceReservation) =>
 
 export const toCheckoutAttemptBookedError = (
   reservation: WorkspaceReservation,
+  accountId: CustomerAccountId,
   options?: Pick<ExistingBooking, "noOtherPlace">
 ) =>
   new CheckoutAttemptBookedError({
+    accountId,
     orderId: reservation.id,
     payment: isPaidBooking(reservation) ? "paid" : "pending",
     ...options,
@@ -56,13 +63,16 @@ const isAcknowledged = (
 /** Refuses a repeat of the newest booking its customer didn't agree to. */
 export const refuseRepeatedBooking = (
   own: readonly WorkspaceReservation[],
+  accountId: CustomerAccountId,
   choice: OwnBookingChoice
 ) => {
   const repeated = own.find(
     (reservation) =>
       isBeingPaidOrPaid(reservation) && !isAcknowledged(reservation, choice)
   );
-  return repeated ? toCheckoutAttemptBookedError(repeated) : Effect.void;
+  return repeated
+    ? toCheckoutAttemptBookedError(repeated, accountId)
+    : Effect.void;
 };
 
 /** The newest own booking that is being paid or paid. */

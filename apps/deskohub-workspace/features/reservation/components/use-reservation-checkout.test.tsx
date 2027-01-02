@@ -133,6 +133,7 @@ describe("useReservationCheckout", () => {
   });
 
   beforeEach(() => {
+    accountSession.signIn(accounts.a);
     workspaceUseAction.mockImplementation((_action, options) => {
       preparePayStateOptions = options;
       return { executeAsync, isExecuting: false, result: {} };
@@ -142,6 +143,7 @@ describe("useReservationCheckout", () => {
   afterEach(() => {
     cleanup();
     accountSession.releaseChecks();
+    accountSession.failChecks(false);
     accountSession.signIn(undefined);
     executeAsync.mockReset();
     executeAsync.mockResolvedValue({});
@@ -361,6 +363,7 @@ describe("useReservationCheckout", () => {
       executeAsync.mockResolvedValue({
         data: {
           status: "existing_booking",
+          accountId: accounts.a,
           redirectUrl,
           orderId,
           payment: "pending",
@@ -370,6 +373,7 @@ describe("useReservationCheckout", () => {
       await submit();
 
       expect(result.current.repeatedBooking).toEqual({
+        accountId: accounts.a,
         orderId,
         payment: "pending",
         bookingUrl: redirectUrl,
@@ -400,11 +404,21 @@ describe("useReservationCheckout", () => {
       const answer = {
         data: {
           status: "existing_booking",
+          accountId: accounts.a,
           redirectUrl: `/en-US/reservation/status/${orderId}`,
           orderId,
           payment: "pending",
         },
       } as const;
+      const hold = {
+        data: {
+          status: "ready",
+          accountId: accounts.a,
+          redirectUrl: payUrl,
+          expiresAt,
+        },
+      } as const;
+      const refocus = () => window.dispatchEvent(new Event("focus"));
       const openAsA = async () => {
         accountSession.signIn(accounts.a);
         const { rerender, result } = await renderPrepared();
@@ -427,6 +441,25 @@ describe("useReservationCheckout", () => {
                 reservation: reservationFor(7),
               });
             }),
+        };
+      };
+
+      /** Submits as A, whose answer arrives when told to. */
+      const submitLate = async (late: typeof answer | typeof hold) => {
+        const form = await openAsA();
+        push.mockClear();
+        onHoldPrepared.mockClear();
+        const reply = Promise.withResolvers<object>();
+        executeAsync.mockImplementation(() => reply.promise);
+        act(() => {
+          void form.result.current.startCheckout({
+            advertisedPriceToken: "signed-price",
+            reservation: reservationFor(7),
+          });
+        });
+        return {
+          ...form,
+          arrive: () => act(async () => reply.resolve(late)),
         };
       };
 
@@ -457,7 +490,7 @@ describe("useReservationCheckout", () => {
         expect(result.current.submissionError).toBe(genericError);
       });
 
-      test("stays when the page only checks the session again", async () => {
+      test("is back once the page has checked the session again", async () => {
         const { result, submit } = await openAsA();
         executeAsync.mockResolvedValue(answer);
         await submit();
@@ -470,10 +503,6 @@ describe("useReservationCheckout", () => {
       });
 
       describe("while a session check is still running", () => {
-        const hold = {
-          data: { status: "ready", redirectUrl: payUrl, expiresAt },
-        } as const;
-        const refocus = () => window.dispatchEvent(new Event("focus"));
         const release = () => act(async () => accountSession.releaseChecks());
         const changes = (
           [
@@ -487,26 +516,6 @@ describe("useReservationCheckout", () => {
             [`${label} before the check began`, [change, refocus]] as const,
           ];
         });
-        /** Submits as A, whose answer arrives when told to. */
-        const submitLate = async (late: typeof answer | typeof hold) => {
-          const form = await openAsA();
-          push.mockClear();
-          onHoldPrepared.mockClear();
-          const reply = Promise.withResolvers<object>();
-          executeAsync.mockImplementation(() => reply.promise);
-          act(() => {
-            void form.result.current.startCheckout({
-              advertisedPriceToken: "signed-price",
-              reservation: reservationFor(7),
-            });
-          });
-          accountSession.holdChecks();
-          return {
-            ...form,
-            arrive: () => act(async () => reply.resolve(late)),
-          };
-        };
-
         test.each(changes)("goes at once on %s", async (_label, events) => {
           const { result, submit } = await openAsA();
           executeAsync.mockResolvedValue(answer);
@@ -528,6 +537,7 @@ describe("useReservationCheckout", () => {
           ])
         )("ignores, on %s, %s on its way", async (_l, _k, events, late) => {
           const { arrive, result } = await submitLate(late);
+          accountSession.holdChecks();
           const expectNothing = () => {
             expect(result.current.repeatedBooking).toBeUndefined();
             expect(push).not.toHaveBeenCalled();
@@ -544,29 +554,158 @@ describe("useReservationCheckout", () => {
           expect(result.current.submissionError).toBe(genericError);
         });
 
-        test("stays for the same customer", async () => {
+        test("is back for the same customer after the check", async () => {
           const { result, submit } = await openAsA();
           executeAsync.mockResolvedValue(answer);
           await submit();
           accountSession.holdChecks();
 
           await act(async () => void refocus());
-          expect(result.current.repeatedBooking?.orderId).toBe(orderId);
+          expect(result.current.repeatedBooking).toBeUndefined();
+          expect(result.current.submissionError).toBeUndefined();
+          expect(result.current.isPreparingCheckout).toBe(false);
 
           await release();
           expect(result.current.repeatedBooking?.orderId).toBe(orderId);
         });
 
-        test("follows the same customer's hold without waiting", async () => {
+        test("follows the same customer's hold once, without waiting", async () => {
           const { arrive } = await submitLate(hold);
+          accountSession.holdChecks();
 
           await act(async () => void refocus());
+          await arrive();
+          expect(push.mock.calls).toEqual([[payUrl]]);
+          expect(onHoldPrepared.mock.calls).toEqual([["held"]]);
+
+          await release();
+          expect(push).toHaveBeenCalledTimes(1);
+          expect(onHoldPrepared).toHaveBeenCalledTimes(1);
+        });
+      });
+
+      describe("when the session check fails", () => {
+        const failCheck = () =>
+          act(async () => {
+            accountSession.failChecks(true);
+            refocus();
+          });
+
+        test("hides it, with an error to try again, until a check succeeds", async () => {
+          const { result, submit } = await openAsA();
+          executeAsync.mockResolvedValue(answer);
+          await submit();
+
+          await failCheck();
+          expect(result.current.repeatedBooking).toBeUndefined();
+          expect(result.current.submissionError).toBe(genericError);
+
+          accountSession.failChecks(false);
+          await act(async () => void refocus());
+          expect(result.current.repeatedBooking?.orderId).toBe(orderId);
+          expect(result.current.submissionError).toBeUndefined();
+        });
+
+        test("still follows the hold, as nothing says the customer changed", async () => {
+          const { arrive } = await submitLate(hold);
+
+          await failCheck();
           await arrive();
 
           expect(push.mock.calls).toEqual([[payUrl]]);
           expect(onHoldPrepared.mock.calls).toEqual([["held"]]);
         });
+
+        test("drops the hold after a change in another tab", async () => {
+          const { arrive, result } = await submitLate(hold);
+
+          accountSession.failChecks(true);
+          await act(async () => accountSession.changeInAnotherTab(accounts.b));
+          await arrive();
+
+          expect(push).not.toHaveBeenCalled();
+          expect(onHoldPrepared).not.toHaveBeenCalled();
+          expect(result.current.isPreparingCheckout).toBe(false);
+          expect(result.current.submissionError).toBe(genericError);
+        });
+
+        // The page's first verified account counts as a change too.
+        test("can send a dropped hold again as the same attempt", async () => {
+          accountSession.signIn(undefined);
+          const stop = subscribeAnalyticsAccountIdentity(() => undefined);
+          await act(async () => undefined);
+          stop();
+          accountSession.holdChecks();
+          const { arrive, result, submit } = await submitLate(hold);
+          await act(async () => accountSession.releaseChecks());
+          await failCheck();
+
+          await arrive();
+          expect(push).not.toHaveBeenCalled();
+          expect(result.current.isPreparingCheckout).toBe(false);
+          expect(result.current.submissionError).toBe(genericError);
+
+          executeAsync.mockResolvedValue(hold);
+          await submit();
+          expect(push.mock.calls).toEqual([[payUrl]]);
+          const [dropped, again] = submittedAttemptIds().slice(-2);
+          expect(again).toBe(dropped ?? "");
+        });
       });
+
+      describe.each(["pending", "failed"])(
+        "while the page's first session check is %s and another customer signs in",
+        (first) => {
+          const verifyB = async () => {
+            accountSession.signIn(accounts.b);
+            accountSession.failChecks(false);
+            await act(async () => accountSession.releaseChecks());
+            await act(async () => void refocus());
+          };
+          beforeEach(() => {
+            if (first === "pending") accountSession.holdChecks();
+            else accountSession.failChecks(true);
+          });
+
+          test.each(
+            (["before", "after"] as const).flatMap((when) => [
+              [when, "their booking", answer] as const,
+              [when, "their hold", hold] as const,
+            ])
+          )(
+            "never shows or follows, %s the change is announced, %s",
+            async (when, _kind, late) => {
+              const { arrive, result } = await submitLate(late);
+              await verifyB();
+              if (when === "after") {
+                await act(async () => void accountSession.announceChange());
+              }
+
+              await arrive();
+              const expectNothing = () => {
+                expect(result.current.repeatedBooking).toBeUndefined();
+                expect(push).not.toHaveBeenCalled();
+                expect(onHoldPrepared).not.toHaveBeenCalled();
+                expect(result.current.isPreparingCheckout).toBe(false);
+                expect(result.current.submissionError).toBe(genericError);
+              };
+              expectNothing();
+
+              await act(async () => void accountSession.announceChange());
+              expectNothing();
+            }
+          );
+
+          test("never shows their booking that came before", async () => {
+            const { arrive, result } = await submitLate(answer);
+            await arrive();
+            expect(result.current.repeatedBooking).toBeUndefined();
+
+            await verifyB();
+            expect(result.current.repeatedBooking).toBeUndefined();
+          });
+        }
+      );
 
       // The site's layout usually follows the account while a page is hidden.
       describe.each([
@@ -615,30 +754,10 @@ describe("useReservationCheckout", () => {
 
         const answers = [
           ["their booking", answer],
-          [
-            "their hold",
-            { data: { status: "ready", redirectUrl: payUrl, expiresAt } },
-          ],
+          // Only what follows the account can tell a hold's page of a change.
+          ...(isFollowed ? [["their hold", hold] as const] : []),
         ] as const;
         describe.each(answers)("and %s is still on its way", (kind, late) => {
-          const submitLate = async () => {
-            const form = await openAsA();
-            push.mockClear();
-            onHoldPrepared.mockClear();
-            const reply = Promise.withResolvers<object>();
-            executeAsync.mockImplementation(() => reply.promise);
-            act(() => {
-              void form.result.current.startCheckout({
-                advertisedPriceToken: "signed-price",
-                reservation: reservationFor(7),
-              });
-            });
-            return {
-              ...form,
-              arrive: () => act(async () => reply.resolve(late)),
-            };
-          };
-
           test.each(
             others.flatMap(([label, next]) => [
               [label, "before", next] as const,
@@ -647,7 +766,7 @@ describe("useReservationCheckout", () => {
           )(
             "ignores it after %s when it arrives %s Back",
             async (_change, when, next) => {
-              const { arrive, result, show } = await submitLate();
+              const { arrive, result, show } = await submitLate(late);
 
               await show(false);
               await change(next);
@@ -666,7 +785,7 @@ describe("useReservationCheckout", () => {
           test.each(["before", "after"])(
             "follows it for the same customer when it arrives %s Back",
             async (when) => {
-              const { arrive, result, show } = await submitLate();
+              const { arrive, result, show } = await submitLate(late);
 
               await show(false);
               if (when === "before") await arrive();
@@ -691,10 +810,10 @@ describe("useReservationCheckout", () => {
     });
   });
 
-  test("follows a pricing-changed redirect to the pay page", () => {
+  test("follows a pricing-changed redirect to the pay page", async () => {
     renderCheckout();
 
-    act(() => {
+    await act(async () => {
       completePreparation({
         status: "pricing_changed",
         redirectUrl: "/en-US/checkout/pay?payState=fresh",
@@ -705,14 +824,14 @@ describe("useReservationCheckout", () => {
     expect(push).toHaveBeenCalledWith("/en-US/checkout/pay?payState=fresh");
   });
 
-  test("shows the action's message when preparation fails", () => {
+  test("shows the action's message when preparation fails", async () => {
     const { result } = renderCheckout();
     const message = m.reservationMeetingRoomUnavailable(
       {},
       { locale: "en-US" }
     );
 
-    act(() => {
+    await act(async () => {
       completePreparation({ status: "error", message });
     });
 
@@ -720,10 +839,10 @@ describe("useReservationCheckout", () => {
     expect(push).not.toHaveBeenCalled();
   });
 
-  test("shows the generic error when a prepared checkout has no pay page", () => {
+  test("shows the generic error when a prepared checkout has no pay page", async () => {
     const { result } = renderCheckout();
 
-    act(() => {
+    await act(async () => {
       completePreparation({ status: "ready" });
     });
 
@@ -731,11 +850,11 @@ describe("useReservationCheckout", () => {
     expect(push).not.toHaveBeenCalled();
   });
 
-  test("tracks a started checkout once per submission with analytics consent", () => {
+  test("tracks a started checkout once per submission with analytics consent", async () => {
     analyticsAccepted = true;
     renderCheckout();
     const succeed = () =>
-      act(() => {
+      act(async () => {
         completePreparation({
           status: "ready",
           redirectUrl: "/en-US/checkout/pay",
@@ -743,18 +862,18 @@ describe("useReservationCheckout", () => {
         });
       });
 
-    succeed();
-    succeed();
+    await succeed();
+    await succeed();
 
     expect(track).toHaveBeenCalledTimes(1);
     expect(track.mock.calls[0]?.[0]).toBe("workspace_checkout_started");
     expect(push).toHaveBeenCalledTimes(2);
   });
 
-  test("tracks nothing without analytics consent", () => {
+  test("tracks nothing without analytics consent", async () => {
     renderCheckout();
 
-    act(() => {
+    await act(async () => {
       completePreparation({
         status: "ready",
         redirectUrl: "/en-US/checkout/pay",

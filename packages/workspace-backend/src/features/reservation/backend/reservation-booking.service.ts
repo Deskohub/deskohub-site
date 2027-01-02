@@ -297,6 +297,8 @@ type PreparedPayState = PreparedCustomerQuote & {
 
 const toReadyResult = Effect.fn("preparePayState.toReadyResult")(
   function* (input: {
+    /** The signed-in account that books; only its customer may follow the link. */
+    readonly accountId: CustomerAccountId;
     readonly locale: Locale;
     readonly prepared: PreparedPayState;
     readonly reservationId: WorkspaceReservationId;
@@ -338,6 +340,7 @@ const toReadyResult = Effect.fn("preparePayState.toReadyResult")(
         dotyposCustomerId: input.referralCustomer,
       });
     const issued = {
+      accountId: input.accountId,
       orderId: input.reservationId,
       redirectUrl: payState.payUrl,
       payStateToken: payState.payStateToken,
@@ -483,7 +486,7 @@ const prepareReviewSandboxHold = Effect.fn(
   const bookedAt = yield* currentInstant;
   const advertisement = yield* prepareAdvertisement({ ...input, bookedAt });
   const sandbox = yield* ReviewSandboxHolds;
-  return yield* sandbox.prepareHold({
+  const hold = yield* sandbox.prepareHold({
     accountId,
     locale: input.locale,
     checkoutSessionId: input.checkoutSessionId,
@@ -498,6 +501,7 @@ const prepareReviewSandboxHold = Effect.fn(
     total: advertisement.priced.advertisedQuote.payment.expectedPrice,
     bookedAt,
   });
+  return { ...hold, accountId };
 });
 
 /** {@link ReservationBooking}'s `book`, with the services it was built with. */
@@ -889,6 +893,7 @@ const prepareSubmission = Effect.fn("prepareWorkspacePayState.submission")(
             : null;
           if (!holdBookedAt) {
             return yield* toReadyResult({
+              accountId,
               locale: input.locale,
               prepared: held.prepared,
               reservationId: held.reservation.id,
@@ -912,6 +917,7 @@ const prepareSubmission = Effect.fn("prepareWorkspacePayState.submission")(
                 )
               );
           return yield* toReadyResult({
+            accountId,
             locale: input.locale,
             prepared: anchored.prepared,
             reservationId: held.reservation.id,
@@ -1045,6 +1051,7 @@ const prepareSubmission = Effect.fn("prepareWorkspacePayState.submission")(
               }),
             created: (created) =>
               toReadyResult({
+                accountId,
                 locale: input.locale,
                 prepared,
                 reservationId: created.reservationId,

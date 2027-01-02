@@ -14,6 +14,7 @@ import { QueuePublisher } from "@/shared/backend/queue/queue-publisher";
 import { PublicSafeActionError } from "@/shared/utils/safe-action-client";
 import { preparePayStateInputSchema } from "./prepare-pay-state.schema";
 
+const accountId = "synthetic-account";
 const orderId = "72823c14-d2de-4a19-94ec-8b70ad590242";
 const expiresAt = "2099-07-01T10:00:00Z";
 const readCookie = mock(() => ({ value: "SYNTHETIC" }));
@@ -68,7 +69,12 @@ const preparePayState = (payload: typeof PreparePayStateRequest.Type) =>
     if (bookedAlready) {
       return {
         invalidated: [],
-        result: { status: "existing_booking", orderId, ...bookedAlready },
+        result: {
+          status: "existing_booking",
+          accountId,
+          orderId,
+          ...bookedAlready,
+        },
       };
     }
     return {
@@ -80,6 +86,7 @@ const preparePayState = (payload: typeof PreparePayStateRequest.Type) =>
         ? { status: "rejected", reason: "unavailable", ...rejection }
         : {
             status: "ready",
+            accountId,
             orderId,
             redirectUrl: "/en-US/checkout/pay",
             payStateToken: "synthetic.iv.payload.tag",
@@ -171,7 +178,7 @@ beforeEach(() => {
 
 test("omits explicit undefined fields at both levels of the RPC submission", async () => {
   const result = await Effect.runPromise(book({ absentOptionals: true }));
-  expect(result.status).toBe("ready");
+  expect(result).toMatchObject({ status: "ready", accountId });
   const submission = requests[0]?.submission;
   expect(submission).toBeDefined();
   expect(submission).not.toHaveProperty("marketingConsent");
@@ -280,6 +287,7 @@ test("passes on the customer's booking and their choice to book beside it", asyn
     await Effect.runPromise(book({ ownBookingChoice: { besides: orderId } }))
   ).toMatchObject({
     status: "existing_booking",
+    accountId,
     orderId,
     payment: "pending",
     noOtherPlace: true,

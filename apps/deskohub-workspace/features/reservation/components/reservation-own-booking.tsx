@@ -5,7 +5,7 @@ import { workspaceReservationIdSchema } from "@deskohub/workspace-domain/feature
 import type { WorkspaceReservationKind } from "@deskohub/workspace-domain/features/reservation/reservation-kind";
 import { skipToken, useQuery } from "@tanstack/react-query";
 import { Schema } from "effect";
-import { useFollowedAccount } from "@/features/account/followed-account";
+import { useAccountIdentity } from "@/features/account/followed-account";
 import type { Locale } from "@/features/i18n";
 import { reservationStatusPath } from "@/features/reservation/routes";
 import { ReservationRepeatedBooking } from "./reservation-repeated-booking";
@@ -111,7 +111,9 @@ export function ReservationOwnBooking({
   readonly locale: Locale;
   readonly requested: RequestedReservationTime;
 }) {
-  const { id: account } = useFollowedAccount();
+  const identity = useAccountIdentity();
+  const account =
+    identity.status === "authenticated" ? identity.accountId : undefined;
   const { data, isFetching, isSuccess } = useQuery({
     queryKey: ["own-reservations", account],
     queryFn: account ? ({ signal }) => loadOwnReservations(signal) : skipToken,
