@@ -185,6 +185,7 @@ describe("lookupCompany", () => {
       _tag: "CustomerRateLimited",
       // The budget's own answer, so a client can say when to try again.
       retryAt: expect.stringMatching(/^\d{4}-.+Z$/),
+      retryAfterSeconds: expect.any(Number),
     });
     expect(registryRequests).toEqual([]);
   });
