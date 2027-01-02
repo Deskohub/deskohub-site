@@ -43,7 +43,7 @@
     "test:shard-3": "bun --no-env-file scripts/test-shard.ts 3",
     "test:shard-4": "bun --no-env-file scripts/test-shard.ts 4",
     "test:local-shards": "bun scripts/local-test-shards.ts",
-    "test:build-output": "bun test ./features/administration/i18n/administration-messages.build.test.ts",
+    "test:build-output": "bun test ./features/administration/i18n/administration-messages.build.test.ts ./shared/rpc/in-process-workspace-backend.build.test.ts",
     "test:admin-cli": "bun test --preload ./shared/testing/workspace-test-env.ts --parallel=1 features/admin-cli/workspace-admin-api.server.test.ts features/admin-cli/email-campaigns-api.server.test.ts features/admin-cli/email-automations-api.server.test.ts features/admin-cli/administrators-api.server.test.ts features/admin-cli/administrators-api.server.postgres.test.ts features/admin-cli/cli-client-version.server.test.ts features/admin-cli/administration-action-record.server.test.ts",
     "test:instant-navigation": "playwright test --config playwright.instant-navigation.config.ts",
     "test:accessibility": "playwright test --config playwright.accessibility.config.ts",

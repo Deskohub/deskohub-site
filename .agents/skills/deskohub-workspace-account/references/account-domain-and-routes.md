@@ -487,11 +487,12 @@ glossary defines the customer account, reservation author, and tombstone.
   `isCustomerSignedIn` promise that the header resolves with `use()` inside
   `Suspense`, with the sign-in href as fallback. Keep the static shell
   independent of the session. A failed session check reads as signed out.
-  In an installed preview the header, install bar and layout share the
-  request's `Account.isSignedIn` result. With no session cookie, skip the
-  call. Otherwise ask the bound API, which returns only a boolean. Never
-  fall back to local authentication in that request. Each account read or
-  action still checks its own authority.
+  The header, install bar, layout, sign-in callback and deleted-account page
+  share the request's `Account.isSignedIn` answer from the Workspace backend,
+  which is only a boolean. With no session cookie, skip the call. A backend
+  that fails or takes over three seconds reads as signed out; never fall back
+  to a local session read. Each account read or action still checks its own
+  authority.
 - The installed reservation form asks `Account.reservationCheckout` for the
   session's contact, consent and last reservation for that family. The
   website sends only the reservation kind and the caller's session. When

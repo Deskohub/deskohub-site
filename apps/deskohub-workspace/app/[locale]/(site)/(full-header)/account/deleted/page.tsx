@@ -1,16 +1,13 @@
-import { Effect, Result } from "effect";
 import type { Metadata } from "next";
 import Link from "next/link";
 import { redirect } from "next/navigation";
-import { connection } from "next/server";
-import { CustomerAuthentication } from "@/features/account/backend/customer-authentication.service";
 import {
   getAccountPath,
   getAccountSignInPath,
 } from "@/features/account/routes";
+import { isCustomerSignedIn } from "@/features/account/server/customer-session.server";
 import { m } from "@/features/i18n";
 import { runWithRequestLocale } from "@/features/i18n/server/request-locale";
-import { runWorkspaceEffect } from "@/shared/backend/workspace-effect";
 import { Button } from "@/shared/components/ui/button";
 import { PanelCard } from "@/shared/components/ui/panel-card";
 
@@ -27,17 +24,8 @@ export async function generateMetadata(): Promise<Metadata> {
  * deleted account and is sent to the account itself.
  */
 export default async function CustomerAccountDeletedPage() {
-  await connection();
   return runWithRequestLocale(async (locale) => {
-    const session = await Effect.flatMap(
-      CustomerAuthentication,
-      (authentication) => authentication.currentUser
-    ).pipe(
-      Effect.provide(CustomerAuthentication.Default),
-      Effect.result,
-      runWorkspaceEffect("account.deleted", { boundary: "page" })
-    );
-    if (Result.isSuccess(session) && session.success) {
+    if (await isCustomerSignedIn()) {
       redirect(getAccountPath(locale));
     }
 

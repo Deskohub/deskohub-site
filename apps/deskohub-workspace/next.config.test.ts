@@ -279,3 +279,42 @@ test("hands a host's Workspace stage to the browser bundle and leaves Vercel's a
   );
   expect(vercel.env).toBeUndefined();
 });
+
+test("only a preview or development build holds a backend to serve itself", async () => {
+  const backendIn = async (stages: {
+    readonly VERCEL_ENV?: string;
+    readonly WORKSPACE_DEPLOYMENT_STAGE?: string;
+  }) => {
+    const config = await importConfigWith(
+      {
+        VERCEL_ENV: undefined,
+        WORKSPACE_DEPLOYMENT_STAGE: undefined,
+        ...stages,
+      },
+      `in-process-backend-${JSON.stringify(stages)}`
+    );
+    return config.turbopack?.resolveAlias?.[
+      "@/shared/rpc/in-process-workspace-backend.server"
+    ];
+  };
+
+  for (const stages of [
+    {},
+    { VERCEL_ENV: "production" },
+    { WORKSPACE_DEPLOYMENT_STAGE: "production" },
+    { VERCEL_ENV: "preview", WORKSPACE_DEPLOYMENT_STAGE: "production" },
+    { VERCEL_ENV: "production", WORKSPACE_DEPLOYMENT_STAGE: "preview" },
+    { VERCEL_ENV: "unknown" },
+  ]) {
+    expect(await backendIn(stages)).toBe(
+      "./shared/rpc/excluded-workspace-backend.server.ts"
+    );
+  }
+  for (const stages of [
+    { VERCEL_ENV: "preview" },
+    { VERCEL_ENV: "development" },
+    { WORKSPACE_DEPLOYMENT_STAGE: "preview" },
+  ]) {
+    expect(await backendIn(stages)).toBeUndefined();
+  }
+});

@@ -13,6 +13,28 @@ const workspaceDeploymentStage =
   selectDeploymentStageSetting(process.env) ?? "development";
 
 /**
+ * Previews and development without a backend origin serve the Workspace
+ * backend themselves. Every other build, including one that names no stage,
+ * replaces that module, so its functions hold no backend to fall back to.
+ */
+const namedStages = [
+  process.env.VERCEL_ENV,
+  process.env.WORKSPACE_DEPLOYMENT_STAGE,
+].filter(Boolean);
+const excludedInProcessBackend =
+  namedStages.length > 0 &&
+  namedStages.every((stage) => stage === "development" || stage === "preview")
+  ? {}
+  : {
+      turbopack: {
+        resolveAlias: {
+          "@/shared/rpc/in-process-workspace-backend.server":
+            "./shared/rpc/excluded-workspace-backend.server.ts",
+        },
+      },
+    };
+
+/**
  * WebMCP origin-trial tokens from a comma-separated list, for the production
  * origin only.
  *
@@ -41,6 +63,7 @@ const workspaceClientDeploymentStage = process.env.WORKSPACE_DEPLOYMENT_STAGE
 /** @type {import('next').NextConfig} */
 const nextConfig = {
   ...workspaceClientDeploymentStage,
+  ...excludedInProcessBackend,
   cacheLife: {
     advertisedPricingSources: {
       stale: 30,

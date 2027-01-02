@@ -31,6 +31,8 @@
         "e2e/agent-evals/harness.stub-fixture.ts",
         // Bundled by path from the booking view's index.html.
         "features/agent-tools/booking-widget/booking-widget.tsx",
+        // `next.config.mjs` builds it in place of the in-process backend.
+        "shared/rpc/excluded-workspace-backend.server.ts",
         // Bundled by path into the Temporal polyfill and its <head> loader.
         "shared/polyfills/*.browser.ts",
         // Bundled by path for browser-rendered test fixtures.

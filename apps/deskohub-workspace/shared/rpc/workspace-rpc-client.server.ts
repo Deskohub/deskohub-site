@@ -30,10 +30,15 @@ import {
   Schema,
 } from "effect";
 import { FetchHttpClient } from "effect/http";
+import type { RpcClient } from "effect/rpc";
 import { cookieStoreFromHeader } from "posthog-node";
 import { env } from "@/env";
 import { resolveWorkspaceLocale } from "@/features/i18n/locale-resolution";
 import { trustedClientAddressHeaders } from "@/shared/deployment/trusted-client-address";
+import {
+  inProcessRpcProtocol,
+  servesBackendInProcess,
+} from "./in-process-workspace-rpc.server";
 import { currentPreviewFrontendRequest } from "./preview-frontend-request-scope.server";
 import {
   failPreviewBackend,
@@ -217,7 +222,9 @@ interface IWorkspaceRpcConnection {
 
 /**
  * How the website reaches the Workspace backend: over its authenticated RPC
- * transport, unless a test supplies its own client. Each call gets its own
+ * transport, or through the same RPC handlers in this process where a
+ * deployment outside production names no backend origin. Production without
+ * one is refused. A test may supply its own client. Each call gets its own
  * client scope and caller headers.
  */
 export const WorkspaceRpcConnection =
@@ -230,20 +237,26 @@ export const WorkspaceRpcConnection =
           preview: WorkspacePreviewBinding | undefined,
           call: (client: WorkspaceRpcClient) => Effect.Effect<A, E>
         ) {
+          const run = <E2>(transport: Layer.Layer<RpcClient.Protocol, E2>) =>
+            makeWorkspaceRpcClient().pipe(
+              Effect.flatMap(call),
+              Effect.scoped,
+              Effect.provide(
+                Layer.merge(transport, layerCallerContextClient(caller))
+              )
+            );
+          if (preview === undefined && (yield* servesBackendInProcess)) {
+            return yield* run(inProcessRpcProtocol);
+          }
           const { audience, ...auth } = yield* authenticatedWorkspaceBackend;
           const target = preview
             ? yield* previewBackendTarget(audience, preview)
             : { url: audience };
-          const transport = layerWorkspaceRpcProtocol({
-            ...target,
-            ...auth,
-          }).pipe(Layer.provide(FetchHttpClient.layer));
-          return yield* makeWorkspaceRpcClient().pipe(
-            Effect.flatMap(call),
-            Effect.scoped,
-            Effect.provide(
-              Layer.merge(transport, layerCallerContextClient(caller))
-            )
+          return yield* run(
+            layerWorkspaceRpcProtocol({
+              ...target,
+              ...auth,
+            }).pipe(Layer.provide(FetchHttpClient.layer))
           );
         }),
       }),
