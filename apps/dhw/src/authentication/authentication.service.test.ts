@@ -81,6 +81,7 @@ describe("AuthenticationService", () => {
       archiveCampaignAudience: () => Effect.die("not used"),
       unarchiveCampaignAudience: () => Effect.die("not used"),
       deleteCampaignAudience: () => Effect.die("not used"),
+      countCampaignAudienceRecipients: () => Effect.die("not used"),
       listCampaignTemplates: () => Effect.die("not used"),
       getCampaignSettings: () => Effect.die("not used"),
       previewCampaignTemplate: () => Effect.die("not used"),

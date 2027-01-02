@@ -129,8 +129,9 @@ export function EmailValuesSection({
               type="button"
               variant="secondary"
               size="sm"
+              wrap
             >
-              <Plus className="size-4" aria-hidden />
+              <Plus className="size-4 shrink-0" aria-hidden />
               {m.emailsEditorValuesAddCustomer({}, { locale })}
             </Button>
           }
@@ -139,18 +140,20 @@ export function EmailValuesSection({
           type="button"
           variant="secondary"
           size="sm"
+          wrap
           onClick={addDiscount}
         >
-          <Plus className="size-4" aria-hidden />
+          <Plus className="size-4 shrink-0" aria-hidden />
           {m.emailsEditorValuesAddDiscount({}, { locale })}
         </Button>
         <Button
           type="button"
           variant="secondary"
           size="sm"
+          wrap
           onClick={addTrigger}
         >
-          <Plus className="size-4" aria-hidden />
+          <Plus className="size-4 shrink-0" aria-hidden />
           {m.emailsEditorValuesAddTrigger({}, { locale })}
         </Button>
       </div>

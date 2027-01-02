@@ -96,5 +96,35 @@
   "emailAutomationActivationRun": "Spustit zkušební běh",
   "emailAutomationActivationRunAgain": "Spustit znovu",
   "emailAutomationActivationRunning": "Zkušební běh probíhá. Stránka se aktualizuje sama.",
-  "emailAutomationActivationTruncated": "Za posledních 30 dní nastalo {total} událostí. Zkušební běh přehrál nejnovějších 1 000 z nich."
+  "emailAutomationActivationTruncated": "Za posledních 30 dní nastalo {total} událostí. Zkušební běh přehrál nejnovějších 1 000 z nich.",
+  "emailAutomationActivationChecklistHeading": "Před zkušebním během",
+  "emailAutomationActivationChecklistCount": [
+    {
+      "declarations": [
+        "input count",
+        "local countPlural = count: plural",
+        "local formattedCount = count: number"
+      ],
+      "selectors": ["countPlural"],
+      "match": {
+        "countPlural=one": "Zkušebnímu běhu brání {formattedCount} chybějící položka.",
+        "countPlural=few": "Zkušebnímu běhu brání {formattedCount} chybějící položky.",
+        "countPlural=other": "Zkušebnímu běhu brání {formattedCount} chybějících položek."
+      }
+    }
+  ],
+  "emailAutomationActivationChecklistItem": "{place}: {message}",
+  "emailAutomationActivationMissingFlow": "Vyberte spouštěcí událost a uložte postup.",
+  "emailAutomationActivationMissingAudience": "Vyberte okruh příjemců.",
+  "emailAutomationActivationAudienceArchived": "Vybraný okruh příjemců je archivovaný. Vyberte aktivní.",
+  "emailAutomationActivationMissingEmail": "Napište e-mail nebo vyberte zveřejněný opakovaně použitelný e-mail.",
+  "emailAutomationActivationLinkedEmailUnavailable": "Propojený e-mail není zveřejněný nebo neodpovídá účelu kampaně. Vyberte jiný.",
+  "emailAutomationActivationMissingFallbackContent": "Doplňte českou verzi e-mailu jako záložní jazyk pro ostatní příjemce.",
+  "emailAutomationActivationPassReminderPurpose": "Připomínky balíčků vyžadují marketingový účel kampaně.",
+  "emailAutomationActivationPassRemindersUnavailable": "Spouštěče připomínek balíčků a paušálů nejsou momentálně dostupné.",
+  "emailAutomationActivationPassReminderTriggerInUse": "Tento spouštěč připomínek už používá jiná aktivní kampaň.",
+  "emailAutomationActivationFlowInvalid": "Scénář ještě není platný. Zkontrolujte spouštěč, plán a podmínky.",
+  "emailAutomationActivationAudienceFilterInvalid": "Vybraný okruh příjemců používá podmínky, které pro uložený okruh nejsou povolené.",
+  "emailAutomationActivationLinkedEmailTriggerMismatch": "Propojený e-mail není slučitelný se spouštěčem této automatizace.",
+  "emailAutomationActivationLinkedEmailDiscountUnavailable": "Propojený e-mail používá slevu, která už neexistuje. Upravte ho a znovu zveřejněte."
 }

@@ -66,10 +66,10 @@ export async function AutomatedCampaignFrame({
         aria-label={m.emailAutomationsSectionsLabel({}, { locale })}
         className="mb-6"
       >
-        {/* On a phone the tabs share the width by their label length and
-            wrap long labels, so every section stays visible without
-            sideways scrolling. */}
-        <ul className="grid w-full grid-cols-[repeat(4,auto)] gap-1 rounded-md border border-navy-blue/15 bg-navy-blue/5 p-1 sm:inline-flex sm:h-10 sm:w-auto sm:items-center">
+        {/* On a phone the tabs wrap onto rows when labels or enlarged text
+            outgrow one line, keeping every section visible without sideways
+            scrolling. */}
+        <ul className="flex w-full flex-wrap gap-1 rounded-md border border-navy-blue/15 bg-navy-blue/5 p-1 sm:inline-flex sm:h-10 sm:w-auto sm:flex-nowrap sm:items-center">
           {(
             [
               [
@@ -106,11 +106,11 @@ export async function AutomatedCampaignFrame({
               ],
             ] as const
           ).map(([key, href, label]) => (
-            <li key={key}>
+            <li className="min-w-0 max-w-full" key={key}>
               <AdministrationLink
                 aria-current={key === section ? "page" : undefined}
                 className={cn(
-                  "flex h-full min-h-8 items-center justify-center rounded px-1.5 py-1 text-center font-medium text-navy-blue/70 text-sm transition max-sm:leading-tight sm:inline-flex sm:h-8 sm:whitespace-nowrap sm:px-3 sm:py-0 hover:text-navy-blue focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-burned-orange",
+                  "flex h-full min-h-8 max-w-full items-center justify-center rounded px-2 py-1 text-center font-medium text-navy-blue/70 text-sm transition [overflow-wrap:anywhere] max-sm:leading-tight sm:inline-flex sm:h-8 sm:whitespace-nowrap sm:px-3 sm:py-0 hover:text-navy-blue focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-burned-orange",
                   key === section && "bg-white text-navy-blue shadow-sm"
                 )}
                 href={href}

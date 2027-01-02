@@ -43,7 +43,7 @@ function SegmentedControl<Value extends string>({
   return (
     <fieldset
       className={cn(
-        "inline-flex bg-navy-blue/5 disabled:opacity-50",
+        "inline-flex max-w-full min-w-0 bg-navy-blue/5 disabled:opacity-50",
         { default: "rounded-lg p-1", sm: "rounded-md p-0.5" }[size],
         wrap && "flex-wrap",
         className
@@ -54,8 +54,16 @@ function SegmentedControl<Value extends string>({
       {options.map((option) => (
         <label
           className={cn(
-            "relative inline-flex cursor-pointer items-center justify-center whitespace-nowrap rounded-sm text-xs font-semibold text-navy-blue transition-colors hover:bg-navy-blue/5 has-checked:bg-burned-orange has-checked:bg-linear-to-b has-checked:from-white/15 has-checked:to-transparent has-checked:text-white has-checked:shadow-button-raised has-checked:[--button-tint:var(--color-burned-orange)] has-focus-visible:ring-2 has-focus-visible:ring-burned-orange has-focus-visible:ring-offset-2 has-disabled:cursor-not-allowed",
-            { default: "h-9 px-4", sm: "h-7 px-3" }[size]
+            "relative inline-flex max-w-full cursor-pointer items-center justify-center rounded-sm text-xs font-semibold text-navy-blue transition-colors hover:bg-navy-blue/5 has-checked:bg-burned-orange has-checked:bg-linear-to-b has-checked:from-white/15 has-checked:to-transparent has-checked:text-white has-checked:shadow-button-raised has-checked:[--button-tint:var(--color-burned-orange)] has-focus-visible:ring-2 has-focus-visible:ring-burned-orange has-focus-visible:ring-offset-2 has-disabled:cursor-not-allowed",
+            wrap
+              ? {
+                  default: "min-h-9 px-4 py-1.5 text-center",
+                  sm: "min-h-7 px-3 py-1 text-center",
+                }[size]
+              : cn(
+                  "whitespace-nowrap",
+                  { default: "h-9 px-4", sm: "h-7 px-3" }[size]
+                )
           )}
           key={option.value}
         >

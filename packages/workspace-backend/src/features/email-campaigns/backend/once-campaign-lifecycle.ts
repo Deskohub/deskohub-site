@@ -46,6 +46,7 @@ export type CampaignSendFreeze = {
 type Confirmation =
   | {
       readonly _tag: "Confirm";
+      readonly send: CampaignSendFreeze;
       readonly contentHash: CampaignContentHash;
       readonly frozenEmailVersionId: EmailVersionId | null;
       readonly now: Temporal.Instant;
@@ -57,7 +58,6 @@ type Confirmation =
 
 const startSending = <E, R>(input: {
   readonly campaignId: CampaignId;
-  readonly send: CampaignSendFreeze;
   readonly check: (campaign: CampaignRow) => Effect.Effect<Confirmation, E, R>;
 }) =>
   Effect.gen(function* () {
@@ -90,8 +90,8 @@ const startSending = <E, R>(input: {
       .insert(emailCampaignSends)
       .values({
         campaignId: input.campaignId,
-        audienceId: input.send.audienceId,
-        audienceFilter: input.send.audienceFilter,
+        audienceId: verdict.send.audienceId,
+        audienceFilter: verdict.send.audienceFilter,
         contentHash: verdict.contentHash,
         frozenEmailVersionId: verdict.frozenEmailVersionId,
         createdAt: verdict.now,
@@ -103,16 +103,21 @@ const startSending = <E, R>(input: {
     if (!send) {
       return yield* Effect.die("Campaign send insert returned no row.");
     }
-    if (input.send.recipients.length > 0) {
+    if (verdict.send.recipients.length > 0) {
       yield* db.insert(emailCampaignRecipients).values(
-        input.send.recipients.map((recipient) => ({
+        verdict.send.recipients.map((recipient) => ({
           ...recipient,
           sendId: send.id,
           statusUpdatedAt: verdict.now,
         }))
       );
     }
-    return { _tag: "Confirmed" as const, campaign: updated, sendId: send.id };
+    return {
+      _tag: "Confirmed" as const,
+      campaign: updated,
+      sendId: send.id,
+      recipientCount: verdict.send.recipients.length,
+    };
   });
 
 /** Older requested batches may already have reached a provider. */
