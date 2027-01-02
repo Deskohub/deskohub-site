@@ -94,7 +94,7 @@ describe("CustomerReservationContainerLayers", () => {
     expect(harness.builds.dotypos).toBeGreaterThanOrEqual(1);
     expect(
       database.statements.some((statement) =>
-        statement.sql.includes('from "contract_withdrawals"')
+        statement.sql.includes('update "contract_withdrawals"')
       )
     ).toBe(true);
   });
