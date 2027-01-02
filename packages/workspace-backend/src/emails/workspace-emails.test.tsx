@@ -1,9 +1,14 @@
 import { describe, expect, test } from "bun:test";
 import type { SupportedLocale as Locale } from "@deskohub/i18n/locale-registry";
+import * as m from "@deskohub/i18n/paraglide/messages";
 import { locales } from "@deskohub/i18n/paraglide/runtime";
 import { testEmailAddress } from "@deskohub/test-email";
+import { orderIdSchema } from "@deskohub/workspace-domain/features/order/order";
 import { formatReservationDisplayDateTimeRange } from "@deskohub/workspace-domain/features/reservation/reservation-date";
+import { formatMoney } from "@deskohub/workspace-domain/shared/money/money";
 import { staffLocale } from "@deskohub/workspace-domain/shared/staff-locale";
+import { workspaceSiteConstants } from "@deskohub/workspace-domain/shared/utils/site-constants";
+import { plainDateStringSchema } from "@deskohub/workspace-domain/shared/utils/temporal";
 import { render } from "react-email";
 import { reservationEmailDetails } from "./_components/reservation-email-details";
 import {
@@ -19,6 +24,8 @@ import {
 import { ContactBusinessEmail } from "./contact-business";
 import { ContactConfirmationEmail } from "./contact-confirmation";
 import { CustomerReservationEmail } from "./customer-reservation";
+import { EntryPackGiftInvitationEmail } from "./entry-pack-gift-invitation";
+import { EntryPackPurchaseEmail } from "./entry-pack-purchase";
 import {
   InvoiceCancellationNoticeEmail,
   type InvoiceCancellationNoticeEmailProps,
@@ -26,14 +33,21 @@ import {
 import {
   InvoiceDeliveryEmail,
   type InvoiceDeliveryEmailProps,
+  invoiceDeliveryEmailTitle,
 } from "./invoice-delivery";
 import { ReservationAuthorEmail } from "./reservation-author";
 import { ReservationCancellationEmail } from "./reservation-cancellation";
-import { ReservationNotificationEmail } from "./reservation-notification";
+import {
+  ReservationNotificationEmail,
+  reservationNotificationEmailSubject,
+} from "./reservation-notification";
 import {
   ReservationRestorationEmail,
   reservationRestorationEmailSubject,
 } from "./reservation-restoration";
+import { UnlimitedAutoRenewalCancellationEmail } from "./unlimited-auto-renewal-cancellation";
+import { UnlimitedAutoRenewalReminderEmail } from "./unlimited-auto-renewal-reminder";
+import { UnlimitedRenewalFailureEmail } from "./unlimited-renewal-failure";
 
 describe("Workspace React Email templates", () => {
   test("renders the author confirmation with only its status link", async () => {
@@ -190,6 +204,54 @@ describe("invoice delivery email", () => {
 
     expect(html).toContain(invoiceDeliveryPreviewProps.invoice.orderId);
   });
+
+  test.each(locales)(
+    "shows payment details and a payment-due subject for due manual invoices while keeping paid invoices unchanged (%s)",
+    async (locale) => {
+      const paymentDetails = {
+        amountDue: "1 450 Kč",
+        dueDate: "28. 1. 2027",
+        variableSymbol: "2027000014",
+      };
+      const dueProps = {
+        invoiceNumber: "WS-FV-2027-000014",
+        invoice: {
+          source: "manual" as const,
+          requestsPayment: true,
+          paymentDetails,
+        },
+        recipient: { audience: "customer" as const, locale },
+      };
+      const paidProps = {
+        invoiceNumber: "WS-FV-2027-000014",
+        invoice: {
+          source: "manual" as const,
+          requestsPayment: false,
+        },
+        recipient: { audience: "customer" as const, locale },
+      };
+
+      const dueSubject = invoiceDeliveryEmailTitle(dueProps);
+      const paidSubject = invoiceDeliveryEmailTitle(paidProps);
+      expect(dueSubject).toContain(dueProps.invoiceNumber);
+      expect(dueSubject).not.toBe(paidSubject);
+
+      const [dueHtml, dueText, paidText] = await Promise.all([
+        render(<InvoiceDeliveryEmail {...dueProps} />),
+        render(<InvoiceDeliveryEmail {...dueProps} />, { plainText: true }),
+        render(<InvoiceDeliveryEmail {...paidProps} />, { plainText: true }),
+      ]);
+      for (const fact of [
+        paymentDetails.amountDue,
+        paymentDetails.dueDate,
+        paymentDetails.variableSymbol,
+      ]) {
+        expect(dueHtml).toContain(fact);
+        expect(dueText).toContain(fact);
+        expect(paidText).not.toContain(fact);
+      }
+    }
+  );
 });
 
 describe("invoice cancellation notice email", () => {
@@ -485,6 +547,155 @@ describe("reservation emails", () => {
     expect(english).toContain(
       createReservationCancellationPreviewProps().reservation.id
     );
+  });
+
+  test.each(locales)(
+    "cancellation email includes contact link, booking link, and distinct refund states (%s)",
+    async (locale) => {
+      const base = createReservationCancellationPreviewProps();
+      const statusUrl = `https://workspace.deskohub.cz/${locale}/reservation/status/${base.reservation.id}`;
+      const partialAmount = { value: 25000, exponent: 2, currency: "CZK" };
+      const variants = [
+        { kind: "follow-up" as const },
+        { kind: "full" as const },
+        { kind: "partial" as const, amount: partialAmount },
+        { kind: "none" as const },
+      ];
+      const rendered = await Promise.all(
+        variants.map(async (refund) => {
+          const props = { ...base, locale, statusUrl, refund };
+          const [html, text] = await Promise.all([
+            render(<ReservationCancellationEmail {...props} />),
+            render(<ReservationCancellationEmail {...props} />, {
+              plainText: true,
+            }),
+          ]);
+          return { refund, html, text };
+        })
+      );
+
+      for (const { html, text } of rendered) {
+        expect(html).toContain(
+          `href="mailto:${workspaceSiteConstants.contact.infoEmail}"`
+        );
+        expect(text).toContain(workspaceSiteConstants.contact.infoEmail);
+        expect(html).toContain(`href="${statusUrl}"`);
+      }
+      expect(new Set(rendered.map((item) => item.text)).size).toBe(
+        variants.length
+      );
+      const partial = rendered[2];
+      expect(partial?.text).toContain(formatMoney(partialAmount, locale));
+    }
+  );
+
+  test("staff notification subject names product and date without customer PII, and body includes price and admin link", async () => {
+    const base = createReservationNotificationPreviewProps();
+    const price = { value: 89000, exponent: 2, currency: "CZK" };
+    const adminUrl = `https://workspace.deskohub.cz/admin/reservations/${base.reservation.id}`;
+    const props = { ...base, price, adminUrl };
+
+    const subject = reservationNotificationEmailSubject(props);
+    expect(subject).toContain("Profi Workstation");
+    expect(subject).not.toContain(base.customer.name);
+    if (base.customer.email) expect(subject).not.toContain(base.customer.email);
+    if (base.customer.phone) expect(subject).not.toContain(base.customer.phone);
+    expect(subject).not.toContain(base.reservation.id);
+
+    const [html, text] = await Promise.all([
+      render(<ReservationNotificationEmail {...props} />),
+      render(<ReservationNotificationEmail {...props} />, { plainText: true }),
+    ]);
+    expect(html).toContain(base.customer.name);
+    expect(text).toContain(formatMoney(price, staffLocale));
+    expect(html).toContain(`href="${adminUrl}"`);
+  });
+
+  test("staff notification keeps the paid-amount row with an unavailable notice and admin link when the amount could not be read", async () => {
+    const base = createReservationNotificationPreviewProps();
+    const adminUrl = `https://workspace.deskohub.cz/admin/reservations/${base.reservation.id}`;
+    const props = { ...base, price: undefined, adminUrl };
+
+    const [html, text] = await Promise.all([
+      render(<ReservationNotificationEmail {...props} />),
+      render(<ReservationNotificationEmail {...props} />, { plainText: true }),
+    ]);
+
+    expect(text).toContain(m.withdrawalPaidAmount({}, { locale: staffLocale }));
+    expect(html).toContain(`href="${adminUrl}"`);
+  });
+
+  test("every pass email template includes a working contact mailto link", async () => {
+    const orderId = orderIdSchema.make("01900000-0000-7000-8000-000000000014");
+    const validFrom = plainDateStringSchema.make("2027-01-02");
+    const validUntil = plainDateStringSchema.make("2027-03-02");
+    const amount = { value: 150000, exponent: 2, currency: "CZK" };
+    const templates = [
+      <EntryPackPurchaseEmail
+        earlyStartRequested={false}
+        entryCount={5}
+        holderEmail={null}
+        invoiceRequested={false}
+        key="purchase"
+        locale="en-US"
+        orderId={orderId}
+        paidAt={Temporal.Instant.from("2027-01-02T09:30:00Z")}
+        quote={{
+          product: { kind: "entry-pack", tier: "open-space", size: 5 },
+          discountableSubtotal: amount,
+          discounts: [],
+          totalDiscount: { ...amount, value: 0 },
+          discountedSubtotal: amount,
+        }}
+        statusUrl="https://workspace.deskohub.cz/en-US/reservation/status/test"
+        termsUrl="https://workspace.deskohub.cz/en-US/legal/terms-and-conditions"
+        tier="open-space"
+        validFrom={validFrom}
+        validUntil={validUntil}
+      />,
+      <EntryPackGiftInvitationEmail
+        buyerName="Ada"
+        claimUrl="https://workspace.deskohub.cz/en-US/auth/sign-in"
+        entryCount={5}
+        holderEmail={testEmailAddress("holder")}
+        key="gift"
+        locale="en-US"
+        tier="open-space"
+        validUntil={validUntil}
+      />,
+      <UnlimitedAutoRenewalReminderEmail
+        amount={amount}
+        key="reminder"
+        locale="en-US"
+        managementUrl="https://workspace.deskohub.cz/en-US/account/passes"
+        orderId={orderId}
+        renewalOn={validUntil}
+      />,
+      <UnlimitedAutoRenewalCancellationEmail
+        cancelledAt={Temporal.Instant.from("2027-01-12T10:00:00Z")}
+        chargeUnderWay={false}
+        key="cancel"
+        locale="en-US"
+        lastPaidDay={validUntil}
+        orderId={orderId}
+      />,
+      <UnlimitedRenewalFailureEmail
+        amount={amount}
+        checkoutUrl="https://workspace.deskohub.cz/en-US/passes/unlimited"
+        key="failure"
+        locale="en-US"
+        orderId={orderId}
+        outcome="payment-failed"
+        renewalOn={validUntil}
+      />,
+    ];
+
+    for (const template of templates) {
+      const html = await render(template);
+      expect(html).toContain(
+        `href="mailto:${workspaceSiteConstants.contact.infoEmail}"`
+      );
+    }
   });
 });
 

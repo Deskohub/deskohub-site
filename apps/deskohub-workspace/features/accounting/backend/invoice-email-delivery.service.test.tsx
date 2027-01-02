@@ -512,7 +512,15 @@ describe("invoice email delivery", () => {
     expect(renderedInvoiceEmails()).toEqual([
       {
         invoiceNumber: manualInvoice.invoiceNumber,
-        invoice: { source: "manual", requestsPayment: true },
+        invoice: {
+          source: "manual",
+          requestsPayment: true,
+          paymentDetails: {
+            amountDue: "CZK\u00a0450",
+            dueDate: "Sep 1, 2026",
+            variableSymbol: "2026000042",
+          },
+        },
         recipient: { audience: "customer", locale: "en-US" },
       },
       {

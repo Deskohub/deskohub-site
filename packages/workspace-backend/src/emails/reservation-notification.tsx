@@ -1,5 +1,21 @@
 import * as m from "@deskohub/i18n/paraglide/messages";
+import { getReservationProductTitle } from "@deskohub/workspace-domain/features/checkout/product-catalog.i18n";
+import { getBookedCoworkStay } from "@deskohub/workspace-domain/features/reservation/cowork-stay";
+import {
+  getTouchedWorkspaceDateBounds,
+  getWorkspaceDate,
+} from "@deskohub/workspace-domain/features/reservation/reservation-date";
+import {
+  formatMoney,
+  type Money,
+} from "@deskohub/workspace-domain/shared/money/money";
 import { staffLocale } from "@deskohub/workspace-domain/shared/staff-locale";
+import {
+  formatPlainDate,
+  formatPlainDateRange,
+} from "@deskohub/workspace-domain/shared/utils/date-time-format";
+import { Match } from "effect";
+import { Link, Section } from "react-email";
 import {
   type ReservationEmailReservation,
   reservationEmailDetails,
@@ -22,17 +38,76 @@ export type ReservationNotificationEmailProps = {
     readonly email?: string;
     readonly phone?: string | null;
   };
+  /** The paid amount shown to staff in the details table. */
+  readonly price?: Money;
+  /** Direct link to open this reservation in administration. */
+  readonly adminUrl?: string;
+};
+
+const formatConciseDateRange = (interval: {
+  readonly startsAt: Temporal.Instant;
+  readonly endsAt: Temporal.Instant;
+}) => {
+  const { first, last } = getTouchedWorkspaceDateBounds(interval);
+  return Temporal.PlainDate.compare(first, last) === 0
+    ? formatPlainDate({ date: first, locale: staffLocale, dateStyle: "medium" })
+    : formatPlainDateRange({
+        start: first,
+        end: last,
+        locale: staffLocale,
+        dateStyle: "medium",
+      });
+};
+
+const reservationNotificationDateLabel = (
+  reservation: Pick<
+    ReservationEmailReservation,
+    "reservationDetails" | "reservedFrom" | "reservedUntil"
+  >
+) => {
+  const interval = {
+    startsAt: reservation.reservedFrom,
+    endsAt: reservation.reservedUntil,
+  };
+  return Match.value(reservation.reservationDetails).pipe(
+    Match.discriminatorsExhaustive("kind")({
+      cowork: (details) =>
+        getBookedCoworkStay({ tier: details.entryTier, interval }) ===
+        "overnight"
+          ? formatConciseDateRange(interval)
+          : formatPlainDate({
+              date: getWorkspaceDate(reservation.reservedFrom),
+              locale: staffLocale,
+              dateStyle: "medium",
+            }),
+      "meeting-room": () =>
+        formatPlainDate({
+          date: getWorkspaceDate(reservation.reservedFrom),
+          locale: staffLocale,
+          dateStyle: "medium",
+        }),
+      office: () => formatConciseDateRange(interval),
+      table: () => formatConciseDateRange(interval),
+    })
+  );
 };
 
 /**
  * The subject without the test tag, which the inbox previews; the delivered
- * subject carries the tag outside production.
+ * subject carries the tag outside production. Keeps customer personal data
+ * out of the subject line and inbox previews.
  */
 export const reservationNotificationEmailSubject = ({
   reservation,
 }: Pick<ReservationNotificationEmailProps, "reservation">) =>
   m.checkoutEmailInternalPaidReservationSubject(
-    { orderId: reservation.id },
+    {
+      product: getReservationProductTitle(
+        reservation.reservationDetails,
+        staffLocale
+      ),
+      date: reservationNotificationDateLabel(reservation),
+    },
     { locale: staffLocale }
   );
 
@@ -40,7 +115,7 @@ export const reservationNotificationEmailSubject = ({
 export function ReservationNotificationEmail(
   props: ReservationNotificationEmailProps
 ) {
-  const { reservation, customer } = props;
+  const { reservation, customer, price, adminUrl } = props;
   const details: WorkspaceEmailDetail[] = [
     {
       label: m.reservationEmailNameLabel({}, { locale: staffLocale }),
@@ -63,6 +138,15 @@ export function ReservationNotificationEmail(
         ]
       : []),
     ...reservationEmailDetails(reservation, staffLocale),
+    {
+      label: m.withdrawalPaidAmount({}, { locale: staffLocale }),
+      value: price
+        ? formatMoney(price, staffLocale)
+        : m.checkoutEmailInternalPaidAmountUnavailable(
+            {},
+            { locale: staffLocale }
+          ),
+    },
   ];
 
   return (
@@ -82,6 +166,17 @@ export function ReservationNotificationEmail(
           { locale: staffLocale }
         )}
       </WorkspaceEmailBody>
+      {adminUrl && (
+        <Section className="mt-5">
+          <Link
+            className="inline-block rounded-full bg-navy px-6 py-3 text-[14px] font-bold leading-[20px] text-white no-underline"
+            href={adminUrl}
+            style={{ backgroundColor: "#00024f", color: "#ffffff" }}
+          >
+            {m.withdrawalNoticeOpenAdmin({}, { locale: staffLocale })}
+          </Link>
+        </Section>
+      )}
       <WorkspaceEmailDetails details={details} />
     </WorkspaceEmailLayout>
   );

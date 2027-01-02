@@ -1,15 +1,14 @@
 import { EmailServiceTag } from "@deskohub/email";
-import { makeEmailConfigLayer } from "@deskohub/email/backend/email-config";
 import { EmailProviders } from "@deskohub/email/backend/email-providers";
 import {
   makeResendEmailProvider,
   resendRequestTimeouts,
 } from "@deskohub/email-resend";
 import type { DeploymentStage } from "@deskohub/workspace-domain/shared/deployment/deployment-stage";
-import { workspaceSiteConstants } from "@deskohub/workspace-domain/shared/utils/site-constants";
 import { Config, Effect, Layer, Match, Option } from "effect";
 import { FetchHttpClient } from "effect/http";
 import type { WorkspaceDatabase } from "../../../db/database.service";
+import { WorkspaceEmailConfigLayer } from "../../../shared/backend/config/email.config";
 import { type MagicLinkSendFunction, readMagicLinkLocale } from "./auth-server";
 import { onSignInHost } from "./container-sign-in";
 import { lookupMagicLinkDeliveryLocale } from "./customer-locale-preference";
@@ -19,19 +18,13 @@ import type { RunAuthEffect } from "./run-auth-effect";
 import {
   emitAuthorizedMagicLinkLine,
   makeMagicLinkEmailDelivery,
-  workspaceDefaultFromAddress,
 } from "./send-magic-link-email";
-
-const sender = {
-  name: workspaceSiteConstants.brand.name,
-  email: workspaceDefaultFromAddress,
-};
 
 const emailLayer = (production: boolean) =>
   EmailServiceTag.RecipientRouted.pipe(
     Layer.provide(
       Layer.merge(
-        makeEmailConfigLayer(Config.succeed(sender)),
+        WorkspaceEmailConfigLayer,
         Layer.effect(
           EmailProviders,
           Config.option(Config.String("EMAIL_API_KEY")).pipe(

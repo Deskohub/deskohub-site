@@ -22,7 +22,7 @@ const percentageDefinition = (
   labelEn: "Summer discount",
   adjustmentKind: "percentage",
   percentage: "10.25",
-  fixedAmountValue: "10000",
+  fixedAmountValue: "100",
   fixedAmountCurrency: "CZK",
   products: ["cowork"],
   ...overrides,
@@ -144,7 +144,7 @@ describe("discount administration form input", () => {
       createdDiscount(
         percentageDefinition({
           adjustmentKind: "fixed",
-          fixedAmountValue: "10000",
+          fixedAmountValue: "100",
           fixedAmountCurrency: "CZK",
         })
       ).adjustment
@@ -152,6 +152,37 @@ describe("discount administration form input", () => {
       kind: "fixed",
       amount: { value: 10_000, exponent: 2, currency: "CZK" },
     });
+  });
+
+  test.each([
+    ["100", 10_000],
+    ["1 500,50", 150_050],
+    ["1\u00a0500,50", 150_050],
+    ["1500.50", 150_050],
+    ["1.500,00", 150_000],
+    ["1,500.00", 150_000],
+    ["0,01", 1],
+    ["21 474 836,47", 2_147_483_647],
+  ])("saves the amount typed as %p as %p minor units", (typed, value) => {
+    const amount = { value, exponent: 2, currency: "EUR" };
+    expect(
+      createdDiscount(
+        percentageDefinition({
+          adjustmentKind: "fixed",
+          fixedAmountValue: typed,
+          fixedAmountCurrency: "EUR",
+        })
+      ).adjustment
+    ).toEqual({ kind: "fixed", amount });
+    expect(
+      toVoucherCreditInput({ voucherValue: typed, voucherCurrency: "EUR" })
+    ).toEqual(Option.some(amount));
+  });
+
+  test("never saves a guess at an ambiguous amount", () => {
+    expect(
+      toVoucherCreditInput({ voucherValue: "1,500", voucherCurrency: "CZK" })
+    ).toEqual(Option.none());
   });
 
   test("forms no discount for a fixed amount outside the catalog", () => {
@@ -270,7 +301,7 @@ describe("discount administration form input", () => {
     expect(
       Object.keys(
         toVoucherConfigurationInput({
-          voucherValue: "10000",
+          voucherValue: "100",
           voucherCurrency: "CZK",
           code: "gift100",
           enabled: true,
@@ -283,11 +314,11 @@ describe("discount administration form input", () => {
 
   test("reads voucher credit in the selected catalog currency", () => {
     expect(
-      toVoucherCreditInput({ voucherValue: "10000", voucherCurrency: "czk" })
+      toVoucherCreditInput({ voucherValue: "100", voucherCurrency: "czk" })
     ).toEqual(Option.some({ value: 10_000, exponent: 2, currency: "CZK" }));
     expect(
       Option.isNone(
-        toVoucherCreditInput({ voucherValue: "5000", voucherCurrency: "zzz" })
+        toVoucherCreditInput({ voucherValue: "50", voucherCurrency: "zzz" })
       )
     ).toBe(true);
   });

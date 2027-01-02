@@ -1,6 +1,6 @@
 import { formatCurrencyAmount } from "@deskohub/i18n/currency";
 import type { SupportedLocale as Locale } from "@deskohub/i18n/locale-registry";
-import { BigDecimal, Data, Result, Schema } from "effect";
+import { BigDecimal, Data, Option, Result, Schema } from "effect";
 
 /**
  * An amount of money as a scaled integer: `value` minor units at a decimal
@@ -135,6 +135,22 @@ export const moneyEquals = (
 /** The exact decimal amount, such as 125.50 for 12550 at exponent 2. */
 export const moneyToBigDecimal = (money: Money): BigDecimal.BigDecimal =>
   BigDecimal.make(BigInt(money.value), money.exponent);
+
+/**
+ * The exact decimal amount as money in `unit`, such as 12550 at exponent 2 for
+ * 125.50. None when the amount holds a fraction of a minor unit or more minor
+ * units than a number keeps exactly.
+ */
+export const moneyFromBigDecimal = (
+  amount: BigDecimal.BigDecimal,
+  unit: MoneyUnit
+): Option.Option<Money> => {
+  const scaled = BigDecimal.scale(amount, unit.exponent);
+  const value = Number(scaled.value);
+  return BigDecimal.equals(scaled, amount) && Number.isSafeInteger(value)
+    ? Option.some(moneyWithValue(value, unit))
+    : Option.none();
+};
 
 /**
  * The exact amount as plain decimal text with every digit of its scale, such

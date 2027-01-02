@@ -126,6 +126,8 @@ const makeEmailService = Effect.fn("email.makeService")(function* (options: {
   const withDefaultSender = (message: EmailMessage): EmailMessage => ({
     ...message,
     from: message.from || config.defaultFrom,
+    ...(config.defaultReplyTo &&
+      !message.replyTo && { replyTo: config.defaultReplyTo }),
   });
 
   const service: EmailService = {

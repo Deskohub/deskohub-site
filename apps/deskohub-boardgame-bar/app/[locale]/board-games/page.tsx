@@ -9,8 +9,8 @@ import { metadata } from "@/shared/utils/metadata";
 import type { RouteProps_locale } from "../route";
 
 export const generateMetadata = metadata({
-  title: m["boardGames.pageTitle"](),
-  description: m["boardGames.pageDescription"](),
+  title: (locale) => m["boardGames.pageTitle"]({}, { locale }),
+  description: (locale) => m["boardGames.pageDescription"]({}, { locale }),
 });
 
 export default async function BoardGamesPage({ params }: RouteProps_locale) {

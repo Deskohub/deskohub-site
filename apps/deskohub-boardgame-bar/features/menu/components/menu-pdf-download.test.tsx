@@ -106,6 +106,14 @@ const captureConsoleErrors = () => {
 };
 
 describe("MenuPDFDownload", () => {
+  test("allows the download button label to wrap without overflowing narrow viewports", () => {
+    const { html } = renderDownloadButton();
+
+    expect(html).toContain("whitespace-normal");
+    expect(html).toContain("max-w-full");
+    expect(html).toContain("h-auto");
+  });
+
   test("tracks the click and saves the generated menu PDF", async () => {
     servePdf(async () => new Response(pdf));
     const { click, html } = renderDownloadButton();
