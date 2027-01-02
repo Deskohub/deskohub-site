@@ -299,8 +299,9 @@ describe("customer request budgets", () => {
   // reads the account, the history and the invitations; a booking reads the
   // history when its checkout ends, the order once and up to nine times while
   // the payment settles, then the history; coming back to My bookings reads
-  // both lists, and every look at a door code reads it again.
-  test("serves a day with two bookings, full payment-return polling, My bookings and three looks at each door code", async () => {
+  // both lists, and every look at a door code reads it again. A booking left
+  // unpaid at its review reads the history once.
+  test("serves a day with two bookings, one more left unpaid, full payment-return polling, My bookings and three looks at each door code", async () => {
     const api = makeCustomerApiTestServer({ services: linkedAccountServices });
     const bookingThenLists = [
       listReservations,
@@ -314,6 +315,7 @@ describe("customer request budgets", () => {
       listReservations,
       listInvitedReservations,
       ...bookingThenLists,
+      listReservations,
       ...bookingThenLists,
       ...Array(6).fill(getReservationAccess),
     ];
@@ -328,9 +330,10 @@ describe("customer request budgets", () => {
       api.records.budgetSpends.filter(({ key }) =>
         key.startsWith("customer-api:account-read:")
       )
-    ).toHaveLength(37);
+    ).toHaveLength(38);
     expect(await statusesOf(api, getReservationAccess, 4)).toEqual([
-      ...Array(3).fill(statuses.at(-1)),
+      ...Array(2).fill(statuses.at(-1)),
+      429,
       429,
     ]);
   });

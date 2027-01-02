@@ -1,13 +1,12 @@
 import { describe, expect, mock, test } from "bun:test";
-import { testEmailAddress } from "@deskohub/test-email";
 import { CustomerPaymentRetryRefusedReason } from "@deskohub/workspace-customer-api";
 import { RegistryContext, useAtomSet, useAtomValue } from "@effect/atom-react";
 import { Effect, Option } from "effect";
 import { AsyncResult } from "effect/reactivity";
 import { act, useEffect } from "react";
-import { heldReviewAtom } from "../../booking/checkout/checkout-flow";
-import { startPaymentRetry } from "../../booking/checkout/checkout-machine";
+import { heldReviewsAtom } from "../../booking/checkout/held-reviews";
 import { makeFakeCheckout } from "../../booking/testing/fake-checkout";
+import { sampleHeldReview } from "../../booking/testing/sample-held-review";
 import { makeFakeCustomerData } from "../../customer-api/testing/customer-data-test-registry";
 import { sampleDeskOrderId } from "../../customer-api/testing/sample-fixtures";
 import { AppLocaleProvider } from "../../i18n/locale-context";
@@ -47,11 +46,13 @@ function Ticket({
     { selection: { family: "cowork", date: "2099-01-01", tier: "open-space" } },
     { onCheckAgain, onPaymentPageLeft: () => undefined }
   );
+  const { hold } = recovery.offer;
   return (
     <>
       <button type="button" onClick={recovery.retry} />
       <button type="button" name="resume" onClick={recovery.resume} />
       <p>{recovery.notice}</p>
+      <time>{hold?._tag === "Running" ? hold.until : null}</time>
       {recovery.offer.retryRefused ? <hr /> : null}
       <output>
         {orderTicketModel(order, "checking", recovery.offer).stub._tag}
@@ -149,9 +150,8 @@ describe("a held order's ticket, by the server's clock", () => {
       orders.set(orderId, { ...known, state });
       workspace.data = { ...workspace.data, orders };
     };
-    answer({
-      holdExpiresAt: new Date(serverNow().getTime() + left).toISOString(),
-    });
+    const holdExpiresAt = new Date(serverNow().getTime() + left).toISOString();
+    answer({ holdExpiresAt });
     registry.update(
       orderStatusAtoms.focus(orderId),
       focusGained("normal", Symbol())
@@ -181,6 +181,8 @@ describe("a held order's ticket, by the server's clock", () => {
     await until(() => shown() !== undefined);
     return {
       workspace,
+      holdExpiresAt,
+      deadline: () => container().querySelector("time")?.textContent,
       answer,
       reads,
       shown,
@@ -202,18 +204,23 @@ describe("a held order's ticket, by the server's clock", () => {
   test.each([
     ["an hour fast", hour],
     ["an hour slow", -hour],
-  ] as const)("a clock %s leaves a running hold held", async (_, skew) => {
-    const ticket = await open(skew, 5 * 60_000);
-    try {
-      await ticket.until(() => ticket.shown() === "Held");
-      // A clock tick later it still is.
-      await act(() => new Promise((resolve) => setTimeout(resolve, 1100)));
-      expect(ticket.shown()).toBe("Held");
-      expect(ticket.reads()).toBe(1);
-    } finally {
-      await ticket.close();
+  ] as const)(
+    "a clock %s leaves a running hold held, until the server's own instant",
+    async (_, skew) => {
+      const ticket = await open(skew, 5 * 60_000);
+      try {
+        await ticket.until(() => ticket.shown() === "Held");
+        expect(ticket.deadline()).toBe(ticket.holdExpiresAt);
+        // A clock tick later it still is.
+        await act(() => new Promise((resolve) => setTimeout(resolve, 1100)));
+        expect(ticket.shown()).toBe("Held");
+        expect(ticket.deadline()).toBe(ticket.holdExpiresAt);
+        expect(ticket.reads()).toBe(1);
+      } finally {
+        await ticket.close();
+      }
     }
-  });
+  );
 
   test.each([
     ["an hour fast", hour],
@@ -261,36 +268,9 @@ test("a kept checkout pressed twice opens once", async () => {
   const state = workspace.data.orders.get(sampleDeskOrderId("created"))?.state;
   if (!state) throw new Error("The sample has no held order.");
   const { orderId } = state;
-  const started = startPaymentRetry(
-    {
-      checkoutSessionId: "session-1",
-      locale: "en-US",
-      selection: checkout.request().selection,
-      advertisedPriceToken: "",
-      rememberedReferralCode: Option.none(),
-    },
-    {
-      status: "ready",
-      orderId,
-      payStateToken: "token",
-      expiresAt: "2099-01-01T00:00:00.000Z",
-      holdExpiresAt: "2099-01-01T00:00:00.000Z",
-      summary: checkout.request().quote.summary,
-      earlyPerformanceConsent: {
-        required: false,
-        requiredFrom: "2099-01-01T00:00:00.000Z",
-      },
-    },
-    {
-      bookingFor: "self",
-      contact: { name: "Alex Sample", email: testEmailAddress("alex") },
-      billing: { purpose: "personal", invoice: "none" },
-    }
-  ).state;
-  if (started._tag !== "Review") throw new Error("expected a review");
   registry.set(
-    heldReviewAtom,
-    Option.some({ request: checkout.request(), review: started })
+    heldReviewsAtom,
+    new Map([[orderId, sampleHeldReview(checkout, orderId)]])
   );
   router.push.mockClear();
   try {

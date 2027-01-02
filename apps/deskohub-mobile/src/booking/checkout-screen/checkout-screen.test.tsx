@@ -18,7 +18,8 @@ import { clientRoot } from "../../testing/client-root";
 import { expoRouterStandIn } from "../../testing/expo-router-stand-in";
 import { emailWithBreak } from "../../ui/email-with-break";
 import { teamTableBookAgainHref } from "../booking-preselection";
-import { checkoutRequestAtom, heldReviewAtom } from "../checkout/checkout-flow";
+import { checkoutRequestAtom } from "../checkout/checkout-flow";
+import { heldReviewsAtom } from "../checkout/held-reviews";
 import { teamTableCalendarAtom } from "../data/booking-queries";
 import { fakeHoldDuration } from "../testing/fake-booking-api";
 import { makeFakeCheckout } from "../testing/fake-checkout";
@@ -561,8 +562,8 @@ test("an expired hold keeps the review visible and offers the selection or Book"
       "the hold being checked"
     );
     expect(dialog()).toBeNull();
-    const { orderId } = Option.getOrThrow(checkout.registry.get(heldReviewAtom))
-      .review.checkout;
+    const [orderId] = checkout.registry.get(heldReviewsAtom).keys();
+    if (orderId === undefined) throw new Error("expected a held order");
     checkout.workspace.setOrderStatus(
       CustomerReservationOrderId.make(orderId),
       "cancelled"

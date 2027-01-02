@@ -1,5 +1,5 @@
 import { useAtomSet, useAtomValue } from "@effect/atom-react";
-import { Clock, Duration, Effect, Option, Stream } from "effect";
+import { Duration, Effect, Option, Stream } from "effect";
 import { AsyncResult, Atom } from "effect/reactivity";
 import { useIsFocused } from "expo-router";
 import { useEffect, useEffectEvent, useState } from "react";
@@ -12,7 +12,7 @@ import type { ReservationOrder } from "./status-refresh";
 /**
  * How the countdown of an order held unpaid stands. At zero it says nothing
  * of the order, which may even be paying: only the server ends a hold.
- * - `Running`: held until `until`, by the device's own clock.
+ * - `Running`: held until `until`, the server's own instant.
  * - `Asking`: at zero; the order is being read.
  * - `Unanswered`: the reads didn't settle it; the customer may ask again.
  */
@@ -35,43 +35,22 @@ export const holdReadsAfterZero: ReadonlyArray<Duration.Duration> = [
 /** How long the last of those reads gets before the customer is asked to. */
 const lastReadWait = Duration.seconds(10);
 
-const clocksAtom = customerDataRuntime.atom(
+const workspaceTimeAtom = customerDataRuntime.atom(
   Stream.tick("1 second").pipe(
     Stream.mapEffect(() =>
-      Effect.all({
-        workspace: Effect.flatMap(
-          Effect.service(WorkspaceClock),
-          (clock) => clock.now
-        ),
-        device: Clock.currentTimeMillis,
-      })
+      Effect.flatMap(Effect.service(WorkspaceClock), (clock) => clock.now)
     )
   )
 );
 
-const minuteMillis = 60_000;
-
-/**
- * The end of the hold as the device's clock will show it, to the minute the
- * two clocks differ by; "over" once the count reached zero.
- */
-const holdEndAtom = Atom.family((expiresAt: string) =>
-  Atom.map(clocksAtom, (clocks) =>
-    Option.match(AsyncResult.value(clocks), {
-      onNone: () => expiresAt,
-      onSome: ({ workspace, device }) => {
-        const endsAt = Date.parse(expiresAt);
-        if (Number.isNaN(endsAt)) return expiresAt;
-        if (workspace >= endsAt) return "over";
-        const ahead =
-          Math.round((device - workspace) / minuteMillis) * minuteMillis;
-        return new Date(endsAt + ahead).toISOString();
-      },
-    })
+/** Whether the count to `expiresAt` reached zero, by the Workspace's time. */
+const holdOverAtom = Atom.family((expiresAt: string) =>
+  Atom.map(workspaceTimeAtom, (now) =>
+    Option.exists(AsyncResult.value(now), (at) => at >= Date.parse(expiresAt))
   )
 );
 
-const notHeldAtom = Atom.make("");
+const notHeldAtom = Atom.make(false);
 
 /**
  * Runs the read the count asks for on the app's own account, unless only the
@@ -94,11 +73,10 @@ export const useHoldCount = (
   onRead: () => void
 ): HoldCount | undefined => {
   const { holdExpiresAt } = order;
-  const end = useAtomValue(
-    holdExpiresAt === undefined ? notHeldAtom : holdEndAtom(holdExpiresAt)
+  const over = useAtomValue(
+    holdExpiresAt === undefined ? notHeldAtom : holdOverAtom(holdExpiresAt)
   );
   const focused = useIsFocused();
-  const over = end === "over";
   const [unanswered, setUnanswered] = useState(false);
   const readHold = useAtomSet(readHoldAtom);
   const read = useEffectEvent((delay: Duration.Duration) => {
@@ -123,6 +101,6 @@ export const useHoldCount = (
     return () => timers.forEach(clearTimeout);
   }, [over, focused]);
   if (holdExpiresAt === undefined) return undefined;
-  if (!over) return { _tag: "Running", until: end };
+  if (!over) return { _tag: "Running", until: holdExpiresAt };
   return { _tag: unanswered ? "Unanswered" : "Asking" };
 };

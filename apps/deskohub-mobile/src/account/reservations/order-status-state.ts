@@ -4,6 +4,10 @@ import type {
 } from "@deskohub/workspace-customer-api";
 import { Cause, Effect, Option, Stream } from "effect";
 import { AsyncResult, Atom, AtomRegistry } from "effect/reactivity";
+import {
+  heldReviewsAtom,
+  heldReviewsOnceRead,
+} from "../../booking/checkout/held-reviews";
 import { AccountReadBudget } from "../../customer-api/account-read-budget";
 import { CustomerApi } from "../../customer-api/customer-api.service";
 import { customerDataRuntime } from "../../customer-api/customer-data-runtime";
@@ -277,6 +281,10 @@ export const makeOrderStatusAtoms = (foreground: Atom.Atom<boolean>) => {
           Effect.tap((order) =>
             Effect.sync(() => {
               knownKind = order.kind;
+              get.registry.update(
+                heldReviewsAtom,
+                heldReviewsOnceRead(orderId, order.status)
+              );
               // The list still calls a booking pending that ended since.
               if (
                 endedUnbooked.has(order.status) &&

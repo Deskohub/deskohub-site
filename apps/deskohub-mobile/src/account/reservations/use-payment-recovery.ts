@@ -6,8 +6,8 @@ import { bookCheckoutHref } from "../../booking/booking-routes";
 import {
   type CheckoutRequest,
   checkoutRequestAtom,
-  heldReviewAtom,
 } from "../../booking/checkout/checkout-flow";
+import { heldReviewsAtom } from "../../booking/checkout/held-reviews";
 import { retryMessage } from "../../booking/checkout-screen/checkout-copy";
 import type { BookingSelection } from "../../booking/selection/booking-selection";
 import { useAppLocale } from "../../i18n/locale-context";
@@ -176,9 +176,8 @@ export const usePaymentRecovery = (
     });
   };
 
-  const held = Option.filter(
-    useAtomValue(heldReviewAtom),
-    ({ review }) => review.checkout.orderId === order.orderId
+  const held = Option.fromUndefinedOr(
+    useAtomValue(heldReviewsAtom).get(order.orderId)
   );
   const resume = () =>
     Option.map(held, ({ request, review }) => {
