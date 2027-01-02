@@ -280,7 +280,7 @@ describe("a booking reopened from payment", () => {
       ...fields,
       marketingConsent: false,
     });
-    expect(
+    expect<unknown>(
       Result.getOrThrow(
         safeParseCoworkReservation(getCoworkReservationDefaultValues(booked))
       )
