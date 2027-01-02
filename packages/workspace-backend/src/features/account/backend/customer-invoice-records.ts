@@ -1,8 +1,14 @@
+import type { DotyposCustomerId } from "@deskohub/dotypos";
 import {
   type CustomerAccountAccessError,
   isCustomerAccountAccessDenial,
 } from "@deskohub/workspace-domain/features/account/customer-account";
-import { Context, Data, Effect, Layer } from "effect";
+import {
+  type CorrectiveDocumentId,
+  correctiveDocumentIdSchema,
+} from "@deskohub/workspace-domain/features/accounting/corrective-document";
+import type { InvoiceId } from "@deskohub/workspace-domain/features/accounting/manual-invoice";
+import { Context, Data, Effect, Layer, Option, Schema } from "effect";
 import { makeCorrectiveDocumentReads } from "../../accounting/corrective-document-reads";
 import type { CorrectiveDocument } from "../../accounting/corrective-document-schema";
 import { makeInvoiceReads } from "../../accounting/invoice-reads";
@@ -50,12 +56,17 @@ export class CustomerInvoicesLoadError extends Data.TaggedError(
   readonly code: CustomerInvoiceLoadFailureCode;
 }> {}
 
-/** Logs the step's fixed code, never its cause, and fails with it. */
+/**
+ * Logs the step's fixed code and what failed, and fails with the code alone.
+ * The caller gets no cause, so this line is the only one that has it.
+ */
 export const failCustomerInvoicesLoad = (
-  code: CustomerInvoiceLoadFailureCode
+  code: CustomerInvoiceLoadFailureCode,
+  cause?: unknown
 ) =>
   Effect.logError("Customer invoices could not be loaded", {
     failureCode: code,
+    ...(cause !== undefined && { cause }),
   }).pipe(Effect.andThen(Effect.fail(new CustomerInvoicesLoadError({ code }))));
 
 /**
@@ -63,7 +74,7 @@ export const failCustomerInvoicesLoad = (
  * linked Dotypos customer, re-reading its activity so a deletion request or
  * a removed login stops it.
  */
-export const authorizeCustomerInvoices = (
+const authorizeCustomerInvoices = (
   links: Pick<CustomerAccountLinkRepository["Service"], "findActivityState">
 ): Effect.Effect<
   LinkedCustomerAccount,
@@ -84,7 +95,7 @@ export const authorizeCustomerInvoices = (
           ? Effect.fail(
               new CustomerInvoicesUnavailableError({ account: error })
             )
-          : failCustomerInvoicesLoad("account.authority")
+          : failCustomerInvoicesLoad("account.authority", error)
     )
   );
 
@@ -115,7 +126,131 @@ interface ICustomerInvoiceRecords {
     CorrectiveDocument,
     CustomerInvoiceNotFoundError | CustomerInvoiceFailure
   >;
+  /**
+   * One partial credit note issued against one of the account's invoices; an
+   * unknown or foreign id is not found.
+   */
+  readonly partialCreditDocument: (
+    invoiceId: string,
+    creditNoteId: string
+  ) => Effect.Effect<
+    CorrectiveDocument,
+    CustomerInvoiceNotFoundError | CustomerInvoiceFailure
+  >;
 }
+
+interface CustomerInvoiceReads<InvoiceFailure, DocumentFailure> {
+  readonly links: Pick<
+    CustomerAccountLinkRepository["Service"],
+    "findActivityState"
+  >;
+  readonly listForCustomer: (
+    dotyposCustomerId: DotyposCustomerId
+  ) => Effect.Effect<readonly Invoice[], InvoiceFailure>;
+  readonly findForCustomer: (
+    dotyposCustomerId: DotyposCustomerId,
+    invoiceId: string
+  ) => Effect.Effect<Invoice | null, InvoiceFailure>;
+  readonly findCorrectiveDocument: (
+    invoiceId: InvoiceId
+  ) => Effect.Effect<CorrectiveDocument | null, DocumentFailure>;
+  readonly findPartialCreditDocument?: (
+    creditNoteId: CorrectiveDocumentId
+  ) => Effect.Effect<CorrectiveDocument | null, DocumentFailure>;
+}
+
+/** The session's authorized invoice records over the given stored reads. */
+export const makeCustomerInvoiceRecords = <InvoiceFailure, DocumentFailure>({
+  links,
+  listForCustomer,
+  findForCustomer,
+  findCorrectiveDocument,
+  findPartialCreditDocument,
+}: CustomerInvoiceReads<InvoiceFailure, DocumentFailure>) =>
+  Effect.map(
+    CurrentCustomerAccount,
+    (currentAccount): ICustomerInvoiceRecords => {
+      const authorize = authorizeCustomerInvoices(links).pipe(
+        Effect.provideService(CurrentCustomerAccount, currentAccount)
+      );
+
+      const list = authorize.pipe(
+        Effect.flatMap((account) =>
+          listForCustomer(account.dotyposCustomerId).pipe(
+            Effect.catch((cause) =>
+              failCustomerInvoicesLoad("invoice.read", cause)
+            )
+          )
+        ),
+        Effect.withSpan("CustomerInvoiceRecords.list")
+      );
+
+      const find = Effect.fn("CustomerInvoiceRecords.find")(function* (
+        invoiceId: string
+      ) {
+        const account = yield* authorize;
+        const invoice = yield* findForCustomer(
+          account.dotyposCustomerId,
+          invoiceId
+        ).pipe(
+          Effect.catch((cause) =>
+            failCustomerInvoicesLoad("invoice.read", cause)
+          )
+        );
+        if (!invoice) return yield* new CustomerInvoiceNotFoundError();
+        return invoice;
+      });
+
+      const correctiveDocument = Effect.fn(
+        "CustomerInvoiceRecords.correctiveDocument"
+      )(function* (invoiceId: string) {
+        const invoice = yield* find(invoiceId);
+        if (!invoice.cancellation) {
+          return yield* new CustomerInvoiceNotFoundError();
+        }
+        const document = yield* findCorrectiveDocument(invoice.id).pipe(
+          Effect.catch((cause) =>
+            failCustomerInvoicesLoad("corrective-document.read", cause)
+          )
+        );
+        // A cancellation always has its corrective document; a missing one
+        // can't be served, so it fails like an unreadable one.
+        if (!document) {
+          return yield* failCustomerInvoicesLoad("corrective-document.read");
+        }
+        return document;
+      });
+
+      const partialCreditDocument = Effect.fn(
+        "CustomerInvoiceRecords.partialCreditDocument"
+      )(function* (invoiceId: string, creditNoteId: string) {
+        const invoice = yield* find(invoiceId);
+        const decodedId = Schema.decodeUnknownOption(
+          correctiveDocumentIdSchema
+        )(creditNoteId);
+        if (
+          Option.isNone(decodedId) ||
+          !invoice.partialCredits.some(({ id }) => id === decodedId.value)
+        ) {
+          return yield* new CustomerInvoiceNotFoundError();
+        }
+        if (!findPartialCreditDocument) {
+          return yield* failCustomerInvoicesLoad("corrective-document.read");
+        }
+        const document = yield* findPartialCreditDocument(decodedId.value).pipe(
+          Effect.catch((cause) =>
+            failCustomerInvoicesLoad("corrective-document.read", cause)
+          )
+        );
+        if (!document) {
+          return yield* failCustomerInvoicesLoad("corrective-document.read");
+        }
+        return document;
+      });
+
+      return { list, find, correctiveDocument, partialCreditDocument };
+    }
+  );
 
 /**
  * A signed-in customer's own issued invoice records. Every operation
@@ -128,61 +263,16 @@ export class CustomerInvoiceRecords extends Context.Service<
   static Default = Layer.effect(
     this,
     Effect.gen(function* () {
-      const currentAccount = yield* CurrentCustomerAccount;
       const links = yield* CustomerAccountLinkRepository;
       const invoices = yield* makeInvoiceReads;
       const correctives = yield* makeCorrectiveDocumentReads;
-      const authorize = authorizeCustomerInvoices(links).pipe(
-        Effect.provideService(CurrentCustomerAccount, currentAccount)
-      );
-
-      const list = authorize.pipe(
-        Effect.flatMap((account) =>
-          invoices
-            .listForCustomer(account.dotyposCustomerId)
-            .pipe(Effect.catch(() => failCustomerInvoicesLoad("invoice.read")))
-        ),
-        Effect.withSpan("CustomerInvoiceRecords.list")
-      );
-
-      const find = Effect.fn("CustomerInvoiceRecords.find")(function* (
-        invoiceId: string
-      ) {
-        const account = yield* authorize;
-        const invoice = yield* invoices
-          .findForCustomer(account.dotyposCustomerId, invoiceId)
-          .pipe(Effect.catch(() => failCustomerInvoicesLoad("invoice.read")));
-        if (!invoice) return yield* new CustomerInvoiceNotFoundError();
-        return invoice;
+      return yield* makeCustomerInvoiceRecords({
+        links,
+        listForCustomer: invoices.listForCustomer,
+        findForCustomer: invoices.findForCustomer,
+        findCorrectiveDocument: correctives.findForInvoice,
+        findPartialCreditDocument: correctives.findPartialCredit,
       });
-
-      const correctiveDocument = Effect.fn(
-        "CustomerInvoiceRecords.correctiveDocument"
-      )(function* (invoiceId: string) {
-        const invoice = yield* find(invoiceId);
-        if (!invoice.cancellation) {
-          return yield* new CustomerInvoiceNotFoundError();
-        }
-        const document = yield* correctives
-          .findForInvoice(invoice.id)
-          .pipe(
-            Effect.catch(() =>
-              failCustomerInvoicesLoad("corrective-document.read")
-            )
-          );
-        // A cancellation always has its corrective document; a missing one
-        // can't be served, so it fails like an unreadable one.
-        if (!document) {
-          return yield* failCustomerInvoicesLoad("corrective-document.read");
-        }
-        return document;
-      });
-
-      return {
-        list,
-        find,
-        correctiveDocument,
-      } satisfies ICustomerInvoiceRecords;
     })
   );
 }

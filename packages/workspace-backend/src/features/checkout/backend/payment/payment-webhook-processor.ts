@@ -652,6 +652,7 @@ export const makePaymentWebhookProcessor = <
         correlationId: order.correlationId,
         amount: attempt.amount,
         securityToken: attempt.securityToken,
+        patient: true,
       };
       yield* Effect.annotateLogsScoped({
         currency: attempt.amount.currency,

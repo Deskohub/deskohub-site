@@ -12,13 +12,17 @@ import {
   Stream,
 } from "effect";
 import { AsyncResult, Atom } from "effect/reactivity";
+import {
+  AccountReadBudget,
+  allowsAutomaticRefresh,
+} from "../../customer-api/account-read-budget";
 import { CustomerApi } from "../../customer-api/customer-api.service";
 import { customerDataRuntime } from "../../customer-api/customer-data-runtime";
 import { customerRead } from "../../customer-api/customer-request";
 import {
   type CustomerRequestFailure,
   type CustomerViewError,
-  isRetryableViewError,
+  isPassingViewError,
   toCustomerViewError,
   viewErrorOf,
 } from "../../customer-api/customer-view-error";
@@ -29,17 +33,42 @@ import { m } from "../../i18n/messages";
 import { accessWindowStates } from "./access-clock";
 import { type AccessWindowState, accessWindowOf } from "./access-window";
 
+// Opening a screen in a browser can unmount and mount it again at once. The
+// read goes on through that, so one look at the PIN spends one read.
+const remountGrace = Duration.seconds(1);
+
 /**
  * An order's door PIN and the lock's window (GET access, Dotypos-backed).
  * The PIN lives only in this atom's memory: nothing writes it to storage,
- * and it goes with the atom when the screen unmounts.
+ * and it goes with the atom a second after the screen unmounts. It counts
+ * against the account's reads like any other, but always asks the server, even
+ * in the wait after a refusal: whoever opens it may be standing at the door.
  */
 export const reservationAccessAtom = Atom.family(
   (orderId: CustomerReservationOrderId) =>
-    customerDataRuntime.atom(
-      Effect.flatMap(Effect.service(CustomerApi), (api) =>
-        api.reservations.getReservationAccess({ params: { orderId } })
-      ).pipe(customerRead({ accountRead: true }))
+    customerDataRuntime
+      .atom(
+        Effect.flatMap(Effect.service(CustomerApi), (api) =>
+          api.reservations.getReservationAccess({ params: { orderId } })
+        ).pipe(customerRead({ accountRead: true, sentWhileRefused: true }))
+      )
+      .pipe(Atom.setIdleTTL(remountGrace))
+);
+
+/**
+ * Asks for the PIN again on the app's own account, when it should show by now.
+ * Held back like every automatic read, to leave some for the customer's own.
+ */
+export const refreshPinAutomaticallyAtom = Atom.family(
+  (orderId: CustomerReservationOrderId) =>
+    customerDataRuntime.fn<void>()((_, get) =>
+      Effect.flatMap(Effect.service(AccountReadBudget), (budget) =>
+        Effect.sync(() =>
+          get.registry.refresh(reservationAccessAtom(orderId))
+        ).pipe(
+          Effect.when(Effect.map(budget.remaining, allowsAutomaticRefresh))
+        )
+      )
     )
 );
 
@@ -170,10 +199,8 @@ export const accessScreenStateOf = (
 };
 
 /** Whether asking again soon can bring an answer. */
-const isPassing = (cause: Cause.Cause<CustomerRequestFailure>) => {
-  const error = viewErrorOf(cause);
-  return isRetryableViewError(error) || error._tag === "RateLimited";
-};
+const isPassing = (cause: Cause.Cause<CustomerRequestFailure>) =>
+  isPassingViewError(viewErrorOf(cause));
 
 /**
  * What an order's access screen shows. Once it says when the PIN shows, a

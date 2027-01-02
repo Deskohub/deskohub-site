@@ -106,14 +106,19 @@ export { fioPaymentSettlements } from "./fio-payment-settlements";
 export { invoiceArchives } from "./invoice-archives";
 export {
   correctiveDocuments,
+  customerWithdrawalCompatibilityActor,
   invoiceCancellationNoticeDeliveries,
   invoiceCancellations,
+  invoicePartialCreditNoticeDeliveries,
+  invoicePartialCredits,
+  type StoredInvoiceCancellationCause,
 } from "./invoice-cancellations";
 export {
   invoiceEmailDeliveries,
   invoiceEmailDeliveryAudiences,
   invoiceEmailDeliveryStates,
 } from "./invoice-email-deliveries";
+export { invoicePayments } from "./invoice-payments";
 export { invoicePreviews } from "./invoice-previews";
 export { invoices } from "./invoices";
 export {
@@ -145,9 +150,11 @@ export { passPurchases } from "./pass-purchases";
 export {
   type PaymentAttemptRow,
   type PaymentAttemptState,
+  type PaymentAttemptUnpaidOutcome,
   type PaymentRefundState,
   paymentAttemptStates,
   paymentAttempts,
+  paymentAttemptUnpaidOutcomes,
   paymentProviders,
   paymentRefundStates,
 } from "./payment-attempts";
@@ -166,6 +173,7 @@ export {
 } from "./referrals";
 export { requestBudgetSpends } from "./request-budget-spends";
 export { reservationAccessGrants } from "./reservation-access-grants";
+export { reservationAccessPins } from "./reservation-access-pins";
 export {
   reservationAuditAccesses,
   reservationAuditEvents,
@@ -185,14 +193,21 @@ export {
   standaloneAccessCodeAttemptEvents,
 } from "./standalone-access-code-attempt-events";
 export { teamTableHoldClaims } from "./team-table-hold-claims";
-export { unlimitedAutoRenewalAuthorizations } from "./unlimited-auto-renewal-authorizations";
-export {
-  type UnlimitedAutoRenewalReminderDeliveryState,
-  unlimitedAutoRenewalReminderDeliveries,
-  unlimitedAutoRenewalReminderDeliveryStates,
-} from "./unlimited-auto-renewal-reminder-deliveries";
 export { unlimitedPassDayMoves } from "./unlimited-pass-day-moves";
 export { unlimitedPassSupersessions } from "./unlimited-pass-supersessions";
+export {
+  type UnlimitedRenewalEndReason,
+  type UnlimitedRenewalProblem,
+  unlimitedRenewalAgreements,
+  unlimitedRenewalEndReasons,
+  unlimitedRenewalProblems,
+} from "./unlimited-renewal-agreements";
+export {
+  type UnlimitedRenewalNoticeKind,
+  unlimitedRenewalNoticeKinds,
+  unlimitedRenewalNoticeStates,
+  unlimitedRenewalNotices,
+} from "./unlimited-renewal-notices";
 export {
   type WebhookEvent,
   type WebhookEventState,
@@ -206,7 +221,9 @@ export {
   type PaymentState,
   paymentStates,
   type ReservationCancellationCause,
+  type ReservationHoldOutcome,
   type ReservationState,
+  reservationHoldOutcomes,
   reservationStates,
   type WorkspaceReservationRow,
   workspaceReservations,

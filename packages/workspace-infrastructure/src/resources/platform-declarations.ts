@@ -209,6 +209,59 @@ const workloadServiceFilter = (config: WorkspaceStackConfig) =>
     .map((serviceId) => `"${serviceId}"`)
     .join(", ")})` + ` AND resource.labels.location = "${config.region}"`;
 
+const workloadLoggingServiceFilter = (config: WorkspaceStackConfig) =>
+  `resource.type = "cloud_run_revision" AND resource.labels.location = "${config.region}" AND (${Object.values(
+    workloadServiceIds
+  )
+    .map((serviceId) => `resource.labels.service_name = "${serviceId}"`)
+    .join(" OR ")})`;
+
+const dotyposRequestEventFilter = (config: WorkspaceStackConfig) =>
+  `${workloadLoggingServiceFilter(config)} AND jsonPayload.event = "dotypos_http_request"`;
+
+export const dotyposRequestMetricProps = (config: WorkspaceStackConfig) =>
+  ({
+    metricId: "workspace_dotypos_requests",
+    description:
+      "Outbound Dotypos API requests (including sign-ins and retries) across Workspace Cloud Run workloads.",
+    filter: dotyposRequestEventFilter(config),
+  }) satisfies MetricProps;
+
+export const dotyposRequestVolumeAlertProps = (
+  config: WorkspaceStackConfig,
+  metricId: string
+): AlertPolicyProps => ({
+  displayName: `Workspace ${config.stage}: Dotypos request volume near limit`,
+  severity: "WARNING",
+  combiner: "OR",
+  labels: workspaceLabels(config),
+  enabled: true,
+  notificationChannels: [...config.alertNotificationChannels],
+  conditions: [
+    {
+      displayName: "At least 120 Dotypos requests in 30 minutes",
+      conditionThreshold: {
+        filter: `resource.type = "cloud_run_revision" AND metric.type = "logging.googleapis.com/user/${metricId}" AND ${workloadServiceFilter(config)}`,
+        aggregations: [
+          {
+            alignmentPeriod: "1800s",
+            perSeriesAligner: "ALIGN_SUM",
+            crossSeriesReducer: "REDUCE_SUM",
+          },
+        ],
+        comparison: "COMPARISON_GT",
+        thresholdValue: 119,
+        duration: "0s",
+      },
+    },
+  ],
+  documentation: {
+    mimeType: "text/markdown",
+    content:
+      "Cloud Run Dotypos requests (including sign-ins and retries) reached 120 in 30 minutes (80% of the shared 150-request/30-minute limit). Requests still sent directly from Vercel are not included in this count.",
+  },
+});
+
 const apiRevisionFilter =
   'resource.type = "cloud_run_revision" AND resource.labels.service_name = "workspace-api"';
 
@@ -384,6 +437,32 @@ export const alertPolicyDeclarations = (
         alertStrategy: {
           notificationRateLimit: { period: "3600s" },
           autoClose: "86400s",
+        },
+      },
+    },
+    {
+      id: "DotyposRateLimitedAlert",
+      props: {
+        ...common,
+        displayName: `Workspace ${config.stage}: Dotypos rate limit reached`,
+        severity: "ERROR",
+        combiner: "OR",
+        conditions: [
+          {
+            displayName: "Dotypos answered 429 Too Many Requests",
+            conditionMatchedLog: {
+              filter: `${dotyposRequestEventFilter(config)} AND jsonPayload.annotations.dotyposOutcome = "rate_limited"`,
+            },
+          },
+        ],
+        alertStrategy: {
+          notificationRateLimit: { period: "300s" },
+          autoClose: "1800s",
+        },
+        documentation: {
+          mimeType: "text/markdown",
+          content:
+            "Dotypos answered HTTP 429 Too Many Requests on a Workspace Cloud Run workload. Inspect workspace_dotypos_requests to identify the caller and check whether requests still sent from Vercel contributed.",
         },
       },
     },

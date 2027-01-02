@@ -1,5 +1,4 @@
 import type { OrderId } from "@deskohub/workspace-domain/features/order/order";
-import { ambiguousPassDayHoldCode } from "@deskohub/workspace-domain/features/passes/pass-day-marker";
 import {
   currentInstant,
   type PlainDate,
@@ -8,6 +7,7 @@ import { and, eq, isNull, or } from "drizzle-orm";
 import { Effect } from "effect";
 import type { WorkspaceDatabaseClient } from "../../../db/database.service";
 import { workspaceReservations } from "../../../db/schema";
+import { holdOutcomeColumns } from "../../reservation/backend/hold-outcome";
 
 export type UnboundPassDayHold = {
   readonly passId: OrderId;
@@ -35,7 +35,7 @@ export const recordAmbiguousPassDayHolds = Effect.fnUntraced(function* (
   );
   yield* db
     .update(workspaceReservations)
-    .set({ failureCode: ambiguousPassDayHoldCode, updatedAt: now })
+    .set({ ...holdOutcomeColumns("ambiguous"), updatedAt: now })
     .where(
       and(
         eq(workspaceReservations.reservationState, "creating_hold"),

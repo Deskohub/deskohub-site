@@ -109,23 +109,18 @@ describe("payment presentation", () => {
     ] as const satisfies readonly (readonly [PaymentAttemptState, unknown])[];
     for (const [state, message] of expected) {
       expect(
-        getAdministrationPaymentStateLabel(
-          { failureCode: null, state },
-          "en-US"
-        )
+        getAdministrationPaymentStateLabel({ abandoned: false, state }, "en-US")
       ).toBe(message({}, { locale: "en-US" }));
     }
   });
 
   test("calls a payment released after the local window abandoned", () => {
     const payment = {
-      failureCode: "payment_abandoned_after_provider_cutoff",
+      abandoned: true,
       state: "cancelled",
     } as const;
     expect(isAbandonedPayment(payment)).toBe(true);
-    expect(isAbandonedPayment({ failureCode: "provider_declined" })).toBe(
-      false
-    );
+    expect(isAbandonedPayment({ abandoned: false })).toBe(false);
     expect(getAdministrationPaymentStateLabel(payment, "en-US")).toBe(
       m.administrationPaymentStateAbandoned({}, { locale: "en-US" })
     );

@@ -12,6 +12,8 @@ import {
   type IDotyposService,
   makeDotyposRuntimeConfigLayer,
 } from "@deskohub/dotypos";
+import { makeRecordingAdvisoryLock } from "@deskohub/workspace-backend/db/postgres-advisory-lock.test-utils";
+import { latePaymentMoneyAnswering } from "@deskohub/workspace-backend/features/checkout/backend/payment/late-payment-money.test-utils";
 import {
   type IWorkspaceReservationRepository,
   type WorkspaceReservation,
@@ -23,7 +25,6 @@ import { Cause, Effect, Exit, Layer, Predicate, Schema } from "effect";
 import { FetchHttpClient } from "effect/http";
 import { TestClock } from "effect/testing";
 import { WorkspaceDatabaseAdvisoryLock } from "@/db/postgres-advisory-lock";
-import { makeRecordingAdvisoryLock } from "@/db/postgres-advisory-lock.test-utils";
 import type {
   LatePaymentRecovery,
   LatePaymentRecoveryState,
@@ -54,6 +55,7 @@ import {
   payableReservationFixture,
 } from "@/features/reservation/backend/workspace-reservation.test-utils";
 import { workspaceReservationIdSchema } from "@/features/reservation/persistence-contracts";
+import { unusedTeamTableHolds } from "@/features/team-table/backend/team-table-services.test-utils";
 import { moneyWithValue } from "@/shared/money/money";
 import {
   type EffectTrace,
@@ -71,7 +73,6 @@ import {
   LatePaymentRecoveryStateError,
   OriginalHoldNotReusableError,
 } from "../repositories/late-payment-recovery.repository";
-import { administrationForcedPaymentCancellationFailureCode } from "../repositories/payment-lifecycle.repository";
 import {
   type IWorkspaceTableAssignmentService,
   TableAssignmentUnavailableError,
@@ -94,7 +95,7 @@ interface Scenario {
     readonly startDate: string;
     readonly endDate: string;
   };
-  /** Each `hasNewerActiveReservation` answer in turn; the last one repeats. */
+  /** Each `isReplaced` answer in turn; the last one repeats. */
   readonly newerReservation?: ReadonlyArray<boolean>;
   readonly snapshot?: AccountingDocumentSnapshot | null;
   readonly overlapping?: ReadonlyArray<{
@@ -288,7 +289,7 @@ const recover = async (scenario: Scenario) => {
     claim: succeed(
       scenario.claimed === false ? null : recoveryRow("processing")
     ),
-    hasNewerActiveReservation: () =>
+    isReplaced: () =>
       Effect.sync(
         () =>
           (newerAnswers.length > 1 ? newerAnswers.shift() : newerAnswers[0]) ??
@@ -370,11 +371,13 @@ const recover = async (scenario: Scenario) => {
   }).pipe(
     Effect.provide(
       LatePaymentRecoveryService.Default.pipe(
+        Layer.provide(unusedTeamTableHolds),
         Layer.provide(UnpaidHoldRelease.Default),
         Layer.provide(advisoryLock),
         Layer.provide(
           Layer.mergeAll(
             Layer.mock(LatePaymentRecoveryRepository, recoveries),
+            latePaymentMoneyAnswering(),
             Layer.mock(WorkspaceReservationRepository, reservations),
             Layer.mock(AccountingDocumentSnapshots, {
               find: trace.recordCalls("snapshots", {
@@ -500,6 +503,7 @@ describe("LatePaymentRecoveryService.recover settled recoveries", () => {
       [
         "span latePaymentRecovery.recover",
         "call recoveries.findByPaymentAttemptId(attempt-id)",
+        "call reservations.findById(reservation-id)",
         "call reservations.hasAttachedOpenSpaceMove(reservation-id)",
         "call recoveries.claim(paymentAttemptId=attempt-id, staleProcessingBefore=<Instant>)",
       ]
@@ -516,6 +520,7 @@ describe("LatePaymentRecoveryService.recover settled recoveries", () => {
       [
         "span latePaymentRecovery.recover",
         "call recoveries.findByPaymentAttemptId(attempt-id)",
+        "call reservations.findById(reservation-id)",
         "call reservations.hasAttachedOpenSpaceMove(reservation-id)",
         "call recoveries.claim(paymentAttemptId=attempt-id, staleProcessingBefore=<Instant>)",
         "call reservations.findById(reservation-id)",
@@ -536,6 +541,7 @@ describe("LatePaymentRecoveryService.recover settled recoveries", () => {
       [
         "span latePaymentRecovery.recover",
         "call recoveries.findByPaymentAttemptId(attempt-id)",
+        "call reservations.findById(reservation-id)",
         "call reservations.hasAttachedOpenSpaceMove(reservation-id)",
         "call recoveries.claim(paymentAttemptId=attempt-id, staleProcessingBefore=<Instant>)",
         "call reservations.findById(reservation-id)",
@@ -544,48 +550,32 @@ describe("LatePaymentRecoveryService.recover settled recoveries", () => {
     `);
   });
 
-  test("refunds a payment for a reservation an operator force-cancelled", async () => {
-    const { outcome, trace } = await recover({
-      reservation: {
-        ...expiredHeld,
-        failureCode: administrationForcedPaymentCancellationFailureCode,
-      },
-    });
+  test.each(["operator", "customer_withdrawal"] as const)(
+    "refunds a payment for a reservation cancelled on request (%s), whatever its code",
+    async (cancellationCause) => {
+      const { outcome, trace } = await recover({
+        reservation: {
+          ...expiredHeld,
+          reservationState: "cancelled",
+          cancellationCause,
+          failureCode: "renamed_code",
+        },
+      });
 
-    expect(outcome).toBe("refund_required");
-    expect(trace).toMatchInlineSnapshot(`
+      expect(outcome).toBe("refund_required");
+      expect(trace).toMatchInlineSnapshot(`
       [
         "span latePaymentRecovery.recover",
         "call recoveries.findByPaymentAttemptId(attempt-id)",
+        "call reservations.findById(reservation-id)",
         "call reservations.hasAttachedOpenSpaceMove(reservation-id)",
         "call recoveries.claim(paymentAttemptId=attempt-id, staleProcessingBefore=<Instant>)",
         "call reservations.findById(reservation-id)",
-        "call recoveries.requireRefund(paymentAttemptId=attempt-id, workspaceReservationId=reservation-id, failureCode=late_payment_after_administration_cancellation, completedAt=<Instant>)",
+        "call recoveries.requireRefund(paymentAttemptId=attempt-id, workspaceReservationId=reservation-id, failureCode=late_payment_after_requested_cancellation, completedAt=<Instant>)",
       ]
     `);
-  });
-
-  test("refunds a payment for a reservation an operator cancelled without force", async () => {
-    const { outcome, trace } = await recover({
-      reservation: {
-        ...expiredHeld,
-        reservationState: "cancelled",
-        cancellationCause: "operator",
-      },
-    });
-
-    expect(outcome).toBe("refund_required");
-    expect(trace).toMatchInlineSnapshot(`
-      [
-        "span latePaymentRecovery.recover",
-        "call recoveries.findByPaymentAttemptId(attempt-id)",
-        "call reservations.hasAttachedOpenSpaceMove(reservation-id)",
-        "call recoveries.claim(paymentAttemptId=attempt-id, staleProcessingBefore=<Instant>)",
-        "call reservations.findById(reservation-id)",
-        "call recoveries.requireRefund(paymentAttemptId=attempt-id, workspaceReservationId=reservation-id, failureCode=late_payment_after_administration_cancellation, completedAt=<Instant>)",
-      ]
-    `);
-  });
+    }
+  );
 });
 
 describe("LatePaymentRecoveryService.recover original hold reuse", () => {
@@ -597,10 +587,11 @@ describe("LatePaymentRecoveryService.recover original hold reuse", () => {
       [
         "span latePaymentRecovery.recover",
         "call recoveries.findByPaymentAttemptId(attempt-id)",
+        "call reservations.findById(reservation-id)",
         "call reservations.hasAttachedOpenSpaceMove(reservation-id)",
         "call recoveries.claim(paymentAttemptId=attempt-id, staleProcessingBefore=<Instant>)",
         "call reservations.findById(reservation-id)",
-        "call recoveries.hasNewerActiveReservation(reservation-id)",
+        "call recoveries.isReplaced(reservation-id)",
         "call dotypos.getReservationStatus(dotypos-reservation-id)",
         "call recoveries.completeUsingOriginalReservation(paymentAttemptId=attempt-id, workspaceReservationId=reservation-id, reservationState=held, completedAt=<Instant>)",
         "call fulfillment.run(reservation-id)",
@@ -619,10 +610,11 @@ describe("LatePaymentRecoveryService.recover original hold reuse", () => {
       [
         "span latePaymentRecovery.recover",
         "call recoveries.findByPaymentAttemptId(attempt-id)",
+        "call reservations.findById(reservation-id)",
         "call reservations.hasAttachedOpenSpaceMove(reservation-id)",
         "call recoveries.claim(paymentAttemptId=attempt-id, staleProcessingBefore=<Instant>)",
         "call reservations.findById(reservation-id)",
-        "call recoveries.hasNewerActiveReservation(reservation-id)",
+        "call recoveries.isReplaced(reservation-id)",
         "call dotypos.getReservationStatus(dotypos-reservation-id)",
         "call recoveries.completeUsingOriginalReservation(paymentAttemptId=attempt-id, workspaceReservationId=reservation-id, reservationState=confirmed, completedAt=<Instant>)",
         "call fulfillment.run(reservation-id)",
@@ -681,10 +673,11 @@ describe("LatePaymentRecoveryService.recover original hold reuse", () => {
       [
         "span latePaymentRecovery.recover",
         "call recoveries.findByPaymentAttemptId(attempt-id)",
+        "call reservations.findById(reservation-id)",
         "call reservations.hasAttachedOpenSpaceMove(reservation-id)",
         "call recoveries.claim(paymentAttemptId=attempt-id, staleProcessingBefore=<Instant>)",
         "call reservations.findById(reservation-id)",
-        "call recoveries.hasNewerActiveReservation(reservation-id)",
+        "call recoveries.isReplaced(reservation-id)",
         "call dotypos.getReservationStatus(dotypos-reservation-id)",
         "span latePaymentRecovery.releaseOriginalHold",
         "span unpaidHoldRelease.release",
@@ -770,10 +763,11 @@ describe("LatePaymentRecoveryService.recover original hold reuse", () => {
       [
         "span latePaymentRecovery.recover",
         "call recoveries.findByPaymentAttemptId(attempt-id)",
+        "call reservations.findById(reservation-id)",
         "call reservations.hasAttachedOpenSpaceMove(reservation-id)",
         "call recoveries.claim(paymentAttemptId=attempt-id, staleProcessingBefore=<Instant>)",
         "call reservations.findById(reservation-id)",
-        "call recoveries.hasNewerActiveReservation(reservation-id)",
+        "call recoveries.isReplaced(reservation-id)",
         "call dotypos.getReservationStatus(dotypos-reservation-id)",
         "call recoveries.completeUsingOriginalReservation(paymentAttemptId=attempt-id, workspaceReservationId=reservation-id, reservationState=held, completedAt=<Instant>)",
         "span latePaymentRecovery.releaseOriginalHold",
@@ -794,6 +788,7 @@ describe("LatePaymentRecoveryService.recover original hold reuse", () => {
       reservation: currentHeld,
       findByIdSequence: [
         currentHeld,
+        currentHeld,
         { ...currentHeld, reservationState: "confirmed" },
       ],
       completeUsingOriginalReservation: fail(discountClaimError),
@@ -804,10 +799,11 @@ describe("LatePaymentRecoveryService.recover original hold reuse", () => {
       [
         "span latePaymentRecovery.recover",
         "call recoveries.findByPaymentAttemptId(attempt-id)",
+        "call reservations.findById(reservation-id)",
         "call reservations.hasAttachedOpenSpaceMove(reservation-id)",
         "call recoveries.claim(paymentAttemptId=attempt-id, staleProcessingBefore=<Instant>)",
         "call reservations.findById(reservation-id)",
-        "call recoveries.hasNewerActiveReservation(reservation-id)",
+        "call recoveries.isReplaced(reservation-id)",
         "call dotypos.getReservationStatus(dotypos-reservation-id)",
         "call recoveries.completeUsingOriginalReservation(paymentAttemptId=attempt-id, workspaceReservationId=reservation-id, reservationState=held, completedAt=<Instant>)",
         "span latePaymentRecovery.releaseOriginalHold",
@@ -835,13 +831,14 @@ describe("LatePaymentRecoveryService.recover original hold reuse", () => {
       [
         "span latePaymentRecovery.recover",
         "call recoveries.findByPaymentAttemptId(attempt-id)",
+        "call reservations.findById(reservation-id)",
         "call reservations.hasAttachedOpenSpaceMove(reservation-id)",
         "call recoveries.claim(paymentAttemptId=attempt-id, staleProcessingBefore=<Instant>)",
         "call reservations.findById(reservation-id)",
-        "call recoveries.hasNewerActiveReservation(reservation-id)",
+        "call recoveries.isReplaced(reservation-id)",
         "call dotypos.getReservationStatus(dotypos-reservation-id)",
         "call recoveries.completeUsingOriginalReservation(paymentAttemptId=attempt-id, workspaceReservationId=reservation-id, reservationState=held, completedAt=<Instant>)",
-        "call recoveries.hasNewerActiveReservation(reservation-id)",
+        "call recoveries.isReplaced(reservation-id)",
         "span latePaymentRecovery.releaseOriginalHold",
         "span unpaidHoldRelease.release",
         "call reservations.findById(reservation-id)",
@@ -871,10 +868,11 @@ describe("LatePaymentRecoveryService.recover original hold reuse", () => {
       [
         "span latePaymentRecovery.recover",
         "call recoveries.findByPaymentAttemptId(attempt-id)",
+        "call reservations.findById(reservation-id)",
         "call reservations.hasAttachedOpenSpaceMove(reservation-id)",
         "call recoveries.claim(paymentAttemptId=attempt-id, staleProcessingBefore=<Instant>)",
         "call reservations.findById(reservation-id)",
-        "call recoveries.hasNewerActiveReservation(reservation-id)",
+        "call recoveries.isReplaced(reservation-id)",
         "call dotypos.getReservationStatus(dotypos-reservation-id)",
         "call recoveries.completeUsingOriginalReservation(paymentAttemptId=attempt-id, workspaceReservationId=reservation-id, reservationState=held, completedAt=<Instant>)",
       ]
@@ -892,10 +890,11 @@ describe("LatePaymentRecoveryService.recover original hold reuse", () => {
       [
         "span latePaymentRecovery.recover",
         "call recoveries.findByPaymentAttemptId(attempt-id)",
+        "call reservations.findById(reservation-id)",
         "call reservations.hasAttachedOpenSpaceMove(reservation-id)",
         "call recoveries.claim(paymentAttemptId=attempt-id, staleProcessingBefore=<Instant>)",
         "call reservations.findById(reservation-id)",
-        "call recoveries.hasNewerActiveReservation(reservation-id)",
+        "call recoveries.isReplaced(reservation-id)",
         "span latePaymentRecovery.releaseOriginalHold",
         "span unpaidHoldRelease.release",
         "call reservations.findById(reservation-id)",
@@ -916,7 +915,7 @@ describe("LatePaymentRecoveryService.recover original hold reuse", () => {
 
   test("dies when the reservation disappears before release", async () => {
     const { cause, trace } = await recover({
-      findByIdSequence: [expiredHeld, null],
+      findByIdSequence: [expiredHeld, expiredHeld, null],
     });
 
     expect(cause && Cause.hasDies(cause)).toBe(true);
@@ -925,10 +924,11 @@ describe("LatePaymentRecoveryService.recover original hold reuse", () => {
       [
         "span latePaymentRecovery.recover",
         "call recoveries.findByPaymentAttemptId(attempt-id)",
+        "call reservations.findById(reservation-id)",
         "call reservations.hasAttachedOpenSpaceMove(reservation-id)",
         "call recoveries.claim(paymentAttemptId=attempt-id, staleProcessingBefore=<Instant>)",
         "call reservations.findById(reservation-id)",
-        "call recoveries.hasNewerActiveReservation(reservation-id)",
+        "call recoveries.isReplaced(reservation-id)",
         "span latePaymentRecovery.releaseOriginalHold",
         "span unpaidHoldRelease.release",
         "call reservations.findById(reservation-id)",
@@ -942,6 +942,7 @@ describe("LatePaymentRecoveryService.recover original hold reuse", () => {
       findByIdSequence: [
         { ...expiredHeld, reservationState: "cancelled" },
         { ...expiredHeld, reservationState: "cancelled" },
+        { ...expiredHeld, reservationState: "cancelled" },
         null,
       ],
     });
@@ -953,10 +954,11 @@ describe("LatePaymentRecoveryService.recover original hold reuse", () => {
       [
         "span latePaymentRecovery.recover",
         "call recoveries.findByPaymentAttemptId(attempt-id)",
+        "call reservations.findById(reservation-id)",
         "call reservations.hasAttachedOpenSpaceMove(reservation-id)",
         "call recoveries.claim(paymentAttemptId=attempt-id, staleProcessingBefore=<Instant>)",
         "call reservations.findById(reservation-id)",
-        "call recoveries.hasNewerActiveReservation(reservation-id)",
+        "call recoveries.isReplaced(reservation-id)",
         "span latePaymentRecovery.releaseOriginalHold",
         "span unpaidHoldRelease.release",
         "call reservations.findById(reservation-id)",
@@ -977,10 +979,11 @@ describe("LatePaymentRecoveryService.recover original hold release", () => {
       [
         "span latePaymentRecovery.recover",
         "call recoveries.findByPaymentAttemptId(attempt-id)",
+        "call reservations.findById(reservation-id)",
         "call reservations.hasAttachedOpenSpaceMove(reservation-id)",
         "call recoveries.claim(paymentAttemptId=attempt-id, staleProcessingBefore=<Instant>)",
         "call reservations.findById(reservation-id)",
-        "call recoveries.hasNewerActiveReservation(reservation-id)",
+        "call recoveries.isReplaced(reservation-id)",
         "span latePaymentRecovery.releaseOriginalHold",
         "span unpaidHoldRelease.release",
         "call reservations.findById(reservation-id)",
@@ -1022,10 +1025,11 @@ describe("LatePaymentRecoveryService.recover original hold release", () => {
       [
         "span latePaymentRecovery.recover",
         "call recoveries.findByPaymentAttemptId(attempt-id)",
+        "call reservations.findById(reservation-id)",
         "call reservations.hasAttachedOpenSpaceMove(reservation-id)",
         "call recoveries.claim(paymentAttemptId=attempt-id, staleProcessingBefore=<Instant>)",
         "call reservations.findById(reservation-id)",
-        "call recoveries.hasNewerActiveReservation(reservation-id)",
+        "call recoveries.isReplaced(reservation-id)",
         "span latePaymentRecovery.releaseOriginalHold",
         "span unpaidHoldRelease.release",
         "call reservations.findById(reservation-id)",
@@ -1050,10 +1054,11 @@ describe("LatePaymentRecoveryService.recover original hold release", () => {
       [
         "span latePaymentRecovery.recover",
         "call recoveries.findByPaymentAttemptId(attempt-id)",
+        "call reservations.findById(reservation-id)",
         "call reservations.hasAttachedOpenSpaceMove(reservation-id)",
         "call recoveries.claim(paymentAttemptId=attempt-id, staleProcessingBefore=<Instant>)",
         "call reservations.findById(reservation-id)",
-        "call recoveries.hasNewerActiveReservation(reservation-id)",
+        "call recoveries.isReplaced(reservation-id)",
         "span latePaymentRecovery.releaseOriginalHold",
         "span unpaidHoldRelease.release",
         "call reservations.findById(reservation-id)",
@@ -1071,10 +1076,11 @@ describe("LatePaymentRecoveryService.recover original hold release", () => {
       [
         "span latePaymentRecovery.recover",
         "call recoveries.findByPaymentAttemptId(attempt-id)",
+        "call reservations.findById(reservation-id)",
         "call reservations.hasAttachedOpenSpaceMove(reservation-id)",
         "call recoveries.claim(paymentAttemptId=attempt-id, staleProcessingBefore=<Instant>)",
         "call reservations.findById(reservation-id)",
-        "call recoveries.hasNewerActiveReservation(reservation-id)",
+        "call recoveries.isReplaced(reservation-id)",
         "span latePaymentRecovery.releaseOriginalHold",
         "span unpaidHoldRelease.release",
         "call reservations.findById(reservation-id)",
@@ -1119,10 +1125,11 @@ describe("LatePaymentRecoveryService.recover original hold release", () => {
       [
         "span latePaymentRecovery.recover",
         "call recoveries.findByPaymentAttemptId(attempt-id)",
+        "call reservations.findById(reservation-id)",
         "call reservations.hasAttachedOpenSpaceMove(reservation-id)",
         "call recoveries.claim(paymentAttemptId=attempt-id, staleProcessingBefore=<Instant>)",
         "call reservations.findById(reservation-id)",
-        "call recoveries.hasNewerActiveReservation(reservation-id)",
+        "call recoveries.isReplaced(reservation-id)",
         "span latePaymentRecovery.releaseOriginalHold",
         "span unpaidHoldRelease.release",
         "call reservations.findById(reservation-id)",
@@ -1160,17 +1167,20 @@ describe("LatePaymentRecoveryService.recover original hold release", () => {
       [
         "span latePaymentRecovery.recover",
         "call recoveries.findByPaymentAttemptId(attempt-id)",
+        "call reservations.findById(reservation-id)",
         "call reservations.hasAttachedOpenSpaceMove(reservation-id)",
         "call recoveries.claim(paymentAttemptId=attempt-id, staleProcessingBefore=<Instant>)",
         "call reservations.findById(reservation-id)",
-        "call recoveries.hasNewerActiveReservation(reservation-id)",
+        "call recoveries.isReplaced(reservation-id)",
         "span latePaymentRecovery.releaseOriginalHold",
         "span unpaidHoldRelease.release",
         "call reservations.findById(reservation-id)",
         "call dotypos.getReservationStatus(dotypos-reservation-id)",
         "span getReservationStatus",
         "span POST",
+        "Info dotypos_http_request {dotyposEndpoint,dotyposMethod,dotyposOutcome,durationMs,httpStatus} in getReservationStatus",
         "span GET",
+        "Info dotypos_http_request {dotyposEndpoint,dotyposMethod,dotyposOutcome,durationMs,httpStatus} in getReservationStatus",
       ]
     `);
   });
@@ -1185,10 +1195,11 @@ describe("LatePaymentRecoveryService.recover original hold release", () => {
       [
         "span latePaymentRecovery.recover",
         "call recoveries.findByPaymentAttemptId(attempt-id)",
+        "call reservations.findById(reservation-id)",
         "call reservations.hasAttachedOpenSpaceMove(reservation-id)",
         "call recoveries.claim(paymentAttemptId=attempt-id, staleProcessingBefore=<Instant>)",
         "call reservations.findById(reservation-id)",
-        "call recoveries.hasNewerActiveReservation(reservation-id)",
+        "call recoveries.isReplaced(reservation-id)",
         "span latePaymentRecovery.releaseOriginalHold",
         "span unpaidHoldRelease.release",
         "call reservations.findById(reservation-id)",
@@ -1209,10 +1220,11 @@ describe("LatePaymentRecoveryService.recover original hold release", () => {
       [
         "span latePaymentRecovery.recover",
         "call recoveries.findByPaymentAttemptId(attempt-id)",
+        "call reservations.findById(reservation-id)",
         "call reservations.hasAttachedOpenSpaceMove(reservation-id)",
         "call recoveries.claim(paymentAttemptId=attempt-id, staleProcessingBefore=<Instant>)",
         "call reservations.findById(reservation-id)",
-        "call recoveries.hasNewerActiveReservation(reservation-id)",
+        "call recoveries.isReplaced(reservation-id)",
         "span latePaymentRecovery.releaseOriginalHold",
         "span unpaidHoldRelease.release",
         "call reservations.findById(reservation-id)",
@@ -1262,10 +1274,11 @@ describe("LatePaymentRecoveryService.recover original hold release", () => {
       [
         "span latePaymentRecovery.recover",
         "call recoveries.findByPaymentAttemptId(attempt-id)",
+        "call reservations.findById(reservation-id)",
         "call reservations.hasAttachedOpenSpaceMove(reservation-id)",
         "call recoveries.claim(paymentAttemptId=attempt-id, staleProcessingBefore=<Instant>)",
         "call reservations.findById(reservation-id)",
-        "call recoveries.hasNewerActiveReservation(reservation-id)",
+        "call recoveries.isReplaced(reservation-id)",
         "span latePaymentRecovery.releaseOriginalHold",
         "span unpaidHoldRelease.release",
         "call reservations.findById(reservation-id)",
@@ -1273,7 +1286,7 @@ describe("LatePaymentRecoveryService.recover original hold release", () => {
         "call reservations.claimCancellation(id=reservation-id, cause=late_payment)",
         "span dotyposHoldRelease.release",
         "call dotypos.cancelReservation(dotypos-reservation-id)",
-        "call reservations.markCancellationFailed(id=reservation-id, claimedAt=<Instant>, failureCode=dotypos_cancel_failed)",
+        "call reservations.markCancellationFailed(id=reservation-id, claimedAt=<Instant>, holdOutcome=null, failureCode=dotypos_cancel_failed)",
       ]
     `);
   });
@@ -1294,10 +1307,11 @@ describe("LatePaymentRecoveryService.recover original hold release", () => {
       [
         "span latePaymentRecovery.recover",
         "call recoveries.findByPaymentAttemptId(attempt-id)",
+        "call reservations.findById(reservation-id)",
         "call reservations.hasAttachedOpenSpaceMove(reservation-id)",
         "call recoveries.claim(paymentAttemptId=attempt-id, staleProcessingBefore=<Instant>)",
         "call reservations.findById(reservation-id)",
-        "call recoveries.hasNewerActiveReservation(reservation-id)",
+        "call recoveries.isReplaced(reservation-id)",
         "span latePaymentRecovery.releaseOriginalHold",
         "span unpaidHoldRelease.release",
         "call reservations.findById(reservation-id)",
@@ -1345,10 +1359,11 @@ describe("LatePaymentRecoveryService.recover original hold release", () => {
       [
         "span latePaymentRecovery.recover",
         "call recoveries.findByPaymentAttemptId(attempt-id)",
+        "call reservations.findById(reservation-id)",
         "call reservations.hasAttachedOpenSpaceMove(reservation-id)",
         "call recoveries.claim(paymentAttemptId=attempt-id, staleProcessingBefore=<Instant>)",
         "call reservations.findById(reservation-id)",
-        "call recoveries.hasNewerActiveReservation(reservation-id)",
+        "call recoveries.isReplaced(reservation-id)",
         "span latePaymentRecovery.releaseOriginalHold",
         "span unpaidHoldRelease.release",
         "call reservations.findById(reservation-id)",
@@ -1406,10 +1421,11 @@ describe("LatePaymentRecoveryService.recover reservation recreation", () => {
       [
         "span latePaymentRecovery.recover",
         "call recoveries.findByPaymentAttemptId(attempt-id)",
+        "call reservations.findById(reservation-id)",
         "call reservations.hasAttachedOpenSpaceMove(reservation-id)",
         "call recoveries.claim(paymentAttemptId=attempt-id, staleProcessingBefore=<Instant>)",
         "call reservations.findById(reservation-id)",
-        "call recoveries.hasNewerActiveReservation(reservation-id)",
+        "call recoveries.isReplaced(reservation-id)",
         "span latePaymentRecovery.releaseOriginalHold",
         "span unpaidHoldRelease.release",
         "call reservations.findById(reservation-id)",
@@ -1562,10 +1578,11 @@ describe("LatePaymentRecoveryService.recover reservation recreation", () => {
       [
         "span latePaymentRecovery.recover",
         "call recoveries.findByPaymentAttemptId(attempt-id)",
+        "call reservations.findById(reservation-id)",
         "call reservations.hasAttachedOpenSpaceMove(reservation-id)",
         "call recoveries.claim(paymentAttemptId=attempt-id, staleProcessingBefore=<Instant>)",
         "call reservations.findById(reservation-id)",
-        "call recoveries.hasNewerActiveReservation(reservation-id)",
+        "call recoveries.isReplaced(reservation-id)",
         "span latePaymentRecovery.releaseOriginalHold",
         "span unpaidHoldRelease.release",
         "call reservations.findById(reservation-id)",
@@ -1593,10 +1610,11 @@ describe("LatePaymentRecoveryService.recover reservation recreation", () => {
       [
         "span latePaymentRecovery.recover",
         "call recoveries.findByPaymentAttemptId(attempt-id)",
+        "call reservations.findById(reservation-id)",
         "call reservations.hasAttachedOpenSpaceMove(reservation-id)",
         "call recoveries.claim(paymentAttemptId=attempt-id, staleProcessingBefore=<Instant>)",
         "call reservations.findById(reservation-id)",
-        "call recoveries.hasNewerActiveReservation(reservation-id)",
+        "call recoveries.isReplaced(reservation-id)",
         "span latePaymentRecovery.releaseOriginalHold",
         "span unpaidHoldRelease.release",
         "call reservations.findById(reservation-id)",
@@ -1625,10 +1643,11 @@ describe("LatePaymentRecoveryService.recover reservation recreation", () => {
       [
         "span latePaymentRecovery.recover",
         "call recoveries.findByPaymentAttemptId(attempt-id)",
+        "call reservations.findById(reservation-id)",
         "call reservations.hasAttachedOpenSpaceMove(reservation-id)",
         "call recoveries.claim(paymentAttemptId=attempt-id, staleProcessingBefore=<Instant>)",
         "call reservations.findById(reservation-id)",
-        "call recoveries.hasNewerActiveReservation(reservation-id)",
+        "call recoveries.isReplaced(reservation-id)",
         "span latePaymentRecovery.releaseOriginalHold",
         "span unpaidHoldRelease.release",
         "call reservations.findById(reservation-id)",
@@ -1664,10 +1683,11 @@ describe("LatePaymentRecoveryService.recover reservation recreation", () => {
       [
         "span latePaymentRecovery.recover",
         "call recoveries.findByPaymentAttemptId(attempt-id)",
+        "call reservations.findById(reservation-id)",
         "call reservations.hasAttachedOpenSpaceMove(reservation-id)",
         "call recoveries.claim(paymentAttemptId=attempt-id, staleProcessingBefore=<Instant>)",
         "call reservations.findById(reservation-id)",
-        "call recoveries.hasNewerActiveReservation(reservation-id)",
+        "call recoveries.isReplaced(reservation-id)",
         "span latePaymentRecovery.releaseOriginalHold",
         "span unpaidHoldRelease.release",
         "call reservations.findById(reservation-id)",
@@ -1703,10 +1723,11 @@ describe("LatePaymentRecoveryService.recover reservation recreation", () => {
       [
         "span latePaymentRecovery.recover",
         "call recoveries.findByPaymentAttemptId(attempt-id)",
+        "call reservations.findById(reservation-id)",
         "call reservations.hasAttachedOpenSpaceMove(reservation-id)",
         "call recoveries.claim(paymentAttemptId=attempt-id, staleProcessingBefore=<Instant>)",
         "call reservations.findById(reservation-id)",
-        "call recoveries.hasNewerActiveReservation(reservation-id)",
+        "call recoveries.isReplaced(reservation-id)",
         "span latePaymentRecovery.releaseOriginalHold",
         "span unpaidHoldRelease.release",
         "call reservations.findById(reservation-id)",
@@ -1742,10 +1763,11 @@ describe("LatePaymentRecoveryService.recover reservation recreation", () => {
       [
         "span latePaymentRecovery.recover",
         "call recoveries.findByPaymentAttemptId(attempt-id)",
+        "call reservations.findById(reservation-id)",
         "call reservations.hasAttachedOpenSpaceMove(reservation-id)",
         "call recoveries.claim(paymentAttemptId=attempt-id, staleProcessingBefore=<Instant>)",
         "call reservations.findById(reservation-id)",
-        "call recoveries.hasNewerActiveReservation(reservation-id)",
+        "call recoveries.isReplaced(reservation-id)",
         "span latePaymentRecovery.releaseOriginalHold",
         "span unpaidHoldRelease.release",
         "call reservations.findById(reservation-id)",
@@ -1781,10 +1803,11 @@ describe("LatePaymentRecoveryService.recover reservation recreation", () => {
       [
         "span latePaymentRecovery.recover",
         "call recoveries.findByPaymentAttemptId(attempt-id)",
+        "call reservations.findById(reservation-id)",
         "call reservations.hasAttachedOpenSpaceMove(reservation-id)",
         "call recoveries.claim(paymentAttemptId=attempt-id, staleProcessingBefore=<Instant>)",
         "call reservations.findById(reservation-id)",
-        "call recoveries.hasNewerActiveReservation(reservation-id)",
+        "call recoveries.isReplaced(reservation-id)",
         "span latePaymentRecovery.releaseOriginalHold",
         "span unpaidHoldRelease.release",
         "call reservations.findById(reservation-id)",
@@ -1821,10 +1844,11 @@ describe("LatePaymentRecoveryService.recover reservation recreation", () => {
       [
         "span latePaymentRecovery.recover",
         "call recoveries.findByPaymentAttemptId(attempt-id)",
+        "call reservations.findById(reservation-id)",
         "call reservations.hasAttachedOpenSpaceMove(reservation-id)",
         "call recoveries.claim(paymentAttemptId=attempt-id, staleProcessingBefore=<Instant>)",
         "call reservations.findById(reservation-id)",
-        "call recoveries.hasNewerActiveReservation(reservation-id)",
+        "call recoveries.isReplaced(reservation-id)",
         "span latePaymentRecovery.releaseOriginalHold",
         "span unpaidHoldRelease.release",
         "call reservations.findById(reservation-id)",
@@ -1896,10 +1920,11 @@ describe("LatePaymentRecoveryService.recover reservation recreation", () => {
       [
         "span latePaymentRecovery.recover",
         "call recoveries.findByPaymentAttemptId(attempt-id)",
+        "call reservations.findById(reservation-id)",
         "call reservations.hasAttachedOpenSpaceMove(reservation-id)",
         "call recoveries.claim(paymentAttemptId=attempt-id, staleProcessingBefore=<Instant>)",
         "call reservations.findById(reservation-id)",
-        "call recoveries.hasNewerActiveReservation(reservation-id)",
+        "call recoveries.isReplaced(reservation-id)",
         "span latePaymentRecovery.releaseOriginalHold",
         "span unpaidHoldRelease.release",
         "call reservations.findById(reservation-id)",
@@ -1934,10 +1959,11 @@ describe("LatePaymentRecoveryService.recover reservation recreation", () => {
       [
         "span latePaymentRecovery.recover",
         "call recoveries.findByPaymentAttemptId(attempt-id)",
+        "call reservations.findById(reservation-id)",
         "call reservations.hasAttachedOpenSpaceMove(reservation-id)",
         "call recoveries.claim(paymentAttemptId=attempt-id, staleProcessingBefore=<Instant>)",
         "call reservations.findById(reservation-id)",
-        "call recoveries.hasNewerActiveReservation(reservation-id)",
+        "call recoveries.isReplaced(reservation-id)",
         "span latePaymentRecovery.releaseOriginalHold",
         "span unpaidHoldRelease.release",
         "call reservations.findById(reservation-id)",
@@ -1994,10 +2020,11 @@ describe("LatePaymentRecoveryService.recover reservation recreation", () => {
       [
         "span latePaymentRecovery.recover",
         "call recoveries.findByPaymentAttemptId(attempt-id)",
+        "call reservations.findById(reservation-id)",
         "call reservations.hasAttachedOpenSpaceMove(reservation-id)",
         "call recoveries.claim(paymentAttemptId=attempt-id, staleProcessingBefore=<Instant>)",
         "call reservations.findById(reservation-id)",
-        "call recoveries.hasNewerActiveReservation(reservation-id)",
+        "call recoveries.isReplaced(reservation-id)",
         "span latePaymentRecovery.releaseOriginalHold",
         "span unpaidHoldRelease.release",
         "call reservations.findById(reservation-id)",
@@ -2031,7 +2058,9 @@ describe("LatePaymentRecoveryService.recover reservation recreation", () => {
         "Info Dotypos reservation API call started {customerId,date,dotyposCustomerId,endsAt,entryTier,input,locale,paymentOrderId,requestBody,reservationKind,reservationStatus,seats,startsAt,status,tableId} in createReservation",
         "span dotyposService.createReservation",
         "span POST",
+        "Info dotypos_http_request {dotyposEndpoint,dotyposMethod,dotyposOutcome,durationMs,httpStatus} in dotyposService.createReservation",
         "span POST",
+        "Info dotypos_http_request {dotyposEndpoint,dotyposMethod,dotyposOutcome,durationMs,httpStatus} in dotyposService.createReservation",
         "Error Workspace Dotypos reservation creation failed (cause=<DotyposUncertain>) {date,entryTier,locale,paymentOrderId,reservationKind,reservationStatus} in createWorkspaceDotyposReservation",
       ]
     `);
@@ -2048,10 +2077,11 @@ describe("LatePaymentRecoveryService.recover reservation recreation", () => {
       [
         "span latePaymentRecovery.recover",
         "call recoveries.findByPaymentAttemptId(attempt-id)",
+        "call reservations.findById(reservation-id)",
         "call reservations.hasAttachedOpenSpaceMove(reservation-id)",
         "call recoveries.claim(paymentAttemptId=attempt-id, staleProcessingBefore=<Instant>)",
         "call reservations.findById(reservation-id)",
-        "call recoveries.hasNewerActiveReservation(reservation-id)",
+        "call recoveries.isReplaced(reservation-id)",
         "span latePaymentRecovery.releaseOriginalHold",
         "span unpaidHoldRelease.release",
         "call reservations.findById(reservation-id)",
@@ -2082,7 +2112,7 @@ describe("LatePaymentRecoveryService.recover reservation recreation", () => {
       ,
         "Info Workspace Dotypos reservation creation completed {date,dotyposCustomerId,dotyposReservationId,dotyposReservationStatus,endsAt,entryTier,locale,paymentOrderId,reservationKind,reservationStatus,seats,startsAt,tableId} in createWorkspaceDotyposReservation",
         "call recoveries.completeWithReplacement(paymentAttemptId=attempt-id, workspaceReservationId=reservation-id, recoveredDotyposReservationId=replacement-id, reservationState=confirmed, completedAt=<Instant>)",
-        "call recoveries.hasNewerActiveReservation(reservation-id)",
+        "call recoveries.isReplaced(reservation-id)",
         "call dotypos.cancelReservation(replacement-id)",
         "call recoveries.requireRefund(paymentAttemptId=attempt-id, workspaceReservationId=reservation-id, failureCode=late_payment_newer_reservation, completedAt=<Instant>)",
         "call recoveries.findByPaymentAttemptId(attempt-id)",
@@ -2133,7 +2163,7 @@ describe("LatePaymentRecoveryService.recover reservation recreation", () => {
       )
     ).toEqual([
       "call dotypos.cancelReservation(replacement-id)",
-      "call recoveries.requireRefund(paymentAttemptId=attempt-id, workspaceReservationId=reservation-id, failureCode=late_payment_after_administration_cancellation, completedAt=<Instant>)",
+      "call recoveries.requireRefund(paymentAttemptId=attempt-id, workspaceReservationId=reservation-id, failureCode=late_payment_after_requested_cancellation, completedAt=<Instant>)",
     ]);
   });
 
@@ -2147,10 +2177,11 @@ describe("LatePaymentRecoveryService.recover reservation recreation", () => {
       [
         "span latePaymentRecovery.recover",
         "call recoveries.findByPaymentAttemptId(attempt-id)",
+        "call reservations.findById(reservation-id)",
         "call reservations.hasAttachedOpenSpaceMove(reservation-id)",
         "call recoveries.claim(paymentAttemptId=attempt-id, staleProcessingBefore=<Instant>)",
         "call reservations.findById(reservation-id)",
-        "call recoveries.hasNewerActiveReservation(reservation-id)",
+        "call recoveries.isReplaced(reservation-id)",
         "span latePaymentRecovery.releaseOriginalHold",
         "span unpaidHoldRelease.release",
         "call reservations.findById(reservation-id)",
@@ -2181,7 +2212,7 @@ describe("LatePaymentRecoveryService.recover reservation recreation", () => {
       ,
         "Info Workspace Dotypos reservation creation completed {date,dotyposCustomerId,dotyposReservationId,dotyposReservationStatus,endsAt,entryTier,locale,paymentOrderId,reservationKind,reservationStatus,seats,startsAt,tableId} in createWorkspaceDotyposReservation",
         "call recoveries.completeWithReplacement(paymentAttemptId=attempt-id, workspaceReservationId=reservation-id, recoveredDotyposReservationId=replacement-id, reservationState=confirmed, completedAt=<Instant>)",
-        "call recoveries.hasNewerActiveReservation(reservation-id)",
+        "call recoveries.isReplaced(reservation-id)",
       ]
     `);
   });
@@ -2196,10 +2227,11 @@ describe("LatePaymentRecoveryService.recover reservation recreation", () => {
       [
         "span latePaymentRecovery.recover",
         "call recoveries.findByPaymentAttemptId(attempt-id)",
+        "call reservations.findById(reservation-id)",
         "call reservations.hasAttachedOpenSpaceMove(reservation-id)",
         "call recoveries.claim(paymentAttemptId=attempt-id, staleProcessingBefore=<Instant>)",
         "call reservations.findById(reservation-id)",
-        "call recoveries.hasNewerActiveReservation(reservation-id)",
+        "call recoveries.isReplaced(reservation-id)",
         "span latePaymentRecovery.releaseOriginalHold",
         "span unpaidHoldRelease.release",
         "call reservations.findById(reservation-id)",

@@ -14,7 +14,18 @@ export interface ScheduleContract {
   readonly attemptDeadline: Duration.Duration;
 }
 
-/** The Workspace cron routes and their corresponding Cloud Scheduler jobs. */
+/**
+ * The shortest gap between two runs of a job. The production database suspends
+ * after five idle minutes and bills for every minute it is awake, so a more
+ * frequent job keeps it running around the clock.
+ */
+export const minimumScheduleInterval = Duration.minutes(15);
+
+/**
+ * The Workspace cron routes and their corresponding Cloud Scheduler jobs. Jobs
+ * that run several times a day share the quarter hours, so they wake the
+ * database together.
+ */
 export const workspaceScheduleContracts: ReadonlyArray<ScheduleContract> = [
   {
     jobId: "workspace-reservation-holds",
@@ -31,13 +42,13 @@ export const workspaceScheduleContracts: ReadonlyArray<ScheduleContract> = [
   {
     jobId: "workspace-reservation-invitees",
     handlerPath: "/api/cron/workspace/reservation-invitees",
-    schedule: "47 * * * *",
+    schedule: "45 * * * *",
     attemptDeadline: Duration.seconds(60),
   },
   {
     jobId: "workspace-reservation-invitee-notices",
     handlerPath: "/api/cron/workspace/reservation-invitee-notices",
-    schedule: "* * * * *",
+    schedule: "*/15 * * * *",
     attemptDeadline: Duration.seconds(60),
   },
   {
@@ -49,13 +60,19 @@ export const workspaceScheduleContracts: ReadonlyArray<ScheduleContract> = [
   {
     jobId: "workspace-paid-fulfillment",
     handlerPath: "/api/cron/workspace/paid-fulfillment",
-    schedule: "57 5 * * *",
+    schedule: "*/15 * * * *",
+    attemptDeadline: Duration.seconds(300),
+  },
+  {
+    jobId: "workspace-late-payments",
+    handlerPath: "/api/cron/workspace/late-payments",
+    schedule: "*/15 * * * *",
     attemptDeadline: Duration.seconds(300),
   },
   {
     jobId: "workspace-pass-purchases",
     handlerPath: "/api/cron/workspace/pass-purchases",
-    schedule: "*/10 * * * *",
+    schedule: "*/15 * * * *",
     attemptDeadline: Duration.seconds(300),
   },
   {
@@ -73,7 +90,7 @@ export const workspaceScheduleContracts: ReadonlyArray<ScheduleContract> = [
   {
     jobId: "workspace-contract-withdrawals",
     handlerPath: "/api/cron/workspace/contract-withdrawals",
-    schedule: "*/10 * * * *",
+    schedule: "*/15 * * * *",
     attemptDeadline: Duration.seconds(300),
   },
 ];

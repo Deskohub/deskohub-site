@@ -34,6 +34,7 @@ mock.module("./actions", () => ({
   previewAdministrationInvoiceCancellation: mock(),
   cancelAdministrationInvoice: mock(),
   archiveAdministrationInvoice: mock(),
+  markAdministrationInvoicePaid: mock(),
 }));
 
 const { act, cleanup, fireEvent, render } = await import(

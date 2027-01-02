@@ -1,15 +1,17 @@
 import { Option } from "effect";
-import { isTeamTableProduct } from "../account/reservations/reservation-labels";
+import {
+  bookableDeskOf,
+  repeatBookingHref,
+} from "../account/reservations/rebooking";
 import {
   type ReservationGroups,
   type ReservationListRow,
   reservationStatusTarget,
 } from "../account/reservations/reservation-list-model";
 import { bookAgainHref } from "../booking/booking-preselection";
-import { bookFamilyHref, bookKindHref } from "../booking/booking-routes";
 import { addDays, type PragueDate } from "../booking/selection/prague-date";
 
-/** Keep an active visit ahead of later bookings even if the cached list is out of order. */
+/** Keep an active visit ahead of an earlier booking that still awaits payment. */
 export function visitsAt(groups: ReservationGroups, now: Date) {
   const current = [
     ...Option.toArray(groups.featured),
@@ -21,7 +23,6 @@ export function visitsAt(groups: ReservationGroups, now: Date) {
   );
   const time = (row: ReservationListRow) =>
     row.startsAt ? Date.parse(row.startsAt) : Number.POSITIVE_INFINITY;
-  current.sort((a, b) => time(a) - time(b));
   const active =
     current.find((row) => row.todayAccess !== undefined) ??
     current.find(
@@ -54,16 +55,11 @@ export function nextDesk(row: ReservationListRow, today: PragueDate) {
   const selection = row.bookedSelection?.selection;
   if (selection?.family === "cowork")
     return { ...selection, date: addDays(today, 1) };
-  if (row.product.kind !== "cowork") return undefined;
-  const { tier } = row.product;
-  if (tier !== "open-space" && tier !== "reserved-desk") return undefined;
-  return { family: "cowork" as const, tier, date: addDays(today, 1) };
+  const desk = bookableDeskOf(row.product);
+  return desk && { ...desk, date: addDays(today, 1) };
 }
 
 export function repeatHref(row: ReservationListRow, today: PragueDate) {
   const selection = nextDesk(row, today);
-  if (selection) return bookAgainHref({ selection });
-  return isTeamTableProduct(row.product)
-    ? bookFamilyHref("table")
-    : bookKindHref(row.product.kind);
+  return selection ? bookAgainHref({ selection }) : repeatBookingHref(row);
 }

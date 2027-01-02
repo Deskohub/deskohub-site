@@ -21,6 +21,10 @@ import {
   EmailValueName,
 } from "@deskohub/workspace-admin-api";
 import {
+  correctiveDocumentIdSchema,
+  correctiveDocumentNumberSchema,
+} from "@deskohub/workspace-domain/features/accounting/corrective-document";
+import {
   and,
   eq,
   getTableColumns,
@@ -52,6 +56,7 @@ import {
   holdDatabaseConnection,
   withHeldTransaction,
 } from "@/shared/testing/workspace-postgres-test-database.test-utils";
+import { plainDateStringSchema } from "@/shared/utils/temporal";
 import {
   authAccount,
   authOauthAccessToken,
@@ -81,6 +86,8 @@ import {
   emailVersions,
   invoiceArchives,
   invoiceCancellations,
+  invoicePartialCredits,
+  invoicePayments,
   invoices,
   manualInvoiceActors,
   mockPaymentSessions,
@@ -116,8 +123,18 @@ const promotionCode: SyntheticValue = (seed) =>
 const syntheticJson: SyntheticValue = (seed) =>
   JSON.stringify({ value: syntheticText(seed) });
 
+type ImmutabilityRefusal = {
+  readonly code: string;
+  readonly message: string;
+};
+
+const emailHistoryImmutability: ImmutabilityRefusal = {
+  code: "23514",
+  message: "email history is immutable",
+};
+
 type RowFixture<T extends PgTable = PgTable> = {
-  readonly immutable?: boolean;
+  readonly immutable?: boolean | ImmutabilityRefusal;
   /** Values for sensitive columns with format constraints, by column key. */
   readonly values?: {
     readonly [K in keyof InferInsertModel<T>]?: SyntheticValue;
@@ -142,7 +159,7 @@ const rowFixture = <T extends PgTable>(
   PgTable,
   {
     readonly values: ReadonlyMap<string, SyntheticValue>;
-    readonly immutable: boolean;
+    readonly immutable: ImmutabilityRefusal | false;
     readonly row: (
       db: WorkspaceDatabaseClient
     ) => Effect.Effect<object, unknown>;
@@ -150,7 +167,7 @@ const rowFixture = <T extends PgTable>(
 ] => [
   table,
   {
-    immutable,
+    immutable: immutable === true ? emailHistoryImmutability : immutable,
     values: new Map(
       Object.entries(values).filter(
         (entry): entry is [string, SyntheticValue] => entry[1] !== undefined
@@ -397,6 +414,32 @@ const rowFixtures = new Map([
         };
       }),
   }),
+  rowFixture(invoicePartialCredits, {
+    immutable: {
+      code: "55000",
+      message: "issued partial credit notes are immutable",
+    },
+    row: (db) =>
+      Effect.gen(function* () {
+        const sequence = Math.floor(Math.random() * 800_000) + 100_000;
+        return {
+          id: correctiveDocumentIdSchema.make(crypto.randomUUID()),
+          invoiceId: yield* syntheticInvoice(db),
+          documentNumber: correctiveDocumentNumberSchema.make(
+            `WS-OD-2026-${String(sequence).padStart(6, "0")}`
+          ),
+          numberingYear: 2026,
+          numberingSequence: sequence,
+          creditedAmount: "250.00",
+          currency: "CZK",
+          cause: "partial_credit" as const,
+          source: "admin-ui" as const,
+          keyId: accountingSnapshotKeyIdSchema.make("TEST_KEY_V1"),
+          encryptedDocument: Buffer.from("synthetic-ciphertext"),
+          issuedAt: Temporal.Instant.from("2026-06-02T12:00:00Z"),
+        };
+      }),
+  }),
   rowFixture(invoiceArchives, {
     row: (db) =>
       Effect.gen(function* () {
@@ -411,6 +454,17 @@ const rowFixtures = new Map([
         return {
           invoiceId,
           archivedAt: Temporal.Instant.from("2026-06-03T12:00:00Z"),
+          source: "admin-ui" as const,
+        };
+      }),
+  }),
+  rowFixture(invoicePayments, {
+    row: (db) =>
+      Effect.gen(function* () {
+        return {
+          invoiceId: yield* syntheticInvoice(db),
+          paidOn: plainDateStringSchema.make("2026-06-02"),
+          recordedAt: Temporal.Instant.from("2026-06-03T12:00:00Z"),
           source: "admin-ui" as const,
         };
       }),
@@ -521,7 +575,6 @@ const rowFixtures = new Map([
           state: "issued",
           providerCredentialId: syntheticId("credential"),
           issuedAt: now(),
-          scheduledAccessStartsAt: now(),
           accessStartsAt: now(),
           accessEndsAt: inAnHour(),
         };
@@ -686,7 +739,7 @@ const runId = crypto.randomUUID();
 const expectWriteRefused = <A, E>(
   connection: PoolClient,
   write: Effect.Effect<A, E>,
-  message: string
+  refusal: string | ImmutabilityRefusal
 ) =>
   Effect.gen(function* () {
     yield* Effect.promise(() => connection.query("savepoint refused_write"));
@@ -704,7 +757,11 @@ const expectWriteRefused = <A, E>(
         if (Cause.isCause(error)) error = Cause.squash(error);
         else if (error instanceof Error) error = error.cause;
       }
-      expect(error).toMatchObject({ code: "23514", message });
+      expect(error).toMatchObject(
+        Predicate.isString(refusal)
+          ? { code: "23514", message: refusal }
+          : refusal
+      );
     }
   });
 
@@ -949,12 +1006,12 @@ describe.skipIf(!testDatabase)("sensitive columns on Postgres", () => {
                     yield* expectWriteRefused(
                       connection,
                       update,
-                      "email history is immutable"
+                      fixture.immutable
                     );
                     yield* expectWriteRefused(
                       connection,
                       conflict,
-                      "email history is immutable"
+                      fixture.immutable
                     );
                     expect(yield* storedCount(inserted)).toBe(1);
                     expect(yield* storedCount(updated)).toBe(0);
@@ -985,7 +1042,7 @@ describe.skipIf(!testDatabase)("sensitive columns on Postgres", () => {
                     yield* expectWriteRefused(
                       connection,
                       db.delete(table).where(eq(column, stored)),
-                      "email history is immutable"
+                      fixture.immutable
                     );
                     expect(yield* storedCount(stored)).toBe(1);
                   } else {

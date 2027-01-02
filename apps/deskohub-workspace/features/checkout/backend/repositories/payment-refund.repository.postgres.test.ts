@@ -4,17 +4,20 @@ import { afterAll, describe, expect, test } from "bun:test";
 import assert from "node:assert/strict";
 import { DotyposCustomerIdSchema } from "@deskohub/dotypos";
 import { NexiOrderIdSchema } from "@deskohub/nexi";
+import { unpaidOutcomeColumns } from "@deskohub/workspace-backend/features/checkout/backend/payment/unpaid-outcome";
 import { eq } from "drizzle-orm";
 import { Effect, Layer } from "effect";
 import { WorkspaceDatabase } from "@/db/database.service";
-import { makeDatabaseClient } from "@/db/database-client";
 import { orders, paymentAttempts } from "@/db/schema";
 import {
   type PaymentAttemptId,
   paymentAttemptIdSchema,
 } from "@/features/checkout/checkout-identifiers";
 import { standaloneReservationOrderId } from "@/features/reservation/reservation-order-id.test-utils";
-import { openDatabasePool } from "@/shared/testing/workspace-database-pool.test-utils";
+import {
+  makeDatabaseClient,
+  openDatabasePool,
+} from "@/shared/testing/workspace-database-pool.test-utils";
 import { workspaceFixtures } from "@/shared/testing/workspace-fixtures.test-utils";
 import { createWorkspacePostgresSuiteDatabase } from "@/shared/testing/workspace-postgres-test-database.test-utils";
 import { PaymentRefundRepository } from "./payment-refund.repository";
@@ -67,7 +70,7 @@ describe.skipIf(!testDatabase)(
           providerOrderId: NexiOrderIdSchema.make(`order-${id}`),
           state: input.attemptState,
           ...(input.attemptState === "expired" && {
-            failureCode: "payment_abandoned_after_provider_cutoff",
+            ...unpaidOutcomeColumns("abandoned"),
           }),
           refundState: input.refundState,
           ...(input.refundTargetValue !== undefined && {
@@ -507,6 +510,98 @@ describe.skipIf(!testDatabase)(
         refundedAmountValue: null,
         refundedAt: null,
       });
+    });
+
+    test("stores soleRefundAmountValue and soleRefundedAt only for a first sole provider refund and clears them when a larger refund arrives", async () => {
+      const paymentAttemptId = await insertCheckout({
+        attemptState: "paid",
+        refundState: "not_required",
+      });
+      const firstAt = Temporal.Instant.from("2026-10-05T08:30:00.123456789Z");
+      const secondAt = Temporal.Instant.from("2026-10-06T09:00:00Z");
+
+      expect(
+        await run((repository) =>
+          repository.recordRefund({
+            id: paymentAttemptId,
+            refundedAmountValue: 10_000,
+            refundedAt: firstAt,
+            recordedAt: firstAt,
+            soleProviderRefund: true,
+          })
+        )
+      ).toBe("recorded");
+      const firstAttempt = await readAttempt(paymentAttemptId);
+      expect(firstAttempt).toMatchObject({
+        refundState: "refunded",
+        refundedAmountValue: 10_000,
+        soleRefundAmountValue: 10_000,
+      });
+      expect(firstAttempt?.refundedAt).not.toBeNull();
+      expect(
+        firstAttempt?.refundedAt !== null &&
+          firstAttempt?.soleRefundedAt?.equals(firstAttempt.refundedAt)
+      ).toBe(true);
+
+      // Second larger refund clears both sole-refund columns even if caller passes soleProviderRefund: true
+      expect(
+        await run((repository) =>
+          repository.recordRefund({
+            id: paymentAttemptId,
+            refundedAmountValue: 15_000,
+            refundedAt: secondAt,
+            recordedAt: secondAt,
+            soleProviderRefund: true,
+          })
+        )
+      ).toBe("recorded");
+      expect(await readAttempt(paymentAttemptId)).toMatchObject({
+        refundState: "refunded",
+        refundedAmountValue: 15_000,
+        soleRefundAmountValue: null,
+        soleRefundedAt: null,
+      });
+
+      // A refund without soleProviderRefund leaves both sole-refund columns null
+      const pollAttemptId = await insertCheckout({
+        attemptState: "paid",
+        refundState: "not_required",
+      });
+      expect(
+        await run((repository) =>
+          repository.recordRefund({
+            id: pollAttemptId,
+            refundedAmountValue: 10_000,
+            refundedAt: secondAt,
+            recordedAt: secondAt,
+            soleProviderRefund: false,
+          })
+        )
+      ).toBe("recorded");
+      expect(await readAttempt(pollAttemptId)).toMatchObject({
+        refundState: "refunded",
+        refundedAmountValue: 10_000,
+        soleRefundAmountValue: null,
+        soleRefundedAt: null,
+      });
+
+      // CHECK constraint requires both sole-refund columns to be set together or both null
+      await expect(
+        Effect.runPromise(
+          testDatabase.db
+            .update(paymentAttempts)
+            .set({ soleRefundAmountValue: 10_000, soleRefundedAt: null })
+            .where(eq(paymentAttempts.id, pollAttemptId))
+        )
+      ).rejects.toThrow();
+      await expect(
+        Effect.runPromise(
+          testDatabase.db
+            .update(paymentAttempts)
+            .set({ soleRefundAmountValue: null, soleRefundedAt: secondAt })
+            .where(eq(paymentAttempts.id, pollAttemptId))
+        )
+      ).rejects.toThrow();
     });
   }
 );

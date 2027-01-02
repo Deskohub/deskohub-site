@@ -1,11 +1,11 @@
 import {
-  type DotyposReservation,
   type DotyposReservationBooking,
   type DotyposReservationId,
   DotyposService,
   type RestoreCancelledReservationResult,
 } from "@deskohub/dotypos";
 import { baseLocale } from "@deskohub/i18n/locale-registry";
+import type { AdministrationVerdict } from "@deskohub/workspace-domain/features/admin-cli/administration-action";
 import type { AdministrationActor } from "@deskohub/workspace-domain/features/administrators/administration-source";
 import type { WorkspaceReservationId } from "@deskohub/workspace-domain/features/reservation/persistence-contracts";
 import { getTouchedWorkspaceDateBounds } from "@deskohub/workspace-domain/features/reservation/reservation-date";
@@ -41,6 +41,7 @@ import {
   retakeReturnedEntryPackClaim,
 } from "../passes/backend/entry-pack-redemption";
 import { decodeBookedReservation } from "../reservation/backend/booked-reservation";
+import { retookReturnedEntry } from "../reservation/backend/dotypos-cancellation";
 import {
   type ReservationAuditAttempt,
   startReservationAudit,
@@ -58,6 +59,7 @@ import {
   getDotyposReservationAccessTiming,
   WorkspaceReservationService,
 } from "../reservation/backend/workspace-reservation.service";
+import { isRestorationEmailOwed } from "../reservation/owed-restoration-email";
 import { ReservationAccessService } from "../reservation-access/backend/reservation-access.service";
 import {
   ReservationAdministrationError,
@@ -75,29 +77,45 @@ export type ReservationRestorationInput = {
   readonly reservationId: WorkspaceReservationId;
   /** The administrator saw the recorded refund and restores anyway. */
   readonly acknowledgeRefundedPayment: boolean;
-  /** Tell the customer, when they were told about the cancellation. */
+  /**
+   * Tell the customer, when they were told about the cancellation. For a
+   * reservation already restored, sends the email still owed.
+   */
   readonly sendRestorationEmail: boolean;
+  /** For a reservation already restored: end its owed email unsent. */
+  readonly declineOwedRestorationEmail?: boolean;
 };
 
 export type ReservationRestorationResult = {
-  /** `already_confirmed`: an earlier restore already finished; nothing was sent or issued again. */
+  /** `already_confirmed`: an earlier restore already finished; only what it still owes was done. */
   readonly outcome: "restored" | "already_confirmed";
-  /** `not_available`: no cancellation email was recorded, so the customer isn't told about the restore either. */
+  /**
+   * `not_available`: no cancellation email was recorded, so the customer isn't
+   * told about the restore either. `failed`: the email stays owed, and a rerun
+   * of the restore sends or declines it.
+   */
   readonly email: "not_requested" | "sent" | "failed" | "not_available";
   /** `failed`: the restore stands, and the administration access retry issues the code. */
   readonly access: "issued" | "failed" | "not_needed";
+};
+
+/** A restore's result, and what it changed for the administrator's record. */
+export type ReservationRestorationOutcome = {
+  readonly result: ReservationRestorationResult;
+  readonly verdict: AdministrationVerdict;
 };
 
 interface IReservationRestorationService {
   /**
    * Confirms an administrator-cancelled reservation again: Dotypos first,
    * then the reservation, its awaited refunds and its cancellation event in
-   * one transaction, then fresh door access and the customer's email.
+   * one transaction, then fresh door access and the customer's email. On a
+   * reservation already restored it settles only the email still owed.
    */
   readonly restore: (
     input: ReservationRestorationInput
   ) => Effect.Effect<
-    ReservationRestorationResult,
+    ReservationRestorationOutcome,
     ReservationAdministrationError
   >;
 }
@@ -158,11 +176,15 @@ type RestorationRecording = Data.TaggedEnum<{
 
 const RestorationRecording = Data.taggedEnum<RestorationRecording>();
 
-const alreadyConfirmed: ReservationRestorationResult = {
-  outcome: "already_confirmed",
-  email: "not_requested",
-  access: "not_needed",
-};
+const alreadyConfirmed = (
+  email: ReservationRestorationResult["email"],
+  verdict: AdministrationVerdict
+): ReservationRestorationOutcome => ({
+  result: { outcome: "already_confirmed", email, access: "not_needed" },
+  verdict,
+});
+
+const nothingDone = alreadyConfirmed("not_requested", "unchanged");
 
 export class ReservationRestorationService extends Context.Service<
   ReservationRestorationService,
@@ -291,26 +313,22 @@ export class ReservationRestorationService extends Context.Service<
         );
 
       /**
-       * The Dotypos reservation of a confirmed reservation whose
-       * cancellation a restore undid, or invalid_state for one that was
-       * never cancelled.
+       * The cancellation a restore undid on a confirmed reservation, or
+       * invalid_state for one that was never cancelled.
        */
       const getUndoneCancellation = ({
-        reservation,
+        reservation: { dotyposReservationId, id },
       }: {
         readonly reservation: WorkspaceReservation;
       }) =>
-        reservations.hasRecordedCancellation(reservation.id).pipe(
+        reservations.findLastCancelledAt(id).pipe(
           Effect.mapError((cause) =>
             restorationError("details_unavailable", cause)
           ),
-          Effect.filterOrFail(
-            (wasCancelled) => wasCancelled,
-            () => restorationError("invalid_state")
-          ),
-          Effect.as(reservation.dotyposReservationId),
-          Effect.filterOrFail(Predicate.isNotNull, () =>
-            restorationError("invalid_state")
+          Effect.flatMap((cancelledAt) =>
+            cancelledAt && dotyposReservationId
+              ? Effect.succeed({ cancelledAt, dotyposReservationId })
+              : Effect.fail(restorationError("invalid_state"))
           )
         );
 
@@ -373,34 +391,24 @@ export class ReservationRestorationService extends Context.Service<
         );
 
       /**
-       * A confirmed reservation whose cancellation a restore undid, which
-       * Dotypos still holds confirmed with its booking, customer included:
-       * the restore already finished, so a retry reports it without acting
-       * again.
+       * The undone cancellation of a reservation whose restore already
+       * finished: Workspace confirmed it, and Dotypos holds it confirmed for
+       * its customer. Its table or time may have moved since.
        */
-      const settleRestoredReservation = (input: {
+      const requireFinishedRestore = (input: {
         readonly reservation: WorkspaceReservation;
       }) =>
-        Effect.succeed(input).pipe(
-          Effect.bind("dotyposReservationId", getUndoneCancellation),
-          Effect.bind("dotyposReservation", ({ dotyposReservationId }) =>
-            readDotyposReservation(dotyposReservationId)
-          ),
-          Effect.filterOrFail(
-            ({ dotyposReservation }) =>
-              dotyposReservation.status === "CONFIRMED",
-            () => restorationError("changed_in_dotypos")
-          ),
-          Effect.let("record", ({ dotyposReservation }) =>
-            toReservationRecord(dotyposReservation)
-          ),
-          Effect.bind("booking", getBooking),
-          Effect.filterOrFail(
-            ({ dotyposReservation, booking }) =>
-              booksCustomer(dotyposReservation, booking),
-            () => restorationError("changed_in_dotypos")
-          ),
-          Effect.as(alreadyConfirmed)
+        getUndoneCancellation(input).pipe(
+          Effect.tap(({ dotyposReservationId }) =>
+            readDotyposReservation(dotyposReservationId).pipe(
+              Effect.filterOrFail(
+                ({ _customerId, status }) =>
+                  status === "CONFIRMED" &&
+                  _customerId === input.reservation.dotyposCustomerId,
+                () => restorationError("changed_in_dotypos")
+              )
+            )
+          )
         );
 
       const planRestoredAccess = ({
@@ -517,11 +525,13 @@ export class ReservationRestorationService extends Context.Service<
         audit,
         reservationId,
         cancelledAt,
+        sendRestorationEmail,
         now,
       }: {
         readonly audit: ReservationAuditAttempt;
         readonly reservationId: WorkspaceReservationId;
         readonly cancelledAt: Temporal.Instant;
+        readonly sendRestorationEmail: boolean;
         readonly now: Temporal.Instant;
       }) =>
         reservations
@@ -530,6 +540,7 @@ export class ReservationRestorationService extends Context.Service<
             id: reservationId,
             cancelledAt,
             restoredAt: now,
+            restorationEmailOwed: sendRestorationEmail,
           })
           .pipe(
             Effect.catchTags({
@@ -577,6 +588,7 @@ export class ReservationRestorationService extends Context.Service<
         readonly reservedFrom: Temporal.Instant;
         readonly reservedUntil: Temporal.Instant;
         readonly acknowledgeRefundedPayment: boolean;
+        readonly sendRestorationEmail: boolean;
         readonly now: Temporal.Instant;
       }) =>
         transaction(
@@ -618,7 +630,7 @@ export class ReservationRestorationService extends Context.Service<
        */
       const findFinishedRestore = (
         reread: RereadReservation
-      ): Effect.Effect<Option.Option<ReservationRestorationResult>> =>
+      ): Effect.Effect<Option.Option<RestorableCancellation>> =>
         Option.match(
           Option.filter(
             Result.getSuccess(reread),
@@ -627,7 +639,7 @@ export class ReservationRestorationService extends Context.Service<
           {
             onNone: () => Effect.succeedNone,
             onSome: (reservation) =>
-              Effect.option(settleRestoredReservation({ reservation })),
+              Effect.option(requireFinishedRestore({ reservation })),
           }
         );
 
@@ -795,6 +807,7 @@ export class ReservationRestorationService extends Context.Service<
         cancellation,
         span,
         acknowledgeRefundedPayment,
+        sendRestorationEmail,
         now,
         dotyposRestore,
       }: {
@@ -803,6 +816,7 @@ export class ReservationRestorationService extends Context.Service<
         readonly cancellation: RestorableCancellation;
         readonly span: HeldSpan;
         readonly acknowledgeRefundedPayment: boolean;
+        readonly sendRestorationEmail: boolean;
         readonly now: Temporal.Instant;
         readonly dotyposRestore: RestoreCancelledReservationResult;
       }) =>
@@ -813,6 +827,7 @@ export class ReservationRestorationService extends Context.Service<
           reservedFrom: span.reservedFrom,
           reservedUntil: span.reservedUntil,
           acknowledgeRefundedPayment,
+          sendRestorationEmail,
           now,
         }).pipe(
           Effect.catch((refusal) =>
@@ -846,42 +861,153 @@ export class ReservationRestorationService extends Context.Service<
           Match.exhaustive
         );
 
+      /**
+       * Tells the customer about the restore and records it. The email went
+       * out either way, so a failed record only logs and the email stays owed.
+       * The provider recognises a repeat by its key for 24 hours, and its
+       * delivery report settles the lost record
+       * (`restorationEmailDeliveryReports`).
+       */
+      const sendOwedRestorationEmail = ({
+        reservationId,
+        cancellationEmailSentAt,
+        cancelledAt,
+        accessReissued,
+        entryRetaken,
+      }: {
+        readonly reservationId: WorkspaceReservationId;
+        readonly cancellationEmailSentAt: Temporal.Instant;
+        readonly cancelledAt: Temporal.Instant;
+        readonly accessReissued: boolean;
+        readonly entryRetaken: boolean;
+      }) =>
+        reservationDetails.getReservation(reservationId).pipe(
+          Effect.flatMap((details) =>
+            emails.sendRestorationEmail({
+              reservation: details,
+              cancelledAt,
+              accessReissued,
+              entryRetaken,
+            })
+          ),
+          Effect.tap(() =>
+            reservations
+              .settleOwedRestorationEmail({
+                id: reservationId,
+                cancellationEmailSentAt,
+              })
+              .pipe(
+                Effect.catch((cause) =>
+                  Effect.logWarning(
+                    "The sent restoration email could not be recorded, so it still shows as owed.",
+                    cause
+                  )
+                )
+              )
+          ),
+          Effect.as("sent" as const),
+          Effect.catch((cause) =>
+            Effect.logWarning(
+              "The restoration email could not be sent, so it is still owed.",
+              cause
+            ).pipe(Effect.as("failed" as const))
+          )
+        );
+
       const sendRestorationEmail = (input: {
         readonly reservation: WorkspaceReservation;
         readonly cancelledAt: Temporal.Instant;
         readonly send: boolean;
         readonly accessReissued: boolean;
         readonly entryRetaken: boolean;
+      }) => {
+        const { reservation, send, ...email } = input;
+        const { cancellationEmailSentAt } = reservation;
+        if (!send) return Effect.succeed("not_requested" as const);
+        if (!cancellationEmailSentAt) {
+          return Effect.succeed("not_available" as const);
+        }
+        return sendOwedRestorationEmail({
+          ...email,
+          reservationId: reservation.id,
+          cancellationEmailSentAt,
+        });
+      };
+
+      /**
+       * What the email of an earlier restore says about its door code and
+       * Entry pack entry, read again now.
+       */
+      const readOwedEmailFacts = ({
+        reservationId,
+        cancelledAt,
+        now,
+      }: {
+        readonly reservationId: WorkspaceReservationId;
+        readonly cancelledAt: Temporal.Instant;
+        readonly now: Temporal.Instant;
       }) =>
-        Match.value(input).pipe(
-          Match.when({ send: false }, () =>
-            Effect.succeed("not_requested" as const)
-          ),
-          Match.when(
-            ({ reservation }) => reservation.cancellationEmailSentAt === null,
-            () => Effect.succeed("not_available" as const)
-          ),
-          Match.orElse(
-            ({ reservation, cancelledAt, accessReissued, entryRetaken }) =>
-              reservationDetails.getReservation(reservation.id).pipe(
-                Effect.flatMap((details) =>
-                  emails.sendRestorationEmail({
-                    reservation: details,
-                    cancelledAt,
-                    accessReissued,
-                    entryRetaken,
-                  })
-                ),
-                Effect.as("sent" as const),
-                Effect.catch((cause) =>
-                  Effect.logWarning(
-                    "The restoration email could not be sent.",
-                    cause
-                  ).pipe(Effect.as("failed" as const))
-                )
+        Effect.all({
+          accessReissued: access
+            .loadGrant(reservationId)
+            .pipe(
+              Effect.map(
+                (grant) =>
+                  grant?.state === "issued" &&
+                  Temporal.Instant.compare(grant.accessEndsAt, now) > 0
               )
+            ),
+          entryRetaken: retookReturnedEntry(db, { cancelledAt, reservationId }),
+        }).pipe(
+          Effect.mapError((cause) =>
+            restorationError("details_unavailable", cause)
           )
         );
+
+      /**
+       * A retried restore whose restore already finished: sends the
+       * restoration email still owed, or records that staff declined it, and
+       * otherwise reports the restore without acting again.
+       */
+      const settleRestoredReservation = Effect.fnUntraced(function* ({
+        reservation,
+        sendRestorationEmail: send,
+        declineOwedRestorationEmail: decline,
+        now,
+      }: ReservationRestorationInput & {
+        readonly reservation: WorkspaceReservation;
+        readonly now: Temporal.Instant;
+      }) {
+        const { cancelledAt } = yield* requireFinishedRestore({ reservation });
+        if (!isRestorationEmailOwed(reservation)) return nothingDone;
+        const { cancellationEmailSentAt, id: reservationId } = reservation;
+        if (!(send || decline)) return nothingDone;
+        if (!send) {
+          const declined = yield* reservations
+            .settleOwedRestorationEmail({
+              id: reservationId,
+              cancellationEmailSentAt,
+            })
+            .pipe(
+              Effect.mapError((cause) =>
+                restorationError("record_failed", cause)
+              )
+            );
+          return declined
+            ? alreadyConfirmed("not_requested", "changed")
+            : nothingDone;
+        }
+        const email = yield* sendOwedRestorationEmail({
+          ...(yield* readOwedEmailFacts({ reservationId, cancelledAt, now })),
+          reservationId,
+          cancellationEmailSentAt,
+          cancelledAt,
+        });
+        return alreadyConfirmed(
+          email,
+          email === "sent" ? "changed" : { failed: "RestorationEmailNotSent" }
+        );
+      });
 
       /** Issues the restored reservation's access and tells its customer, once the restore is recorded. */
       const completeRestoration = (input: {
@@ -904,10 +1030,9 @@ export class ReservationRestorationService extends Context.Service<
             })
           ),
           Effect.map(
-            ({ email, accessOutcome }): ReservationRestorationResult => ({
-              outcome: "restored",
-              email,
-              access: accessOutcome,
+            ({ email, accessOutcome }): ReservationRestorationOutcome => ({
+              result: { outcome: "restored", email, access: accessOutcome },
+              verdict: "changed",
             })
           )
         );
@@ -994,7 +1119,7 @@ export class ReservationRestorationService extends Context.Service<
                   accessPlan,
                   entryRetaken,
                 }),
-              AlreadyRestored: () => Effect.succeed(alreadyConfirmed),
+              AlreadyRestored: () => Effect.succeed(nothingDone),
             })
           )
         );
@@ -1034,12 +1159,6 @@ const findRestorableCancellation = (
     ? Option.some({ cancelledAt: reservationCancelledAt, dotyposReservationId })
     : Option.none();
 };
-
-/** Whether Dotypos books the reservation for the customer the restore expects; the table, span and seats are checked by getRestorationBooking. */
-const booksCustomer = (
-  reservation: DotyposReservation,
-  booking: DotyposReservationBooking
-) => reservation._customerId === booking.customerId;
 
 /** Whether the booking's returned Entry pack entry can't pay for it again. */
 const isEntryRefusal = (refusal: FinalizeRefusal) =>

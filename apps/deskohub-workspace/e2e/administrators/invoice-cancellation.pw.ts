@@ -17,7 +17,7 @@ import { runAdministratorCase } from "./administrator-case";
 import { makeWorkspaceE2EAdministrationIdentities } from "./identities";
 import {
   expectPrivateAttachment,
-  fillPaidInvoiceLine,
+  fillInvoiceLine,
   openNewInvoiceForm,
   readIssuedInvoice,
   selectCustomer,
@@ -99,7 +99,11 @@ test("lets an administrator cancel a manual invoice with a credit note the custo
         });
         yield* step({
           execute: session.use("fill one paid invoice line", (page) =>
-            fillPaidInvoiceLine(page, { price: "990.00", currency: "CZK" })
+            fillInvoiceLine(page, {
+              price: "990.00",
+              currency: "CZK",
+              issuedAs: "paid",
+            })
           ),
           id: "fill-paid-invoice-line",
           timeoutMs: workspaceE2ETimeouts.uiTransition,
@@ -228,11 +232,15 @@ const cancelInvoiceFromDetail = async (page: Page) => {
   });
   // No reservation part: its PIN and email confirmations are checkboxes.
   await expect(form.getByRole("checkbox")).toHaveCount(0);
-  await form
-    .getByRole("button", {
-      name: adminMessages.accountingInvoiceCancelSubmit({}, { locale }),
-    })
-    .click({ timeout: workspaceE2ETimeouts.browserAction });
+  // When partial credit notes are allowed, the correction-type toggle shares
+  // the "Cancel invoice" label with the footer submit button, so locate the
+  // submit control directly and verify its localized label.
+  const submit = form.locator('button[type="submit"]');
+  await expect(submit).toHaveText(
+    adminMessages.accountingInvoiceCancelSubmit({}, { locale }),
+    { timeout: workspaceE2ETimeouts.uiTransition }
+  );
+  await submit.click({ timeout: workspaceE2ETimeouts.browserAction });
   // The credit note's own annual series, linked from the cancellation panel.
   const creditNote = page.getByRole("link", { name: /^WS-OD-\d{4}-\d+$/ });
   await creditNote.waitFor({

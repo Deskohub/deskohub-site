@@ -42,9 +42,8 @@ mock.module("@/features/i18n/server/revalidate-localized-path", () => ({
   },
 }));
 
-const { InvoiceAdministrationService } = await import(
-  "./invoice-administration.service"
-);
+const { InvoiceAdministrationService, InvoiceEmailAlreadyAcceptedError } =
+  await import("./invoice-administration.service");
 const { AdministrationService } = await import(
   "@/features/administration/administration.service"
 );
@@ -56,6 +55,10 @@ const { InvoiceCancellationError } = await import(
 );
 const { InvoiceArchiveError } = await import(
   "@/features/accounting/invoice-archive"
+);
+const { plainDateStringSchema } = await import("@/shared/utils/temporal");
+const { InvoicePaymentError } = await import(
+  "@/features/accounting/invoice-payment"
 );
 const { ReservationAdministrationError } = await import(
   "@/features/administration/reservation-administration.service"
@@ -91,6 +94,7 @@ InvoiceAdministrationService.Live = Layer.mock(InvoiceAdministrationService, {
   get: (...args) => recordCall("get", invoices.get)(...args),
   cancel: (...args) => recordCall("cancel", invoices.cancel)(...args),
   archive: (...args) => recordCall("archive", invoices.archive)(...args),
+  markPaid: (...args) => recordCall("markPaid", invoices.markPaid)(...args),
   retry: (...args) => recordCall("retry", invoices.retry)(...args),
   create: (...args) => recordCall("create", invoices.create)(...args),
   preview: (...args) => recordCall("preview", invoices.preview)(...args),
@@ -105,6 +109,7 @@ const {
   archiveAdministrationInvoice,
   cancelAdministrationInvoice,
   createAdministrationInvoice,
+  markAdministrationInvoicePaid,
   previewAdministrationInvoice,
   previewAdministrationInvoiceCancellation,
   retryAdministrationInvoice,
@@ -337,6 +342,32 @@ describe("cancelAdministrationInvoice", () => {
     ]);
   });
 
+  test("passes an optional accounting eventDate to the service and rejects malformed dates", async () => {
+    invoices = { cancel: () => cancelResult() };
+
+    const result = await cancelAdministrationInvoice({
+      invoiceId,
+      confirmedCustomerNotice: false,
+      eventDate: "2026-12-15",
+    });
+
+    expect(result.data?.outcome).toBe("cancelled");
+    expect(calls[0]?.args[0]).toMatchObject({
+      invoiceId,
+      confirmedCustomerNotice: false,
+      eventDate: "2026-12-15",
+    });
+
+    calls.length = 0;
+    const invalid = await cancelAdministrationInvoice({
+      invoiceId,
+      confirmedCustomerNotice: false,
+      eventDate: "2026-02-30",
+    });
+    expect(invalid.validationErrors).toBeDefined();
+    expect(calls).toHaveLength(0);
+  });
+
   test("refuses unknown fields before calling the service", async () => {
     const input = { invoiceId, confirmedCustomerNotice: true, force: true };
     const result = await cancelAdministrationInvoice(input);
@@ -349,6 +380,8 @@ describe("cancelAdministrationInvoice", () => {
     "reservation_confirmation_required",
     "confirmation_stale",
     "reservation_cancellation_in_progress",
+    "event_date_in_future",
+    "event_date_before_invoice",
     "document_unavailable",
     "persistence_failed",
     "not_found",
@@ -456,6 +489,60 @@ describe("archiveAdministrationInvoice", () => {
   });
 });
 
+describe("markAdministrationInvoicePaid", () => {
+  const paidOn = "2026-10-02";
+
+  test("records the payment as the verified administrator and revalidates the list and detail", async () => {
+    invoices = {
+      markPaid: () =>
+        Effect.succeed({
+          invoiceId,
+          paidOn: plainDateStringSchema.make(paidOn),
+          changed: true,
+        }),
+    };
+
+    const result = await markAdministrationInvoicePaid({ invoiceId, paidOn });
+
+    expect(calls[0]?.args[0]).toEqual({
+      invoiceId,
+      paidOn,
+      actor: { source: "admin-ui", administrator: access.administrator },
+    });
+    expect(result.data).toMatchObject({ changed: true });
+    expect(revalidatedPaths).toEqual(invoicePaths);
+  });
+
+  test("words a refusal in the operator's language", async () => {
+    invoices = {
+      markPaid: () =>
+        Effect.fail(
+          new InvoicePaymentError({
+            code: "already_paid",
+            invoiceId: invoiceIdSchema.make(invoiceId),
+            message: "English",
+          })
+        ),
+    };
+
+    const result = await markAdministrationInvoicePaid({ invoiceId, paidOn });
+
+    expect(result.serverError).toBe(
+      m.accountingInvoiceMarkPaidErrorAlreadyPaid({}, { locale })
+    );
+  });
+
+  test("refuses an impossible date before calling the service", async () => {
+    const result = await markAdministrationInvoicePaid({
+      invoiceId,
+      paidOn: "2026-02-30",
+    });
+
+    expect(result.validationErrors).toBeDefined();
+    expect(calls).toHaveLength(0);
+  });
+});
+
 describe("retryAdministrationInvoice", () => {
   const retryResult = (reservation: typeof reservationId | null) =>
     Effect.succeed({
@@ -479,6 +566,24 @@ describe("retryAdministrationInvoice", () => {
         reservationId,
       }),
     ]);
+  });
+
+  test("says that the provider already accepted the email, in the administrator's language", async () => {
+    invoices = {
+      retry: () =>
+        Effect.fail(
+          new InvoiceEmailAlreadyAcceptedError({
+            invoiceId,
+            message: "English",
+          })
+        ),
+    };
+
+    const result = await retryAdministrationInvoice({ invoiceId });
+
+    expect(result.serverError).toBe(
+      m.accountingInvoiceRetryAlreadyAccepted({}, { locale })
+    );
   });
 
   test("revalidates only the invoice pages of an invoice without a reservation", async () => {

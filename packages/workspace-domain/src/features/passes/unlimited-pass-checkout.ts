@@ -118,13 +118,23 @@ export function getUnlimitedCheckoutPredecessors(
   }
 }
 
+/** The order a link itself names as the one the buyer last continued with. */
+export function getUnlimitedLinkOrderId(order?: UnlimitedPassOrderLink) {
+  return order?.kind === "edit" ? order.supersedeOrderId : order?.orderId;
+}
+
+/**
+ * `discountCodeOrderId` is the order whose code the next one takes over. The
+ * link names it only when the order it carries is a different one.
+ */
 export function getUnlimitedPassChoosePath(
   locale: Locale,
   options: UnlimitedPassOptions,
   startDate?: PlainDate,
   order?: UnlimitedPassOrderLink,
   renewsPassId?: OrderId,
-  autoRenew?: boolean
+  autoRenew?: boolean,
+  discountCodeOrderId?: OrderId
 ) {
   const query = new URLSearchParams({
     tier: options.tier,
@@ -138,6 +148,10 @@ export function getUnlimitedPassChoosePath(
     ...(options.tier === "reserved-desk-workstation" && {
       monitorOption: options.monitorOption,
     }),
+    ...(discountCodeOrderId &&
+      discountCodeOrderId !== getUnlimitedLinkOrderId(order) && {
+        codeOrder: discountCodeOrderId,
+      }),
   });
   if (order?.kind === "submitted" || order?.kind === "edit") {
     if (order.supersedeOrderId) {
@@ -165,7 +179,8 @@ export function getUnlimitedPassDetailsPath(
   selection: UnlimitedPassSelection,
   order?: UnlimitedPassOrderLink,
   renewsPassId?: OrderId,
-  autoRenew?: boolean
+  autoRenew?: boolean,
+  discountCodeOrderId?: OrderId
 ) {
   const path = getUnlimitedPassChoosePath(
     locale,
@@ -173,7 +188,8 @@ export function getUnlimitedPassDetailsPath(
     selection.startDate,
     order,
     renewsPassId,
-    autoRenew
+    autoRenew,
+    discountCodeOrderId
   );
   return `${path}&step=details`;
 }

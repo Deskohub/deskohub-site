@@ -13,7 +13,10 @@ import { InvoiceRepository } from "@/features/accounting/backend/invoice.reposit
 import { InvoiceArchiveRepository } from "@/features/accounting/backend/invoice-archive.repository";
 import { InvoiceCancellationRepository } from "@/features/accounting/backend/invoice-cancellation.repository";
 import { makeInvoiceCancellationTestKit } from "@/features/accounting/backend/invoice-cancellation.test-utils";
-import { getCustomerInvoiceStatusLabel } from "@/features/accounting/customer-invoice";
+import {
+  getCustomerInvoiceCsvColumns,
+  getCustomerInvoiceStatusLabel,
+} from "@/features/accounting/customer-invoice";
 import {
   type InvoiceId,
   manualInvoiceInputSchema,
@@ -47,13 +50,11 @@ import {
   userIdForEmail,
   verifyMagicLink,
 } from "./backend/auth/auth-handler.test-utils";
+import { makeAuthoritySessionRead } from "./backend/authority-session-read.test-utils";
 import { CurrentCustomerAccount } from "./backend/current-customer-account";
 import { CustomerAccountLinkRepository } from "./backend/customer-account-link.repository";
 import { CustomerAccountSections } from "./backend/customer-account-sections";
-import {
-  CustomerAuthentication,
-  makeAuthoritySessionRead,
-} from "./backend/customer-authentication.service";
+import { CustomerAuthentication } from "./backend/customer-authentication.service";
 import { CustomerDotyposAdapter } from "./backend/customer-dotypos-adapter.service";
 import { CustomerInvoiceService } from "./backend/customer-invoice.service";
 import {
@@ -357,7 +358,9 @@ describe.skipIf(!postgres)(
       );
       expect(response.headers.get("Cache-Control")).toBe("private, no-store");
       const [header, ...rows] = parseCsv(await response.text());
-      expect(header).toHaveLength(7);
+      expect(header).toEqual(
+        getCustomerInvoiceCsvColumns(locale).map((column) => column.header)
+      );
       const byNumber = ([left]: string[], [right]: string[]) => {
         assert(left && right, "Expected an invoice number in each CSV row");
         return left.localeCompare(right);
@@ -372,6 +375,8 @@ describe.skipIf(!postgres)(
             "CZK",
             getCustomerInvoiceStatusLabel("paid", locale),
             "",
+            "",
+            "",
           ],
           [
             due.document.invoiceNumber,
@@ -380,6 +385,8 @@ describe.skipIf(!postgres)(
             exactAmount("99.90"),
             "CZK",
             getCustomerInvoiceStatusLabel("issued", locale),
+            "",
+            "",
             "",
           ],
         ].toSorted(byNumber)
@@ -431,6 +438,8 @@ describe.skipIf(!postgres)(
         "CZK",
         getCustomerInvoiceStatusLabel("cancelled", locale),
         correctiveDocumentNumber,
+        expect.any(String),
+        "0.00",
       ]);
     });
 

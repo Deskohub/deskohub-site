@@ -22,9 +22,9 @@ import { PaymentRetryProviderCheck } from "./payment-retry-provider-check";
 export {
   type PaymentRetryDetails,
   type PaymentRetryPreparation,
-  PaymentRetryUnavailableError,
   toPaymentRetryStart,
 } from "@deskohub/workspace-backend/features/checkout/backend/checkout/checkout-payment-retry.service";
+export { PaymentRetryUnavailableError } from "@deskohub/workspace-backend/features/checkout/backend/checkout/payment-retry-unavailable";
 
 export class CheckoutPaymentRetryService extends RetryService {
   static Default = makeCheckoutPaymentRetry(

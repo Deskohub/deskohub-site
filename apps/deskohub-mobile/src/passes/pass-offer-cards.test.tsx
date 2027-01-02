@@ -46,6 +46,7 @@ const catalog: CustomerPassCatalog = {
     validityDays: 30,
   })),
   unlimitedCoffeePrice: prices(49000),
+  entryPackCoffeePrice: prices(5000),
 };
 const openSpace: CoworkDraft = {
   tier: "open-space",

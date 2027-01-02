@@ -1,11 +1,12 @@
 import type {
+  CustomerBookableDates,
   CustomerTeamTableCalendar,
   CustomerTeamTableSelection,
   CustomerTeamTableSlots,
 } from "@deskohub/workspace-customer-api";
 import type { DateChoice } from "./booking-selection";
-import type { OfficePeople } from "./office-people";
 import { type PragueDate, pragueDateTimeAt } from "./prague-date";
+import type { ReservationPeople } from "./reservation-people";
 import {
   type TablePeople,
   tableHeadcount,
@@ -20,10 +21,49 @@ export interface TeamTableDraft {
   readonly people: TablePeople;
 }
 
+/** What a link asks the Team Table screen to open on. */
+export interface TeamTableOpening {
+  readonly selection?: CustomerTeamTableSelection | undefined;
+  readonly date?: PragueDate | undefined;
+  readonly seats: number;
+}
+
+/**
+ * The part of a link's Team Table that can still be booked: a day outside the
+ * calendar is dropped with its times, and a party larger than any table opens
+ * as the smallest party.
+ */
+export const bookableTeamTableOpening = (
+  {
+    selection,
+    date,
+    seats,
+  }: Pick<TeamTableOpening, "selection" | "date"> & {
+    readonly seats?: number | undefined;
+  },
+  {
+    maxSeats,
+    bookableDates: { earliest, latest },
+  }: {
+    readonly maxSeats: number;
+    readonly bookableDates: CustomerBookableDates;
+  }
+): TeamTableOpening => {
+  const bookable = (day: PragueDate) => day >= earliest && day <= latest;
+  return {
+    selection:
+      selection && selection.seats <= maxSeats && bookable(selection.date)
+        ? selection
+        : undefined,
+    date: date !== undefined && bookable(date) ? date : undefined,
+    seats: seats !== undefined && seats <= maxSeats ? seats : 2,
+  };
+};
+
 export const openingTeamTableDraft = (
   initialSeats: number,
   preselection?: CustomerTeamTableSelection,
-  saved?: OfficePeople,
+  saved?: ReservationPeople,
   preselectedDate?: PragueDate
 ): TeamTableDraft => {
   const people = tablePeople(preselection?.seats ?? initialSeats, saved);

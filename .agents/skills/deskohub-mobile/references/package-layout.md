@@ -30,11 +30,26 @@ Paths are relative to `apps/deskohub-mobile`.
   A `*.native.ts` / `*.web.ts` pair splits a module by platform; Metro picks
   the file, and the platform-neutral name is what callers import.
 - `src/customer-api/` is the data layer: `CustomerApi` wraps
-  `makeWorkspaceCustomerApiClient` from `@deskohub/workspace-customer-api`,
+  `makeWorkspaceCustomerApiClientWithTeamTable` from `@deskohub/workspace-customer-api`,
   and `customer-data-live.ts` composes it with `CustomerAuthApi`, the platform
   transport, the account-read budget, account scope and session recheck per
   signed-in account. Screens read through these Effect services, never with
   their own `fetch`.
+- A screen that must stay true reads again on return through
+  `src/account/reservations/refresh-on-return.ts`, never with a timer of its
+  own: answers under a minute old and the read budget hold it back. A screen
+  that changes an order marks an open booking `orderChanged`, as coming back to
+  it otherwise continues the same visit.
+- Run every account read through `customerRead({ accountRead: true })`. Once
+  the server refuses one, none is sent for its `retryAfterSeconds`, the
+  customer's retries included: the account shares one wait in
+  `AccountReadBudget`. Measure waits with `src/platform/elapsed-time.ts`, never
+  by comparing a server time with the device's clock. The door PIN counts as
+  an account read too, but is always sent (`sentWhileRefused`), as the customer
+  may be at the door; reads of it that the customer didn't ask for go through
+  `refreshPinAutomaticallyAtom`.
+- `AsyncView` keeps the last content under a failure; give it a
+  `fallback` when the app knows something without the answer.
 - A change the server answers unclearly (503, or no readable answer) may have
   applied. Never report it as done or failed from that answer. Settle it in the
   write with `whenUnclear` or `settleChange` (`customer-request.ts`): read what
@@ -43,6 +58,16 @@ Paths are relative to `apps/deskohub-mobile`.
   base, `cs-CZ`); `i18n:compile` writes `src/i18n/paraglide/`, which is
   git-ignored, so compile before Metro, typecheck or tests (the Turbo tasks do
   it).
+- Import copy as `m` from `src/i18n/messages.ts`, never from
+  `src/i18n/paraglide/`: Paraglide's index imports every locale into the first
+  download. On the web each locale is its own file
+  (`src/i18n/message-catalogs.web.ts`); the entry starts the launch locale's
+  download and `AppLocaleProvider` shows a locale only once its messages have
+  loaded. A screen that reads a locale other than the app's calls
+  `useCatalogLoaded` first. A new locale needs its line in both
+  `message-catalogs` files, and typecheck names it.
+- Load a split web file with `loadChunk` (`src/platform/load-chunk.ts`), which
+  retries a failed download.
 - `assets/` holds the icons, splash and `assets/fonts/Sculpin.ttf`. Sculpin is a
   variable font whose default weight is 300: pin `fontVariationSettings` to
   the weight a style uses (`src/theme.ts`), or native text renders lighter than

@@ -230,30 +230,21 @@ describe.skipIf(!testDatabase)(
       ).toBe(expiresBefore);
     });
 
-    test("rate-limits the same request identity only through the mounted browser handler", async () => {
+    test("a mounted session read spends no database rate-limit budget", async () => {
       const auth = makeTestAuth();
-      const sharedIp = uniqueIp();
-
-      const statuses: number[] = [];
-      let retryAfter: string | null = null;
-      for (let index = 0; index < 101; index += 1) {
-        const response = await auth.handler(
-          new Request(`https://${HOST}/api/auth/get-session`, {
-            headers: {
-              host: HOST,
-              "x-vercel-forwarded-for": sharedIp,
-            },
-          })
-        );
-        statuses.push(response.status);
-        if (response.status === 429) {
-          retryAfter = response.headers.get("x-retry-after");
-        }
-      }
-
-      expect(statuses.filter((status) => status === 200)).toHaveLength(100);
-      expect(statuses[100]).toBe(429);
-      expect(retryAfter).toBeTruthy();
+      const ip = uniqueIp();
+      const response = await auth.handler(
+        new Request(`https://${HOST}/api/auth/get-session`, {
+          headers: { host: HOST, "x-vercel-forwarded-for": ip },
+        })
+      );
+      expect(response.status).toBe(200);
+      expect(await response.json()).toBeNull();
+      const { rows } = await requireTestDatabase(testDatabase).pool.query(
+        "select 1 from auth.rate_limit where key = $1",
+        [`${ip}|/get-session`]
+      );
+      expect(rows).toHaveLength(0);
     });
 
     test("decodes an unusable session cookie to a null guest session instead of failing", async () => {

@@ -122,6 +122,31 @@ export const flushServerAnalytics: Effect.Effect<void> = Effect.suspend(() => {
   );
 });
 
+/** Whether the running effect's caller flushes once it ends. */
+const FlushedAtEnd = Context.Reference<boolean>(
+  "@deskohub-workspace/analytics/FlushedAtEnd",
+  { defaultValue: () => false }
+);
+
+/**
+ * Flushes server analytics once `effect` ends, failed or not. A
+ * `flushServerAnalyticsUnlessAtEnd` inside it leaves the flush to this one, so
+ * a PostHog that doesn't answer is waited for once.
+ */
+export const flushServerAnalyticsAtEnd = <A, E, R>(
+  effect: Effect.Effect<A, E, R>
+): Effect.Effect<A, E, R> =>
+  effect.pipe(
+    Effect.provideService(FlushedAtEnd, true),
+    Effect.ensuring(flushServerAnalytics)
+  );
+
+/** Flushes now, unless the caller flushes once the running effect ends. */
+export const flushServerAnalyticsUnlessAtEnd: Effect.Effect<void> =
+  Effect.flatMap(FlushedAtEnd, (atEnd) =>
+    atEnd ? Effect.void : flushServerAnalytics
+  );
+
 /**
  * One capture client per process, shared by every module instance Next.js
  * loads, so a flush reaches the events any of them queued.

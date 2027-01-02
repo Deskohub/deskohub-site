@@ -7,33 +7,33 @@ import {
   isSupportedLocale as isLocale,
   type SupportedLocale as Locale,
 } from "@deskohub/i18n/locale-registry";
-import type { InviteeEmail } from "@deskohub/workspace-domain/features/office/office-people";
 import type { ReservationInviteeId } from "@deskohub/workspace-domain/features/reservation-invitees/reservation-invitee";
+import type { InviteeEmail } from "@deskohub/workspace-domain/features/reservation-invitees/reservation-people";
 import { Context, Data, Effect, Layer, Match, Option } from "effect";
 import { WorkspaceDatabase } from "../../../db/database.service";
 import type {
   ReservationInviteeNoticeKind,
   RestoredInviteeAccess,
 } from "../../../db/schema/reservation-invitee-notices";
-import type { OfficeInviteeEmailReservation } from "../../../emails/_components/office-invitee-email-details";
 import type { ReservationEmailPeople } from "../../../emails/_components/reservation-email-details";
+import type { ReservationInviteeEmailReservation } from "../../../emails/_components/reservation-invitee-email-details";
 import {
-  OfficeInvitationEmail,
-  officeInvitationEmailSubject,
-} from "../../../emails/office-invitation";
+  ReservationInvitationEmail,
+  reservationInvitationEmailSubject,
+} from "../../../emails/reservation-invitation";
 import {
-  OfficeInviteeCancellationEmail,
-  officeInviteeCancellationEmailSubject,
-} from "../../../emails/office-invitee-cancellation";
+  ReservationInviteeCancellationEmail,
+  reservationInviteeCancellationEmailSubject,
+} from "../../../emails/reservation-invitee-cancellation";
 import {
-  OfficeInviteeRestorationEmail,
-  officeInviteeRestorationEmailSubject,
-} from "../../../emails/office-invitee-restoration";
+  ReservationInviteeRestorationEmail,
+  reservationInviteeRestorationEmailSubject,
+} from "../../../emails/reservation-invitee-restoration";
 import { renderWorkspaceEmail } from "../../../shared/backend/email/render-react-email";
 import { workspaceEmailRecipient } from "../../../shared/backend/email/workspace-email-recipients";
 import { deploymentStageConfig } from "../../../shared/deployment/deployment-stage.config";
 import { workspaceCallbackOriginConfig } from "../../../shared/deployment/workspace-url.config";
-import { getReservationInvitationPath } from "../../reservation/backend/protected-reservation-path";
+import { resolveReservationInvitationPath } from "../../reservation/backend/protected-reservation-path";
 import {
   createReservationInvitationToken,
   type ReservationInvitationInvalid,
@@ -45,7 +45,7 @@ import {
 import type { WorkspaceReservationDetails } from "../../reservation/backend/workspace-reservation.service";
 import type { InviteeNoticeEmail } from "./reservation-invitee-notice-transport";
 import {
-  type BookedOfficePeople,
+  type BookedReservationPeople,
   getBookedPeopleQuery,
   type ReservationInvitee,
   ReservationInvitees,
@@ -100,9 +100,6 @@ export class ReservationInvitations extends Context.Service<
       const emailConfig = yield* EmailConfigTag;
       const invitees = yield* ReservationInvitees;
       const reservations = yield* WorkspaceReservationRepository;
-      const deploymentEnvironment = yield* deploymentStageConfig.pipe(
-        Effect.orDie
-      );
 
       /** The stored order and who is coming to it, if it has a people list. */
       const loadBooked = (reservation: WorkspaceReservationDetails) =>
@@ -115,11 +112,11 @@ export class ReservationInvitations extends Context.Service<
               )
           ),
           Effect.flatMap((stored) =>
-            stored === null || stored.officeContactAttends === null
+            stored === null || stored.reservationContactAttends === null
               ? Effect.succeed(
                   Option.none<{
                     readonly stored: WorkspaceReservation;
-                    readonly people: BookedOfficePeople;
+                    readonly people: BookedReservationPeople;
                   }>()
                 )
               : invitees
@@ -132,7 +129,7 @@ export class ReservationInvitations extends Context.Service<
 
       const inviteeReservation = (
         reservation: WorkspaceReservationDetails
-      ): OfficeInviteeEmailReservation => ({
+      ): ReservationInviteeEmailReservation => ({
         reservedFrom: reservation.reservedFrom,
         reservedUntil: reservation.reservedUntil,
         bookedBy: getBookerName(reservation),
@@ -164,15 +161,13 @@ export class ReservationInvitations extends Context.Service<
           { orderId: reservation.id, inviteeId, locale },
           { now: () => reservation.reservedFrom.epochMilliseconds }
         );
-        return new URL(
-          getReservationInvitationPath({
-            locale,
-            orderId: reservation.id,
-            invitationToken,
-            setBypassCookie: true,
-          }),
-          origin
-        ).toString();
+        const path = yield* resolveReservationInvitationPath({
+          locale,
+          orderId: reservation.id,
+          invitationToken,
+          setBypassCookie: true,
+        });
+        return new URL(path, origin).toString();
       });
 
       const render = (input: {
@@ -183,25 +178,25 @@ export class ReservationInvitations extends Context.Service<
         readonly element: React.ReactElement;
         readonly subject: string;
       }) =>
-        renderWorkspaceEmail(input.element).pipe(
-          Effect.map(
-            (rendered): InviteeNoticeEmail => ({
-              from: emailConfig.defaultFrom,
-              to: { email: input.to },
-              replyTo: workspaceEmailRecipient,
-              subject: input.subject,
-              html: rendered.html,
-              text: rendered.text,
-              tags: [input.category],
-              idempotencyKey: input.idempotencyKey,
-              sensitiveContent: true,
-              metadata: {
-                deploymentEnvironment,
-                source: invitationSource,
-                workspaceReservationId: input.reservation.id,
-              },
-            })
-          )
+        Effect.zipWith(
+          renderWorkspaceEmail(input.element),
+          deploymentStageConfig.pipe(Effect.orDie),
+          (rendered, deploymentEnvironment): InviteeNoticeEmail => ({
+            from: emailConfig.defaultFrom,
+            to: { email: input.to },
+            replyTo: workspaceEmailRecipient,
+            subject: input.subject,
+            html: rendered.html,
+            text: rendered.text,
+            tags: [input.category],
+            idempotencyKey: input.idempotencyKey,
+            sensitiveContent: true,
+            metadata: {
+              deploymentEnvironment,
+              source: invitationSource,
+              workspaceReservationId: input.reservation.id,
+            },
+          })
         );
 
       return ReservationInvitations.of({
@@ -251,8 +246,8 @@ export class ReservationInvitations extends Context.Service<
                     to: invitee.email,
                     category: "workspace-reservation-invitation",
                     idempotencyKey: `reservation-invitation:${noticeId}`,
-                    element: <OfficeInvitationEmail {...invitation} />,
-                    subject: officeInvitationEmailSubject(invitation),
+                    element: <ReservationInvitationEmail {...invitation} />,
+                    subject: reservationInvitationEmailSubject(invitation),
                   });
                 })
               ),
@@ -262,8 +257,8 @@ export class ReservationInvitations extends Context.Service<
                   to: invitee.email,
                   category: "workspace-reservation-invitee-cancellation",
                   idempotencyKey: `reservation-invitee-cancelled:${noticeId}`,
-                  element: <OfficeInviteeCancellationEmail {...props} />,
-                  subject: officeInviteeCancellationEmailSubject(props),
+                  element: <ReservationInviteeCancellationEmail {...props} />,
+                  subject: reservationInviteeCancellationEmailSubject(props),
                 })
               ),
               Match.when(
@@ -286,8 +281,10 @@ export class ReservationInvitations extends Context.Service<
                     to: invitee.email,
                     category: "workspace-reservation-invitee-restoration",
                     idempotencyKey: `reservation-invitee-restored:${noticeId}`,
-                    element: <OfficeInviteeRestorationEmail {...restored} />,
-                    subject: officeInviteeRestorationEmailSubject(props),
+                    element: (
+                      <ReservationInviteeRestorationEmail {...restored} />
+                    ),
+                    subject: reservationInviteeRestorationEmailSubject(props),
                   });
                 })
               ),

@@ -276,6 +276,33 @@ describe("passed tests across attempts of one run", () => {
     ).toEqual([]);
   });
 
+  test("keeps both the original Nexi reason and the non-Nexi failure when a failed test also carries a Nexi code", async () => {
+    const first = await runAttempt({
+      attempt: 1,
+      outcome: "failure",
+      suites: {
+        checkout: {
+          status: "failed",
+          tests: [
+            { id: "a", outcome: "passed" },
+            {
+              code: "nexi_hosted_continue_provider_error_page",
+              id: "b",
+              outcome: "failed",
+            },
+          ],
+        },
+        "instant-navigation": suiteReport({ n: "passed" }),
+      },
+    });
+    expect(first.output).toContain("NOT RESUMABLE");
+    expect(history(first)).toEqual(["1 Nexi: `b`", "1 ours: `b`"]);
+    expect(first.summary).toContain("nexi_hosted_continue_provider_error_page");
+
+    const second = await runAttempt({ ...onlyNexiStopped, attempt: 2 });
+    expect(settledTests(second)).toEqual([]);
+  });
+
   const breaks: Readonly<Record<string, Partial<Attempt>>> = {
     "the attempt was cancelled": { outcome: "cancelled" },
     "the suite failed outside its tests, as in cleanup": { status: "failed" },
@@ -524,6 +551,14 @@ const mode = process.env.SYNTHETIC_MODE;
 test.describe("pool", () => {
   test("first", () => {});
   test("nexi", () => continueAfterNexiSandboxFailure(test.info(), async () => {
+    if (mode === "nexi-and-cleanup") {
+      const original = workspaceE2EError("stopped", { diagnosticCode: "nexi_hosted_return_provider_error_page" });
+      throw workspaceE2EError("case failed and its cleanup failed", {
+        cause: original,
+        cleanupFailure: new Error("cleanup failed"),
+        diagnosticCode: "nexi_hosted_return_provider_error_page",
+      });
+    }
     if (mode !== "recovered") throw workspaceE2EError("stopped", { diagnosticCode: "nexi_hosted_return_provider_error_page" });
   }));
   test("after nexi", () => continueAfterNexiSandboxFailure(test.info(), async () => {
@@ -598,6 +633,11 @@ export default defineConfig({
     );
     const report = await readWorkspaceE2ESuiteReport("checkout");
     return {
+      codes: Object.fromEntries(
+        (report?.tests ?? []).flatMap(({ code, id }) =>
+          code ? [[id, code]] : []
+        )
+      ),
       exitCode: result.exitCode,
       groups: [
         ...new Set((report?.tests ?? []).flatMap(({ group }) => group ?? [])),
@@ -606,6 +646,7 @@ export default defineConfig({
         (report?.tests ?? []).map(({ id, outcome }) => [id, outcome])
       ),
       status: report?.status,
+      summary: await readFile(summaryPath, "utf8"),
       summarySaysPassed: /\*\*Status:\*\* passed/.test(
         await readFile(summaryPath, "utf8")
       ),
@@ -615,7 +656,10 @@ export default defineConfig({
 
   try {
     const blocked = await run("blocked");
-    expect(blocked).toEqual({
+    expect(blocked).toMatchObject({
+      codes: {
+        [id("nexi")]: "nexi_hosted_return_provider_error_page",
+      },
       exitCode: 0,
       groups: ["[ordered] › ordered.pw.ts"],
       outcomes: {
@@ -645,6 +689,16 @@ export default defineConfig({
     expect(broken.status).toBe("failed");
     expect(broken.outcomes[id("after nexi")]).toBe("failed");
     expect(broken.outcomes[id("last")]).toBe("not-run");
+
+    const nexiAndCleanup = await run("nexi-and-cleanup");
+    expect(nexiAndCleanup.exitCode).not.toBe(0);
+    expect(nexiAndCleanup.status).toBe("failed");
+    expect(nexiAndCleanup.outcomes[id("nexi")]).toBe("failed");
+    expect(nexiAndCleanup.codes[id("nexi")]).toBe(
+      "nexi_hosted_return_provider_error_page"
+    );
+    expect(nexiAndCleanup.summary).toContain("1 failed");
+    expect(nexiAndCleanup.summary).not.toContain("stopped by the Nexi sandbox");
   } finally {
     await rm(directory, { force: true, recursive: true });
     await clearWorkspaceE2ESuiteReports();

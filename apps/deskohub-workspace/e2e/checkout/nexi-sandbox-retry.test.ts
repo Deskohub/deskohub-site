@@ -7,6 +7,7 @@ import {
 import {
   classifyNexiSandboxRejection,
   decideNexiSandboxRetry,
+  nexiSandboxMaxRestarts,
 } from "./nexi-sandbox-retry";
 
 const hostedPaymentError = (diagnosticCode: NexiHostedPaymentDiagnosticCode) =>
@@ -124,6 +125,32 @@ test("retries a Pay-step rejection only before Pay asked Nexi to authorize", () 
       reason: "Nexi may have authorized the payment",
       retry: false,
     });
+});
+
+test("bounds pre-authorization sandbox restarts to two per hosted payment", () => {
+  expect(nexiSandboxMaxRestarts).toBe(2);
+});
+
+test("never retries non-Nexi, unclassified, timeout, or app-assertion failures", () => {
+  for (const error of [
+    workspaceE2ETimeoutError("Nexi continue timed out", {
+      diagnosticCode: "nexi_hosted_continue_card_submission_rejected",
+    }),
+    workspaceE2EError("checkout row assertion failed", {
+      diagnosticCode: "postgres_checkout_row_assertion_failed",
+    }),
+    workspaceE2EError("Pay page refused to start payment", {
+      diagnosticCode: "checkout_payment_not_started",
+    }),
+    workspaceE2EError("unclassified failure"),
+  ]) {
+    expect(
+      decideNexiSandboxRetry({ authorizationRequested: false, error })
+    ).toEqual({
+      reason: "the failure is not a terminal Nexi sandbox page",
+      retry: false,
+    });
+  }
 });
 
 test("never retries the 3-D Secure challenge or the return to the shop", () => {

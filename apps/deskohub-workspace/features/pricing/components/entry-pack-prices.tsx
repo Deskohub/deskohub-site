@@ -1,10 +1,14 @@
 import { type Locale, m } from "@/features/i18n";
+import { EntryPackBookingRule } from "@/features/passes/components/entry-pack-booking-notice";
 import {
   getEntryPackPricePerDay,
   getEntryPackPurchasePath,
 } from "@/features/passes/entry-pack-discovery";
 import { entryPackOffers, passTiers } from "@/features/passes/pass-offer";
-import { getPassTierName } from "@/features/passes/pass-offer.i18n";
+import {
+  getEntryPackCoffeeCopy,
+  getPassTierName,
+} from "@/features/passes/pass-offer.i18n";
 import { GuardedLink as Link } from "@/shared/components/guarded-link";
 import { Button } from "@/shared/components/ui/button";
 import { formatMoney } from "@/shared/money/money";
@@ -27,6 +31,9 @@ export function EntryPackPrices({ locale }: { readonly locale: Locale }) {
       </h2>
       <p className="mt-3 text-base leading-7 text-white/76">
         {m.entryPackDiscoveryIntro({}, { locale })}
+      </p>
+      <p className="mt-3 text-base leading-7 text-white/86">
+        <EntryPackBookingRule locale={locale} />
       </p>
       <ul className="mt-5 divide-y divide-white/14 border-y border-white/14">
         {passTiers.map((tier) => {
@@ -55,6 +62,7 @@ export function EntryPackPrices({ locale }: { readonly locale: Locale }) {
                       )}
                     </li>
                   ))}
+                  <li>{getEntryPackCoffeeCopy(tier, locale)}</li>
                 </ul>
               </div>
               <div className="flex flex-col items-start gap-3 sm:items-end sm:text-right">

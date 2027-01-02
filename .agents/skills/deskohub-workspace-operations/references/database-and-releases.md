@@ -57,19 +57,37 @@ Email automation work units (`workspace-email-automation-unit`) ship consumer fi
 
 Don't add a custom Vercel Ignored Build Step for documentation-, test-, CI-, or E2E-only changes. Rely on Vercel's automatic affected-project skipping.
 
-## Payment provider migration compatibility
+## Old Nexi event ID column
 
-Apply the payment webhook migration before promoting the application. The
-database must already have `webhook_events_event_id_unique` on the legacy
-Nexi `event_id`. The migration keeps that key and backfills the canonical
-provider-scoped `provider_event_id`. A trigger keeps both Nexi columns equal
-and takes a per-event transaction advisory lock
-so old and new conflict targets can coexist during promotion. Preserve those
-compatibility objects until every writer uses the canonical key.
+The application reads and writes only `provider_event_id` on `webhook_events`. The database still keeps `event_id`, the column Nexi events had first, for older releases:
+
+- `webhook_events_event_id_unique` is the conflict target of the oldest writers.
+- `webhook_events_nexi_event_id_mirror` fills whichever of the two columns a Nexi insert leaves out, and takes a transaction advisory lock per event so both conflict targets can coexist.
+- `webhook_events_legacy_event_id_check` keeps the two equal.
+
+Only `db/schema/migration-schema.ts`, which drizzle-kit reads, declares the column and its check, so `db:generate` doesn't drop them. A release that still declares the column in `webhookEvents` names it in every insert, read and returning clause, so dropping it breaks that release. Drop the trigger, its function and the column in a later release, once no such deployment can serve, be rolled back to, or consume a queued message. `db/schema/nexi-webhook-event-id-migration.postgres.test.ts` runs the repository with and without the column.
 
 ## Migrate protected preview databases
 
 The Neon/Vercel integration creates and deletes Workspace preview branches for the PR lifecycle. Keep its automatic obsolete-branch deletion on. E2E and other repository workflows must not expire or delete integration-owned branches.
+
+The integration removes a preview database only after its Git branch is gone, and only when the next preview deployment of any branch starts. A production deployment doesn't trigger it. Expect minutes on a busy day and hours on a quiet one, so a database that outlives its branch isn't yet a fault.
+
+GitHub deletes the branch of a PR it marks as merged. `.github/workflows/close-merged-pull-requests.yml` covers PRs that reached `main` through another PR, such as a combined release: after each push to `main` it points open PRs based on such a branch at `main`, deletes the branch at the exact commit it checked, then closes the PR and comments. It never touches Neon. `scripts/close-merged-pull-requests.ts` holds the rules. When you change them, keep these properties:
+
+- Skip a PR that has an unmerged commit, or that merged nothing of its own: a new, empty or force-pushed PR can also be fully in `main`.
+- Skip `main`, `e2e/nightly`, release-please, protected and fork branches. Add any new long-lived branch that is normally fully in `main` to `isKeptBranch`.
+- Delete the branch before closing its PR, so a push during the check leaves the PR open.
+
+Preview what it would do from an up-to-date clone with `DRY_RUN=1 GITHUB_REPOSITORY=Deskohub/deskohub-site GH_TOKEN="$(gh auth token)" bun scripts/close-merged-pull-requests.ts`.
+
+`.github/workflows/check-preview-databases.yml` covers branches without an open PR. Once a day it deletes the ones fully in `main` that haven't changed for a day, by the same `isKeptBranch` and exact-commit rules. It also keeps one issue, labelled `preview-databases`, open while something needs a person, and closes it when nothing does:
+
+- A branch with a database and unmerged work, no open PR and no push for 7 days. It never deletes these.
+- A database whose branch has been gone for 2 days, which means the integration's own deletion failed.
+- More than 20 databases, including production and any made by hand, which it otherwise ignores.
+
+It only reads from Neon, and it recognises its issue by the label, the bot author and a hidden marker in the description. If it can't check something, it keeps what it listed before and the run fails. `scripts/check-preview-databases.ts` holds the rules. To preview a run, dispatch the workflow: `dry_run` is on by default.
 
 The PR's implementer owns its Neon preview and has standing authorization to manage it. When a regenerated migration replaces one already applied there, confirm the branch ID matches the open PR's non-primary `preview/<internal-head-ref>` branch. Wait for any active E2E lease on the branch to release, then reset it to its parent. The reset discards preview-local changes. Verify the stale schema is gone, then migrate and test the new revision through Workspace E2E.
 

@@ -10,7 +10,6 @@ import {
   CallerUnauthenticated,
 } from "@deskohub/workspace-rpc";
 import { Effect, Layer, Schema } from "effect";
-import { updateTag } from "next/cache";
 import { WorkspaceDatabase } from "@/db/database.service";
 import { accountCustomerLinkResponseSchema } from "@/features/account/account-customer-link";
 import {
@@ -27,9 +26,9 @@ import {
 } from "@/features/account/customer-account";
 import { defaultPhoneRegion } from "@/features/i18n/phone-region";
 import { ReferralService } from "@/features/referrals";
-import { ReferralReleaseGate } from "@/features/referrals/referral-release-gate";
 import { RememberedReferral } from "@/features/referrals/remembered-referral.service";
 import { ReferralSignupIntentRepository } from "@/features/referrals/signup-intent.repository";
+import { updateInvalidatedTags } from "@/shared/backend/cache-invalidation";
 import { currentRequestHeaders } from "@/shared/backend/workspace-request-context";
 import { accountBackend } from "@/shared/rpc/workspace-backend-preview.server";
 import {
@@ -129,11 +128,6 @@ const callAccount = <A, E>(
     );
   });
 
-const updateTags = (tags: ReadonlyArray<string>) =>
-  Effect.sync(() => {
-    for (const tag of tags) updateTag(tag);
-  });
-
 /** Saves the profile of the signed-in account. */
 export const updateProfileWithTransport = Effect.fnUntraced(function* (
   input: CustomerProfileSave,
@@ -145,19 +139,15 @@ export const updateProfileWithTransport = Effect.fnUntraced(function* (
       Effect.provide(profileSavingLayer)
     );
   }
-  const released = yield* ReferralReleaseGate.isOpen;
   const profile = yield* Schema.encodeEffect(
     updateCustomerProfileSchema(locale)
   )(input);
-  const { result, invalidated } = yield* callAccount(locale, (client) =>
+  return yield* callAccount(locale, (client) =>
     client.updateAccountProfile({
-      released,
       phoneRegion: defaultPhoneRegion(locale),
       profile,
     })
-  );
-  yield* updateTags(invalidated);
-  return result;
+  ).pipe(Effect.flatMap(updateInvalidatedTags));
 }, refusedRemotely);
 
 /**
@@ -176,7 +166,6 @@ export const completeProfileWithTransport = Effect.fnUntraced(function* (
       )
     );
   }
-  const released = yield* ReferralReleaseGate.isOpen;
   const profile = yield* Schema.encodeEffect(
     completeCustomerProfileSchema(locale)
   )(input);
@@ -184,15 +173,13 @@ export const completeProfileWithTransport = Effect.fnUntraced(function* (
   const rememberedReferralCode = yield* cookie.read.pipe(
     Effect.orElseSucceed(() => undefined)
   );
-  const { result, invalidated } = yield* callAccount(locale, (client) =>
+  const result = yield* callAccount(locale, (client) =>
     client.completeAccountProfile({
-      released,
       phoneRegion: defaultPhoneRegion(locale),
       profile,
       rememberedReferralCode,
     })
-  );
-  yield* updateTags(invalidated);
+  ).pipe(Effect.flatMap(updateInvalidatedTags));
   if (result.forgetRememberedReferral) {
     yield* cookie.clear.pipe(Effect.ignore);
   }
@@ -213,10 +200,9 @@ export const saveLocalePreferenceWithTransport = Effect.fnUntraced(function* (
       saveLocal(user.accountId, locale)
     ).pipe(Effect.provide(CustomerAuthentication.Default));
   }
-  const { invalidated } = yield* callAccount(requestLocale, (client) =>
+  yield* callAccount(requestLocale, (client) =>
     client.updateAccountLocalePreference({ locale })
-  );
-  yield* updateTags(invalidated);
+  ).pipe(Effect.flatMap(updateInvalidatedTags));
 }, refusedRemotely);
 
 /**
@@ -344,8 +330,8 @@ export const deleteAccountWithTransport = Effect.fnUntraced(function* (
     );
   }
   return yield* callAccount(locale, (client) => client.deleteAccount()).pipe(
-    Effect.tap(({ invalidated }) => updateTags(invalidated)),
-    Effect.flatMap(({ result }) => applyRemoteDeletion(result)),
+    Effect.flatMap(updateInvalidatedTags),
+    Effect.flatMap(applyRemoteDeletion),
     Effect.catch((failure) => remoteDeletionFailure(accountFailure(failure)))
   );
 });

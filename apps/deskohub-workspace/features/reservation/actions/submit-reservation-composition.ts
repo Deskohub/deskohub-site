@@ -1,3 +1,4 @@
+import type { AcceptedPaymentDocuments } from "@deskohub/workspace-backend/features/checkout/backend/checkout/payment-submit-documents";
 import { Effect, Layer } from "effect";
 import { SavedPaymentMethodsReleaseGate } from "@/features/account/backend/account-release-gates";
 import { CurrentCustomerAccount } from "@/features/account/backend/current-customer-account";
@@ -75,5 +76,8 @@ export const withReservationSubmitVerification = Effect.fnUntraced(function* <
   return yield* submit;
 });
 
-export const submitReservationLocally = (input: SubmitReservationInput) =>
-  submitWorkspaceReservation(input).pipe(Effect.provide(liveLayers));
+export const submitReservationLocally = (
+  input: SubmitReservationInput,
+  documents: AcceptedPaymentDocuments
+) =>
+  submitWorkspaceReservation(input, documents).pipe(Effect.provide(liveLayers));

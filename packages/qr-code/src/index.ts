@@ -1,6 +1,6 @@
 import QRCode from "qrcode";
 
-export interface GenerateQrCodeSvgOptions {
+export interface GenerateQrCodePngBufferOptions {
   readonly errorCorrectionLevel?: "L" | "M" | "Q" | "H";
   readonly margin?: number;
   readonly width?: number;
@@ -8,9 +8,7 @@ export interface GenerateQrCodeSvgOptions {
   readonly lightColor?: string;
 }
 
-export type GenerateQrCodePngBufferOptions = GenerateQrCodeSvgOptions;
-
-const createQrCodeOptions = (options: GenerateQrCodeSvgOptions = {}) => ({
+const createQrCodeOptions = (options: GenerateQrCodePngBufferOptions = {}) => ({
   errorCorrectionLevel: options.errorCorrectionLevel ?? "M",
   margin: options.margin ?? 2,
   width: options.width,
@@ -24,18 +22,6 @@ const assertPlaintext = (plaintext: string) => {
   if (!plaintext) {
     throw new Error("QR code plaintext must not be empty.");
   }
-};
-
-export const generateQrCodeSvg = async (
-  plaintext: string,
-  options: GenerateQrCodeSvgOptions = {}
-) => {
-  assertPlaintext(plaintext);
-
-  return await QRCode.toString(plaintext, {
-    ...createQrCodeOptions(options),
-    type: "svg",
-  });
 };
 
 export const generateQrCodePngBuffer = async (

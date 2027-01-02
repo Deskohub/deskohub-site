@@ -64,6 +64,7 @@ export const pastVisitsApiLayer = ({
               entryPacks: [],
               unlimited: [],
               unlimitedCoffeePrice: { currency: "CZK", value: 0, exponent: 2 },
+              entryPackCoffeePrice: { currency: "CZK", value: 0, exponent: 2 },
             });
           case "/api/customer/passes":
             return respond({ held: [], boughtForOthers: [] });

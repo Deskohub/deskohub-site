@@ -11,9 +11,9 @@ import { CurrentCustomerAccount } from "../account/backend/current-customer-acco
 import { CustomerAccountContactService } from "../account/backend/customer-account-contact.service";
 import { CustomerAccountSections } from "../account/backend/customer-account-sections";
 import { CustomerAuthentication } from "../account/backend/customer-authentication.service";
-import { findCheckoutOfficePeople } from "../checkout/backend/checkout/checkout-office-people";
 import type { CheckoutPricingService } from "../checkout/backend/checkout/checkout-pricing.service";
 import type { CheckoutReferralService } from "../checkout/backend/checkout/checkout-referral.service";
+import { findCheckoutReservationPeople } from "../checkout/backend/checkout/checkout-reservation-people";
 import { requirePayStateAuthor } from "../checkout/backend/checkout/pay-state-author";
 import { clearDiscountCodeFromPayState } from "../checkout/backend/checkout/pay-state-discount-code";
 import { openPayStateWithHoldExpiry } from "../checkout/backend/checkout/pay-state-hold";
@@ -53,7 +53,6 @@ type Provided<
 export class CheckoutServicesUnavailable extends Data.TaggedError(
   "CheckoutServicesUnavailable"
 )<{ readonly cause: unknown }> {
-  /** `layer`, failing to build as unavailable. */
   /**
    * `layer`, failing to build as unavailable, defects included; interruption
    * and Next.js control flow propagate.
@@ -88,8 +87,10 @@ interface ICustomerCheckoutOperations {
   readonly requireAuthor: Provided<typeof requirePayStateAuthor>;
   /** Opens a checkout state token the server issued, with its hold deadline. */
   readonly readPayState: Provided<typeof openPayStateWithHoldExpiry>;
-  /** `findCheckoutOfficePeople`: who is coming to an office checkout. */
-  readonly findOfficePeople: Provided<typeof findCheckoutOfficePeople>;
+  /** `findCheckoutReservationPeople`: who is coming to an office checkout. */
+  readonly findReservationPeople: Provided<
+    typeof findCheckoutReservationPeople
+  >;
   /**
    * `RememberedReferral.forgetIfSettled`: records that the client's code is
    * used once the booker's referral settles.
@@ -118,6 +119,29 @@ type RequestReleases =
   | OfficeReleaseGate
   | OvernightStayReleaseGate
   | TeamTableReleaseGate;
+
+/**
+ * Account services for the request's authenticated customer. When omitted,
+ * `customerCheckoutOperationsLayer` uses the standard
+ * `ForProvidedAuthentication` live layers.
+ */
+export interface CustomerCheckoutHostAccountLayers {
+  readonly sections: Layer.Layer<
+    CustomerAccountSections,
+    HostServiceFailure,
+    CustomerAuthentication
+  >;
+  readonly currentAccount: Layer.Layer<
+    CurrentCustomerAccount,
+    HostServiceFailure,
+    CustomerAuthentication
+  >;
+  readonly contact: Layer.Layer<
+    CustomerAccountContactService,
+    HostServiceFailure,
+    CustomerAuthentication
+  >;
+}
 
 /**
  * The live services a host books checkouts through. A service a request
@@ -155,6 +179,7 @@ export interface CustomerCheckoutHostLayers {
     HostServiceFailure
   >;
   readonly database: Layer.Layer<WorkspaceDatabase>;
+  readonly account?: CustomerCheckoutHostAccountLayers;
 }
 
 /**
@@ -179,10 +204,14 @@ export const customerCheckoutOperationsLayer = (
         QueuePublisher,
         yield* QueuePublisher
       );
-      const currentAccount =
-        CurrentCustomerAccount.ForProvidedAuthentication.pipe(
-          Layer.provide(authentication)
-        );
+      const account = host.account ?? {
+        sections: CustomerAccountSections.ForProvidedAuthentication,
+        currentAccount: CurrentCustomerAccount.ForProvidedAuthentication,
+        contact: CustomerAccountContactService.ForProvidedAuthentication,
+      };
+      const currentAccount = account.currentAccount.pipe(
+        Layer.provide(authentication)
+      );
       const releases = {
         referral: Layer.succeed(
           ReferralReleaseGate,
@@ -207,9 +236,9 @@ export const customerCheckoutOperationsLayer = (
             host.reservationBooking,
             host.referrals,
             Layer.mergeAll(
-              CustomerAccountSections.ForProvidedAuthentication,
-              CurrentCustomerAccount.ForProvidedAuthentication,
-              CustomerAccountContactService.ForProvidedAuthentication
+              account.sections,
+              account.currentAccount,
+              account.contact
             ).pipe(Layer.provide(authentication))
           )
         ),
@@ -293,13 +322,13 @@ export const customerCheckoutOperationsLayer = (
           openPayStateWithHoldExpiry(token).pipe(
             Effect.provide(CheckoutServicesUnavailable.whenUnbuilt(payStates))
           ),
-        findOfficePeople: (orderId) =>
-          findCheckoutOfficePeople(orderId).pipe(
+        findReservationPeople: (orderId) =>
+          findCheckoutReservationPeople(orderId).pipe(
             Effect.provide(
               CheckoutServicesUnavailable.whenUnbuilt(
                 Layer.mergeAll(
                   host.reservations,
-                  ReservationInvitees.Live
+                  ReservationInvitees.LiveOverDatabase
                 ).pipe(Layer.provide(host.database))
               )
             )

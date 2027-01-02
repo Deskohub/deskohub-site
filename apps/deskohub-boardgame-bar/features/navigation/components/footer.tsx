@@ -2,12 +2,10 @@ import Image from "next/image";
 import Link from "next/link";
 import { siFacebook, siInstagram, siYoutube } from "simple-icons";
 import logoImage from "@/assets/images/logo/for-light-bg.png";
-import { getLocale, m } from "@/features/i18n";
+import { getLocale, type Locale, m } from "@/features/i18n";
 import { siteConstants } from "@/shared/utils/constants";
 
-export function Footer() {
-  const locale = getLocale();
-
+export function Footer({ locale = getLocale() }: { locale?: Locale } = {}) {
   return (
     <footer className="bg-white py-8 border-t">
       <div className="max-w-7xl mx-auto px-6">
@@ -21,7 +19,7 @@ export function Footer() {
             <div>
               <div className="font-bold">{siteConstants.brand.name}</div>
               <div className="text-sm text-gray-600">
-                {m["footer.tagline"]()}
+                {m["footer.tagline"]({}, { locale })}
               </div>
               <div className="flex flex-wrap gap-4 mt-2">
                 <a
@@ -31,7 +29,9 @@ export function Footer() {
                   className="text-red-500"
                 >
                   <svg height={18} viewBox="0 0 24 24" fill="currentColor">
-                    <title>{m["footer.socialLinks.youtube"]()}</title>
+                    <title>
+                      {m["footer.socialLinks.youtube"]({}, { locale })}
+                    </title>
                     <path d={siYoutube.path} />
                   </svg>
                 </a>
@@ -42,7 +42,9 @@ export function Footer() {
                   className="text-blue-500"
                 >
                   <svg height={18} viewBox="0 0 24 24" fill="currentColor">
-                    <title>{m["footer.socialLinks.facebook"]()}</title>
+                    <title>
+                      {m["footer.socialLinks.facebook"]({}, { locale })}
+                    </title>
                     <path d={siFacebook.path} />
                   </svg>
                 </a>
@@ -53,7 +55,9 @@ export function Footer() {
                   className="text-pink-500"
                 >
                   <svg height={18} viewBox="0 0 24 24" fill="currentColor">
-                    <title>{m["footer.socialLinks.instagram"]()}</title>
+                    <title>
+                      {m["footer.socialLinks.instagram"]({}, { locale })}
+                    </title>
                     <path d={siInstagram.path} />
                   </svg>
                 </a>
@@ -62,10 +66,12 @@ export function Footer() {
           </div>
           <div className="text-sm text-gray-600 text-right">
             <Link href={`/${locale}/cookie-settings`}>
-              {m["cookieSettings.buttons.managePreferences"]()}
+              {m["cookieSettings.buttons.managePreferences"]({}, { locale })}
             </Link>
             <br />
-            <Link href={`/${locale}/gdpr`}>{m["footer.gdprLink"]()}</Link>
+            <Link href={`/${locale}/gdpr`}>
+              {m["footer.gdprLink"]({}, { locale })}
+            </Link>
           </div>
         </div>
       </div>

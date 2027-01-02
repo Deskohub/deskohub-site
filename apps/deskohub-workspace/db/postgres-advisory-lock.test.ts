@@ -22,7 +22,6 @@ import {
   type PostgresAdvisoryLockConnections,
   type PostgresAdvisoryLockKey,
   WorkspaceDatabaseAdvisoryLock,
-  withPostgresAdvisoryLock,
   withPostgresAdvisoryLocks,
 } from "./postgres-advisory-lock";
 import { WorkspaceLockSections } from "./workspace-locks";
@@ -299,7 +298,7 @@ describe("Postgres advisory lock helper", () => {
     const fake = makeFakePool();
 
     const result = await Effect.runPromise(
-      withPostgresAdvisoryLock(fake.pool, key, Effect.succeed("inside"))
+      withPostgresAdvisoryLocks(fake.pool, [key], Effect.succeed("inside"))
     );
 
     expect(result).toBe("inside");
@@ -338,7 +337,7 @@ describe("Postgres advisory lock helper", () => {
     const mutexKey: PostgresAdvisoryLockKey = ["account-pooler", "profile-1"];
 
     const firstScope = await Effect.runPromiseExit(
-      withPostgresAdvisoryLock(fake.pool, mutexKey, Effect.succeed("first"))
+      withPostgresAdvisoryLocks(fake.pool, [mutexKey], Effect.succeed("first"))
     );
 
     expect(Exit.isSuccess(firstScope)).toBe(true);
@@ -354,9 +353,9 @@ describe("Postgres advisory lock helper", () => {
     expect(lock?.serverSession).toBe(rollback?.serverSession);
 
     const secondScope = await Effect.runPromiseExit(
-      withPostgresAdvisoryLock(
+      withPostgresAdvisoryLocks(
         fake.pool,
-        mutexKey,
+        [mutexKey],
         Effect.succeed("second")
       ).pipe(Effect.timeout("1 second"))
     );
@@ -368,9 +367,9 @@ describe("Postgres advisory lock helper", () => {
   test("releases the client when the guarded effect fails", async () => {
     const fake = makeFakePool();
     const failure = await Effect.runPromiseExit(
-      withPostgresAdvisoryLock(
+      withPostgresAdvisoryLocks(
         fake.pool,
-        key,
+        [key],
         Effect.fail(new Error("inside failure"))
       )
     );
@@ -384,7 +383,7 @@ describe("Postgres advisory lock helper", () => {
   test("releases the client when the guarded effect is interrupted", async () => {
     const fake = makeFakePool();
     const interruption = await Effect.runPromiseExit(
-      withPostgresAdvisoryLock(fake.pool, key, Effect.interrupt)
+      withPostgresAdvisoryLocks(fake.pool, [key], Effect.interrupt)
     );
 
     expect(interruption._tag).toBe("Failure");
@@ -408,7 +407,7 @@ describe("Postgres advisory lock helper", () => {
     const exit = await Effect.runPromiseExit(
       Effect.gen(function* () {
         const section = yield* Effect.forkChild(
-          withPostgresAdvisoryLock(fake.client, key, Effect.never)
+          withPostgresAdvisoryLocks(fake.client, [key], Effect.never)
         );
         yield* Effect.sleep("10 millis");
         yield* Fiber.interrupt(section);
@@ -423,9 +422,9 @@ describe("Postgres advisory lock helper", () => {
   test("maps pool acquisition failures to a SQL error and never releases", async () => {
     const fake = makeFakePool({ failAcquire: true });
     const error = await Effect.runPromise(
-      withPostgresAdvisoryLock(
+      withPostgresAdvisoryLocks(
         fake.pool,
-        key,
+        [key],
         Effect.succeed("unreachable")
       ).pipe(Effect.flip)
     );
@@ -440,9 +439,9 @@ describe("Postgres advisory lock helper", () => {
     let guardedRuns = 0;
 
     const error = await Effect.runPromise(
-      withPostgresAdvisoryLock(
+      withPostgresAdvisoryLocks(
         fake.pool,
-        key,
+        [key],
         Effect.sync(() => {
           guardedRuns += 1;
         })
@@ -465,7 +464,7 @@ describe("Postgres advisory lock helper", () => {
     const fake = makeFakePool({ failRollback: true });
 
     const result = await Effect.runPromise(
-      withPostgresAdvisoryLock(fake.pool, key, Effect.succeed("inside"))
+      withPostgresAdvisoryLocks(fake.pool, [key], Effect.succeed("inside"))
     );
 
     expect(result).toBe("inside");
@@ -480,7 +479,7 @@ describe("Postgres advisory lock helper", () => {
     const insideFailure = new Error("inside failure");
 
     const exit = await Effect.runPromiseExit(
-      withPostgresAdvisoryLock(fake.pool, key, Effect.fail(insideFailure))
+      withPostgresAdvisoryLocks(fake.pool, [key], Effect.fail(insideFailure))
     );
 
     expect(Exit.isFailure(exit)).toBe(true);
@@ -919,9 +918,9 @@ describe.skipIf(!postgresDatabase)(
         const firstEntered = yield* Deferred.make<void>();
 
         const first = yield* Effect.forkChild(
-          withPostgresAdvisoryLock(
+          withPostgresAdvisoryLocks(
             pool,
-            ["account-test", "shared"],
+            [["account-test", "shared"]],
             Effect.gen(function* () {
               events.push("first-entered");
               yield* Deferred.succeed(firstEntered, undefined);
@@ -934,9 +933,9 @@ describe.skipIf(!postgresDatabase)(
         yield* Deferred.await(firstEntered);
 
         const second = yield* Effect.forkChild(
-          withPostgresAdvisoryLock(
+          withPostgresAdvisoryLocks(
             pool,
-            ["account-test", "shared"],
+            [["account-test", "shared"]],
             Effect.sync(() => {
               events.push("second-entered");
             })

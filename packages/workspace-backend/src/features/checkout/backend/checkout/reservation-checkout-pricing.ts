@@ -476,6 +476,7 @@ export const reservationCheckoutPricing = <
                     message:
                       "The advertised discount code could not be affirmed because its provider was unavailable.",
                     discountIds: [input.advertisedCodeDiscountId],
+                    cause,
                   })
                 )
               : Effect.succeed(Option.none())

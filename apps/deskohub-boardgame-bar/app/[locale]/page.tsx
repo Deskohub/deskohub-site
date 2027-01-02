@@ -8,8 +8,8 @@ import { metadata } from "@/shared/utils/metadata";
 import type { RouteProps_locale } from "./route";
 
 export const generateMetadata = metadata({
-  title: m.pageTitle(),
-  description: m.pageDescription(),
+  title: (locale) => m.pageTitle({}, { locale }),
+  description: (locale) => m.pageDescription({}, { locale }),
 });
 
 export default async function LandingPage({ params }: RouteProps_locale) {

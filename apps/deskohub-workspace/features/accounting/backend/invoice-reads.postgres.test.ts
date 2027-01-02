@@ -129,6 +129,7 @@ describe.skipIf(!testDatabase)("listing invoices that cannot be opened", () => {
           cause: "invoice_cancellation",
           correctiveDocumentNumber: expect.any(String),
         },
+        partialCredits: [],
         archivedAt: null,
         replacesInvoiceId: null,
         replacedByInvoiceId: null,

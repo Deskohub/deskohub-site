@@ -37,7 +37,6 @@ const manualInvoicePaymentSchema = Schema.Union([
     date: plainDateStringSchema,
   }),
 ]);
-export type ManualInvoicePayment = typeof manualInvoicePaymentSchema.Type;
 
 const defaultBuyerSchema = makeBillingIdentitySchemas().invoiceBuyerSchema;
 const defaultDeliveryEmailSchema = makeReservationContactSchemas().email;

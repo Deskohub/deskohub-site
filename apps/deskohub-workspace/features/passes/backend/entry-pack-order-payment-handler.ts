@@ -3,7 +3,7 @@ import "server-only";
 import { makeEntryPackOrderPaymentHandler as makePassPurchaseOrderPaymentHandler } from "@deskohub/workspace-backend/features/passes/backend/entry-pack-order-payment-handler";
 import { makePassPurchaseFulfillment } from "@deskohub/workspace-backend/features/passes/backend/pass-purchase-fulfillment";
 import { Effect } from "effect";
-import { PassPaymentTermsLive } from "./pass-payment-terms.server";
+import { PublishedPaymentDocumentsLive } from "@/features/legal/published-payment-documents.server";
 
 export { makePassPurchaseFulfillment };
 
@@ -11,4 +11,4 @@ export { makePassPurchaseFulfillment };
 export const makeEntryPackOrderPaymentHandler = Effect.flatMap(
   makePassPurchaseFulfillment,
   makePassPurchaseOrderPaymentHandler
-).pipe(Effect.provide(PassPaymentTermsLive));
+).pipe(Effect.provide(PublishedPaymentDocumentsLive));

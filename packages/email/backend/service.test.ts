@@ -12,6 +12,7 @@ import {
   type EmailMessage,
   type EmailProviderConfig,
 } from "../types/email.types";
+import type { EmailProvider } from "./capabilities";
 import {
   EmailDeliveryObserver,
   type EmailDeliveryObserver as EmailDeliveryObserverShape,
@@ -23,7 +24,6 @@ import { type EmailProviderChains, EmailProviders } from "./email-providers";
 import { NetworkError } from "./network-error";
 import {
   EmailConfigTag,
-  type EmailProvider,
   type EmailSendError,
   EmailServiceError,
   EmailServiceTag,
@@ -1053,6 +1053,47 @@ describe("idempotency keys", () => {
     );
 
     expect(provider.sends[0]?.from).toEqual(sender);
+  });
+
+  test("applies defaultReplyTo when omitted on send and sendBatch, and keeps an explicit replyTo", async () => {
+    const provider = scriptedProvider("resend", () => "accept");
+    const defaultReplyTo = {
+      email: testEmailAddress("support"),
+      name: "Deskohub",
+    };
+    const explicitReplyTo = {
+      email: testEmailAddress("customer"),
+      name: "Ada",
+    };
+
+    const layer = EmailServiceTag.Default.pipe(
+      Layer.provide(
+        Layer.mergeAll(
+          Layer.succeed(
+            EmailProviders,
+            chains({ transactional: [provider.provider] })
+          ),
+          Layer.succeed(EmailConfigTag, {
+            ...config,
+            defaultReplyTo,
+          }),
+          Layer.succeed(EmailDeliveryObserver, EmailDeliveryObserver.none)
+        )
+      )
+    );
+
+    await Effect.runPromise(
+      Effect.all([
+        send(message),
+        send({ ...message, replyTo: explicitReplyTo }),
+        sendBatch([message, { ...message, replyTo: explicitReplyTo }]),
+      ]).pipe(Effect.provide(layer))
+    );
+
+    expect(provider.sends[0]?.replyTo).toEqual(defaultReplyTo);
+    expect(provider.sends[1]?.replyTo).toEqual(explicitReplyTo);
+    expect(provider.batches[0]?.messages[0]?.replyTo).toEqual(defaultReplyTo);
+    expect(provider.batches[0]?.messages[1]?.replyTo).toEqual(explicitReplyTo);
   });
 });
 

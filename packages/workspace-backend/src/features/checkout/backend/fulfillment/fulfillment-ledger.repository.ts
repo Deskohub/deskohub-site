@@ -5,9 +5,11 @@ import {
   type WorkspaceReservationId,
   workspaceReservationIdSchema,
 } from "@deskohub/workspace-domain/features/reservation/persistence-contracts";
+import type { Money } from "@deskohub/workspace-domain/shared/money/money";
 import {
   and,
   asc,
+  desc,
   eq,
   inArray,
   isNotNull,
@@ -30,6 +32,7 @@ import {
   invoices,
   type LatePaymentRecoveryState,
   latePaymentRecoveries,
+  paymentAttempts,
   type WorkspaceReservationRow,
   workspaceReservations,
 } from "../../../../db/schema";
@@ -99,7 +102,8 @@ export interface FulfillmentAchievements {
   readonly internalInvoiceEmails: number;
 }
 
-export const fulfillmentEmailFailureCode = "fulfillment_email_failed";
+/** Stored beside `fulfillmentEmailFailed`, for people reading the record. */
+const fulfillmentEmailFailureCode = "fulfillment_email_failed";
 
 const decodeWorkspaceReservationIds = Schema.decodeUnknownEffect(
   Schema.Array(workspaceReservationIdSchema)
@@ -119,12 +123,17 @@ export class WorkspaceReservationDeliveryGenerationSupersededError extends Data.
   readonly activeCustomerEmailDeliveryId: EmailDeliveryId | null;
 }> {}
 
+export type ClaimedPaidFulfillment = WorkspaceReservation & {
+  /** The amount recorded on the reservation's latest paid payment attempt, if any. */
+  readonly paidAmount?: Money;
+};
+
 export interface IFulfillmentLedger {
   readonly claimPaidFulfillment: (input: {
     readonly id: WorkspaceReservationId;
     readonly staleProcessingBefore: Temporal.Instant;
   }) => Effect.Effect<
-    WorkspaceReservation | null,
+    ClaimedPaidFulfillment | null,
     EffectDrizzleQueryError | WorkspaceReservationDetailsMalformedError
   >;
   /**
@@ -179,7 +188,6 @@ export interface IFulfillmentLedger {
   >;
   readonly markCustomerEmailDeliveryFailed: (input: {
     readonly customerEmailDeliveryId: EmailDeliveryId;
-    readonly failureCode: string;
     readonly failedAt: Temporal.Instant;
   }) => Effect.Effect<
     WorkspaceReservation | null,
@@ -202,6 +210,8 @@ export interface IFulfillmentLedger {
   readonly markFulfillmentFailed: (input: {
     readonly id: WorkspaceReservationId;
     readonly failureCode: string;
+    /** Only the customer's email failed, so a later delivery completes it. */
+    readonly emailFailed: boolean;
     readonly failedAt: Temporal.Instant;
   }) => Effect.Effect<
     void,
@@ -305,7 +315,60 @@ export class FulfillmentLedger extends Context.Service<
               )
             )
             .returning();
-          return yield* decodeOptionalWorkspaceReservation(claimed);
+          const decoded = yield* decodeOptionalWorkspaceReservation(claimed);
+          if (!decoded) return null;
+          let paidAmountLookupFailed = false;
+          const [attempt] = yield* db
+            .select({
+              amountValue: paymentAttempts.amountValue,
+              amountExponent: paymentAttempts.amountExponent,
+              currency: paymentAttempts.currency,
+            })
+            .from(paymentAttempts)
+            .where(
+              and(
+                eq(paymentAttempts.workspaceReservationId, decoded.id),
+                eq(paymentAttempts.state, "paid")
+              )
+            )
+            .orderBy(desc(paymentAttempts.updatedAt))
+            .limit(1)
+            .pipe(
+              retryDatabaseRead,
+              Effect.tapError((cause) => {
+                paidAmountLookupFailed = true;
+                return Effect.logWarning(
+                  "Paid reservation amount could not be read for staff email",
+                  {
+                    code: "fulfillment.staff-email.paid-amount-unavailable",
+                    reason: "lookup_failed",
+                    workspaceReservationId: decoded.id,
+                    errorTag: cause._tag,
+                  }
+                );
+              }),
+              Effect.orElseSucceed(() => [])
+            );
+          if (!attempt && !paidAmountLookupFailed) {
+            yield* Effect.logWarning(
+              "Paid reservation amount was missing for staff email",
+              {
+                code: "fulfillment.staff-email.paid-amount-unavailable",
+                reason: "paid_attempt_missing",
+                workspaceReservationId: decoded.id,
+              }
+            );
+          }
+          return attempt
+            ? {
+                ...decoded,
+                paidAmount: {
+                  value: attempt.amountValue,
+                  exponent: attempt.amountExponent,
+                  currency: attempt.currency,
+                },
+              }
+            : decoded;
         }),
         findPaidFulfillmentProgress: Effect.fn(
           "workspaceReservations.findPaidFulfillmentProgress"
@@ -545,10 +608,7 @@ export class FulfillmentLedger extends Context.Service<
             eq(workspaceReservations.fulfillmentState, "awaiting_delivery"),
             and(
               eq(workspaceReservations.fulfillmentState, "failed"),
-              eq(
-                workspaceReservations.fulfillmentFailureCode,
-                fulfillmentEmailFailureCode
-              ),
+              eq(workspaceReservations.fulfillmentEmailFailed, true),
               sql`${workspaceReservations.fulfillmentFailedAt} is not null`,
               lt(workspaceReservations.fulfillmentFailedAt, input.fulfilledAt)
             )
@@ -559,6 +619,7 @@ export class FulfillmentLedger extends Context.Service<
               ...completedDelivery(input.fulfilledAt),
               // A recovery keeps the failure's time, so a status replay
               // knows the reservation failed before it recovered.
+              fulfillmentEmailFailed: false,
               fulfillmentFailureCode: null,
               updatedAt: recordedSendAt(),
             })
@@ -586,10 +647,7 @@ export class FulfillmentLedger extends Context.Service<
             ),
             and(
               eq(workspaceReservations.fulfillmentState, "failed"),
-              eq(
-                workspaceReservations.fulfillmentFailureCode,
-                input.failureCode
-              ),
+              eq(workspaceReservations.fulfillmentEmailFailed, true),
               sql`${workspaceReservations.fulfillmentFailedAt} is not null`,
               lt(workspaceReservations.fulfillmentFailedAt, input.failedAt)
             )
@@ -602,7 +660,8 @@ export class FulfillmentLedger extends Context.Service<
               // that once overwrote the finish date, leave a refresh instant.
               fulfilledAt: sql`case when ${workspaceReservations.accessDeliveryRefreshAt} is not null then ${workspaceReservations.fulfilledAt} end`,
               fulfillmentFailedAt: input.failedAt,
-              fulfillmentFailureCode: input.failureCode,
+              fulfillmentEmailFailed: true,
+              fulfillmentFailureCode: fulfillmentEmailFailureCode,
               updatedAt: recordedSendAt(),
             })
             .where(
@@ -658,6 +717,7 @@ export class FulfillmentLedger extends Context.Service<
             .set({
               fulfillmentState: "failed",
               fulfillmentFailedAt: input.failedAt,
+              fulfillmentEmailFailed: input.emailFailed,
               fulfillmentFailureCode: input.failureCode,
               updatedAt: recordedSendAt(),
             })

@@ -4,7 +4,10 @@ import { respondToManifestRequest } from "@deskohub/workspace-backend/features/m
 import { MobileUpdateFailure } from "@deskohub/workspace-backend/features/mobile/mobile-update-failure";
 import { MobileUpdatePublications } from "@deskohub/workspace-backend/features/mobile/mobile-update-publications.service";
 import { publishMobileUpdate } from "@deskohub/workspace-backend/features/mobile/publish-mobile-update";
-import { MobileUpdateRejected } from "@deskohub/workspace-rpc/mobile";
+import {
+  MobileUpdateRejected,
+  mobileManifestHeaders,
+} from "@deskohub/workspace-rpc/mobile";
 import { Effect, Layer } from "effect";
 import { WorkspaceDatabase } from "@/db/database.service";
 import { env } from "@/env";
@@ -38,15 +41,6 @@ const localPublications = MobileUpdatePublications.Default.pipe(
   Layer.provide(WorkspaceDatabase.Default)
 );
 
-const manifestHeaders = [
-  "accept",
-  "expo-protocol-version",
-  "expo-platform",
-  "expo-runtime-version",
-  "expo-current-update-id",
-  "expo-expect-signature",
-] as const;
-
 export const readMobileManifest = (request: Request) =>
   mapUpdateFailure(
     withMobileTransport(
@@ -57,7 +51,7 @@ export const readMobileManifest = (request: Request) =>
       Effect.fnUntraced(function* (client) {
         const headers = Object.fromEntries(
           [...request.headers].filter(([name]) =>
-            manifestHeaders.some((allowed) => name === allowed)
+            mobileManifestHeaders.includes(name)
           )
         );
         const query = new URL(request.url).searchParams;

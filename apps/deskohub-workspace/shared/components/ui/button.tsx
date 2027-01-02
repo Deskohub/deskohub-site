@@ -245,6 +245,23 @@ const buttonClasses = cva(
       },
       { size: ["xl", "xl-compact"], caps: true, class: "tracking-[0.18em]" },
       {
+        variant: ["primary", "secondary", "ghost"],
+        wrap: true,
+        class:
+          "@max-[18rem]:px-3 @max-[18rem]:tracking-normal @max-[18rem]:hyphens-auto @max-[18rem]:wrap-anywhere",
+      },
+      {
+        variant: ["primary", "secondary", "ghost"],
+        shape: "pill",
+        wrap: true,
+        class: "@max-[18rem]:rounded-2xl",
+      },
+      {
+        size: "2xl",
+        wrap: true,
+        class: "@max-[18rem]:text-sm",
+      },
+      {
         variant: "link",
         class: "h-auto min-h-0 rounded-none px-0 py-0",
       },

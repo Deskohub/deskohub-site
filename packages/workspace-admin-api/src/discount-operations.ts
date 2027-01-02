@@ -2,7 +2,7 @@ import { defineOperations, mutation } from "./administration-operation-port";
 import {
   AdministrationDiscountMutation,
   AdministrationDiscountMutationResult,
-} from "./workspace-admin-api";
+} from "./discounts";
 
 /**
  * The discount operation group. One operation applies any discount, code,
@@ -16,4 +16,3 @@ export const discountOperations = defineOperations({
     ledger: true,
   }),
 });
-export type DiscountOperations = typeof discountOperations;

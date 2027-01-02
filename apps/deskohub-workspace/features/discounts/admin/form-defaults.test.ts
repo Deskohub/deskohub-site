@@ -1,4 +1,5 @@
 import { describe, expect, test } from "bun:test";
+import { Option } from "effect";
 import {
   discountCodeIdSchema,
   storedDiscountIdSchema,
@@ -15,6 +16,7 @@ import {
   discountDefinitionFormDefaults,
   voucherFormDefaults,
 } from "./form-defaults";
+import { toVoucherCreditInput } from "./form-input";
 
 const discountId = storedDiscountIdSchema.make(
   "019c91dd-c560-7e55-b9d8-c95065efd51d"
@@ -68,7 +70,7 @@ describe("discountDefinitionFormDefaults", () => {
       labelCs: "",
       adjustmentKind: "percentage",
       percentage: "10",
-      fixedAmountValue: "10000",
+      fixedAmountValue: "100",
       fixedAmountCurrency: defaultWorkspaceCurrencyCode,
       products: [],
     });
@@ -80,13 +82,13 @@ describe("discountDefinitionFormDefaults", () => {
       labelCs: "Letní sleva",
       adjustmentKind: "percentage",
       percentage: "12.5",
-      fixedAmountValue: "10000",
+      fixedAmountValue: "100",
       fixedAmountCurrency: defaultWorkspaceCurrencyCode,
       products: ["cowork:reserved-desk", "booking"],
     });
   });
 
-  test("edits a fixed discount in its minor units and currency", () => {
+  test("edits a fixed discount in whole units of its currency", () => {
     expect(
       discountDefinitionFormDefaults({
         ...percentageDiscount,
@@ -98,7 +100,7 @@ describe("discountDefinitionFormDefaults", () => {
     ).toMatchObject({
       adjustmentKind: "fixed",
       percentage: "10",
-      fixedAmountValue: "5000",
+      fixedAmountValue: "50.00",
       fixedAmountCurrency: "EUR",
     });
   });
@@ -157,7 +159,7 @@ describe("discountCodeFormDefaults", () => {
 describe("voucherFormDefaults", () => {
   test("starts a new voucher at one hundred in the default currency", () => {
     expect(voucherFormDefaults()).toEqual({
-      voucherValue: "10000",
+      voucherValue: "100",
       voucherCurrency: defaultWorkspaceCurrencyCode,
       code: "",
       enabled: true,
@@ -168,7 +170,7 @@ describe("voucherFormDefaults", () => {
 
   test("edits a voucher's issued credit and window", () => {
     expect(voucherFormDefaults(voucher)).toEqual({
-      voucherValue: "25000",
+      voucherValue: "250.00",
       voucherCurrency: "EUR",
       code: "GIFT100",
       enabled: false,
@@ -176,4 +178,14 @@ describe("voucherFormDefaults", () => {
       validUntil: "2026-08-01T10:00",
     });
   });
+
+  test.each([1, 5, 10_000, 150_050, 2_147_483_647])(
+    "saves an unedited credit of %p minor units unchanged",
+    (value) => {
+      const issuedCredit = { value, exponent: 2, currency: "EUR" };
+      expect(
+        toVoucherCreditInput(voucherFormDefaults({ ...voucher, issuedCredit }))
+      ).toEqual(Option.some(issuedCredit));
+    }
+  );
 });

@@ -1,5 +1,6 @@
 import "@/shared/testing/workspace-test-env";
 import { describe, expect, test } from "bun:test";
+import { entryPackTerms } from "@deskohub/workspace-domain/features/passes/entry-pack-terms";
 import { Effect, type Schema } from "effect";
 import { m } from "@/features/i18n";
 import { getTeamTablePeopleRange } from "./booking-widget/booking-draft";
@@ -27,6 +28,15 @@ const listOfferings = (
 const czk = (amount: number) => ({ amount, currency: "CZK" });
 
 describe("list_offerings", () => {
+  test("tells what an Entry pack buyer must know only while packs are on sale", async () => {
+    const terms = async (passesOpen: boolean) =>
+      (await listOfferings({}, makeAgentToolTestServices({ passesOpen })))
+        .entry_pack_terms;
+
+    expect(await terms(true)).toBe(entryPackTerms);
+    expect(await terms(false)).toBeUndefined();
+  });
+
   test("lists one one-hour Team Table price per offered size only while enabled", async () => {
     const tableOfferings = (teamTableEnabled: boolean) =>
       listOfferings(

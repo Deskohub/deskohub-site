@@ -27,6 +27,7 @@ import {
   connectWorkspacePostgresTestDatabase,
   type WorkspacePostgresTestDatabase,
 } from "@/shared/testing/workspace-postgres-test-database.test-utils";
+import { holdReleaseDotypos } from "./hold-release-dotypos.test-utils";
 import {
   HoldCancellationInProgress,
   UnpaidHoldRelease,
@@ -136,10 +137,7 @@ describe.skipIf(!postgresDatabase)(
             Layer.provide(
               Layer.mergeAll(
                 reservationsLayer(),
-                Layer.mock(DotyposService, {
-                  getReservationStatus: dotypos.getReservationStatus,
-                  cancelReservation: dotypos.cancelReservation,
-                })
+                Layer.mock(DotyposService, holdReleaseDotypos(dotypos))
               )
             )
           )

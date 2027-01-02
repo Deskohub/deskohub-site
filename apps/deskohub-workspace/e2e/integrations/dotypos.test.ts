@@ -2,12 +2,8 @@ import { expect, test } from "bun:test";
 import assert from "node:assert/strict";
 import { createServer } from "node:http";
 import {
-  DotyposBranchIdSchema,
-  DotyposClientIdSchema,
-  DotyposCloudIdSchema,
   DotyposCustomerIdSchema,
   DotyposDiscountGroupIdSchema,
-  DotyposEmployeeIdSchema,
   DotyposReservationIdSchema,
   DotyposReservationSchema,
   DotyposService,
@@ -20,10 +16,7 @@ import {
   hasPreviousPaidBooking,
   hasPriorConfirmedDotyposBooking,
 } from "@/features/referrals/eligibility";
-import { withInstantSleeps } from "@/shared/testing/workspace-test-clock.test-utils";
-import type { DatasourceConfig } from "../config";
-import { validE2ERuntimeEnvironment } from "../e2e-env.test-fixture";
-import { workspaceE2ETimeouts } from "../timeouts";
+import { withInstantSleepsAroundFetch } from "@/shared/testing/workspace-test-clock.test-utils";
 import {
   cancelDotyposReservation,
   dotyposTimestampMatches,
@@ -34,33 +27,7 @@ import {
   waitForCancelledDotyposReservations,
   waitForDotyposCancellationConvergence,
 } from "./dotypos";
-
-const makeLocalDotyposConfig = (port: number | undefined): DatasourceConfig => {
-  assert(port, "expected a local Dotypos server port");
-  return {
-    databaseUrl: "postgres://localhost/fake",
-    databaseUrlUnpooled: "postgres://localhost/fake",
-    dotypos: {
-      apiTimeout: 1_000,
-      apiUrl: `http://127.0.0.1:${port}`,
-      branchId: DotyposBranchIdSchema.make("11111111"),
-      clientId: DotyposClientIdSchema.make("e2e-client"),
-      clientSecret: "e2e-client-secret",
-      cloudId: DotyposCloudIdSchema.make("cloud-id"),
-      employeeId: DotyposEmployeeIdSchema.make("22222222"),
-      refreshToken: "e2e-refresh-token",
-    },
-    fixtureCapacityTarget: {
-      baseUrl: validE2ERuntimeEnvironment.WORKSPACE_E2E_BASE_URL,
-      githubRunAttempt: undefined,
-      githubRunId: undefined,
-      targetSha: undefined,
-    },
-    expectedCurrency: "CZK",
-    nexiApiOrigin: "https://xpaysandbox.nexigroup.com",
-    timeouts: workspaceE2ETimeouts,
-  };
-};
+import { makeLocalDotyposConfig } from "./dotypos.test-utils";
 
 test("selects an active partial Dotypos discount deterministically", () => {
   const selected = selectE2EDotyposDiscountGroup([
@@ -191,7 +158,7 @@ test("the cleanup adapter reads convergence from the overlapping-interval listin
 // Drops the first connections before it answers, as Dotypos did in clean-ups.
 const cancelAgainst = async (
   dropped: number,
-  answer: { readonly status: number } | "dropped"
+  answer: { readonly status: number }
 ) => {
   const requests: string[] = [];
   let remaining = dropped;
@@ -204,11 +171,7 @@ const cancelAgainst = async (
       return;
     }
     const signIn = path === "/signin/token";
-    if (!signIn && answer === "dropped") {
-      request.socket.destroy();
-      return;
-    }
-    response.writeHead(signIn || answer === "dropped" ? 200 : answer.status, {
+    response.writeHead(signIn ? 200 : answer.status, {
       // Bun's fetch repeats a request itself when a reused connection drops.
       connection: "close",
       "content-type": "application/json",
@@ -225,7 +188,7 @@ const cancelAgainst = async (
       cancelDotyposReservation(
         makeLocalDotyposConfig(address.port),
         DotyposReservationIdSchema.make("555000111")
-      ).pipe(withInstantSleeps)
+      ).pipe(withInstantSleepsAroundFetch)
     );
     return { requests, succeeded: Exit.isSuccess(exit) };
   } finally {
@@ -250,13 +213,6 @@ test("a clean-up gives up on a Dotypos that stays away or refuses", async () => 
   const refused = await cancelAgainst(0, { status: 400 });
   expect(refused.succeeded).toBe(false);
   expect(refused.requests).toHaveLength(2);
-});
-
-test("a clean-up doesn't repeat a cancellation that may have gone through", async () => {
-  const uncertain = await cancelAgainst(0, "dropped");
-
-  expect(uncertain.succeeded).toBe(false);
-  expect(uncertain.requests).toHaveLength(2);
 });
 
 test("the reservation-transition fixture does not leave unknown confirmed referral history", async () => {

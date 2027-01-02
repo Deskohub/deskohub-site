@@ -3,10 +3,7 @@ import {
   agentSelectionKeySchema,
 } from "@deskohub/workspace-domain/features/reservation/agent-selection-key";
 
-export {
-  type AgentSelectionKey,
-  agentSelectionKeySchema,
-} from "@deskohub/workspace-domain/features/reservation/agent-selection-key";
+export type { AgentSelectionKey } from "@deskohub/workspace-domain/features/reservation/agent-selection-key";
 
 import { createHash } from "node:crypto";
 import type { CustomerAgentClientId } from "@deskohub/workspace-domain/features/account/customer-agent-client";

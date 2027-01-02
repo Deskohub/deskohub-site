@@ -5,9 +5,9 @@ language js(typescript, jsx)
 // package (and tests) construct them. Application conditions get
 // application-owned errors.
 file($name, $body) where {
-  $name <: r".*apps/.*\.(?:ts|tsx)$",
+  $name <: r".*(?:apps|packages/workspace-backend/src)/.*\.(?:ts|tsx)$",
   not $name <: r".*\.(?:test|test-utils)\.(?:ts|tsx)$",
-  $body <: r"(?s).*\b(?:Dotypos|Nexi|Email)[A-Z].*",
+  $body <: r"(?s).*\b(?:Dotypos|Nexi|Email)(?:Unavailable|Rejected|Uncertain|VersionConflict|ReservationCancelledError)\b.*",
   $body <: contains bubble {
     `new $class($...)` as $construction where {
       $class <: r"^(?:Dotypos|Nexi|Email)(?:Unavailable|Rejected|Uncertain|VersionConflict|ReservationCancelledError)$",

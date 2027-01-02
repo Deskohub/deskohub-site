@@ -65,12 +65,13 @@ const failPurchaseRequest = <E>(
     );
   }
   if (failure instanceof EntryPackPurchaseError) {
-    const { reason } = failure;
+    const { reason, replacedByNewerPurchase } = failure;
     return reason === "unavailable"
       ? Effect.fail(new CustomerPassesUnavailable())
       : Effect.fail(
           new CustomerPassPurchaseRefused({
             reason: reason === "terms-changed" ? "quote-expired" : reason,
+            ...(replacedByNewerPurchase && { replacedByNewerPurchase }),
           })
         );
   }

@@ -86,7 +86,7 @@ const client = {
         outcome: { status: "cleared" as const },
         cookieWrites: [{ kind: "clear" as const }],
       },
-      invalidated: [],
+      invalidated,
     })
   ),
   analyticsPreference: mock<LegalClient["analyticsPreference"]>(() =>
@@ -103,12 +103,12 @@ const client = {
             ? null
             : { reason: "withdrawn-account" as const },
         },
-        invalidated: [],
+        invalidated,
       })
   ),
   recordDeviceAnalyticsConsent: mock<
     LegalClient["recordDeviceAnalyticsConsent"]
-  >(() => respond({ result: { withdrawnAt: decidedAt }, invalidated: [] })),
+  >(() => respond({ result: { withdrawnAt: decidedAt }, invalidated })),
   resolveSilentAnalyticsGrant: mock<LegalClient["resolveSilentAnalyticsGrant"]>(
     () => respond({ grantedAt: decidedAt })
   ),
@@ -126,8 +126,9 @@ const remote = mock(
   }
 );
 const revalidate = mock(() => undefined);
-const update = mock(() => undefined);
-const afterResponse: Array<() => void> = [];
+const update = mock((_tag: string) => undefined);
+const updatedTags: [string][] = invalidated.map((tag) => [tag]);
+const afterResponse: Array<() => Promise<void>> = [];
 const cookieValues = new Map<string, string>();
 const cookieSet = mock(
   (name: string, value: string, options: { readonly maxAge?: number }) => {
@@ -159,7 +160,7 @@ mock.module("next/cache", () => ({
 const nextServer = await import("next/server");
 mock.module("next/server", () => ({
   ...nextServer,
-  after: (callback: () => void) => afterResponse.push(callback),
+  after: (callback: () => Promise<void>) => afterResponse.push(callback),
 }));
 
 const anonymised: string[] = [];
@@ -241,7 +242,7 @@ describe("marketing preferences over the legal RPC", () => {
     });
     expect(callers[0]?.locale).toBe("cs-CZ");
     expect(revalidate).not.toHaveBeenCalled();
-    for (const callback of afterResponse) callback();
+    for (const callback of afterResponse) await callback();
     expect(revalidate).toHaveBeenCalledWith(
       workspaceCacheTags.reservations,
       "max"
@@ -293,6 +294,7 @@ describe("marketing preferences over the legal RPC", () => {
       "exchanged",
       expect.objectContaining({ expires: new Date(expiresAt) })
     );
+    expect(update.mock.calls).toEqual(updatedTags);
   });
 
   test("clear removes both management cookies", async () => {
@@ -303,6 +305,7 @@ describe("marketing preferences over the legal RPC", () => {
     );
     expect(cleared).toEqual(Result.succeed({ status: "cleared" }));
     expect(cookieValues.size).toBe(0);
+    expect(update.mock.calls).toEqual(updatedTags);
   });
 
   test("an unavailable backend fails as unavailable and writes no cookies", async () => {
@@ -364,6 +367,7 @@ describe("analytics consent over the legal RPC", () => {
       documentHash: getLegalDocumentVersion("cs-CZ", "privacy-policy"),
     });
     expect(anonymised).toEqual(["synthetic-account"]);
+    expect(update.mock.calls).toEqual(updatedTags);
   });
 
   test("a grant queues no anonymisation", async () => {
@@ -394,6 +398,7 @@ describe("analytics consent over the legal RPC", () => {
     );
     const [payload] = client.recordDeviceAnalyticsConsent.mock.calls[0] ?? [];
     expect(payload?.occasion).toBe("hydration");
+    expect(update.mock.calls).toEqual(updatedTags);
     expect(payload?.choice).toMatchObject({ decision: "grant" });
     expect(payload?.choice?.documentHash).toBe(
       getLegalDocumentVersion(

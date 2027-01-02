@@ -3,6 +3,7 @@ import "@/shared/testing/workspace-test-env";
 import { describe, expect, test } from "bun:test";
 import { PostHogFeatureFlagEvaluationError } from "@deskohub/analytics-posthog/feature-flags/node";
 import { CustomerPasses } from "@deskohub/workspace-backend/features/passes/backend/customer-passes.service";
+import { EntryPackPurchaseError } from "@deskohub/workspace-backend/features/passes/backend/entry-pack-purchase";
 import { Effect, Layer } from "effect";
 import { releaseGateForRunOverFlags } from "@/features/feature-flags/backend/release-cohorts.test-utils";
 import { WorkspaceFeatureFlagService } from "@/features/feature-flags/backend/workspace-feature-flag.service";
@@ -85,6 +86,54 @@ describe("customer pass reads", () => {
           },
         ]),
       },
+    });
+  });
+
+  test("marks a payment refused because a newer purchase replaced it", async () => {
+    const answer = async (replaced: { replacedByNewerPurchase?: true }) => {
+      const api = makeCustomerApiTestServer({
+        passes: {
+          currentAccount: currentAccountResolving((session) => ({
+            kind: "profile-missing",
+            session,
+            reviewMarker: "absent",
+          })),
+          passes: Layer.mock(CustomerPasses, {
+            payPurchase: () =>
+              Effect.fail(
+                new EntryPackPurchaseError({
+                  reason: "holds-unavailable",
+                  ...replaced,
+                })
+              ),
+          }),
+          release: CoworkPassesReleaseGate.fromDecision(true),
+        },
+      });
+      const response = await api.handle(
+        customerApiRequest({
+          method: "POST",
+          path: `/passes/purchases/${passId}/payment`,
+          body: {
+            productKind: "unlimited",
+            displayedPriceFingerprint: "a".repeat(64),
+            accepted: true,
+            acceptedDocuments: [],
+          },
+        })
+      );
+      expect(response.status).toBe(409);
+      return response.json();
+    };
+
+    expect(await answer({ replacedByNewerPurchase: true })).toEqual({
+      _tag: "CustomerPassPurchaseRefused",
+      reason: "holds-unavailable",
+      replacedByNewerPurchase: true,
+    });
+    expect(await answer({})).toEqual({
+      _tag: "CustomerPassPurchaseRefused",
+      reason: "holds-unavailable",
     });
   });
 

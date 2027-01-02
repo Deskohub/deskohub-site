@@ -1,5 +1,7 @@
+import type { RecordedInvoicePayment } from "@deskohub/workspace-domain/features/accounting/invoice-payment";
 import { Data, Effect } from "effect";
 import type { InvoiceDocument } from "../invoice-document-schema";
+import type { InvoicePartialCreditAdjustment } from "../invoice-settlement";
 
 /**
  * The PDF renderer initializes its fonts when it loads, so it loads with the
@@ -24,9 +26,11 @@ export interface InvoicePdfFile {
 }
 
 export const renderInvoicePdfFile = (
-  document: InvoiceDocument
+  document: InvoiceDocument,
+  recordedPayment: RecordedInvoicePayment | null,
+  partialCredits: readonly InvoicePartialCreditAdjustment[] = []
 ): Effect.Effect<InvoicePdfFile, InvoicePdfRenderingError> =>
-  renderInvoicePdf(document).pipe(
+  renderInvoicePdf(document, recordedPayment, partialCredits).pipe(
     Effect.map(
       (bytes): InvoicePdfFile => ({
         bytes,
@@ -36,8 +40,10 @@ export const renderInvoicePdfFile = (
   );
 
 export const renderInvoicePdf = (
-  document: InvoiceDocument
+  document: InvoiceDocument,
+  recordedPayment: RecordedInvoicePayment | null,
+  partialCredits: readonly InvoicePartialCreditAdjustment[] = []
 ): Effect.Effect<Buffer, InvoicePdfRenderingError> =>
   Effect.flatMap(loadInvoicePdfDocument, ({ renderInvoicePdfDocument }) =>
-    renderInvoicePdfDocument(document)
+    renderInvoicePdfDocument(document, recordedPayment, partialCredits)
   );

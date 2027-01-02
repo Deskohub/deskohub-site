@@ -41,17 +41,17 @@ export async function LandingPageOfferingSection({
   return (
     <section
       aria-labelledby="landing-offering-heading"
-      className="bg-page-warm text-navy-blue"
+      className="@container bg-page-warm text-navy-blue"
     >
-      <Container className="grid gap-12 py-20 sm:py-28 lg:grid-cols-[minmax(0,0.75fr)_minmax(0,1.25fr)] lg:gap-20">
-        <div>
+      <Container className="grid grid-cols-1 gap-12 py-20 sm:py-28 lg:grid-cols-[minmax(0,0.75fr)_minmax(0,1.25fr)] lg:gap-20">
+        <div className="min-w-0">
           <h2
             id="landing-offering-heading"
-            className="text-4xl leading-tight text-balance sm:text-5xl"
+            className="text-4xl leading-tight text-balance @max-[18rem]:text-2xl @max-[18rem]:hyphens-auto @max-[18rem]:wrap-break-word sm:text-5xl"
           >
             {m.landingOfferingTitle({}, { locale })}
           </h2>
-          <p className="mt-6 max-w-md text-lg leading-8 text-navy-blue/74">
+          <p className="mt-6 max-w-md text-lg leading-8 text-navy-blue/74 @max-[18rem]:hyphens-auto @max-[18rem]:wrap-break-word">
             <Interpolate
               string={m.landingOfferingLead({}, { locale })}
               mapping={{
@@ -65,7 +65,7 @@ export async function LandingPageOfferingSection({
           </p>
         </div>
 
-        <div>
+        <div className="min-w-0">
           <ul className="border-t border-navy-blue/18">
             <OfferingRow title={m.landingOfferingCoworkTitle({}, { locale })}>
               <p>
@@ -81,13 +81,16 @@ export async function LandingPageOfferingSection({
                 {m.landingOfferingReservedDeskText({}, { locale })}
               </p>
               <OfferingActions>
-                <Button asChild size="lg" caps>
+                <Button asChild size="lg" caps wrap>
                   <Link href={getCoworkReservationPath(locale)}>
                     {m.coworkReservationLink({}, { locale })}
                   </Link>
                 </Button>
-                <div className="flex grow flex-col items-start gap-x-3 gap-y-2 sm:flex-row sm:flex-wrap sm:items-center sm:justify-between lg:has-[>a+a]:text-callout">
-                  <Link href={`${localePath}/coworking`} className={textLink()}>
+                <div className="flex min-w-0 max-w-full grow flex-col items-start gap-x-3 gap-y-2 sm:flex-row sm:flex-wrap sm:items-center sm:justify-between lg:has-[>a+a]:text-callout">
+                  <Link
+                    href={`${localePath}/coworking`}
+                    className={textLink({ className: "max-w-full" })}
+                  >
                     {m.landingOfferingCoworkPageLink({}, { locale })}
                   </Link>
                   <GlobalReleaseGate
@@ -97,11 +100,12 @@ export async function LandingPageOfferingSection({
                     <Link
                       href={`${localePath}/pricing`}
                       className={textLink({
-                        className: "inline-flex items-center gap-[0.4em]",
+                        className:
+                          "inline-flex max-w-full items-center gap-[0.4em]",
                       })}
                     >
                       <PassProductMarks />
-                      <span className="text-balance">
+                      <span className="min-w-0 text-balance @max-[18rem]:hyphens-auto @max-[18rem]:wrap-break-word">
                         {m.landingOfferingPassesLink({}, { locale })}
                       </span>
                     </Link>
@@ -116,7 +120,7 @@ export async function LandingPageOfferingSection({
               >
                 <p>{m.landingOfferingTeamTableText({}, { locale })}</p>
                 <OfferingActions>
-                  <Button asChild size="lg" caps>
+                  <Button asChild size="lg" caps wrap>
                     <Link href={getReservationStartPath(locale, "table")}>
                       {m.landingOfferingTeamTableBookingLink({}, { locale })}
                     </Link>
@@ -128,7 +132,7 @@ export async function LandingPageOfferingSection({
             <OfferingRow title={getWorkspaceMeetingRoomProductTitle(locale)}>
               <p>{m.landingOfferingMeetingRoomText({}, { locale })}</p>
               <OfferingActions>
-                <Button asChild size="lg" caps>
+                <Button asChild size="lg" caps wrap>
                   <Link href={getMeetingRoomReservationPath(locale)}>
                     {m.meetingRoomReservationLink({}, { locale })}
                   </Link>
@@ -136,7 +140,7 @@ export async function LandingPageOfferingSection({
                 {meetingRoomPageEnabled && (
                   <Link
                     href={`${localePath}/meeting-room`}
-                    className={textLink()}
+                    className={textLink({ className: "max-w-full" })}
                   >
                     {m.landingOfferingMeetingRoomPageLink({}, { locale })}
                   </Link>
@@ -147,14 +151,17 @@ export async function LandingPageOfferingSection({
             <OfferingRow title={m.landingOfferingTtrpgTitle({}, { locale })}>
               <p>{m.landingOfferingTtrpgText({}, { locale })}</p>
               <OfferingActions>
-                <Link href={`${localePath}/ttrpg-room`} className={textLink()}>
+                <Link
+                  href={`${localePath}/ttrpg-room`}
+                  className={textLink({ className: "max-w-full" })}
+                >
                   {m.landingOfferingTtrpgLink({}, { locale })}
                 </Link>
               </OfferingActions>
             </OfferingRow>
           </ul>
 
-          <p className="mt-8 max-w-2xl leading-7 text-navy-blue/74">
+          <p className="mt-8 max-w-2xl leading-7 text-navy-blue/74 @max-[18rem]:hyphens-auto @max-[18rem]:wrap-break-word">
             <Interpolate
               string={m.landingOfferingEvents({}, { locale })}
               mapping={{
@@ -183,11 +190,13 @@ function OfferingRow({
   children: ReactNode;
 }) {
   return (
-    <li className="grid gap-4 border-b border-navy-blue/18 py-8 sm:grid-cols-[minmax(9rem,0.6fr)_minmax(0,1.4fr)] sm:gap-8">
-      <h3 className="text-2xl leading-tight tracking-[-0.02em] sm:text-3xl">
+    <li className="grid grid-cols-1 gap-4 border-b border-navy-blue/18 py-8 sm:grid-cols-[minmax(9rem,0.6fr)_minmax(0,1.4fr)] sm:gap-8">
+      <h3 className="min-w-0 text-2xl leading-tight tracking-[-0.02em] @max-[18rem]:hyphens-auto @max-[18rem]:wrap-break-word sm:text-3xl">
         {title}
       </h3>
-      <div className="space-y-3 leading-7 text-navy-blue/74">{children}</div>
+      <div className="min-w-0 space-y-3 leading-7 text-navy-blue/74 @max-[18rem]:hyphens-auto @max-[18rem]:wrap-break-word">
+        {children}
+      </div>
     </li>
   );
 }

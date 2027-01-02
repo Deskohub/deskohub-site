@@ -1,5 +1,7 @@
 import { currencyCZK } from "../../shared/money/currencies";
 import { type Money, sameMoneyUnit } from "../../shared/money/money";
+import type { PlainDate } from "../../shared/utils/temporal";
+import type { OrderPaymentState } from "../order/order";
 import type { EntryPackSize } from "./pass-offer";
 
 export const passStatuses = [
@@ -12,6 +14,33 @@ export const passStatuses = [
   "void",
 ] as const;
 export type PassStatus = (typeof passStatuses)[number];
+
+/**
+ * A pass's status on `date`. Only the calendar tells that an active pass hasn't
+ * started or is over, so neither is stored. `validUntil` is exclusive.
+ */
+export const getPassStatusOn = (
+  {
+    status,
+    validFrom,
+    validUntil,
+  }: {
+    readonly status: PassStatus;
+    readonly validFrom: PlainDate;
+    readonly validUntil: PlainDate;
+  },
+  date: PlainDate | Temporal.PlainDate
+): PassStatus | "scheduled" => {
+  if (status !== "active") return status;
+  if (Temporal.PlainDate.compare(validUntil, date) <= 0) return "expired";
+  return Temporal.PlainDate.compare(validFrom, date) > 0
+    ? "scheduled"
+    : "active";
+};
+
+/** Whether the order of a pass was paid, or staff granted the pass. */
+export const isPassPaidOrGranted = (paymentState: OrderPaymentState) =>
+  paymentState === "paid" || paymentState === "complimentary";
 
 export const passEntryClaimStatuses = [
   "reserved",

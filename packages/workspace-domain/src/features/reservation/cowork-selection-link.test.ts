@@ -1,11 +1,9 @@
 import { describe, expect, test } from "bun:test";
 import { testEmailAddress } from "@deskohub/test-email";
 import { Schema } from "effect";
-import {
-  getCoworkReservationDefaultValues,
-  normalizedCoworkReservationOrderSchema,
-} from "./cowork-reservation.i18n";
+import { getCoworkReservationDefaultValues } from "./cowork-reservation.i18n";
 import { coworkSelectionLink } from "./cowork-selection-link";
+import { normalizedCoworkReservationOrderSchema } from "./normalized-reservation-order";
 import { setReservationSelectionSearchParams } from "./reservation-checkout-query";
 
 const adaEmail = testEmailAddress("ada");

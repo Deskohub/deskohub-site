@@ -65,6 +65,17 @@ describe("emailCustomerValueFormats", () => {
     );
   });
 
+  test("covers every share the catalogue offers in basis points", () => {
+    const shares = allLeaves.filter(({ path }) =>
+      path.at(-1)?.toLowerCase().endsWith("basispoints")
+    );
+
+    expect(shares).not.toBeEmpty();
+    expect(
+      shares.filter(({ path }) => formatOf(path) !== "basis-points")
+    ).toEqual([]);
+  });
+
   test("keys a selection's formats by the fields it yields", () => {
     expect(
       emailCustomerValueFormats({

@@ -16,7 +16,6 @@ import {
   CustomerAccountSections,
   HeldCustomerAccount,
 } from "../../account/backend/customer-account-sections";
-import { decodePassWithdrawalOrderId } from "../../passes/backend/pass-withdrawal-payment";
 import type {
   WithdrawableContract,
   WithdrawableContractReader,
@@ -247,12 +246,6 @@ export class WithdrawalRecording extends Context.Service<
             const profileName = yield* currentCustomerName;
             const customerName =
               profileName ?? (input.customerName?.trim() || null);
-            const passPurchaseOrderId =
-              input.contract.kind === "entry-pack"
-                ? Option.getOrUndefined(
-                    decodePassWithdrawalOrderId(input.contract.id)
-                  )
-                : undefined;
             return yield* sections.withActiveAccount(
               input.accountId,
               Effect.gen(function* () {
@@ -323,7 +316,7 @@ export class WithdrawalRecording extends Context.Service<
                     paidAmount: contract.paidAmount,
                     refundAmount: assessment.refundAmount,
                     refundBasis: assessment.refundBasis,
-                    bookingIntervals: contract.bookingIntervals,
+                    prepareContract: contract.prepareWithdrawal,
                   })
                   .pipe(
                     Effect.mapError((error) =>
@@ -336,7 +329,7 @@ export class WithdrawalRecording extends Context.Service<
                   );
                 return { ...result, receiptEmail: held.email };
               }),
-              passPurchaseOrderId ? { passPurchaseOrderId } : undefined
+              family.recordingSectionOptions?.(input.contract.id)
             );
           },
           (effect, input) => effect.pipe(annotateWithdrawalInput(input))

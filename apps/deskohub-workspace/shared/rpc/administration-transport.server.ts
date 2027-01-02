@@ -29,6 +29,8 @@ export const withAdministrationBackend = <A, RemoteError>(
     );
   });
 
+export { orWhenUnsupported } from "./backend-compatibility.server";
+
 /**
  * Runs administration work where `WORKSPACE_ADMIN_TRANSPORT` places
  * it: here, or on the Workspace backend as the signed-in administrator of

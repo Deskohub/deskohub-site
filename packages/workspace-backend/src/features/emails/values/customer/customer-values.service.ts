@@ -150,32 +150,11 @@ export class CustomerValues extends Context.Service<
     })
   );
 
-  // The variants below build `Default` fresh: layers memoize by reference, so
-  // sharing it would let one runtime reuse the administrator-checked build.
-
   /**
-   * Trusted server-side reads for recipient preparation. Provide it only with a
-   * delivery `CustomerValueSource`, never with an administrator-checked one.
+   * Trusted server-side reads for recipient preparation, over the delivery
+   * `CustomerValueSource`.
    */
   static Delivery = Layer.fresh(this.Default);
-
-  /** Resolves against a synthetic customer, so a sample reads no customer data. */
-  static Synthetic = (
-    customerIn: (locale: string) => AdministrationCustomerDetail
-  ) =>
-    Layer.fresh(this.Default).pipe(
-      Layer.provide(
-        Layer.succeed(CustomerValueSource, {
-          profile: ({ locale }) =>
-            Effect.fromNullishOr(customerIn(locale).profile).pipe(
-              Effect.mapError(
-                () => new CustomerValueMissing({ reason: "customer-not-found" })
-              )
-            ),
-          activity: ({ locale }) => Effect.succeed(customerIn(locale).activity),
-        })
-      )
-    );
 }
 
 /** Whether a definition's frozen output no longer matches the catalogue. */

@@ -14,7 +14,6 @@ import type { PreparedOfficeCheckout } from "@/features/checkout/prepared-office
 import { visitorConsent } from "@/features/cookie-consent";
 import { captureAnalyticsEvent } from "@/features/cookie-consent/analytics-events";
 import { type Locale, m } from "@/features/i18n";
-import type { OfficePeople } from "@/features/office/office-people";
 import type { OrderId } from "@/features/order";
 import { parseReferralCode } from "@/features/referrals/client";
 import { forgetSettledReferralCode } from "@/features/referrals/referral-code-cookie";
@@ -23,6 +22,7 @@ import {
   getReservationAnalyticsProperties,
   type ReservationPrePaymentOutcome,
 } from "@/features/reservation/reservation-analytics";
+import type { ReservationPeople } from "@/features/reservation-invitees/reservation-people";
 import { useWorkspaceAction } from "@/shared/utils/use-workspace-action";
 
 /** What a space can send to checkout beside its reservation. */
@@ -32,7 +32,7 @@ export type CheckoutExtras = {
   /** The Entry pack that pays for a desk. */
   readonly entryPackId?: OrderId;
   /** Who is coming to an office or Team Table. */
-  readonly people?: OfficePeople;
+  readonly people?: ReservationPeople;
 };
 
 type ReservationCheckoutDetails = CheckoutExtras & {
@@ -58,11 +58,13 @@ export type CheckoutSubmission =
   | PreparedCheckout
   | { readonly status: "error"; readonly message: string };
 
-type UseReservationCheckoutOptions = {
+export type UseReservationCheckoutOptions = {
   readonly initialCheckoutSessionId?: CheckoutSessionId;
   readonly locale: Locale;
   /** Replaces the error message when the server refuses the offer itself. */
-  readonly onOfferRefused?: () => void;
+  readonly onOfferRefused?: (outcome: {
+    readonly earlierBookingReleased: boolean;
+  }) => void;
 };
 
 export function useReservationCheckout({
@@ -110,7 +112,9 @@ export function useReservationCheckout({
           "reason" in data &&
           data.reason === "entry_pack_unavailable"
         ) {
-          onOfferRefused();
+          onOfferRefused({
+            earlierBookingReleased: data.earlierBookingReleased === true,
+          });
           return;
         }
         setSubmissionError(data.message);

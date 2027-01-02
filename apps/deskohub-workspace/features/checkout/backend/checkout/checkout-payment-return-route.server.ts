@@ -76,17 +76,40 @@ const decodeCheckoutPaymentReturn = Effect.fn("decodeCheckoutPaymentReturn")(
   }
 );
 
+type PaymentReturnLookup = Parameters<
+  typeof findPaymentReturnAppDestination
+>[0];
+
+type LocalAppDestinationLookup<R> = (
+  lookup: PaymentReturnLookup
+) => Effect.Effect<Option.Option<string>, never, R>;
+
+const findLocalPaymentReturnAppDestination: LocalAppDestinationLookup<never> = (
+  lookup
+) =>
+  findPaymentReturnAppDestination(lookup).pipe(
+    Effect.provide(
+      Layer.mergeAll(
+        WorkspaceReservationRepository.Live,
+        WorkspaceDatabase.Default
+      )
+    )
+  );
+
 /**
  * The app screen the return goes to, when its order names one. Any failure,
  * transport included, returns to the site's status page, which works in any
  * browser.
  */
 const findAppDestination = Effect.fn("checkout.paymentReturn.appDestination")(
-  function* ({ locale, orderId, passReturnTarget }: CheckoutPaymentReturn) {
+  function* <R>(
+    { locale, orderId, passReturnTarget }: CheckoutPaymentReturn,
+    findLocal: LocalAppDestinationLookup<R>
+  ) {
     const lookup = { orderId, ...(passReturnTarget && { passReturnTarget }) };
     const { transport, preview } = yield* checkoutBackend;
     if (transport === "local") {
-      return yield* findPaymentReturnAppDestination(lookup);
+      return yield* findLocal(lookup);
     }
     const { destination } = yield* withWorkspaceRpcClient(
       RequestCaller.public(locale),
@@ -105,8 +128,12 @@ const findAppDestination = Effect.fn("checkout.paymentReturn.appDestination")(
 
 const redirectCheckoutPaymentReturn = Effect.fn(
   "checkout.redirectCheckoutPaymentReturn"
-)(function* (request: Request, input: CheckoutPaymentReturn) {
-  const appDestination = yield* findAppDestination(input);
+)(function* <R>(
+  request: Request,
+  input: CheckoutPaymentReturn,
+  findLocal: LocalAppDestinationLookup<R>
+) {
+  const appDestination = yield* findAppDestination(input, findLocal);
   // Provider returns may lack cookies; the status page owns authorization and reconciliation.
   const response = NextResponse.redirect(
     Option.getOrElse(appDestination, () =>
@@ -126,25 +153,38 @@ const redirectCheckoutPaymentReturn = Effect.fn(
   return response;
 });
 
-/**
- * Sends a hosted payment's return on to the app the checkout came from, or to
- * the site's status page. The in-process lookup reads the ambient database
- * and reservation repository, so callers choose which ones it uses. The outcome is only a hint: the status page and the
- * app's status request reconcile the payment.
- */
-export const handleCheckoutPaymentReturn = (
+const respondToCheckoutPaymentReturn = <R>(
   request: Request,
-  context: LocalizedCheckoutPaymentRouteContext
+  context: LocalizedCheckoutPaymentRouteContext,
+  findLocal: LocalAppDestinationLookup<R>
 ) =>
   decodeCheckoutPaymentReturn(request, context).pipe(
     Effect.flatMap((decoded) =>
       decoded.pipe(
-        Option.map((input) => redirectCheckoutPaymentReturn(request, input)),
+        Option.map((input) =>
+          redirectCheckoutPaymentReturn(request, input, findLocal)
+        ),
         Option.getOrElse(() =>
           Effect.succeed(new NextResponse(null, { status: 404 }))
         )
       )
     )
+  );
+
+/**
+ * Sends a hosted payment's return on to the app the checkout came from, or to
+ * the site's status page. Local callers supply the database and reservation
+ * repository. The destination reconciles the payment independently of any
+ * outcome in the return URL.
+ */
+export const handleCheckoutPaymentReturn = (
+  request: Request,
+  context: LocalizedCheckoutPaymentRouteContext
+) =>
+  respondToCheckoutPaymentReturn(
+    request,
+    context,
+    findPaymentReturnAppDestination
   );
 
 export const checkoutPaymentReturnGet = defineWorkspaceRoute(
@@ -154,12 +194,9 @@ export const checkoutPaymentReturnGet = defineWorkspaceRoute(
     caller: "client",
   },
   (request, context: LocalizedCheckoutPaymentRouteContext) =>
-    handleCheckoutPaymentReturn(request, context).pipe(
-      Effect.provide(
-        Layer.mergeAll(
-          WorkspaceReservationRepository.Live,
-          WorkspaceDatabase.Default
-        )
-      )
+    respondToCheckoutPaymentReturn(
+      request,
+      context,
+      findLocalPaymentReturnAppDestination
     )
 );

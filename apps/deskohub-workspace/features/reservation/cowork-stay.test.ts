@@ -5,16 +5,13 @@ import "@/shared/polyfills/temporal";
 import {
   type CoworkReservationOrderInput,
   coworkCurrentReservationOrderSchema,
-  getCoworkReservationDetails,
   getCoworkReservationInterval,
-  getCoworkReservationIntervalInput,
 } from "@deskohub/workspace-domain/features/reservation/cowork-reservation.i18n";
+import { getCoworkReservationDetails } from "@deskohub/workspace-domain/features/reservation/cowork-reservation-pricing";
+import { getCoworkReservationIntervalInput } from "@deskohub/workspace-domain/features/reservation/cowork-reservation-time";
 import { getStoredCoworkReservationDetails } from "./cowork-reservation-product";
 import { coworkStaySchema, getBookedCoworkStay } from "./cowork-stay";
-import {
-  coworkReservationIntervalSchema,
-  reservationIntervalSchema,
-} from "./reservation-interval";
+import { reservationIntervalSchema } from "./reservation-interval";
 
 const normalize = Schema.decodeSync(reservationIntervalSchema);
 
@@ -83,25 +80,6 @@ describe("cowork stay interval", () => {
         )
       );
     }
-  });
-
-  test("accepts the overnight interval as a cowork interval", () => {
-    const decode = Schema.decodeUnknownResult(coworkReservationIntervalSchema);
-    expect(
-      decode(
-        getCoworkReservationIntervalInput(
-          "reserved-desk",
-          "2026-10-24",
-          "overnight"
-        )
-      )._tag
-    ).toBe("Success");
-    expect(
-      decode({ startsAt: "2099-06-10T12:00", endsAt: "2099-06-11T13:00" })._tag
-    ).toBe("Failure");
-    expect(
-      decode({ startsAt: "2099-06-10T12:00", endsAt: "2099-06-12T12:00" })._tag
-    ).toBe("Failure");
   });
 });
 

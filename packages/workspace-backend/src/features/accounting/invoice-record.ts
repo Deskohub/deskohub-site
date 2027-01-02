@@ -1,5 +1,9 @@
 import type { InvoiceNumber } from "@deskohub/workspace-domain/features/accounting/invoice";
-import type { InvoiceCancellationFact } from "@deskohub/workspace-domain/features/accounting/invoice-cancellation";
+import type {
+  InvoiceCancellationFact,
+  InvoicePartialCreditFact,
+} from "@deskohub/workspace-domain/features/accounting/invoice-cancellation";
+import type { RecordedInvoicePayment } from "@deskohub/workspace-domain/features/accounting/invoice-payment";
 import type { InvoiceId } from "@deskohub/workspace-domain/features/accounting/manual-invoice";
 import type { PaymentAttemptId } from "@deskohub/workspace-domain/features/checkout/checkout-identifiers";
 import type { WorkspaceReservationId } from "@deskohub/workspace-domain/features/reservation/persistence-contracts";
@@ -17,8 +21,15 @@ export interface Invoice {
   readonly invoiceNumber: InvoiceNumber;
   readonly issuedAt: Temporal.Instant;
   readonly document: InvoiceDocument;
+  /**
+   * The payment recorded after a manual invoice was issued as unpaid, else
+   * `null`, also for an invoice whose document states it was paid.
+   */
+  readonly recordedPayment: RecordedInvoicePayment | null;
   /** `null` while the invoice is live. */
   readonly cancellation: InvoiceCancellationFact | null;
+  /** Partial credit notes issued against this invoice, oldest first. */
+  readonly partialCredits: readonly InvoicePartialCreditFact[];
   /** When an administrator hid the cancelled invoice from the administration UI. */
   readonly archivedAt: Temporal.Instant | null;
   /** The cancelled invoice of the same reservation that this one replaces. */
@@ -38,6 +49,7 @@ export interface UnreadableInvoice {
   readonly issuedAt: Temporal.Instant;
   /** `null` while the invoice is live. */
   readonly cancellation: InvoiceCancellationFact | null;
+  readonly partialCredits: readonly InvoicePartialCreditFact[];
   readonly archivedAt: Temporal.Instant | null;
   readonly replacesInvoiceId: InvoiceId | null;
   readonly replacedByInvoiceId: InvoiceId | null;
@@ -54,8 +66,8 @@ export type InvoicedPass = Pick<
  * document: no decryption, no encrypted bytes and no key id.
  * `documentSnapshotRecordedAt` is when the accounting snapshot of a
  * reservation invoice's payment attempt was recorded; a manual invoice has
- * none. `cancellation` carries no actor; `archivedAt` is when the
- * administration hid the cancelled invoice from its own list.
+ * none. `cancellation` and `partialCredits` carry no actor; `archivedAt` is
+ * when the administration hid the cancelled invoice from its own list.
  */
 export interface InvoiceMetadata {
   readonly invoiceNumber: InvoiceNumber;
@@ -66,6 +78,7 @@ export interface InvoiceMetadata {
   readonly paymentAttemptId: PaymentAttemptId | null;
   readonly documentSnapshotRecordedAt: Temporal.Instant | null;
   readonly cancellation: InvoiceCancellationFact | null;
+  readonly partialCredits: readonly InvoicePartialCreditFact[];
   readonly archivedAt: Temporal.Instant | null;
 }
 

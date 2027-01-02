@@ -98,8 +98,9 @@ The app's client and data layer are in the `deskohub-mobile` skill
   never grants), one marked `Sec-Fetch-Site: cross-site`, or one whose
   `Origin` Better Auth doesn't trust. Native clients send no `Origin`. The
   session check answers 401 without a verified session, then spends the
-  request budget (429 exhausted, 503 when it can't be checked). Endpoints add
-  no checks of their own.
+  request budget (429 exhausted, with `retryAt` and the same wait as
+  `retryAfterSeconds`; 503 when it can't be checked). Endpoints add no checks
+  of their own.
 - Read the signed-in customer from `CurrentCustomerSession`. Request headers
   and the visitor come from the Workspace request context, which
   `WorkspaceRouterRequestContext` opens per request in

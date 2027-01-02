@@ -9,7 +9,7 @@ import { testEmailAddress } from "@deskohub/test-email";
 import { paymentAttemptIdSchema } from "@deskohub/workspace-domain/features/checkout/checkout-identifiers";
 import { orderIdSchema } from "@deskohub/workspace-domain/features/order/order";
 import { plainDateStringSchema } from "@deskohub/workspace-domain/shared/utils/temporal";
-import { Effect, Layer } from "effect";
+import { ConfigProvider, Effect, Layer } from "effect";
 import { workspaceDefaultFromAddress } from "../../../shared/backend/config/email.config";
 import {
   sendUnlimitedAutoRenewalReminderEmail,
@@ -43,6 +43,12 @@ describe("sendUnlimitedAutoRenewalReminderEmail", () => {
       const sent: EmailMessage[] = [];
       const recipientEmail = testEmailAddress("customer");
       const emailLayer = Layer.mergeAll(
+        // The container has no VERCEL_ENV.
+        ConfigProvider.layer(
+          ConfigProvider.fromUnknown({
+            WORKSPACE_DEPLOYMENT_STAGE: "production",
+          })
+        ),
         Layer.succeed(EmailConfigTag, {
           defaultFrom: {
             email: workspaceDefaultFromAddress,
@@ -97,6 +103,7 @@ describe("sendUnlimitedAutoRenewalReminderEmail", () => {
         orderId,
         paymentAttemptId,
         renewalOn: renewalOn.toString(),
+        deploymentEnvironment: "production",
       });
       expect(message?.sensitiveContent).toBe(true);
       const text = message?.text?.replaceAll("\u00a0", " ");

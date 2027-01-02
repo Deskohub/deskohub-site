@@ -280,6 +280,8 @@ export class FakeWorkspace {
     renewalEveryDays: 30,
     renewals: [],
   };
+  /** Whether the release withholds passes, and so the renewals too. */
+  autoRenewalsWithheld = false;
   /** Whether a simulated ambiguous cancellation reached the server state. */
   autoRenewalCancellationApplied = true;
   private readonly outcomes = new Map<EndpointName, FakeRequestOutcome[]>();
@@ -291,6 +293,12 @@ export class FakeWorkspace {
   static forKind(kind: SampleAccountKind, now?: Date) {
     return new FakeWorkspace(sampleWorkspaceData(kind, now));
   }
+
+  /** How long a `rate-limited` answer says to wait, when it says so. */
+  rateLimitedForSeconds: number | undefined;
+
+  /** How far the Workspace's clock is ahead of the device's. */
+  clockAheadMillis = 0;
 
   /** Answers the endpoint's next `times` requests with `outcome`. */
   fail(endpoint: EndpointName, outcome: FakeRequestOutcome, times = 1) {
@@ -1166,6 +1174,19 @@ const serverLayer = (workspace: FakeWorkspace) => {
             })
           )
         )
+        .handle("getPartialCreditPdf", ({ params }) =>
+          Effect.andThen(
+            linkedAccount,
+            Effect.suspend(() => {
+              const pdf = workspace.data.invoices.find(
+                ({ invoice }) => invoice.id === params.invoiceId
+              )?.partialCreditPdfs?.[params.creditNoteId];
+              return pdf === undefined
+                ? Effect.fail(new CustomerInvoiceNotFound())
+                : Effect.succeed(pdf);
+            })
+          )
+        )
   );
 
   // Any ID the sample companies lack is not found, but for the one the
@@ -1246,7 +1267,9 @@ const serverLayer = (workspace: FakeWorkspace) => {
           )
         )
         .handle("getUnlimitedAutoRenewals", () =>
-          Effect.succeed(workspace.autoRenewals)
+          workspace.autoRenewalsWithheld
+            ? Effect.fail(new CustomerPassesUnavailable())
+            : Effect.succeed(workspace.autoRenewals)
         )
         .handle("cancelUnlimitedAutoRenewal", ({ params }) =>
           Effect.sync(() => {
@@ -1413,7 +1436,20 @@ const serverLayer = (workspace: FakeWorkspace) => {
         if (outcome === "session-required" || !workspace.signedIn) {
           return yield* new CustomerSessionRequired();
         }
-        if (outcome === "rate-limited") return yield* new CustomerRateLimited();
+        if (outcome === "rate-limited") {
+          const { rateLimitedForSeconds: seconds, clockAheadMillis } =
+            workspace;
+          return yield* new CustomerRateLimited(
+            seconds === undefined
+              ? {}
+              : {
+                  retryAt: new Date(
+                    Date.now() + clockAheadMillis + seconds * 1000
+                  ).toISOString(),
+                  retryAfterSeconds: seconds,
+                }
+          );
+        }
         if (outcome === "service-unavailable") {
           return yield* new CustomerServiceUnavailable();
         }

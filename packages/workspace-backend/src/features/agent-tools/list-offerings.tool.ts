@@ -13,11 +13,13 @@ import {
   type PublicOffering,
 } from "@deskohub/workspace-domain/features/checkout/public-offerings";
 import { getTableBaseAmount } from "@deskohub/workspace-domain/features/checkout/table-product-catalog";
+import { entryPackTerms } from "@deskohub/workspace-domain/features/passes/entry-pack-terms";
 import { getMeetingRoomReservationDurationKey } from "@deskohub/workspace-domain/features/reservation/meeting-room-reservation-duration";
 import { workspaceSiteConstants } from "@deskohub/workspace-domain/shared/utils/site-constants";
 import { discoveryTools } from "@deskohub/workspace-ports";
 import { Effect, Match, Schema } from "effect";
 import { loadPublicOfferings } from "../checkout/backend/checkout/public-offerings";
+import { CoworkPassesReleaseGate } from "../passes/backend/cowork-passes-release-gate";
 import { getShareableReservationUrl } from "../reservation/backend/shareable-reservation-url";
 import { loadTeamTableOfferings } from "../team-table/backend/team-table-offerings";
 import {
@@ -40,10 +42,12 @@ export const listOfferingsTool = defineAgentTool({
     Effect.Do.pipe(
       Effect.let("locale", () => getAgentToolLocale(input)),
       Effect.bind("listing", ({ locale }) => loadAgentOfferings(locale)),
+      Effect.bind("packsOnSale", () => CoworkPassesReleaseGate.isOpen),
       Effect.map(
-        ({ locale, listing }): ListOfferingsResult => ({
+        ({ locale, listing, packsOnSale }): ListOfferingsResult => ({
           business: getBusiness(locale),
           ...listing,
+          ...(packsOnSale && { entry_pack_terms: entryPackTerms }),
         })
       )
     )

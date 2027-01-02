@@ -1,13 +1,11 @@
+import { unpaidOutcomeColumns } from "@deskohub/workspace-backend/features/checkout/backend/payment/unpaid-outcome";
 import { EffectDrizzleQueryError } from "drizzle-orm/effect-core";
 import { Cause } from "effect";
 import type { PaymentAttemptId } from "@/features/checkout/checkout-identifiers";
 import type { WorkspaceReservationId } from "@/features/reservation/persistence-contracts";
 import { standaloneReservationOrderId } from "@/features/reservation/reservation-order-id.test-utils";
 import { toPaymentAttempt } from "../repositories/payment-attempt.repository";
-import {
-  type PaymentLifecycleTransition,
-  paymentAbandonedAfterProviderCutoffFailureCode,
-} from "../repositories/payment-lifecycle-state";
+import type { PaymentLifecycleTransition } from "../repositories/payment-lifecycle-state";
 
 export const pendingNexiAttemptFixture = (
   workspaceReservationId: WorkspaceReservationId,
@@ -26,6 +24,8 @@ export const pendingNexiAttemptFixture = (
     refundTargetValue: null,
     refundedAmountValue: null,
     refundedAt: null,
+    soleRefundAmountValue: null,
+    soleRefundedAt: null,
     refundCheckedAt: null,
     amountValue: 29_000,
     amountExponent: 2,
@@ -34,6 +34,7 @@ export const pendingNexiAttemptFixture = (
     lastWebhookEventId: null,
     lastProviderOperationId: null,
     lastProviderStatus: null,
+    unpaidOutcome: null,
     failureCode: null,
     providerOrderCreatedAt: null,
     createdAt: timestamp,
@@ -54,7 +55,7 @@ export const expiredPaymentTransitionFixture = (
       timestamp.subtract({ minutes: 10 })
     ),
     state: "expired",
-    failureCode: paymentAbandonedAfterProviderCutoffFailureCode,
+    ...unpaidOutcomeColumns("abandoned"),
     updatedAt: timestamp,
   },
 });

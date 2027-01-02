@@ -1,19 +1,26 @@
 import { describe, expect, test } from "bun:test";
+import { DotyposCustomerIdSchema } from "@deskohub/dotypos";
+import type { LatePaymentRecoveryState } from "@deskohub/workspace-backend/db/schema";
+import { orderIdSchema } from "@deskohub/workspace-domain/features/order/order";
 import {
   getReservationOperatorNotice,
+  getReservationRestorationNote,
   getReservationStatusNote,
 } from "./reservation-notices";
-import type { ReservationStatusInput } from "./reservation-status-facts";
 
-const unconfirmedPayment = "payment_outcome_unconfirmed_before_cleanup";
+type NoticeRow = Parameters<typeof getReservationStatusNote>[0];
+
+const dotyposCustomerId = DotyposCustomerIdSchema.make("customer-1");
 
 const booked = {
-  failureCode: null,
+  dotyposCustomerId,
+  passId: null,
+  holdOutcome: null,
   fulfilledAt: Temporal.Instant.from("2026-11-01T12:00:00Z"),
   fulfillmentState: "fulfilled",
   paymentState: "paid",
   reservationState: "confirmed",
-} as const satisfies ReservationStatusInput;
+} as const satisfies NoticeRow;
 
 const released = {
   ...booked,
@@ -21,15 +28,26 @@ const released = {
   fulfillmentState: "not_started",
   paymentState: "expired",
   reservationState: "cancelled",
-} as const satisfies ReservationStatusInput;
+} as const satisfies NoticeRow;
 
 /** Cleanup kept it, because it couldn't confirm the payment's outcome. */
 const underReview = {
   ...released,
-  failureCode: unconfirmedPayment,
+  holdOutcome: "payment_unconfirmed",
   paymentState: "pending",
   reservationState: "held",
-} as const satisfies ReservationStatusInput;
+} as const satisfies NoticeRow;
+
+/** The booking as Dotypos holds it. */
+const inDotypos = (status: "CANCELLED" | "CONFIRMED") => ({
+  _customerId: dotyposCustomerId,
+  status,
+});
+
+const operatorNotice = (
+  row: NoticeRow,
+  nexiRecoveryState?: LatePaymentRecoveryState
+) => getReservationOperatorNotice(row, { nexiRecoveryState });
 
 describe("getReservationOperatorNotice", () => {
   test.each([
@@ -42,17 +60,15 @@ describe("getReservationOperatorNotice", () => {
   ] as const)(
     "says %s ahead of a payment review, whoever collected the payment",
     (fact, kind, status) => {
-      expect(
-        getReservationOperatorNotice(
-          { ...underReview, [fact]: true },
-          undefined
-        )
-      ).toEqual({ kind, status });
+      expect(operatorNotice({ ...underReview, [fact]: true })).toEqual({
+        kind,
+        status,
+      });
     }
   );
 
   test("says when a card payment was recovered", () => {
-    expect(getReservationOperatorNotice(booked, "recovered")).toEqual({
+    expect(operatorNotice(booked, "recovered")).toEqual({
       kind: "late_payment_recovered",
       status: "success",
     });
@@ -65,55 +81,42 @@ describe("getReservationOperatorNotice", () => {
     "says %s only for a card payment on a reservation that ended",
     (fact, kind, status) => {
       expect(
-        getReservationOperatorNotice(
-          { ...released, [fact]: true },
-          "refund_required"
-        )
+        operatorNotice({ ...released, [fact]: true }, "refund_required")
       ).toEqual({ kind, status });
-      expect(
-        getReservationOperatorNotice({ ...released, [fact]: true }, undefined)
-      ).toBeNull();
+      expect(operatorNotice({ ...released, [fact]: true })).toBeNull();
       // It would tell staff not to fulfill a booking that stands.
       expect(
-        getReservationOperatorNotice(
-          { ...booked, [fact]: true },
-          "refund_required"
-        )
+        operatorNotice({ ...booked, [fact]: true }, "refund_required")
       ).toBeNull();
     }
   );
 
   test("asks for a payment review only while the payment is open", () => {
-    expect(getReservationOperatorNotice(underReview, undefined)).toEqual({
+    expect(operatorNotice(underReview)).toEqual({
       kind: "payment_review",
       status: "warning",
     });
     expect(
-      getReservationOperatorNotice(
-        { ...booked, failureCode: unconfirmedPayment },
-        undefined
-      )
+      operatorNotice({ ...booked, holdOutcome: "payment_unconfirmed" })
     ).toBeNull();
   });
 
   test("shows no notice for another failure", () => {
-    expect(
-      getReservationOperatorNotice(
-        { ...underReview, failureCode: "dotypos_booking_failed" },
-        undefined
-      )
-    ).toBeNull();
+    expect(operatorNotice({ ...underReview, holdOutcome: null })).toBeNull();
   });
 });
 
 describe("getReservationStatusNote", () => {
-  const quiet = { dotyposStatus: "CONFIRMED", refunded: false } as const;
+  const quiet = {
+    booking: inDotypos("CONFIRMED"),
+    refunded: false,
+  } as const;
 
   test("puts a refund owed ahead of every other note", () => {
     expect(
       getReservationStatusNote(
         { ...underReview, latePaymentRecovering: true, refundOwed: true },
-        { dotyposStatus: "CANCELLED", refunded: true }
+        { booking: inDotypos("CANCELLED"), refunded: true }
       )
     ).toBe("needs_refund");
   });
@@ -131,19 +134,21 @@ describe("getReservationStatusNote", () => {
   });
 
   test("notes a refund on a reservation that ended, not on one that stands", () => {
-    const refunded = { ...quiet, refunded: true };
+    const refunded = { booking: inDotypos("CANCELLED"), refunded: true };
     expect(getReservationStatusNote(released, refunded)).toBe("refunded");
     expect(
       getReservationStatusNote({ ...booked, withdrawn: true }, refunded)
     ).toBe("refunded");
-    expect(getReservationStatusNote(booked, refunded)).toBeNull();
+    expect(
+      getReservationStatusNote(booked, { ...quiet, refunded: true })
+    ).toBeNull();
   });
 
   test("notes a payment review ahead of a Dotypos cancellation", () => {
     expect(
       getReservationStatusNote(underReview, {
         ...quiet,
-        dotyposStatus: "CANCELLED",
+        booking: inDotypos("CANCELLED"),
       })
     ).toBe("payment_review");
   });
@@ -151,7 +156,7 @@ describe("getReservationStatusNote", () => {
   test("notes a booking Dotypos cancelled while Workspace still holds the reservation", () => {
     const cancelledInDotypos = {
       ...quiet,
-      dotyposStatus: "CANCELLED",
+      booking: inDotypos("CANCELLED"),
     } as const;
     expect(getReservationStatusNote(booked, cancelledInDotypos)).toBe(
       "cancelled_in_dotypos"
@@ -162,7 +167,62 @@ describe("getReservationStatusNote", () => {
   test("has no note for a settled reservation or one without a live booking", () => {
     expect(getReservationStatusNote(booked, quiet)).toBeNull();
     expect(
-      getReservationStatusNote(booked, { ...quiet, dotyposStatus: undefined })
+      getReservationStatusNote(booked, { ...quiet, booking: null })
     ).toBeNull();
   });
+});
+
+describe("getReservationRestorationNote", () => {
+  const evidence = { booking: inDotypos("CONFIRMED"), refunded: false };
+  const cancelled = {
+    ...booked,
+    refundOwed: true,
+    reservationState: "cancelled",
+  } as const;
+
+  test("notes a cancelled booking Dotypos still holds confirmed, beside a refund released readers still see", () => {
+    expect(getReservationRestorationNote(cancelled, evidence)).toBe(
+      "confirmed_in_dotypos"
+    );
+    expect(getReservationStatusNote(cancelled, evidence)).toBe("needs_refund");
+    expect(getReservationRestorationNote(booked, evidence)).toBeNull();
+  });
+
+  test.each([
+    ["a late payment being recovered", { latePaymentRecovering: true }, {}],
+    ["a late payment to review", { latePaymentNeedsReview: true }, {}],
+    [
+      "a booking given to another customer",
+      {},
+      { _customerId: DotyposCustomerIdSchema.make("customer-2") },
+    ],
+    [
+      "the day of an Unlimited pass",
+      { passId: orderIdSchema.make("0198c1a2-61c4-7e64-83f3-b3b69dc0dac6") },
+      {},
+    ],
+  ] as const)("leaves out %s", (_, row, booking) => {
+    expect(
+      getReservationRestorationNote(
+        { ...cancelled, ...row },
+        { ...evidence, booking: { ...evidence.booking, ...booking } }
+      )
+    ).toBeNull();
+  });
+
+  test.each(["restorationEmailOwed", "restorationInvoiceOwed"] as const)(
+    "notes %s on a restored booking once no status note is left",
+    (fact) => {
+      const restored = { ...booked, [fact]: true };
+      expect(getReservationRestorationNote(restored, evidence)).toBe(
+        "restoration_unfinished"
+      );
+      expect(
+        getReservationRestorationNote(restored, {
+          ...evidence,
+          booking: inDotypos("CANCELLED"),
+        })
+      ).toBeNull();
+    }
+  );
 });

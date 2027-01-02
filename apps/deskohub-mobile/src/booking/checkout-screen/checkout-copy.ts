@@ -4,10 +4,18 @@ import type { CheckoutRetryKind } from "../checkout/booking-problem";
 import type { BookingSelection } from "../selection/booking-selection";
 
 /** What went wrong that the customer can retry, as one sentence. */
-export const retryMessage = (kind: CheckoutRetryKind, locale: AppLocale) =>
+export const retryMessage = (
+  kind: CheckoutRetryKind,
+  locale: AppLocale
+): string =>
   ({
     service_unavailable: () =>
       m.booking_checkout_retry_service_unavailable({}, { locale }),
+    service_unavailable_released: () =>
+      m.reservationFailedReleased(
+        { reason: retryMessage("service_unavailable", locale) },
+        { locale }
+      ),
     connection: () => m.booking_checkout_retry_connection({}, { locale }),
     rate_limited: () => m.booking_checkout_retry_rate_limited({}, { locale }),
     session_required: () =>

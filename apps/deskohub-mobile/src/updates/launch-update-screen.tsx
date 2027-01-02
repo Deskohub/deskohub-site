@@ -9,6 +9,7 @@ import {
   View,
 } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
+import type { AppLocale } from "../i18n/app-locale";
 import { useAppLocale } from "../i18n/locale-context";
 import { m } from "../i18n/messages";
 import { Button } from "../ui/controls";
@@ -19,7 +20,7 @@ import { loadingIndicatorLayout } from "../ui/loading-indicator-presentation";
 import { useReducedMotion } from "../ui/reduced-motion";
 import { Text } from "../ui/text";
 import { space } from "../ui/tokens";
-import type { LaunchStage } from "./launch-flow";
+import { captionFadeMs, type LaunchStage } from "./launch-flow";
 import type { UpdateOffer } from "./update-offer";
 import { UpdateProgress, updateStatus } from "./update-status";
 
@@ -51,6 +52,13 @@ export function LaunchUpdateStatus({ message }: { readonly message: string }) {
 
 type VisibleStage = Exclude<LaunchStage, "done">;
 
+const launchCaption = (stage: VisibleStage, locale: AppLocale) => {
+  if (stage === "loading") return m.update_launching({}, { locale });
+  if (stage === "waiting" || stage === "parking")
+    return m.launch_preparing({}, { locale });
+  return undefined;
+};
+
 export function LaunchUpdateScreen({
   stage,
   offer,
@@ -75,31 +83,32 @@ export function LaunchUpdateScreen({
   }, [blocking]);
   const reduced = useReducedMotion();
   const [opacity] = useState(() => new Animated.Value(1));
-  const status = stage === "required" ? offer.activity?.kind : stage;
+  const gate = stage === "required" || stage === "error";
+  const caption = launchCaption(stage, locale);
+  // One caption replaces another in place; only new content fades in.
+  const required = stage === "required" ? offer.activity?.kind : undefined;
+  const content = caption ? "caption" : (gate && (required ?? stage)) || "none";
   useEffect(() => {
-    if (
-      reduced !== false ||
-      !status ||
-      status === "pending" ||
-      status === "settling" ||
-      status === "landing" ||
-      status === "revealing"
-    ) {
+    if (reduced !== false) {
       opacity.setValue(1);
       return;
     }
+    // Clear while nothing shows, so the next content cannot flash first.
     opacity.setValue(0);
+    if (content === "none") return;
     const fade = Animated.timing(opacity, {
       toValue: 1,
-      duration: 185,
+      duration: captionFadeMs,
       useNativeDriver: true,
     });
     fade.start();
     return () => fade.stop();
-  }, [opacity, status, reduced]);
+  }, [opacity, content, reduced]);
   const motion = (
     {
       pending: "rest",
+      waiting: "rest",
+      parking: "settling",
       landing: "settling",
       required: "loading",
       settling: "settling",
@@ -108,9 +117,6 @@ export function LaunchUpdateScreen({
       revealing: "revealing",
     } as const
   )[stage];
-  const gate = stage === "required" || stage === "error";
-  const caption =
-    stage === "loading" ? m.update_launching({}, { locale }) : undefined;
   useLiveRegionAnnouncement(caption, "polite");
   return (
     <View accessibilityViewIsModal style={styles.screen}>
@@ -120,7 +126,7 @@ export function LaunchUpdateScreen({
         onSettled={onSettled}
         onRevealed={onRevealed}
       />
-      {(gate || caption) && (
+      {stage !== "revealing" && (
         <ScrollView
           style={[styles.statusAnchor, { marginTop: statusTopOffset }]}
           contentContainerStyle={{
@@ -129,22 +135,23 @@ export function LaunchUpdateScreen({
             paddingRight: insets.right + space.xxl,
           }}
         >
-          <Animated.View style={{ opacity }}>
-            {gate ? (
+          {gate ? (
+            <Animated.View style={{ opacity }}>
               <RequiredUpdate offer={offer} />
-            ) : (
-              <Text
-                variant="title"
-                tone="inverse"
-                role="status"
-                aria-live="polite"
-                accessibilityLiveRegion="polite"
-                style={styles.status}
-              >
-                {caption}
-              </Text>
-            )}
-          </Animated.View>
+            </Animated.View>
+          ) : (
+            // Mounted under the splash, so the first caption is announced;
+            // Android would drop a view that draws nothing.
+            <View collapsable={false} role="status" aria-live="polite">
+              {caption !== undefined && (
+                <Animated.View style={{ opacity }}>
+                  <Text variant="title" tone="inverse" style={styles.status}>
+                    {caption}
+                  </Text>
+                </Animated.View>
+              )}
+            </View>
+          )}
         </ScrollView>
       )}
     </View>

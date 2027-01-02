@@ -3,6 +3,7 @@ import type { CustomerAccountId } from "@deskohub/workspace-domain/features/acco
 import {
   CustomerAccountAccessError,
   customerAccountUnavailable,
+  isCustomerAccountRefusal,
 } from "@deskohub/workspace-domain/features/account/customer-account";
 import type { WorkspaceReservationId } from "@deskohub/workspace-domain/features/reservation/persistence-contracts";
 import { InviteeEmail } from "@deskohub/workspace-domain/features/reservation-invitees/invitee-email";
@@ -10,6 +11,7 @@ import { and, eq, inArray, isNotNull, or } from "drizzle-orm";
 import { Cause, Effect, Option, Result } from "effect";
 import { WorkspaceDatabase } from "../../../db/database.service";
 import { reservationInvitees } from "../../../db/schema";
+import { logUnavailableFailure } from "../../../shared/answer-unavailable";
 import type { CustomerAccountSession } from "../../account/auth/customer-account-session";
 import { requireAccountActivity } from "../../account/backend/customer-account-activity";
 import { CustomerAccountLinkRepository } from "../../account/backend/customer-account-link.repository";
@@ -46,17 +48,15 @@ export const makeReservationAccessAuthorization = Effect.gen(function* () {
   const linkedCustomer = Effect.fnUntraced(function* (
     accountId: CustomerAccountId
   ) {
-    const marker = yield* reviews
-      .isReviewAccount(accountId)
-      .pipe(
-        Effect.catchCause((cause) =>
-          Cause.hasInterrupts(cause)
-            ? Effect.failCause(cause)
-            : Effect.logWarning("Account review marker unavailable").pipe(
-                Effect.as("unreadable" as const)
-              )
-        )
-      );
+    const marker = yield* reviews.isReviewAccount(accountId).pipe(
+      Effect.catchCause((cause) =>
+        Cause.hasInterrupts(cause)
+          ? Effect.failCause(cause)
+          : Effect.logWarning("Account review marker unavailable", {
+              cause,
+            }).pipe(Effect.as("unreadable" as const))
+      )
+    );
     if (marker === true) return undefined;
     return yield* sections
       .withActiveAccount(
@@ -107,7 +107,9 @@ export const makeReservationAccessAuthorization = Effect.gen(function* () {
       .limit(1)
       .pipe(
         Effect.withTracerEnabled(false),
-        Effect.mapError(() => customerAccountUnavailable("account-link.read")),
+        Effect.mapError((cause) =>
+          customerAccountUnavailable("account-link.read", cause)
+        ),
         Effect.map((rows) => rows.length > 0)
       );
 
@@ -181,15 +183,30 @@ export const makeReservationAccessAuthorization = Effect.gen(function* () {
       }
 
       // A read that failed can't tell a stranger from the customer.
-      const refused =
-        Result.isSuccess(customer) ||
-        (customer.failure instanceof CustomerAccountAccessError &&
-          customer.failure.reason !== "unavailable")
-          ? Effect.succeed(Option.none<ReservationViewer>())
-          : Effect.fail(customer.failure);
-      const account = yield* identity.pipe(Effect.option);
+      const customerCheckOutage =
+        Result.isFailure(customer) &&
+        !(
+          customer.failure instanceof CustomerAccountAccessError &&
+          customer.failure.reason !== "unavailable"
+        )
+          ? Option.some(customer.failure)
+          : Option.none();
+      const refused = Option.match(customerCheckOutage, {
+        onNone: () => Effect.succeed(Option.none<ReservationViewer>()),
+        onSome: Effect.fail,
+      });
+      // `refused` already reports an outage of the customer check.
+      const logLostAccount = <E>(failure: E) =>
+        Option.isSome(customerCheckOutage) || isCustomerAccountRefusal(failure)
+          ? Effect.void
+          : logUnavailableFailure("invalid_link", failure);
+      const account = yield* identity.pipe(
+        Effect.tapError(logLostAccount),
+        Effect.option
+      );
       if (Option.isNone(account)) return yield* refused;
       const linked = yield* linkedCustomer(account.value.accountId).pipe(
+        Effect.tapError(logLostAccount),
         Effect.option
       );
       const invited = yield* signedInInvitee(

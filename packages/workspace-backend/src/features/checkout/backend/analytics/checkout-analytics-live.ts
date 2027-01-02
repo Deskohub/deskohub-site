@@ -2,6 +2,7 @@ import type { CheckoutAttemptId } from "@deskohub/workspace-domain/features/chec
 import type { ReservationLifecycleEvent } from "@deskohub/workspace-domain/features/checkout/reservation-lifecycle-events";
 import { moneyMajorAmount } from "@deskohub/workspace-domain/shared/money/money";
 import { Cache, Duration, Effect, Exit, Layer, Option } from "effect";
+import { WorkspaceDatabase } from "../../../../db/database.service";
 import type { WorkspaceReservationRow } from "../../../../db/schema";
 import {
   ServerAnalytics,
@@ -116,12 +117,26 @@ export const CheckoutAnalyticsDefault = Layer.effect(
         properties: ServerEventProperties = {}
       ) =>
         attempt.workspaceReservationId === null
-          ? Effect.void
+          ? // Only pass purchases pay without a reservation. The privacy
+            // notice says these events carry no identifier, so not even the
+            // attempt's own ID is sent: order records and logs hold it
+            // beside the buyer's.
+            analytics.capture({
+              name: event,
+              subject: { kind: "unlinked" },
+              properties: { ...paymentProperties(attempt), ...properties },
+              timestamp,
+            })
           : captureLifecycleEvent({
               event,
               reservationId: attempt.workspaceReservationId,
               occurrenceId: attempt.id,
-              properties: { ...paymentProperties(attempt), ...properties },
+              properties: {
+                ...paymentProperties(attempt),
+                reservation_id: attempt.workspaceReservationId,
+                payment_attempt_id: attempt.id,
+                ...properties,
+              },
               timestamp,
             });
 
@@ -175,14 +190,18 @@ export const CheckoutAnalyticsDefault = Layer.effect(
   })
 );
 
-/** Checkout analytics over the deployment's PostHog project and database. */
-export const CheckoutAnalyticsLive = CheckoutAnalyticsDefault.pipe(
+/** Resolve reservation ownership and consent on the serving host's database. */
+export const CheckoutAnalyticsOverDatabase = CheckoutAnalyticsDefault.pipe(
   Layer.provide(
-    Layer.mergeAll(
+    Layer.merge(
       WorkspaceServerAnalyticsLayer,
-      ReservationAnalyticsPerson.Live
+      ReservationAnalyticsPerson.OverDatabase
     )
   )
+);
+
+export const CheckoutAnalyticsLive = CheckoutAnalyticsOverDatabase.pipe(
+  Layer.provide(WorkspaceDatabase.Default)
 );
 
 const paymentProperties = (
@@ -190,7 +209,5 @@ const paymentProperties = (
 ): ServerEventProperties => ({
   currency: attempt.amount.currency,
   revenue: moneyMajorAmount(attempt.amount),
-  reservation_id: attempt.workspaceReservationId,
-  payment_attempt_id: attempt.id,
   provider: attempt.provider,
 });

@@ -4,6 +4,8 @@ import {
   AdministrationInvoiceCancellationInput,
   AdministrationInvoiceCreateInput,
   AdministrationInvoiceId,
+  AdministrationInvoicePartialCreditInput,
+  AdministrationInvoicePaymentInput,
 } from "@deskohub/workspace-admin-api";
 import { Effect, Layer, Match, Schema } from "effect";
 import { administrationRpcChange } from "@/features/admin-cli/administration-action-record.server";
@@ -18,6 +20,8 @@ import {
   archiveAdministrationInvoice as archiveInvoice,
   cancelAdministrationInvoice as cancelInvoice,
   createAdministrationInvoice as createInvoice,
+  creditAdministrationInvoice as creditInvoice,
+  markAdministrationInvoicePaid as markInvoicePaid,
   previewAdministrationInvoice as previewInvoice,
   previewAdministrationInvoiceCancellation as previewInvoiceCancellation,
   retryAdministrationInvoice as retryInvoice,
@@ -27,6 +31,7 @@ import {
   getInvoiceArchiveErrorMessage,
   getInvoiceCancellationErrorMessage,
   getInvoiceCustomerErrorMessage,
+  getInvoicePaymentErrorMessage,
 } from "./invoice-display";
 
 const strict = { errors: "all", onExcessProperty: "error" } as const;
@@ -43,6 +48,14 @@ const invoiceCreateInputSchema = Schema.toStandardSchemaV1(
 
 const invoiceIdInputSchema = Schema.toStandardSchemaV1(
   Schema.Struct({ invoiceId: AdministrationInvoiceId }),
+  { parseOptions: strict }
+);
+
+const invoicePaymentInputSchema = Schema.toStandardSchemaV1(
+  Schema.Struct({
+    invoiceId: AdministrationInvoiceId,
+    ...AdministrationInvoicePaymentInput.fields,
+  }),
   { parseOptions: strict }
 );
 
@@ -131,6 +144,13 @@ const retryInvoiceAction = defineAdministrationAction(
     schema: invoiceIdInputSchema,
     fallback: m.accountingInvoiceRetryDeliveryError,
     capabilities: Layer.empty,
+    publicFailure: (cause, locale) =>
+      Match.value(cause).pipe(
+        Match.tag("InvoiceEmailAlreadyAcceptedError", () =>
+          m.accountingInvoiceRetryAlreadyAccepted({}, { locale })
+        ),
+        Match.orElse(() => undefined)
+      ),
     revalidates: (
       { invoiceId },
       { reservationId }: { readonly reservationId: string | null }
@@ -227,6 +247,45 @@ const cancelInvoiceAction = defineAdministrationAction(
   })
 );
 
+const invoicePartialCreditInputSchema = Schema.toStandardSchemaV1(
+  Schema.Struct({
+    invoiceId: AdministrationInvoiceId,
+    ...AdministrationInvoicePartialCreditInput.fields,
+  }),
+  { parseOptions: strict }
+);
+
+const creditInvoiceAction = defineAdministrationAction(
+  {
+    operation: "invoice-administration.credit",
+    change: (input) =>
+      administrationRpcChange("AdminInvoices.creditInvoice", input),
+    failureCopy,
+    schema: invoicePartialCreditInputSchema,
+    fallback: m.accountingInvoiceCreditFailed,
+    capabilities: Layer.empty,
+    publicFailure: (cause, locale) =>
+      Match.value(cause).pipe(
+        Match.tag("InvoiceAdministrationNotFoundError", () =>
+          m.accountingInvoiceNotFound({}, { locale })
+        ),
+        Match.tag("InvoiceCancellationError", ({ code }) =>
+          getInvoiceCancellationErrorMessage(code, locale)
+        ),
+        Match.orElse(() => undefined)
+      ),
+    revalidates: ({ invoiceId }) => invoicePaths(invoiceId),
+  },
+  Effect.fn(function* (input, { locale }) {
+    const result = yield* creditInvoice(locale, input);
+    return {
+      outcome: result.outcome,
+      correctiveDocumentNumber: result.partialCredit.documentNumber,
+      creditNoteId: result.partialCredit.id,
+    };
+  })
+);
+
 const archiveInvoiceAction = defineAdministrationAction(
   {
     operation: "invoice-administration.archive",
@@ -249,6 +308,30 @@ const archiveInvoiceAction = defineAdministrationAction(
     revalidates: ({ invoiceId }) => invoicePaths(invoiceId),
   },
   ({ invoiceId }, { locale }) => archiveInvoice(locale, invoiceId)
+);
+
+const markInvoicePaidAction = defineAdministrationAction(
+  {
+    operation: "invoice-administration.mark-paid",
+    change: (input) =>
+      administrationRpcChange("AdminInvoices.markInvoicePaid", input),
+    failureCopy,
+    schema: invoicePaymentInputSchema,
+    fallback: m.accountingInvoiceMarkPaidFailed,
+    capabilities: Layer.empty,
+    publicFailure: (cause, locale) =>
+      Match.value(cause).pipe(
+        Match.tag("InvoiceAdministrationNotFoundError", () =>
+          m.accountingInvoiceNotFound({}, { locale })
+        ),
+        Match.tag("InvoicePaymentError", ({ code }) =>
+          getInvoicePaymentErrorMessage(code, locale)
+        ),
+        Match.orElse(() => undefined)
+      ),
+    revalidates: ({ invoiceId }) => invoicePaths(invoiceId),
+  },
+  (input, { locale }) => markInvoicePaid(locale, input)
 );
 
 export const createAdministrationInvoice: typeof createInvoiceAction = async (
@@ -291,9 +374,22 @@ export const cancelAdministrationInvoice: typeof cancelInvoiceAction = async (
   return await cancelInvoiceAction(...args);
 };
 
+export const creditAdministrationInvoice: typeof creditInvoiceAction = async (
+  ...args: Parameters<typeof creditInvoiceAction>
+) => {
+  "use server";
+  return await creditInvoiceAction(...args);
+};
+
 export const archiveAdministrationInvoice: typeof archiveInvoiceAction = async (
   ...args: Parameters<typeof archiveInvoiceAction>
 ) => {
   "use server";
   return await archiveInvoiceAction(...args);
 };
+
+export const markAdministrationInvoicePaid: typeof markInvoicePaidAction =
+  async (...args: Parameters<typeof markInvoicePaidAction>) => {
+    "use server";
+    return await markInvoicePaidAction(...args);
+  };

@@ -11,10 +11,9 @@ import {
   RotateCcw,
 } from "lucide-react";
 import Image from "next/image";
-import Link from "next/link";
 import { useEffect, useEffectEvent, useState } from "react";
 import logoImage from "@/assets/images/logo/for-light-bg.png";
-import { m, setLocale } from "@/features/i18n";
+import { LocalizedLink, m, setLocale } from "@/features/i18n";
 import { useLocale } from "@/features/i18n/utils/use-locale";
 import { Button } from "@/shared/components/ui/button";
 import { Card, CardContent } from "@/shared/components/ui/card";
@@ -107,10 +106,10 @@ export function NotFound() {
               size="lg"
               className="bg-red-500 hover:bg-red-600 text-white px-8 py-3 rounded-full shadow-lg hover:shadow-xl transition-all duration-200"
             >
-              <Link href="/">
+              <LocalizedLink href="/">
                 <Home className="w-5 h-5 mr-2" />
                 {m["notFound.homeButton"]()}
-              </Link>
+              </LocalizedLink>
             </Button>
 
             <Button

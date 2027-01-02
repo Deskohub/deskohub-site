@@ -3,10 +3,8 @@ import "@/shared/testing/workspace-test-env";
 import { describe, expect, mock, test } from "bun:test";
 import { GoogleCalendarAPIError } from "@deskohub/google-calendar";
 import { testEmailAddress } from "@deskohub/test-email";
-import {
-  getMeetingRoomAdvertisedPriceReservation,
-  normalizeMeetingRoomReservationOrder,
-} from "@deskohub/workspace-domain/features/reservation/meeting-room-reservation.i18n";
+import { normalizeMeetingRoomReservationOrder } from "@deskohub/workspace-domain/features/reservation/meeting-room-reservation.i18n";
+import { getMeetingRoomAdvertisedPriceReservation } from "@deskohub/workspace-domain/features/reservation/meeting-room-reservation-pricing";
 import { Effect, Schema } from "effect";
 import { getWorkspaceMeetingRoomPriceForDuration } from "@/features/checkout/product-catalog";
 import { calendarSaleDiscountServiceLayer } from "@/features/discounts/calendar-sale.test-utils";

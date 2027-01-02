@@ -31,6 +31,21 @@ export const owedEmailsAfterDelivery = (delivery: {
   return delivery.needsAttention ? "not_delivered" : "none_owed";
 };
 
+/**
+ * Combines owed-email outcomes across multiple corrective notices or
+ * invoice-plus-credit-note retries in one request. Any delivered email makes
+ * the request `"delivered"`; otherwise pending work outranks failure, and
+ * failure outranks `"none_owed"`.
+ */
+export const mergeOwedInvoiceEmails = (
+  outcomes: readonly OwedInvoiceEmails[]
+): OwedInvoiceEmails => {
+  if (outcomes.includes("delivered")) return "delivered";
+  if (outcomes.includes("still_sending")) return "still_sending";
+  if (outcomes.includes("not_delivered")) return "not_delivered";
+  return "none_owed";
+};
+
 /** Reports a request that sent, or tried to send, what an invoice owed. */
 export const reportOwedEmails = (emails: OwedInvoiceEmails) =>
   reportAnswer(emails, {

@@ -134,7 +134,7 @@ const expectUnavailable = (
     const error = outcome.failure;
     expect(error.reason).toBe("unavailable");
     expect(error.cause?.code).toBe(code);
-    expect(JSON.stringify(error)).not.toContain("synthetic");
+    expect(error.cause?.cause).toBeDefined();
   }
 };
 

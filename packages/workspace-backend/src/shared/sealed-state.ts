@@ -24,10 +24,7 @@ import {
  * with any key of it, so key rotation follows the checkout key ring.
  */
 
-export {
-  SealedStateTokenError,
-  SealedStateTooLargeError,
-} from "./sealed-state-error";
+export { SealedStateTokenError } from "./sealed-state-error";
 export {
   type SealedStateKeyId,
   sealedStateKeyIdSchema,

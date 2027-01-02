@@ -261,6 +261,7 @@ describe.skipIf(!testDatabase)("Order payments without a reservation", () => {
                       orderId: input.orderId,
                       operationId,
                       operationCount: 1,
+                      operationsHoldNoMoney: false,
                       amount: input.amount,
                       authorizedAmount: undefined,
                       capturedAmount:

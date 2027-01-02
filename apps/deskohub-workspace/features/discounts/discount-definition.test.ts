@@ -43,7 +43,7 @@ describe("stored discount definitions", () => {
   test("decodes and trims a percentage definition", async () => {
     const result = await Effect.runPromise(decode(percentageRow()));
 
-    expect(result).toMatchObject({
+    expect(result).toEqual({
       id: discountId,
       labels: {
         "en-US": "Summer sale",

@@ -7,7 +7,7 @@ import {
   previewServiceInvokerLogicalIds,
 } from "@deskohub/workspace-cloud-run/preview-environment";
 
-const { installedSettingsValue } = await import(
+const { installedDatabaseValue, installedSettingsValue } = await import(
   new URL(
     "../../../../.github/actions/workspace-backend-preview/initial-database.test-utils.mjs",
     import.meta.url
@@ -34,12 +34,52 @@ test("only the next verified retirement may run and each completion binds the ne
   } = await deliveryFixture();
   const { service_accounts: accounts } = current.desired.resources;
   const prefix = `projects/${previewSandboxProjectNumber}/secrets/${current.desired.environment_id}-`;
+  const database = mock.sandbox.secrets.get(`${prefix}database`);
+  const originalDatabase = installedDatabaseValue(database, accounts.api);
+  expect(Boolean(originalDatabase)).toBe(true);
+  expect(
+    installedDatabaseValue(database, accounts.worker) === originalDatabase
+  ).toBe(true);
+  const databaseGrant = structuredClone(database.accessPolicy);
   const settings = mock.sandbox.secrets.get(prefix + "settings");
   const original = installedSettingsValue(settings, accounts.api);
   expect(Boolean(original)).toBe(true);
   expect(installedSettingsValue(settings, accounts.worker) === original).toBe(
     true
   );
+  expect(originalDatabase === original).toBe(false);
+  expect(installedDatabaseValue(settings, accounts.api) === undefined).toBe(
+    true
+  );
+  expect(installedSettingsValue(database, accounts.api) === undefined).toBe(
+    true
+  );
+  // A grant alone cannot keep an invalid version readable or authorize a
+  // retirement. Restore the original version before advancing the journal.
+  const uploadsBefore = journals.uploads().length;
+  for (const [secret, read] of [
+    [database, installedDatabaseValue],
+    [settings, installedSettingsValue],
+  ] as const) {
+    const versions = secret.versions.versions;
+    const version = versions[0];
+    for (const drift of [
+      { clientSpecifiedPayloadChecksum: false },
+      { replicationStatus: { automatic: {} } },
+    ]) {
+      versions[0] = { ...version, ...drift };
+      try {
+        expect(read(secret, accounts.worker) === undefined).toBe(true);
+        expect(read(secret, accounts.api) === undefined).toBe(true);
+        expect(await retireNextPreviewDelivery(options)).toEqual(unverified);
+        expect(journals.uploads()).toHaveLength(uploadsBefore);
+        expect(writes).toHaveLength(0);
+        expect(approvals).toHaveLength(0);
+      } finally {
+        versions[0] = version;
+      }
+    }
+  }
   const grant = structuredClone(settings.accessPolicy);
   const requireStableSettings = async () => {
     const uploads = journals.uploads().length;
@@ -73,8 +113,32 @@ test("only the next verified retirement may run and each completion binds the ne
       step: step.id,
     });
     expect(writes).toHaveLength(index + 1);
-    if (step.id === "database-secret") {
+    if (step.id === "database-access") {
+      expect(writes.at(-1)).toEndWith("-database:setIamPolicy");
+      expect(database.accessPolicy.bindings).toEqual([]);
+      expect(database.accessPolicy.etag).not.toBe(databaseGrant.etag);
+      expect(installedDatabaseValue(database, accounts.api) === undefined).toBe(
+        true
+      );
+      expect(
+        installedDatabaseValue(database, accounts.worker) === undefined
+      ).toBe(true);
+      expect(installedSettingsValue(settings, accounts.api) === original).toBe(
+        true
+      );
+      expect(
+        installedSettingsValue(settings, accounts.worker) === original
+      ).toBe(true);
+    } else if (step.id === "database-secret") {
       expect(mock.sandbox.secrets.has(prefix + "database")).toBe(false);
+      // A stale local reference cannot recover bytes after deletion.
+      database.accessPolicy = databaseGrant;
+      expect(installedDatabaseValue(database, accounts.api) === undefined).toBe(
+        true
+      );
+      expect(
+        installedDatabaseValue(database, accounts.worker) === undefined
+      ).toBe(true);
       expect(mock.sandbox.secrets.get(prefix + "settings") === settings).toBe(
         true
       );

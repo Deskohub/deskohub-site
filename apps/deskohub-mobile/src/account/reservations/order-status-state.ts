@@ -1,4 +1,7 @@
-import type { CustomerReservationOrderId } from "@deskohub/workspace-customer-api";
+import type {
+  CustomerOrderStatus,
+  CustomerReservationOrderId,
+} from "@deskohub/workspace-customer-api";
 import { Cause, Effect, Option, Stream } from "effect";
 import { AsyncResult, Atom, AtomRegistry } from "effect/reactivity";
 import { AccountReadBudget } from "../../customer-api/account-read-budget";
@@ -40,6 +43,13 @@ export const readOrderStatus = (
     customerRead({ accountRead: true })
   );
 
+// The order ended without a booking.
+const endedUnbooked: ReadonlySet<CustomerOrderStatus> = new Set([
+  "payment_failed",
+  "expired",
+  "cancelled",
+]);
+
 /** The advisory number of reads left. */
 export const remainingReadBudget = Effect.flatMap(
   Effect.service(AccountReadBudget),
@@ -62,7 +72,11 @@ const refreshTaps = (
 
 /** Where the order's status screen is: whether it is focused, and since when. */
 export interface StatusScreenFocus {
-  /** Counts the times the screen came into focus; each one is a new session. */
+  /**
+   * Counts the visits: a screen opened on the order starts one, and so does
+   * each fresh read asked of it. Coming back to an open screen continues its
+   * session.
+   */
   readonly session: number;
   /** The focused detail owning this order's refresh, if any. */
   readonly owner: symbol | undefined;
@@ -79,7 +93,7 @@ const unfocused: StatusScreenFocus = {
   visit: "normal",
 };
 
-/** The screen came into focus for a `visit`: a new session starts. */
+/** The screen opened for a `visit`: a new session starts. */
 export const focusGained =
   (visit: StatusVisit, owner: symbol, visible = true) =>
   (focus: StatusScreenFocus): StatusScreenFocus => ({
@@ -89,7 +103,26 @@ export const focusGained =
     visit,
   });
 
-/** The screen lost focus; its session ends. */
+/** The same screen came back into focus: its session goes on. */
+export const focusReturned =
+  (visit: StatusVisit, owner: symbol, visible = true) =>
+  (focus: StatusScreenFocus): StatusScreenFocus => ({
+    ...focus,
+    owner,
+    visible,
+    visit,
+  });
+
+/**
+ * Another screen changed the order (paid for it again, or withdrew from it):
+ * an open status screen reads it afresh once it is back in view.
+ */
+export const orderChanged = (focus: StatusScreenFocus): StatusScreenFocus => ({
+  ...focus,
+  session: focus.session + 1,
+});
+
+/** The screen lost focus; its refreshes pause. */
 export const focusLost =
   (owner: symbol) =>
   (focus: StatusScreenFocus): StatusScreenFocus =>
@@ -199,7 +232,7 @@ export const makeOrderStatusAtoms = (foreground: Atom.Atom<boolean>) => {
   // Refreshes run while the screen is focused and the app is in the
   // foreground. Leaving either recomputes the atom, which interrupts them (a
   // pending wait or read) and keeps the last state. Back in the foreground
-  // during the same session, they continue where they stopped; a new session
+  // or focus during the same session, they continue where they stopped; a new session
   // starts over with a fresh read and a new automatic count.
   const progress = Atom.family((orderId: CustomerReservationOrderId) =>
     customerDataRuntime.atom((get) => {
@@ -242,6 +275,15 @@ export const makeOrderStatusAtoms = (foreground: Atom.Atom<boolean>) => {
           Effect.tap((order) =>
             Effect.sync(() => {
               knownKind = order.kind;
+              // The list still calls a booking pending that ended since.
+              if (
+                endedUnbooked.has(order.status) &&
+                Option.exists(
+                  get.once(listed),
+                  ({ status }) => status === "pending"
+                )
+              )
+                get.refresh(reservationHistoryAtom);
             })
           )
         ),

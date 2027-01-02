@@ -328,6 +328,9 @@ export class WithdrawalService extends Context.Service<
             "contract_cancellation",
             family.cancel({
               contractId: withdrawal.contract.id,
+              withdrawalId: withdrawal.id,
+              accountId: withdrawal.accountId,
+              submittedAt: withdrawal.submittedAt,
               refundAmount: withdrawal.refundAmount,
               refundBasis: withdrawal.refundBasis,
             }),
@@ -533,7 +536,7 @@ const settlementClaimLifetime = Duration.minutes(10);
 
 /**
  * The failed attempt of a step after which staff are emailed about a pass
- * withdrawal: about 75 minutes after submission when only the job retries.
+ * withdrawal: about 105 minutes after submission when only the job retries.
  */
 const heldUpAfterAttempts = 5;
 

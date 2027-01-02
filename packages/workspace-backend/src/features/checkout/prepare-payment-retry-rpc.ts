@@ -5,18 +5,19 @@ import {
   PayStateRejected,
   type PreparePaymentRetryRequest,
 } from "@deskohub/workspace-rpc";
-import { Config, Effect, Layer } from "effect";
-import { Cookies } from "effect/http";
+import { Effect, Layer } from "effect";
+import { answerFailure } from "../../shared/answer-unavailable";
 import { collectCacheInvalidation } from "../../shared/cache-invalidation";
 import { ContainerDotypos } from "../../shared/container-dotypos";
 import { SealedStateKeys } from "../../shared/sealed-state-keys.service";
+import { decideReleaseForCaller } from "../account/auth/caller-release";
 import { CustomerAccountLinkRepository } from "../account/backend/customer-account-link.repository";
 import type { CustomerAuthentication } from "../account/backend/customer-authentication.service";
 import { AccountingDocumentSnapshots } from "../accounting/accounting-document-snapshots";
 import { AccountingSnapshotKeyService } from "../accounting/accounting-snapshot-key.service";
 import { CoworkPassesReleaseGate } from "../passes/backend/cowork-passes-release-gate";
 import { checkoutReservationAvailabilityRuntime } from "../reservation/availability-rpc-handlers";
-import { getReservationAccessCookieName } from "../reservation/backend/reservation-access-cookie";
+import { callerAccessCookie } from "../reservation/backend/caller-access-cookie";
 import { WorkspaceReservationRepository } from "../reservation/backend/workspace-reservation.repository";
 import { ReservationInviteeEmailKeys } from "../reservation-invitees/backend/reservation-invitee-email-keys.service";
 import { ReservationInvitees } from "../reservation-invitees/backend/reservation-invitees.service";
@@ -33,6 +34,7 @@ import { PaymentRetryProviderCheck } from "./backend/checkout/payment-retry-prov
 import { PaymentRetryHoldService } from "./backend/holds/payment-retry-hold.service";
 import type { ReservationHoldCleanupScheduleService } from "./backend/holds/reservation-hold-cleanup-queue.service";
 import { UnpaidHoldRelease } from "./backend/holds/unpaid-hold-release.service";
+import { isTestPaymentStage } from "./backend/payment/payment-provider-environment";
 import { AttemptPromotionCodesRepository } from "./backend/repositories/attempt-promotion-codes.repository";
 import { LatePaymentRecoveryRepository } from "./backend/repositories/late-payment-recovery.repository";
 import { PaymentAttemptRepository } from "./backend/repositories/payment-attempt.repository";
@@ -42,15 +44,41 @@ import {
   checkoutAccountAuthentication,
   checkoutDiscountRuntimeFor,
 } from "./checkout-discount-runtime";
+import { checkoutProviderLookup } from "./checkout-payment-lookup";
+import { isCheckoutRefusal } from "./checkout-refusal";
+import {
+  type CheckoutRelease,
+  decideCheckoutRelease,
+} from "./checkout-release-decision";
 import {
   collectHoldCleanup,
   enqueueCollectedHoldCleanup,
 } from "./prepare-pay-state-runtime";
 import {
-  checkoutProviderLookup,
   reservationPaymentAccount,
   reservationPaymentAuthorization,
 } from "./reopen-payment-page-rpc";
+
+/** A stored Nexi connection failure never authorizes a retry on an installed host. */
+export const paymentRetryProviderCheck = (
+  mockPayments: boolean,
+  connectionFallback?: boolean
+) =>
+  Layer.unwrap(
+    checkoutProviderLookup(mockPayments).pipe(
+      Effect.map(({ lookup, installed, stage }) =>
+        PaymentRetryProviderCheck.withLookup(
+          Effect.succeed(lookup),
+          Effect.succeed(
+            !installed &&
+              isTestPaymentStage(stage) &&
+              mockPayments &&
+              connectionFallback === true
+          )
+        )
+      )
+    )
+  );
 
 /**
  * What preparing a payment retry needs besides deciding who may retry and
@@ -71,7 +99,7 @@ export const paymentRetryServices = <
   authentication,
   cleanup,
 }: {
-  readonly release: (typeof PreparePaymentRetryRequest.Type)["release"];
+  readonly release: CheckoutRelease;
   readonly mockPayments: boolean;
   readonly connectionFallback?: boolean;
   readonly authorize: Effect.Effect<AuthorizePaymentRetry, never, R>;
@@ -92,14 +120,11 @@ export const paymentRetryServices = <
     Layer.provide(
       Layer.mergeAll(
         UnpaidHoldRelease.Default,
-        WorkspaceTableAssignmentService.Default,
+        WorkspaceTableAssignmentService.WithoutPassDayMoves,
         OpenSpaceTableMoves.Default,
         TeamTableHoldClaims.Default,
         cleanup,
-        Layer.succeed(CoworkPassesReleaseGate, {
-          isOpen: Effect.succeed(release.coworkPasses),
-          decision: Effect.succeed(release.coworkPasses),
-        })
+        CoworkPassesReleaseGate.fromDecision(release.coworkPasses)
       )
     ),
     Layer.provide(checkoutReservationAvailabilityRuntime(release))
@@ -111,22 +136,7 @@ export const paymentRetryServices = <
         AccountingDocumentSnapshots.Default.pipe(
           Layer.provide(AccountingSnapshotKeyService.Default)
         ),
-        PaymentRetryProviderCheck.withLookup(
-          checkoutProviderLookup(mockPayments).pipe(
-            Effect.map(({ lookup }) => lookup)
-          ),
-          Config.String("WORKSPACE_DEPLOYMENT_STAGE")
-            .pipe(
-              Config.withDefault(""),
-              Effect.map(
-                (stage) =>
-                  stage === "preview" &&
-                  mockPayments &&
-                  connectionFallback === true
-              )
-            )
-            .pipe(Effect.catch(() => Effect.succeed(false)))
-        ),
+        paymentRetryProviderCheck(mockPayments, connectionFallback),
         AttemptPromotionCodesRepository.Default,
         QrPaymentRepository.Default,
         CustomerAccountLinkRepository.Default,
@@ -146,12 +156,11 @@ export const paymentRetryServices = <
 export const preparePaymentRetryRpc = Effect.fnUntraced(function* (
   input: typeof PreparePaymentRetryRequest.Type
 ) {
-  const { locale, cookie } = yield* Caller;
+  const { locale } = yield* Caller;
   const orderId = workspaceReservationIdSchema.make(input.orderId);
-  const accessCookie = Cookies.parseHeader(cookie ?? "")[
-    getReservationAccessCookieName(orderId)
-  ];
+  const accessCookie = yield* callerAccessCookie(orderId);
   const schedules: ReservationHoldCleanupSchedule[] = [];
+  const release = yield* decideReleaseForCaller(decideCheckoutRelease);
   return yield* collectCacheInvalidation(
     Effect.gen(function* () {
       const retries = yield* CheckoutPaymentRetryService;
@@ -160,7 +169,7 @@ export const preparePaymentRetryRpc = Effect.fnUntraced(function* (
     }).pipe(
       Effect.provide(
         paymentRetryServices({
-          release: input.release,
+          release,
           mockPayments: input.mockPayments === true,
           connectionFallback: input.connectionFallback === true,
           authorize: reservationPaymentAuthorization,
@@ -169,7 +178,14 @@ export const preparePaymentRetryRpc = Effect.fnUntraced(function* (
         }).pipe(Layer.provide(reservationPaymentAccount))
       ),
       Effect.tap(() => enqueueCollectedHoldCleanup(schedules)),
-      Effect.mapError(() => new PayStateRejected())
+      answerFailure(
+        () => new PayStateRejected(),
+        // Without a cause, the reservation's hold is still being released.
+        (error) =>
+          isCheckoutRefusal(error) ||
+          (error._tag === "PaymentRetryUnavailableError" &&
+            error.cause === undefined)
+      )
     )
   );
 });

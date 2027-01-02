@@ -2,7 +2,8 @@ import { beforeEach, expect, mock, test } from "bun:test";
 import { testEmailAddress } from "@deskohub/test-email";
 import { Effect } from "effect";
 import { Suspense } from "react";
-import type { Locale } from "@/features/i18n";
+import { renderToStaticMarkup } from "react-dom/server";
+import { type Locale, m } from "@/features/i18n";
 import type { OrderId } from "@/features/order";
 
 import { rejectionOf } from "@/shared/testing/promise-outcome.test-utils";
@@ -14,6 +15,7 @@ let submittedGift = true;
 let commitAfterContinuationRead = false;
 let submittedStatusOnly = false;
 let pendingRenewal = false;
+let renewalInProgress = false;
 let autoRenewPreviewEnabled = false;
 let storedAutoRenew = false;
 let locale: Locale = "cs-CZ";
@@ -88,6 +90,7 @@ beforeEach(() => {
   commitAfterContinuationRead = false;
   submittedStatusOnly = false;
   pendingRenewal = false;
+  renewalInProgress = false;
   autoRenewPreviewEnabled = false;
   storedAutoRenew = false;
   locale = "cs-CZ";
@@ -121,16 +124,20 @@ mock.module("@/features/discounts/discount-code-entry.server", () => ({
   getDiscountCodeEntryEnabled: Effect.succeed(false),
 }));
 mock.module("@/features/passes/backend/unlimited-pass-purchase", () => ({
-  readUnlimitedCheckoutRenewal: (passId: OrderId, resumePending: boolean) =>
-    Effect.succeed(
-      buyerSignedIn && passId === renewalSource
-        ? {
-            selection: renewalSelection,
-            pendingOrderId:
-              resumePending && pendingRenewal ? submittedOrder : undefined,
-          }
-        : undefined
-    ),
+  readUnlimitedCheckoutRenewal: (passId: OrderId, resumePending: boolean) => {
+    if (!buyerSignedIn || passId !== renewalSource) {
+      return Effect.succeed(undefined);
+    }
+    if (renewalInProgress) {
+      return Effect.succeed({ kind: "in-progress" as const });
+    }
+    return Effect.succeed({
+      kind: "open" as const,
+      selection: renewalSelection,
+      pendingOrderId:
+        resumePending && pendingRenewal ? submittedOrder : undefined,
+    });
+  },
   loadUnlimitedCheckoutContinuation,
 }));
 mock.module("@/features/passes/unlimited-checkout-actions", () => ({
@@ -156,6 +163,9 @@ mock.module("@/features/passes/backend/pass-checkout-handoff", () => ({
     ),
 }));
 
+const { PassCheckoutBoundary } = await import(
+  "@/features/passes/components/pass-checkout-fallback"
+);
 const { default: UnlimitedPassPage, generateMetadata } = await import("./page");
 
 test.each([UnlimitedPassPage, generateMetadata])(
@@ -386,6 +396,15 @@ test("a bare renewal link returns through sign-in with its source ID", async () 
   );
 });
 
+test("a bare renewal link redirects to account passes when automatic renewal is running", async () => {
+  renewalInProgress = true;
+  await expect(renderContent({ renew: renewalSource })).rejects.toHaveProperty(
+    "digest",
+    "NEXT_REDIRECT;replace;/cs-CZ/account/passes;307;"
+  );
+  expect(loadUnlimitedCheckoutContinuation).not.toHaveBeenCalled();
+});
+
 test("a bare renewal link resumes the existing draft, which retains its source without the query", async () => {
   pendingRenewal = true;
   submittedOrderCommitted = true;
@@ -602,6 +621,32 @@ test("sign-in continues to the same edited selection and checks predecessor owne
   ).rejects.toThrow("NEXT_HTTP_ERROR_FALLBACK;404");
 });
 
+test("a checkout link keeps the order whose discount code comes next, also through sign-in", async () => {
+  const query = {
+    tier: "open-space",
+    startDate: "2026-12-15",
+    step: "details",
+    submittedOrder,
+    predecessorMode: "history",
+    predecessorOrder: renewalSource,
+    codeOrder: ownedOrder,
+  };
+  const content = await renderContent(query);
+  expect(content.props.children.props).toMatchObject({
+    initialDiscountCodeOrderId: ownedOrder,
+  });
+  const malformed = await renderContent({ ...query, codeOrder: "malformed" });
+  expect(
+    malformed.props.children.props.initialDiscountCodeOrderId
+  ).toBeUndefined();
+
+  buyerSignedIn = false;
+  await expect(renderContent(query)).rejects.toHaveProperty(
+    "digest",
+    expect.stringContaining(`codeOrder%3D${ownedOrder}`)
+  );
+});
+
 test("an open checkout waits for a real request inside Suspense without gating metadata or the shell", async () => {
   enabled = true;
   const { promise: requestTime, resolve: startRequest } =
@@ -618,8 +663,15 @@ test("an open checkout waits for a real request inside Suspense without gating m
   expect(connection).not.toHaveBeenCalled();
 
   const page = await UnlimitedPassPage({ searchParams });
-  expect(page.type).toBe(Suspense);
+  expect(page.type).toBe(PassCheckoutBoundary);
   expect(connection).not.toHaveBeenCalled();
+  // The router scrolls a clicked link's page into view by its first content, so
+  // the waiting page has to show some.
+  const waiting = page.type(page.props);
+  expect(waiting.type).toBe(Suspense);
+  expect(renderToStaticMarkup(waiting.props.fallback)).toContain(
+    m.unlimitedPassCheckoutTitle({}, { locale: "cs-CZ" })
+  );
 
   const content = page.props.children;
   const pending = content.type(content.props);

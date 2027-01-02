@@ -63,6 +63,10 @@ const allowedColumns = new Map([
     "public.workspace_reservations.cancellation_email_sent_at",
     "when the cancellation email was sent, not an address",
   ],
+  [
+    "public.workspace_reservations.fulfillment_email_failed",
+    "whether the confirmation email failed, not an address",
+  ],
   // The withdrawal settlement clears the confirmed name once both emails are accepted.
   [
     "public.contract_withdrawals.statement_name",
@@ -111,6 +115,10 @@ const allowedColumns = new Map([
     "public.workspace_reservations.active_customer_email_delivery_open_space_tables",
     "Open Space table labels retained for email delivery retries",
   ],
+  [
+    "public.pass_purchases.renewed_desk_name",
+    "desk label retained for the renewal receipt's retries",
+  ],
   // An administrator's login email recorded as provenance on what they did,
   // so it stays readable after the account is deleted.
   [
@@ -127,6 +135,10 @@ const allowedColumns = new Map([
   ],
   [
     "public.invoice_cancellations.actor_account_email",
+    "administrator login-email snapshot",
+  ],
+  [
+    "public.invoice_payments.actor_account_email",
     "administrator login-email snapshot",
   ],
   [
@@ -149,6 +161,10 @@ const allowedColumns = new Map([
     "public.pass_administration_changes.actor_account_email",
     "administrator login-email snapshot",
   ],
+  [
+    "public.invoice_partial_credits.actor_account_email",
+    "administrator login-email snapshot",
+  ],
   // Operator-side labels, not customer data.
   ["public.cli_sessions.client_name", "dhw CLI client label"],
   ["public.cli_authentication_requests.client_name", "dhw CLI client label"],
@@ -163,6 +179,10 @@ const allowedColumns = new Map([
   ],
   [
     "public.reservation_access_grants.access_name",
+    "Igloohome credential label built from the grant ID",
+  ],
+  [
+    "public.reservation_access_pins.access_name",
     "Igloohome credential label built from the grant ID",
   ],
 ]);
@@ -198,6 +218,7 @@ describe("database schema no-PII persistence", () => {
     expect(binaryColumns).toEqual([
       "public.accounting_document_snapshots.encrypted_snapshot",
       "public.corrective_documents.encrypted_document",
+      "public.invoice_partial_credits.encrypted_document",
       "public.invoice_previews.encrypted_document",
       "public.invoices.encrypted_document",
       "public.reservation_invitees.encrypted_email",

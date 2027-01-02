@@ -3,7 +3,11 @@ import type {
   DotyposTable,
   DotyposTableId,
 } from "@deskohub/dotypos";
-import { workspaceBookingSeatCount } from "@deskohub/workspace-backend/features/checkout/backend/reservation/workspace-table-occupancy";
+import {
+  getPeakSeats,
+  toOccupancyWindow,
+  workspaceBookingSeatCount,
+} from "@deskohub/workspace-backend/features/checkout/backend/reservation/workspace-table-occupancy";
 import {
   decodeTableCandidates,
   getOpenSpaceTablePlacementPriority,
@@ -111,7 +115,7 @@ const canFit = (
   capacity: number,
   bookings: readonly TeamTableBooking[]
 ) => {
-  const seatChanges: { at: Temporal.Instant; delta: number }[] = [];
+  const present: Parameters<typeof getPeakSeats>[0][number][] = [];
   for (const booking of bookings) {
     if (!bookingOverlaps(booking, source.interval)) continue;
     if (
@@ -122,22 +126,12 @@ const canFit = (
     )
       return false;
 
-    seatChanges.push(
-      { at: booking.interval.startsAt, delta: booking.seats },
-      { at: booking.interval.endsAt, delta: -booking.seats }
-    );
+    present.push({
+      ...toOccupancyWindow(booking.interval),
+      seats: booking.seats,
+    });
   }
-  // Ends release seats before any starts at the same instant.
-  seatChanges.sort(
-    (left, right) =>
-      Temporal.Instant.compare(left.at, right.at) || left.delta - right.delta
-  );
-  let seats = source.seats;
-  for (const { delta } of seatChanges) {
-    seats += delta;
-    if (seats > capacity) return false;
-  }
-  return true;
+  return source.seats + getPeakSeats(present) <= capacity;
 };
 
 const placeOpenSpaceBookings = (

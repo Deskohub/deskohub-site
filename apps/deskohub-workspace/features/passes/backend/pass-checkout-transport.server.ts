@@ -16,7 +16,6 @@ import { customerProfileSchemas } from "@deskohub/workspace-customer-api";
 import { reservationBillingSelectionSchema } from "@deskohub/workspace-domain/features/accounting/reservation-billing-selection.i18n";
 import type { PassCheckoutResults } from "@deskohub/workspace-rpc";
 import { Effect, Layer, Option, Schema } from "effect";
-import { updateTag } from "next/cache";
 import { WorkspaceDatabase } from "@/db/database.service";
 import { WorkspaceDatabaseAdvisoryLock } from "@/db/postgres-advisory-lock";
 import { CurrentCustomerAccount } from "@/features/account/backend/current-customer-account";
@@ -27,7 +26,6 @@ import { AccountingSnapshotKeyService } from "@/features/accounting/backend/acco
 import { capturePaymentAnalytics } from "@/features/checkout/backend/analytics/captured-payment-analytics.server";
 import { CheckoutAnalytics } from "@/features/checkout/backend/analytics/checkout-analytics.service";
 import { checkoutSubmitDeadline } from "@/features/checkout/backend/checkout/checkout-submit-deadline";
-import { paymentRelease } from "@/features/checkout/backend/checkout/reservation-payment-transport.server";
 import { LatePaymentVerificationService } from "@/features/checkout/backend/payment/late-payment-verification.service";
 import {
   fulfillPassPurchases,
@@ -39,10 +37,15 @@ import { LegalEvidenceEventRepository } from "@/features/checkout/backend/reposi
 import { canonicalPromotionCodeSchema } from "@/features/discounts/contracts";
 import { DiscountService } from "@/features/discounts/discount.service";
 import { defaultPhoneRegion } from "@/features/i18n";
+import { listPublishedPaymentDocuments } from "@/features/legal/published-payment-documents.server";
 import { type OrderId, orderIdSchema } from "@/features/order";
 import { ReferralService } from "@/features/referrals";
 import { ReferralReleaseGateRequest } from "@/features/referrals/referral-release-gate.server";
 import { RememberedReferral } from "@/features/referrals/remembered-referral.service";
+import {
+  revalidateInvalidatedTagsAfterResponse,
+  updateInvalidatedTags,
+} from "@/shared/backend/cache-invalidation";
 import { WorkspaceDotyposLayer } from "@/shared/backend/config/dotypos.config";
 import { VercelQueuePublisher } from "@/shared/backend/queue/vercel-queue-publisher";
 import { currentRequestHeaders } from "@/shared/backend/workspace-request-context";
@@ -56,7 +59,6 @@ import {
   CoworkUnlimitedAutoRenewalReleaseGateForRun,
 } from "./cowork-unlimited-auto-renewal-release-gate";
 import { PassCheckoutLocalLive } from "./pass-checkout-runtime.server";
-import { passCheckoutTerms } from "./pass-payment-terms.server";
 
 /**
  * Pass checkout through `WORKSPACE_PASSES_TRANSPORT`: on this deployment
@@ -137,43 +139,27 @@ const browserReferralCode = Effect.map(RememberedReferral.browserCode, (code) =>
   )
 ).pipe(Effect.provide(ReferralReleaseGateRequest));
 
-/** The release gates and documents every backend step reads. */
-const remoteContext = Effect.all({
-  release: paymentRelease,
-  unlimitedAutoRenewalEnabled:
-    CoworkUnlimitedAutoRenewalReleaseGate.isOpen.pipe(
-      Effect.provide(CoworkUnlimitedAutoRenewalReleaseGateForRun)
+/**
+ * The documents every backend step reads: the ones this website shows, which
+ * the buyer accepts. The backend decides what it may offer under them.
+ */
+const shownDocuments = CoworkUnlimitedAutoRenewalReleaseGate.isOpen.pipe(
+  Effect.provide(CoworkUnlimitedAutoRenewalReleaseGateForRun),
+  Effect.map((unlimitedAutoRenewalEnabled) => ({
+    terms: listPublishedPaymentDocuments(unlimitedAutoRenewalEnabled).map(
+      ({ locale, termsAndConditions, operatingRules }) => ({
+        locale,
+        termsAndConditions,
+        operatingRules,
+      })
     ),
-}).pipe(
-  Effect.map(({ release, unlimitedAutoRenewalEnabled }) => ({
-    release: {
-      coworkPasses: release.coworkPasses,
-      calendarSales: release.calendarSales,
-      customerDiscounts: release.customerDiscounts,
-      discountCodes: release.discountCodes,
-      referrals: release.referrals,
-    },
-    terms: passCheckoutTerms(unlimitedAutoRenewalEnabled),
-  })),
-  Effect.provide(ReferralReleaseGateRequest)
+  }))
 );
 
 const customerCaller = (locale: BeginEntryPackCheckoutInput["locale"]) =>
   Effect.map(currentRequestHeaders, (headers) =>
     RequestCaller.customer(headers, locale)
   );
-
-/** A Server Action updates the tags a backend step invalidated in place. */
-const updateInvalidated = <A>({
-  result,
-  invalidated,
-}: {
-  readonly result: A;
-  readonly invalidated: readonly string[];
-}) => {
-  for (const tag of invalidated) updateTag(tag);
-  return result;
-};
 
 /**
  * A buyer the backend refuses to recognise answers as signed out, as an
@@ -247,7 +233,7 @@ export const beginEntryPackCheckoutWithTransport = Effect.fnUntraced(function* (
     return local;
   }
   const referralCode = yield* browserReferralCode;
-  const context = yield* remoteContext;
+  const documents = yield* shownDocuments;
   const { buyerProfile, ...details } = input;
   const profile = yield* encodeBuyerProfile(input.locale, buyerProfile);
   const result: BeginEntryPackResult = yield* withWorkspaceRpcClient(
@@ -256,14 +242,15 @@ export const beginEntryPackCheckoutWithTransport = Effect.fnUntraced(function* (
     (client) =>
       client.beginEntryPackCheckout({
         ...details,
-        ...context,
+        ...documents,
         ...profile,
         ...(referralCode && { rememberedReferralCode: referralCode }),
       }),
     "protected-reservation",
     checkoutSubmitDeadline
   ).pipe(
-    Effect.map((response) => updateInvalidated(response).checkout),
+    Effect.flatMap(updateInvalidatedTags),
+    Effect.map(({ checkout }) => checkout),
     refusedCaller("buyer-profile-required")
   );
   return result;
@@ -282,7 +269,7 @@ export const beginUnlimitedCheckoutWithTransport = Effect.fnUntraced(function* (
     return local;
   }
   const referralCode = yield* browserReferralCode;
-  const context = yield* remoteContext;
+  const documents = yield* shownDocuments;
   const { buyerProfile, ...details } = input;
   const profile = yield* encodeBuyerProfile(input.locale, buyerProfile);
   const result: BeginUnlimitedResult = yield* withWorkspaceRpcClient(
@@ -291,14 +278,15 @@ export const beginUnlimitedCheckoutWithTransport = Effect.fnUntraced(function* (
     (client) =>
       client.beginUnlimitedCheckout({
         ...details,
-        ...context,
+        ...documents,
         ...profile,
         ...(referralCode && { rememberedReferralCode: referralCode }),
       }),
     "protected-reservation",
     checkoutSubmitDeadline
   ).pipe(
-    Effect.map((response) => updateInvalidated(response).checkout),
+    Effect.flatMap(updateInvalidatedTags),
+    Effect.map(({ checkout }) => checkout),
     refusedCaller("buyer-profile-required")
   );
   return result;
@@ -320,20 +308,21 @@ export const repricePassCheckoutWithTransport = Effect.fnUntraced(function* (
     return local;
   }
   const referralCode = yield* browserReferralCode;
-  const context = yield* remoteContext;
+  const documents = yield* shownDocuments;
   const result: RepriceResult = yield* withWorkspaceRpcClient(
     yield* customerCaller(locale),
     preview,
     (client) =>
       client.repricePassCheckout({
         ...details,
-        ...context,
+        ...documents,
         ...(referralCode && { rememberedReferralCode: referralCode }),
       }),
     "protected-reservation",
     checkoutSubmitDeadline
   ).pipe(
-    Effect.map((response) => updateInvalidated(response).checkout),
+    Effect.flatMap(updateInvalidatedTags),
+    Effect.map(({ checkout }) => checkout),
     refusedCaller("unavailable")
   );
   return result;
@@ -351,7 +340,7 @@ export const payPassCheckoutWithTransport = Effect.fnUntraced(function* (
     );
     return local;
   }
-  const context = yield* remoteContext;
+  const documents = yield* shownDocuments;
   const {
     locale,
     billing,
@@ -371,7 +360,7 @@ export const payPassCheckoutWithTransport = Effect.fnUntraced(function* (
     (client) =>
       client.payPassCheckout({
         ...details,
-        ...context,
+        ...documents,
         provider,
         ...(encodedBilling && { billing: encodedBilling }),
         ...(renewalAuthorization && { renewalAuthorization }),
@@ -379,7 +368,7 @@ export const payPassCheckoutWithTransport = Effect.fnUntraced(function* (
     "protected-reservation",
     checkoutSubmitDeadline
   ).pipe(
-    Effect.map(updateInvalidated),
+    Effect.flatMap(updateInvalidatedTags),
     Effect.tap(deliverPaymentEffects),
     Effect.map(({ checkout }) => checkout),
     refusedCaller("unavailable")
@@ -392,7 +381,8 @@ export type PassPurchaseStatusViewer = "buyer" | "site";
 /**
  * The pass purchase status through `PassesCheckout.refreshPurchaseStatus`.
  * Refreshing it can settle a payment, which the backend leaves here to
- * deliver.
+ * deliver. Each read's stale tags are refreshed after the response, even when
+ * a later step fails.
  */
 export const loadPassPurchaseStatusRemotely = Effect.fnUntraced(function* (
   orderId: OrderId,
@@ -412,18 +402,13 @@ export const loadPassPurchaseStatusRemotely = Effect.fnUntraced(function* (
         provider,
       }),
     "protected-reservation"
-  );
+  ).pipe(revalidateInvalidatedTagsAfterResponse);
   const first = yield* refresh;
-  yield* deliverPaymentEffects(first.result);
-  if (first.result.fulfillments.length === 0) {
-    return { status: first.result.status, invalidated: first.invalidated };
-  }
+  yield* deliverPaymentEffects(first);
+  if (first.fulfillments.length === 0) return first.status;
   // The refresh settled a payment that this deployment just delivered, so
   // the status page reads the delivered purchase.
   const delivered = yield* refresh;
-  yield* deliverPaymentEffects(delivered.result);
-  return {
-    status: delivered.result.status,
-    invalidated: [...first.invalidated, ...delivered.invalidated],
-  };
+  yield* deliverPaymentEffects(delivered);
+  return delivered.status;
 });

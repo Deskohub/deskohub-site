@@ -1,6 +1,11 @@
 import { getOrderAccessUpdate } from "@deskohub/workspace-domain/features/checkout/access-update";
-import { getOfficeReservationSelection } from "@deskohub/workspace-domain/features/reservation/office-reservation.i18n";
-import { getSelectionPath } from "@deskohub/workspace-domain/features/reservation/selection-path";
+import { coworkSelectionLink } from "@deskohub/workspace-domain/features/reservation/cowork-selection-link";
+import { meetingRoomSelectionLink } from "@deskohub/workspace-domain/features/reservation/meeting-room-selection-link";
+import { officeSelectionLink } from "@deskohub/workspace-domain/features/reservation/office-selection-link";
+import {
+  getSelectionPath,
+  type ReservationSelection,
+} from "@deskohub/workspace-domain/features/reservation/selection-path";
 import { Match } from "effect";
 import { Undo2 } from "lucide-react";
 import Link from "next/link";
@@ -17,10 +22,6 @@ import { getCoworkCheckoutStatusSummary } from "@/features/cowork/components/cow
 import { type Locale, m } from "@/features/i18n";
 import { getMeetingRoomCheckoutStatusSummary } from "@/features/meeting-room/components/meeting-room-checkout-status-summary";
 import { getOfficeCheckoutStatusSummary } from "@/features/office/components/office-checkout-status-summary";
-import {
-  OfficeStatusPeopleList,
-  type ResendOfficeInvitation,
-} from "@/features/office/components/office-status-people";
 import { ReservationAccessButton } from "@/features/reservation/components/reservation-access-button";
 import type { WorkspaceReservationId } from "@/features/reservation/persistence-contracts";
 import { formatReservationDisplayDate } from "@/features/reservation/reservation-date";
@@ -29,6 +30,10 @@ import {
   getReservationStartPath,
   reservationAccessPath,
 } from "@/features/reservation/routes";
+import {
+  type ResendReservationInvitation,
+  ReservationStatusPeopleList,
+} from "@/features/reservation-invitees/components/reservation-status-people";
 import { getTableCheckoutStatusSummary } from "@/features/team-table/components/table-checkout-status-summary";
 import { ReservationWithdrawalLink } from "@/features/withdrawal/components/reservation-withdrawal-link";
 import type { ContractWithdrawalEntry } from "@/features/withdrawal/withdrawal-read-model";
@@ -68,7 +73,7 @@ type CheckoutStatusPageProps = {
   };
   readonly presentation?: "page" | "modal";
   /** Sends an office invitee their invitation again, where the page can. */
-  readonly resendInvitation?: ResendOfficeInvitation;
+  readonly resendInvitation?: ResendReservationInvitation;
   readonly status: CheckoutStatusViewModel;
   /**
    * The reservation's online withdrawal: once the customer withdrew it reads
@@ -172,36 +177,34 @@ const getSupportContactMessage = (
   return message({ reservationDetails }, { locale });
 };
 
-const getRepeatReservationSearchParams = (
+/** What a finished reservation booked, without its date and time. */
+const getRepeatSelection = (
   status: CheckoutStatusViewModel
-): URLSearchParams | undefined => {
+): ReservationSelection | undefined => {
   if (status.status !== "fulfilled" || !status.summary) return undefined;
 
   return Match.value(status.summary).pipe(
     Match.discriminatorsExhaustive("kind")({
-      cowork: ({ coffee, entryTier, monitorOption }) =>
-        new URLSearchParams({
-          entryTier,
-          coffee: String(coffee),
-          ...(monitorOption && { monitorOption }),
-        }),
-      "meeting-room": () => undefined,
+      cowork: (summary) => {
+        const booked = coworkSelectionLink.fromStored(summary);
+        return booked && { ...booked, date: undefined };
+      },
+      // Early setup goes with the start time.
+      "meeting-room": (summary) => {
+        const booked = meetingRoomSelectionLink.fromStored(summary);
+        return (
+          booked && {
+            ...booked,
+            startDateTime: undefined,
+            earlySetup: undefined,
+          }
+        );
+      },
       table: ({ seats }) =>
-        seats === undefined
-          ? undefined
-          : new URLSearchParams({ seats: String(seats) }),
-      office: ({ reservedFrom, reservedUntil, seats }) => {
-        const selection = getOfficeReservationSelection({
-          startsAt: reservedFrom,
-          endsAt: reservedUntil,
-          seats,
-        });
-        return selection
-          ? new URLSearchParams({
-              dayCount: String(selection.dayCount),
-              seats: String(selection.seats),
-            })
-          : undefined;
+        seats === undefined ? undefined : { kind: "table" as const, seats },
+      office: (summary) => {
+        const booked = officeSelectionLink.fromStored(summary);
+        return booked && { ...booked, startsOn: undefined };
       },
     })
   );
@@ -217,27 +220,25 @@ const getReserveAgainPath = (
   locale: Locale,
   {
     offersRetry,
-    repeatSearchParams,
+    repeatSelection,
   }: {
     readonly offersRetry: boolean;
-    readonly repeatSearchParams: URLSearchParams | undefined;
+    readonly repeatSelection: ReservationSelection | undefined;
   }
 ) => {
   if (status.status === "not_found") return getCoworkReservationPath(locale);
-  if (!offersRetry) {
-    return getReservationStartPath(locale, status.kind, repeatSearchParams);
-  }
-  return status.retrySelection
-    ? getSelectionPath(locale, status.retrySelection)
+  const selection = offersRetry ? status.retrySelection : repeatSelection;
+  return selection
+    ? getSelectionPath(locale, selection)
     : getReservationStartPath(locale, status.kind);
 };
 
 const getReserveAgainLabel = (
-  offersRetry: boolean,
+  retriesPayment: boolean,
   repeatsReservation: boolean,
   locale: Locale
 ) => {
-  if (offersRetry) return m.checkoutStatusTryAgain({}, { locale });
+  if (retriesPayment) return m.checkoutStatusTryAgain({}, { locale });
   return repeatsReservation
     ? m.checkoutStatusBookAgain({}, { locale })
     : m.checkoutStatusReserveAgain({}, { locale });
@@ -327,7 +328,7 @@ export function CheckoutStatusPage({
     (status.kind === "office" || status.kind === "table") &&
     status.people && (
       <>
-        <OfficeStatusPeopleList
+        <ReservationStatusPeopleList
           changeHref={
             status.kind === "office"
               ? getPeopleChangeContactHref(status, locale)
@@ -388,17 +389,18 @@ export function CheckoutStatusPage({
       : undefined;
   const offersRetry =
     checkoutStatusTraits[status.status].offersReservationRetry;
-  const repeatReservationSearchParams =
-    getRepeatReservationSearchParams(status);
+  const repeatSelection = getRepeatSelection(status);
   const reserveAgainPath = getReserveAgainPath(status, locale, {
     offersRetry,
-    repeatSearchParams: repeatReservationSearchParams,
+    repeatSelection,
   });
   const offersNewReservation =
     checkoutStatusTraits[status.status].offersNewReservation;
   const reviewSandbox = status.status !== "not_found" && status.reviewSandbox;
   const paymentPageReopenable =
     status.status !== "not_found" && status.paymentPageReopenable;
+  const paymentRetryClosed =
+    status.status !== "not_found" && !!status.paymentRetryUnavailable;
 
   const headline = (
     <CheckoutStatusHeadline
@@ -509,8 +511,10 @@ export function CheckoutStatusPage({
                   : getReservationAccessHref(status, locale, reviewSandbox)
               }
               reserveAgainLabel={getReserveAgainLabel(
-                offersRetry,
-                !!repeatReservationSearchParams,
+                offersRetry && !paymentRetryClosed,
+                !!(paymentRetryClosed
+                  ? status.retrySelection
+                  : repeatSelection),
                 locale
               )}
               reserveAgainPath={reserveAgainPath}
@@ -523,7 +527,8 @@ export function CheckoutStatusPage({
                   : undefined
               }
               retriesPaymentFor={
-                checkoutStatusTraits[status.status].offersPaymentRetryInPlace
+                checkoutStatusTraits[status.status].offersPaymentRetryInPlace &&
+                !paymentRetryClosed
                   ? status.orderId
                   : undefined
               }

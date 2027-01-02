@@ -2,13 +2,18 @@ import { CurrentAdministrationCaller } from "@deskohub/workspace-admin-api";
 import { customerAccountIdSchema } from "@deskohub/workspace-domain/features/account/customer-account";
 import { InvoiceAdministrationNotFoundError } from "@deskohub/workspace-domain/features/accounting/admin/invoice-administration-identifier";
 import { InvoiceCancellationError } from "@deskohub/workspace-domain/features/accounting/invoice-cancellation";
+import { invoiceIssuedPlainDate } from "@deskohub/workspace-domain/features/accounting/partial-refund-credit-note-policy";
 import { workspaceReservationIdSchema } from "@deskohub/workspace-domain/features/reservation/persistence-contracts";
+import { workspaceSiteConstants } from "@deskohub/workspace-domain/shared/utils/site-constants";
 import {
   AdminInvoiceArchiveRejected,
   AdminInvoiceCancellationRejected,
   AdminInvoiceCreationInProgress,
   AdminInvoiceCustomerRejected,
+  AdminInvoiceEmailAlreadyAccepted,
   AdminInvoiceNotFound,
+  AdminInvoicePartialCreditRejected,
+  AdminInvoicePaymentRejected,
   AdminInvoiceReservationCancellationRejected,
   AdminInvoicesRpcs,
   AdminInvoicesUnavailable,
@@ -18,14 +23,12 @@ import { answerUnavailable } from "../../../shared/answer-unavailable";
 import { ConfiguredCloudTasksPublisher } from "../../../shared/backend/queue/configured-cloud-tasks-publisher";
 import type { QueuePublisher } from "../../../shared/backend/queue/queue-publisher";
 import { collectCacheInvalidationQueuingFailures } from "../../../shared/frontend-invalidation-queue";
-import { WorkerPaymentProviders } from "../../../workers/payment-provider";
 import { RequireAdministratorDefault } from "../../account/auth/rpc-session";
 import { currentAdministrationProvenance } from "../../administration/administration-provenance";
 import { AdministrationReservationReads } from "../../administration/administration-reservation-reads.service";
+import { HostedPaymentRefunds } from "../../administration/payment-administration-provider";
 import { ReservationAdministrationService } from "../../administration/reservation-administration.service";
 import { ReservationAdministrationError } from "../../administration/reservation-administration-error";
-import { PaymentRefundService } from "../../checkout/backend/payment/payment-refund.service";
-import { PaymentRefundRepository } from "../../checkout/backend/repositories/payment-refund.repository";
 import { StandaloneFeatureFlagSourcesLayer } from "../../feature-flags/backend/standalone-feature-flag-sources";
 import { InvoiceAdministrationService } from "./invoice-administration.service";
 import { InvoiceBreadcrumbService } from "./invoice-breadcrumb.service";
@@ -46,7 +49,10 @@ type WireRefusal =
   | AdminInvoiceCancellationRejected
   | AdminInvoiceCreationInProgress
   | AdminInvoiceCustomerRejected
+  | AdminInvoiceEmailAlreadyAccepted
   | AdminInvoiceNotFound
+  | AdminInvoicePartialCreditRejected
+  | AdminInvoicePaymentRejected
   | AdminInvoiceReservationCancellationRejected;
 
 const isWireRefusal = <E>(error: E): error is Extract<E, WireRefusal> =>
@@ -54,7 +60,10 @@ const isWireRefusal = <E>(error: E): error is Extract<E, WireRefusal> =>
   error instanceof AdminInvoiceCancellationRejected ||
   error instanceof AdminInvoiceCreationInProgress ||
   error instanceof AdminInvoiceCustomerRejected ||
+  error instanceof AdminInvoiceEmailAlreadyAccepted ||
   error instanceof AdminInvoiceNotFound ||
+  error instanceof AdminInvoicePartialCreditRejected ||
+  error instanceof AdminInvoicePaymentRejected ||
   error instanceof AdminInvoiceReservationCancellationRejected;
 
 /**
@@ -81,9 +90,54 @@ const cancellationRefusal = <E>(failure: E) => {
   }
   if (failure instanceof InvoiceCancellationError) {
     const { code, message } = failure;
-    return new AdminInvoiceCancellationRejected({ code, message });
+    if (
+      code === "not_found" ||
+      code === "already_cancelled" ||
+      code === "invalid_credit_amount" ||
+      code === "event_date_in_future" ||
+      code === "event_date_before_invoice" ||
+      code === "reservation_confirmation_required" ||
+      code === "reservation_cancellation_in_progress" ||
+      code === "confirmation_stale" ||
+      code === "document_unavailable" ||
+      code === "persistence_failed"
+    ) {
+      return new AdminInvoiceCancellationRejected({ code, message });
+    }
+    return new AdminInvoiceCancellationRejected({
+      code: "persistence_failed",
+      message,
+    });
   }
   return failure instanceof AdminInvoiceCancellationRejected
+    ? failure
+    : undefined;
+};
+
+const partialCreditRefusal = <E>(failure: E) => {
+  if (failure instanceof InvoiceAdministrationNotFoundError) {
+    return new AdminInvoiceNotFound();
+  }
+  if (failure instanceof InvoiceCancellationError) {
+    const { code, message } = failure;
+    if (
+      code === "not_found" ||
+      code === "already_cancelled" ||
+      code === "invalid_credit_amount" ||
+      code === "event_date_in_future" ||
+      code === "event_date_before_invoice" ||
+      code === "confirmation_stale" ||
+      code === "document_unavailable" ||
+      code === "persistence_failed"
+    ) {
+      return new AdminInvoicePartialCreditRejected({ code, message });
+    }
+    return new AdminInvoicePartialCreditRejected({
+      code: "persistence_failed",
+      message,
+    });
+  }
+  return failure instanceof AdminInvoicePartialCreditRejected
     ? failure
     : undefined;
 };
@@ -176,6 +230,35 @@ export const adminInvoicesRpcHandlersOver = <E, R>(
           Effect.catchTag("InvoiceAdministrationNotFoundError", notFound),
           refusedOrUnavailable
         ),
+      "AdminInvoices.getInvoicePartialCreditPdf": ({
+        invoiceId,
+        creditNoteId,
+      }) =>
+        withInvoices((invoices) =>
+          invoices.getPartialCreditPdf(invoiceId, creditNoteId, adminUiScope)
+        ).pipe(
+          Effect.catchTag("InvoiceAdministrationNotFoundError", notFound),
+          refusedOrUnavailable
+        ),
+      "AdminInvoices.creditInvoice": ({ invoiceId, ...input }) =>
+        collectCacheInvalidationQueuingFailures(
+          Effect.gen(function* () {
+            const { actor, source } = yield* currentAdministrationProvenance;
+            return yield* usingInvoices((invoices) =>
+              invoices.credit({
+                ...input,
+                invoiceId,
+                actor: { source, administrator: actor },
+              })
+            );
+          })
+        ).pipe(
+          Effect.provide(sources),
+          answerUnavailable(
+            () => new AdminInvoicesUnavailable(),
+            partialCreditRefusal
+          )
+        ),
       "AdminInvoices.getInvoicePreviewPdf": Effect.fn(
         function* ({ previewId }) {
           const { actor } = yield* CurrentAdministrationCaller;
@@ -248,7 +331,11 @@ export const adminInvoicesRpcHandlersOver = <E, R>(
           usingInvoices((invoices) => invoices.retry(invoiceId))
         ).pipe(
           Effect.provide(sources),
-          Effect.catchTag("InvoiceAdministrationNotFoundError", notFound),
+          Effect.catchTags({
+            InvoiceAdministrationNotFoundError: notFound,
+            InvoiceEmailAlreadyAcceptedError: ({ message }) =>
+              Effect.fail(new AdminInvoiceEmailAlreadyAccepted({ message })),
+          }),
           refusedOrUnavailable
         ),
       "AdminInvoices.previewInvoiceCancellation": Effect.fn(
@@ -267,6 +354,24 @@ export const adminInvoicesRpcHandlersOver = <E, R>(
             customerNotice: plan.customerNotice,
             reservation,
             passStaysActive: plan.passStaysActive,
+            total: invoice.total,
+            currency: invoice.currency,
+            invoiceIssuedOn: invoiceIssuedPlainDate(
+              Temporal.Instant.from(invoice.issuedAt),
+              workspaceSiteConstants.location.timeZone
+            ),
+            ...(plan.creditedAmount !== undefined && {
+              creditedAmount: plan.creditedAmount,
+            }),
+            ...(plan.remainingAmount !== undefined && {
+              remainingAmount: plan.remainingAmount,
+            }),
+            ...(plan.partialCreditAllowed !== undefined && {
+              partialCreditAllowed: plan.partialCreditAllowed,
+            }),
+            ...(plan.suggestedCreditAmount !== undefined && {
+              suggestedCreditAmount: plan.suggestedCreditAmount,
+            }),
           };
         },
         Effect.provide(sources),
@@ -331,6 +436,32 @@ export const adminInvoicesRpcHandlersOver = <E, R>(
           }),
           refusedOrUnavailable
         ),
+      "AdminInvoices.markInvoicePaid": ({ invoiceId, paidOn }) =>
+        collectCacheInvalidationQueuingFailures(
+          Effect.gen(function* () {
+            const { actor, source } = yield* currentAdministrationProvenance;
+            return yield* usingInvoices((invoices) =>
+              invoices.markPaid({
+                invoiceId,
+                paidOn,
+                actor: { source, administrator: actor },
+              })
+            );
+          })
+        ).pipe(
+          Effect.provide(sources),
+          Effect.catchTags({
+            InvoiceAdministrationNotFoundError: notFound,
+            InvoicePaymentError: (error) =>
+              Effect.fail(
+                new AdminInvoicePaymentRejected({
+                  code: error.code,
+                  message: error.message,
+                })
+              ),
+          }),
+          refusedOrUnavailable
+        ),
     })
   );
 };
@@ -342,13 +473,7 @@ export const adminInvoicesRpcHandlersOver = <E, R>(
  */
 export const HostedInvoiceSources = Layer.mergeAll(
   InvoiceAdministrationService.overHost(
-    ReservationAdministrationService.overHost(
-      PaymentRefundService.Default.pipe(
-        Layer.provide(
-          Layer.merge(PaymentRefundRepository.Default, WorkerPaymentProviders)
-        )
-      )
-    )
+    ReservationAdministrationService.overHost(HostedPaymentRefunds)
   ),
   InvoicePreviews.LiveOverDatabase,
   AdministrationReservationReads.StandaloneOverDatabase,

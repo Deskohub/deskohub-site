@@ -8,7 +8,10 @@ import {
 import { advertisedCatalogOfferings } from "@/features/checkout/public-offerings.test-utils";
 import { type Locale, locales, m } from "@/features/i18n";
 import { unlimitedPassOffers } from "@/features/passes/pass-offer";
-import { getPassTierName } from "@/features/passes/pass-offer.i18n";
+import {
+  getEntryPackCoffeeCopy,
+  getPassTierName,
+} from "@/features/passes/pass-offer.i18n";
 import type { PublicPageMarkdownSources } from "@/features/public-pages/public-page-markdown";
 import { serializeMarkdown } from "@/shared/markdown/markdown";
 import { markdownPlainText } from "@/shared/markdown/markdown.test-utils";
@@ -153,6 +156,15 @@ describe.each(locales)("pricingPageMarkdown in %s", (locale) => {
       );
     }
     expect(text).toContain(m.reservationReservedDeskPerkCoffee({}, { locale }));
+    expect(text).toContain(
+      m
+        .coworkEntryPackBookingNotice({}, { locale })
+        .replaceAll(/<\/?contact>/g, "")
+    );
+    expect(markdown).toContain("(https://workspace.deskohub.cz/contact)");
+    expect(text).toContain(
+      getEntryPackCoffeeCopy("open-space", locale).replace(/\s+/g, " ")
+    );
     expect(text).not.toContain(
       m.unlimitedPassDiscoveryAutoRenewal({ days: 30 }, { locale })
     );

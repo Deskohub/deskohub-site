@@ -175,11 +175,7 @@ const prepareAvatarUploadMutation = Effect.fn(
     if (transport === "local") return yield* unavailableError(locale);
     return yield* prepareAvatarUploadOverRpc(locale);
   },
-  (effect, locale) =>
-    effect.pipe(
-      Effect.provide(AccountAvatarReleaseGate.Live),
-      Effect.mapError(mapAvatarActionError(locale))
-    )
+  (effect, locale) => effect.pipe(Effect.mapError(mapAvatarActionError(locale)))
 );
 
 /**
@@ -199,10 +195,7 @@ const commitAvatarUploadMutation = Effect.fn(
     return outcome;
   },
   (effect, _token, locale) =>
-    effect.pipe(
-      Effect.provide(AccountAvatarReleaseGate.Live),
-      Effect.mapError(mapAvatarActionError(locale))
-    )
+    effect.pipe(Effect.mapError(mapAvatarActionError(locale)))
 );
 
 const prepareCustomerAvatarUploadAction = defineWorkspaceAction(

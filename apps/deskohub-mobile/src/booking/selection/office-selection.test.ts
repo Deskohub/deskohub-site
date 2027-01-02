@@ -1,8 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import type { CustomerAvailability } from "@deskohub/workspace-customer-api";
 import { Option } from "effect";
-import { officePeopleOf } from "../testing/office-people-fixtures";
-import { youOnly } from "./office-people";
+import { reservationPeopleOf } from "../testing/reservation-people-fixtures";
 import {
   clampOfficeDraft,
   emptyOfficeDraft,
@@ -15,6 +14,7 @@ import {
   selectOfficeDate,
   toOfficeSelection,
 } from "./office-selection";
+import { youOnly } from "./reservation-people";
 
 const money = { value: 0, exponent: 2, currency: "CZK" };
 
@@ -91,7 +91,7 @@ describe("toOfficeSelection", () => {
       toOfficeSelection({
         date: Option.some(today),
         dayCount: 3,
-        people: officePeopleOf(2),
+        people: reservationPeopleOf(2),
       })
     ).toEqual(
       Option.some({
@@ -145,6 +145,14 @@ describe("officeDraftFromSelection", () => {
         ({ date }) => date
       )
     ).toEqual(Option.some(Option.none()));
+  });
+
+  test("opens a selection without a first day on its days", () => {
+    expect(
+      officeDraftFromSelection({ family: "office", dayCount: 3 }, bookableDates)
+    ).toEqual(
+      Option.some({ date: Option.none(), dayCount: 3, people: youOnly })
+    );
   });
 
   test("ignores another family's selection", () => {
@@ -262,7 +270,7 @@ describe("officeEnablement", () => {
     const group = {
       date: Option.some(today),
       dayCount: 1,
-      people: officePeopleOf(9),
+      people: reservationPeopleOf(9),
     };
     const enablement = enablementOf(group, {}, withoutCapacity);
 
@@ -301,7 +309,7 @@ describe("officeEnablement", () => {
       blockerTags({
         date: Option.some(today),
         dayCount: 1,
-        people: officePeopleOf(count),
+        people: reservationPeopleOf(count),
       });
     expect(withPeople(officeSeats)).toEqual([]);
     expect(withPeople(officeSeats + 1)).toEqual(["SeatsUnavailable"]);
@@ -342,7 +350,7 @@ describe("officeEnablement", () => {
 
 describe("clampOfficeDraft", () => {
   test("brings the days within what the first day allows, keeping the people as listed", () => {
-    const people = officePeopleOf(9);
+    const people = reservationPeopleOf(9);
     expect(
       clampOfficeDraft(
         { date: Option.some(today), dayCount: 10, people },
@@ -364,7 +372,7 @@ describe("clampOfficeDraft", () => {
     const draft = {
       date: Option.some(today),
       dayCount: 3,
-      people: officePeopleOf(2),
+      people: reservationPeopleOf(2),
     };
 
     expect(
@@ -378,7 +386,7 @@ describe("clampOfficeDraft", () => {
     const draft = {
       date: Option.some(today),
       dayCount: 3,
-      people: officePeopleOf(2),
+      people: reservationPeopleOf(2),
     };
 
     expect(

@@ -202,8 +202,3 @@ export const isLineItemInvoiceDocument = (
   document: InvoiceDocument
 ): document is ManualInvoiceDocument | EntryPackInvoiceDocument =>
   "documentKind" in document;
-
-export const decodeInvoiceDocument = Schema.decodeUnknownEffect(
-  invoiceDocumentSchema,
-  { onExcessProperty: "error" }
-);

@@ -2,9 +2,9 @@ import "server-only";
 
 import { baseLocale } from "@deskohub/i18n/locale-registry";
 import { Effect, Option, type Schema } from "effect";
-import { revalidateTag } from "next/cache";
 import { capturePaymentAnalytics } from "@/features/checkout/backend/analytics/captured-payment-analytics.server";
 import { checkoutSubmitDeadline } from "@/features/checkout/backend/checkout/checkout-submit-deadline";
+import { expireInvalidatedTagsNow } from "@/shared/backend/cache-invalidation";
 import { checkoutBackend } from "@/shared/rpc/workspace-backend-preview.server";
 import {
   RequestCaller,
@@ -41,10 +41,8 @@ export const processMockPaymentWebhookOnBackend = Effect.fnUntraced(
     const recorded = outcome.refused ?? outcome.mutation.result;
     yield* capturePaymentAnalytics(recorded.analytics);
     if (outcome.mutation) {
-      for (const tag of outcome.mutation.invalidated) {
-        revalidateTag(tag, { expire: 0 });
-      }
-      return Option.some(outcome.mutation.result.result);
+      const { result } = yield* expireInvalidatedTagsNow(outcome.mutation);
+      return Option.some(result);
     }
     const { failure, eventId, orderId } = outcome.refused;
     return yield* new MockPaymentWebhookError({

@@ -1,5 +1,14 @@
 import { describe, expect, test } from "bun:test";
-import { Cause, Effect, Exit, Option, Redacted, Schema } from "effect";
+import { AdministrationCorrectiveDocumentId } from "@deskohub/workspace-admin-api/identifiers";
+import {
+  Cause,
+  Effect,
+  Exit,
+  Option,
+  Redacted,
+  Schema,
+  SchemaAST,
+} from "effect";
 import { Headers } from "effect/http";
 import { Rpc, RpcMessage, RpcSerialization } from "effect/rpc";
 import { readAccountBaseline } from "./fixtures/account-baseline";
@@ -178,6 +187,7 @@ import {
   AdminInvoiceCancellationRejected,
   AdminInvoiceCustomerRejected,
   AdminInvoiceNotFound,
+  AdminInvoicePaymentRejected,
   AdminInvoiceReservationCancellationRejected,
   AdminInvoicesUnavailable,
   AdministrationAccessUnavailable,
@@ -371,6 +381,23 @@ const activeReservationsRequest = {
   startsAt: "2026-06-10T00:00:00.000Z",
   endsAt: "2026-06-12T00:00:00.000Z",
 };
+const calendarSale = {
+  calendarId: "sales-calendar",
+  eventReference: "calendar-event",
+  occurrenceReference: "calendar-occurrence",
+  occurrenceDate: "2026-06-10",
+  discountId: "summer",
+  startsAt: "2026-06-09T22:00:00Z",
+  expiresAt: "2026-06-11T22:00:00Z",
+  countdownStartsAt: "2026-06-09T22:00:00Z",
+  lastDay: "2026-06-11",
+} as const;
+const calendarDefinition = {
+  id: "summer",
+  labels: { "cs-CZ": "Léto", "en-US": "Summer" },
+  adjustment: { kind: "percentage", basisPoints: 2000 },
+  products: [{ kind: "cowork", tier: "open-space" }],
+} as const;
 const calendarDiscountRequest = { bookingDate: "2026-06-10" };
 
 const dynamicDate = "2026-06-10";
@@ -442,15 +469,8 @@ const promotionPreviewRequest = {
   submittedCode: "SYNTHETIC",
 };
 
-const discountRelease = {
-  calendarSales: true,
-  customerDiscounts: true,
-  discountCodes: true,
-  referrals: true,
-};
 const checkoutDiscountRequest = {
   payStateToken: "synthetic.iv.ciphertext.tag",
-  release: discountRelease,
 };
 const freshDiscountPayState = {
   freshPayUrl: "/cs-CZ/checkout/pay?payState=fresh.iv.ciphertext.tag",
@@ -474,16 +494,6 @@ const preparePayStateRequest = {
       coffee: false,
       billing: { purpose: "personal", invoice: "none" },
     },
-  },
-  release: {
-    calendarSales: false,
-    customerDiscounts: false,
-    discountCodes: false,
-    referrals: true,
-    coworkPasses: false,
-    office: false,
-    teamTable: false,
-    overnight: false,
   },
   analyticsConsent: {
     decision: "withdraw",
@@ -525,19 +535,11 @@ const passDisclosure = {
 } as const;
 const passDocument = (path: string) => ({ path, hash: "c".repeat(64) });
 const passCheckoutContext = {
-  release: {
-    coworkPasses: true,
-    calendarSales: false,
-    customerDiscounts: true,
-    discountCodes: true,
-    referrals: true,
-  },
   terms: [
     {
       locale: "cs-CZ",
       termsAndConditions: passDocument("/cs-CZ/legal/terms-and-conditions"),
       operatingRules: passDocument("/cs-CZ/legal/operating-rules"),
-      unlimitedAutoRenewalOffered: true,
     },
   ],
 } as const;
@@ -581,7 +583,6 @@ const paymentDocuments = {
 
 const paymentContext = {
   provider: "nexi",
-  release: preparePayStateRequest.release,
   documents: paymentDocuments,
 };
 
@@ -1524,6 +1525,56 @@ const successValues = {
     { passId: adminPassId, status: "completed" },
     { passId: adminPassId, status: "pending" },
   ],
+  "AdminPasses.listHeldChanges": [
+    { total: 0, changes: [] },
+    {
+      total: 12,
+      changes: [
+        {
+          passId: adminPassId,
+          product: "unlimited",
+          change: "validity",
+          requestedAt: "2026-09-10T08:00:00Z",
+          lastAttemptAt: "2026-09-10T09:00:00Z",
+          isBeingUndone: true,
+          days: ["2026-09-12"],
+          undecidedBookings: [],
+        },
+        {
+          passId: adminPassId,
+          product: "entry-pack",
+          change: "cancel",
+          requestedAt: "2026-09-10T08:00:00Z",
+          lastAttemptAt: null,
+          isBeingUndone: false,
+          days: [],
+          undecidedBookings: [
+            { reservationId: "reservation-1", day: "2026-09-13" },
+          ],
+        },
+      ],
+    },
+  ],
+  "AdminPasses.listUnreleased": [
+    { total: 0, passes: [] },
+    {
+      total: 11,
+      passes: [
+        {
+          passId: adminPassId,
+          validFrom: "2026-09-08",
+          days: [
+            {
+              date: "2026-09-14",
+              reason: "two-bookings",
+              bookedOn: ["2026-09-14", "2026-09-17"],
+            },
+            { date: "2026-09-15", reason: "not-cancelled", bookedOn: [] },
+          ],
+        },
+      ],
+    },
+  ],
   "AdminPasses.listHeldWithdrawals": [
     { total: 0, withdrawals: [] },
     {
@@ -1609,6 +1660,36 @@ const successValues = {
   "AdminInvoices.getInvoicePdf": [adminInvoicePdf],
   "AdminInvoices.getInvoiceCorrectiveDocumentPdf": [
     { ...adminInvoicePdf, fileName: "WS-2099-900001.pdf" },
+  ],
+  "AdminInvoices.getInvoicePartialCreditPdf": [
+    { ...adminInvoicePdf, fileName: "WS-OD-2099-000002.pdf" },
+  ],
+  "AdminInvoices.creditInvoice": [
+    {
+      result: {
+        invoiceId: adminInvoiceId,
+        outcome: "credited",
+        partialCredit: {
+          id: AdministrationCorrectiveDocumentId.make(
+            "01960000-0000-7000-8000-000000000002"
+          ),
+          documentNumber: "WS-OD-2099-000002",
+          issuedAt: "2026-09-12T10:00:00.000Z",
+          creditedAmount: "250.00",
+          currency: "CZK",
+          cause: "partial_credit",
+          source: "admin-ui",
+          actor: adminEmail,
+          pdfUrl: `/admin/invoices/${adminInvoiceId}/credit-notes/01960000-0000-7000-8000-000000000002/pdf`,
+          notices: {
+            customer: "accepted",
+            internal: "accepted",
+            needsAttention: false,
+          },
+        },
+      },
+      invalidated: [],
+    },
   ],
   "AdminInvoices.getInvoicePreviewPdf": [
     { ...adminInvoicePdf, fileName: "preview.pdf" },
@@ -1761,6 +1842,16 @@ const successValues = {
       result: {
         invoiceId: adminInvoiceId,
         archivedAt: "2026-09-13T09:00:00.000Z",
+        changed: true,
+      },
+      invalidated: [],
+    },
+  ],
+  "AdminInvoices.markInvoicePaid": [
+    {
+      result: {
+        invoiceId: adminInvoiceId,
+        paidOn: "2026-09-12",
         changed: true,
       },
       invalidated: [],
@@ -2587,6 +2678,9 @@ const successValues = {
   ],
   "CustomerInvoices.correctiveDocument": [
     { documentKind: "invoice-cancellation", lines: [{ amount: "-350" }] },
+  ],
+  "CustomerInvoices.partialCreditDocument": [
+    { documentKind: "invoice-partial-credit", lines: [{ amount: "-150" }] },
   ],
   "Checkout.submitReservation": [
     {
@@ -3424,28 +3518,19 @@ const successValues = {
       durations: [{ duration: "hour:1", unavailableDates: [] }],
     },
   ],
+  "ReservationPricing.calendarSales": [
+    { complete: true, sales: [calendarSale] },
+  ],
+  "ReservationPricing.calendarDefinitions": [
+    { complete: true, definitions: [calendarDefinition] },
+  ],
   "ReservationPricing.calendarDiscounts": [
     {
       complete: true,
       sales: [
         {
-          sale: {
-            calendarId: "sales-calendar",
-            eventReference: "calendar-event",
-            occurrenceReference: "calendar-occurrence",
-            occurrenceDate: "2026-06-10",
-            discountId: "summer",
-            startsAt: "2026-06-09T22:00:00Z",
-            expiresAt: "2026-06-11T22:00:00Z",
-            countdownStartsAt: "2026-06-09T22:00:00Z",
-            lastDay: "2026-06-11",
-          },
-          definition: {
-            id: "summer",
-            labels: { "cs-CZ": "Léto", "en-US": "Summer" },
-            adjustment: { kind: "percentage", basisPoints: 2000 },
-            products: [{ kind: "cowork", tier: "open-space" }],
-          },
+          sale: calendarSale,
+          definition: calendarDefinition,
         },
       ],
     },
@@ -3562,7 +3647,6 @@ const getCallSample = (tag: string) => {
         request: {
           orderId: preparedPayState.orderId,
           mockPayments: true,
-          release: preparePayStateRequest.release,
         },
         rejected: new PayStateRejected(),
       };
@@ -3642,7 +3726,6 @@ const getCallSample = (tag: string) => {
           returnOutcome: "success",
           includeSupportContact: true,
           provider: "mock",
-          release: { seatingMap: true },
         },
         rejected: new CheckoutStatusUnavailable(),
       };
@@ -3701,12 +3784,12 @@ const getCallSample = (tag: string) => {
       };
     case "Avatar.prepareUpload":
       return {
-        request: { released: true },
+        request: {},
         rejected: new AvatarUnavailable({ reason: "withheld" }),
       };
     case "Avatar.commitUpload":
       return {
-        request: { released: true, token: avatarToken },
+        request: { token: avatarToken },
         rejected: new AccountAccessRefused({
           reason: "link-required",
           linkReason: "deletion-requested",
@@ -3714,7 +3797,7 @@ const getCallSample = (tag: string) => {
       };
     case "Avatar.remove":
       return {
-        request: { released: false },
+        request: {},
         rejected: new AvatarUnavailable({ reason: "namespace" }),
       };
     case "Passes.accountEntryPacks":
@@ -3880,7 +3963,6 @@ const getCallSample = (tag: string) => {
     case "Account.updateProfile":
       return {
         request: {
-          released: true,
           phoneRegion: "CZ",
           profile: syntheticProfile,
         },
@@ -3892,7 +3974,6 @@ const getCallSample = (tag: string) => {
     case "Account.completeProfile":
       return {
         request: {
-          released: true,
           phoneRegion: "CZ",
           profile: { ...syntheticProfile, referralCode: "SYNTHETIC-REF" },
           rememberedReferralCode: "SYNTHETIC-REF",
@@ -3949,10 +4030,20 @@ const getCallSample = (tag: string) => {
           linkReason: "deletion-requested",
         }),
       };
+    case "CustomerInvoices.partialCreditDocument":
+      return {
+        request: {
+          invoiceId: "synthetic-invoice",
+          creditNoteId: "01960000-0000-7000-8000-000000000002",
+        },
+        rejected: new CustomerInvoicesUnavailable({
+          reason: "link-required",
+          linkReason: "deletion-requested",
+        }),
+      };
     case "Referrals.accountSummary":
       return {
         request: {
-          released: true,
           accountId: "synthetic-account",
           dotyposCustomerId: "synthetic-customer",
         },
@@ -3960,7 +4051,7 @@ const getCallSample = (tag: string) => {
       };
     case "Referrals.acknowledgeSignupNotice":
       return {
-        request: { released: true },
+        request: {},
         rejected: new ReferralNoticeAccessRefused({ reason: "profile-error" }),
       };
     case "ReservationInvoice.state":
@@ -4020,6 +4111,12 @@ const getCallSample = (tag: string) => {
         request: promotionPreviewRequest,
         rejected: new ReservationPricingUnavailable(),
       };
+    case "ReservationPricing.calendarDefinitions":
+      return {
+        request: { ids: [calendarDefinition.id] },
+        rejected: new ReservationPricingUnavailable(),
+      };
+    case "ReservationPricing.calendarSales":
     case "ReservationPricing.calendarDiscounts":
       return {
         request: calendarDiscountRequest,
@@ -4117,6 +4214,8 @@ const getCallSample = (tag: string) => {
         },
         rejected: new AdminPassChangeRefused({ reason: "refund-limit" }),
       };
+    case "AdminPasses.listHeldChanges":
+    case "AdminPasses.listUnreleased":
     case "AdminPasses.listHeldWithdrawals":
       return { request: undefined, rejected: new AdminPassesUnavailable() };
     case "AdminPasses.retryWithdrawal":
@@ -4315,6 +4414,24 @@ const getCallSample = (tag: string) => {
         request: { invoiceId: adminInvoiceId },
         rejected: new AdminInvoiceNotFound(),
       };
+    case "AdminInvoices.getInvoicePartialCreditPdf":
+      return {
+        request: {
+          invoiceId: adminInvoiceId,
+          creditNoteId: "01960000-0000-7000-8000-000000000002",
+        },
+        rejected: new AdminInvoiceNotFound(),
+      };
+    case "AdminInvoices.creditInvoice":
+      return {
+        request: {
+          invoiceId: adminInvoiceId,
+          amount: "250.00",
+          confirmedCustomerNotice: true,
+          requestId: "01960000-0000-7000-8000-000000000003",
+        },
+        rejected: new AdminInvoiceNotFound(),
+      };
     case "AdminInvoices.getInvoicePdf":
       return {
         request: { invoiceId: adminInvoiceId },
@@ -4399,6 +4516,14 @@ const getCallSample = (tag: string) => {
         request: { invoiceId: adminInvoiceId },
         rejected: new AdminInvoiceArchiveRejected({
           code: "not_cancelled",
+          message: "Synthetic rejection",
+        }),
+      };
+    case "AdminInvoices.markInvoicePaid":
+      return {
+        request: { invoiceId: adminInvoiceId, paidOn: "2026-09-12" },
+        rejected: new AdminInvoicePaymentRejected({
+          code: "already_paid",
           message: "Synthetic rejection",
         }),
       };
@@ -4559,7 +4684,6 @@ const getCallSample = (tag: string) => {
       return {
         request: {
           input: { family: "cowork", date: "2026-06-11", pass_id: "pass" },
-          release: { coworkPasses: true, overnight: false },
         },
         rejected: new WebMcpCustomerUnauthorized(),
       };
@@ -5222,6 +5346,76 @@ test("an invoice names its pass product, which older websites drop", () => {
   }
 });
 
+test("an invoice reports partial credits and customer-withdrawal cancellations, which older websites drop", () => {
+  const recordedDetail = successValues["AdminInvoices.getInvoice"][0];
+  const recordedPreview =
+    successValues["AdminInvoices.previewInvoiceCancellation"][1];
+  if (!recordedDetail || !recordedPreview) throw new Error("Missing fixture");
+  for (const { tag, before, reporting } of [
+    {
+      tag: "AdminInvoices.getInvoice",
+      before: recordedDetail,
+      reporting: {
+        ...recordedDetail,
+        partialCredits: [
+          {
+            id: "01960000-0000-7000-8000-000000000002",
+            documentNumber: "WS-OD-2099-000002",
+            issuedAt: "2026-09-12T10:00:00.000Z",
+            creditedAmount: "250.00",
+            currency: "CZK",
+            cause: "customer_withdrawal",
+            source: "customer-withdrawal",
+            actor: null,
+            pdfUrl: `/admin/invoices/${adminInvoiceId}/credit-notes/01960000-0000-7000-8000-000000000002/pdf`,
+            notices: {
+              customer: "accepted",
+              internal: "accepted",
+              needsAttention: false,
+            },
+          },
+        ],
+        creditedAmount: "250.00",
+        remainingAmount: "750.00",
+        cancellationPlan: {
+          ...recordedDetail.cancellationPlan,
+          partialCreditAllowed: true,
+          suggestedCreditAmount: "250.00",
+          creditedAmount: "250.00",
+          remainingAmount: "750.00",
+        },
+      },
+    },
+    {
+      tag: "AdminInvoices.previewInvoiceCancellation",
+      before: recordedPreview,
+      reporting: {
+        ...recordedPreview,
+        total: "1000.00",
+        currency: "CZK",
+        creditedAmount: "250.00",
+        remainingAmount: "750.00",
+        partialCreditAllowed: true,
+        suggestedCreditAmount: "250.00",
+      },
+    },
+  ]) {
+    const rpc = WorkspaceRpcs.requests.get(tag);
+    if (!rpc) throw new Error(`Missing RPC: ${tag}`);
+    const { codecFor } = Effect.runSync(
+      RpcSerialization.RpcSerialization.pipe(
+        Effect.provide(WorkspaceRpcSerialization)
+      )
+    );
+    const codec = codecFor(rpc.successSchema);
+    const bytes = binary(Schema.encodeUnknownSync(codec)(reporting));
+    expect<unknown>(Schema.decodeUnknownSync(codec)(bytes)).toEqual(reporting);
+    expect<unknown>(readAdminInvoicesBaseline(tag, "success", bytes)).toEqual(
+      before
+    );
+  }
+});
+
 test.each(["deleted-account", "withdrawn-account"])(
   "a forwarded exchange reports the person of a %s",
   (reason) => {
@@ -5294,6 +5488,213 @@ test("a booking cancelled in Dotypos is reported and finished, which older deplo
   expect<unknown>(
     readAdminReservationsBaseline(cancelTag, "request-payload", requestBytes)
   ).toEqual(request);
+});
+
+describe("what a restore left unfinished, which older websites drop", () => {
+  const released = (tag: string) =>
+    tag.startsWith("AdminCustomers.")
+      ? readAdminCustomersBaseline
+      : readAdminReservationsBaseline;
+  const summary = { ...adminReservation, statusNote: "Restoration unfinished" };
+  const page = { items: [summary], page: 1, pageCount: 1, total: 1 };
+  const list = {
+    ...page,
+    dateFilterUnavailable: false,
+    dateSortUnavailable: false,
+  };
+  const detail = {
+    ...adminReservationDetail,
+    reservation: summary,
+    otherCustomerReservations: [summary],
+    sameDateReservations: [summary],
+  };
+  const restorationOwed = { email: true, invoice: true };
+
+  const codecOf = (tag: string, kind: "request-payload" | "success") => {
+    const rpc = WorkspaceRpcs.requests.get(tag);
+    if (!rpc) throw new Error(`Missing RPC ${tag}`);
+    const { codecFor } = Effect.runSync(
+      RpcSerialization.RpcSerialization.pipe(
+        Effect.provide(WorkspaceRpcSerialization)
+      )
+    );
+    return codecFor(kind === "success" ? rpc.successSchema : rpc.payloadSchema);
+  };
+  const exchange = <Sent>(
+    tag: string,
+    kind: "request-payload" | "success",
+    sent: Sent
+  ) => {
+    const codec = codecOf(tag, kind);
+    const bytes = binary(Schema.encodeUnknownSync(codec)(sent));
+    return {
+      current: Schema.decodeUnknownSync(codec)(bytes),
+      older: released(tag)(tag, kind, bytes),
+    };
+  };
+
+  test.each(["confirmed_in_dotypos", "restoration_unfinished"] as const)(
+    "%s leaves lists and details readable",
+    (restorationNoteCode) => {
+      const noted = { ...summary, restorationNoteCode };
+      for (const [tag, sent, older] of [
+        [
+          "AdminReservations.listReservations",
+          { ...list, items: [noted] },
+          list,
+        ],
+        [
+          "AdminReservations.getReservation",
+          {
+            ...detail,
+            restorationOwed,
+            reservation: noted,
+            otherCustomerReservations: [noted],
+            sameDateReservations: [noted],
+          },
+          detail,
+        ],
+        [
+          "AdminCustomers.listCustomerReservations",
+          { ...page, items: [noted] },
+          page,
+        ],
+      ] as const) {
+        expect<unknown>(exchange(tag, "success", sent)).toEqual({
+          current: sent,
+          older,
+        });
+      }
+    }
+  );
+
+  test("a declined restoration email is a field an older backend drops", () => {
+    const request = {
+      acknowledgeRefundedPayment: false,
+      reservationId: "synthetic-reservation",
+      sendRestorationEmail: false,
+    };
+    const declined = { ...request, declineOwedRestorationEmail: true };
+    expect<unknown>(
+      exchange(
+        "AdminReservations.restoreReservation",
+        "request-payload",
+        declined
+      )
+    ).toEqual({ current: declined, older: request });
+  });
+});
+
+test("a payment Nexi still holds money of is a field older websites drop", () => {
+  const { codecFor } = Effect.runSync(
+    RpcSerialization.RpcSerialization.pipe(
+      Effect.provide(WorkspaceRpcSerialization)
+    )
+  );
+  // What the backend sends for one: only codes released websites know.
+  const summary = {
+    ...adminReservation,
+    status: {
+      group: "attention",
+      code: "recovery_review",
+      label: "Recovery review",
+    },
+    statusNote: "Payment needs review",
+    statusNoteCode: "payment_review",
+  };
+  const list = {
+    items: [summary],
+    page: 1,
+    pageCount: 1,
+    total: 1,
+    dateFilterUnavailable: false,
+    dateSortUnavailable: false,
+  };
+  const older = {
+    ...adminReservationDetail,
+    operatorNotice: null,
+    reservation: summary,
+    otherCustomerReservations: [summary],
+    sameDateReservations: [summary],
+  };
+  const detail = {
+    ...older,
+    unsettledPayments: [
+      { paymentAttemptId: "attempt-authorized", problem: "not_captured" },
+      { paymentAttemptId: "attempt-mismatch", problem: "mismatch" },
+      { paymentAttemptId: "attempt-partly", problem: "partly_refunded" },
+    ],
+  };
+  for (const [tag, sent, read] of [
+    ["AdminReservations.listReservations", list, list],
+    ["AdminReservations.getReservation", detail, older],
+  ] as const) {
+    const rpc = WorkspaceRpcs.requests.get(tag);
+    if (!rpc) throw new Error(`Missing RPC ${tag}`);
+    const codec = codecFor(rpc.successSchema);
+    const bytes = binary(Schema.encodeUnknownSync(codec)(sent));
+    expect<unknown>(Schema.decodeUnknownSync(codec)(bytes)).toEqual(sent);
+    expect<unknown>(
+      readAdminReservationsBaseline(tag, "success", bytes)
+    ).toEqual(read);
+  }
+});
+
+test("a pass payment whose money staff have to settle is a field older websites drop", () => {
+  const { codecFor } = Effect.runSync(
+    RpcSerialization.RpcSerialization.pipe(
+      Effect.provide(WorkspaceRpcSerialization)
+    )
+  );
+  const [found] = successValues["AdminPasses.getPass"].filter(
+    ({ pass }) => pass !== undefined && pass.attempts.length > 0
+  );
+  const [listed] = successValues["AdminPasses.listPasses"].filter(
+    ({ passes }) => passes.length > 0
+  );
+  const foundPass = found?.pass;
+  if (!foundPass || !listed) {
+    throw new Error("Missing pass fixtures");
+  }
+  for (const [tag, older, sent] of [
+    [
+      "AdminPasses.listPasses",
+      listed,
+      {
+        ...listed,
+        passes: listed.passes.map((pass) => ({
+          ...pass,
+          paymentNeedsReview: true,
+        })),
+      },
+    ],
+    ...(["not_captured", "mismatch", "partly_refunded", null] as const).map(
+      (unsettledProblem) =>
+        [
+          "AdminPasses.getPass",
+          found,
+          {
+            ...found,
+            pass: {
+              ...foundPass,
+              attempts: foundPass.attempts.map((attempt) => ({
+                ...attempt,
+                unsettledProblem,
+              })),
+            },
+          },
+        ] as const
+    ),
+  ] as const) {
+    const rpc = WorkspaceRpcs.requests.get(tag);
+    if (!rpc) throw new Error(`Missing RPC ${tag}`);
+    const codec = codecFor(rpc.successSchema);
+    const bytes = binary(Schema.encodeUnknownSync(codec)(sent));
+    expect<unknown>(Schema.decodeUnknownSync(codec)(bytes)).toEqual(sent);
+    expect<unknown>(readAdminPassesBaseline(tag, "success", bytes)).toEqual(
+      older
+    );
+  }
 });
 
 test("a published campaign email carries its purpose, which older websites drop", () => {
@@ -5528,4 +5929,42 @@ describe("Workspace RPC initial SchemaBinary contract", () => {
       );
     });
   }
+});
+
+test("no request carries a release answer for the backend to trust", () => {
+  const forbidden: ReadonlySet<PropertyKey> = new Set([
+    "release",
+    "released",
+    "unlimitedAutoRenewalOffered",
+  ]);
+  const findForbidden = (
+    ast: SchemaAST.AST,
+    seen = new Set<SchemaAST.AST>()
+  ): string[] => {
+    if (seen.has(ast)) return [];
+    seen.add(ast);
+    if (SchemaAST.isObjects(ast)) {
+      return ast.propertySignatures.flatMap(({ name, type }) => [
+        ...(forbidden.has(name) ? [String(name)] : []),
+        ...findForbidden(type, seen),
+      ]);
+    }
+    if (SchemaAST.isArrays(ast)) {
+      return [
+        ...ast.elements.flatMap((el) => findForbidden(el, seen)),
+        ...ast.rest.flatMap((el) => findForbidden(el, seen)),
+      ];
+    }
+    if (SchemaAST.isUnion(ast)) {
+      return ast.types.flatMap((member) => findForbidden(member, seen));
+    }
+    if (SchemaAST.isSuspend(ast)) {
+      return findForbidden(ast.thunk(), seen);
+    }
+    return [];
+  };
+  const answers = [...WorkspaceRpcs.requests].flatMap(([tag, rpc]) =>
+    findForbidden(rpc.payloadSchema.ast).map((field) => `${tag}.${field}`)
+  );
+  expect(answers).toEqual([]);
 });

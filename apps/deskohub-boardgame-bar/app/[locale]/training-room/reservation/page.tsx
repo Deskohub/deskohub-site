@@ -6,8 +6,9 @@ import { metadata } from "@/shared/utils/metadata";
 import type { RouteProps_locale } from "../../route";
 
 export const generateMetadata = metadata({
-  title: m["trainingReservation.pageTitle"](),
-  description: m["trainingReservation.pageDescription"](),
+  title: (locale) => m["trainingReservation.pageTitle"]({}, { locale }),
+  description: (locale) =>
+    m["trainingReservation.pageDescription"]({}, { locale }),
 });
 
 export default async function TrainingRoomReservationPage({

@@ -1,5 +1,7 @@
 import { formatCurrencyAmount } from "@deskohub/i18n/currency";
 import type { SupportedLocale as Locale } from "@deskohub/i18n/locale-registry";
+import type { InvoicePartialCreditFact } from "@deskohub/workspace-domain/features/accounting/invoice-cancellation";
+import type { RecordedInvoicePayment } from "@deskohub/workspace-domain/features/accounting/invoice-payment";
 import type { InvoiceVariableSymbol } from "@deskohub/workspace-domain/features/accounting/manual-invoice";
 import { findWorkspaceCurrencyDefinition } from "@deskohub/workspace-domain/shared/money/currencies";
 import {
@@ -17,8 +19,9 @@ import {
 export type InvoiceSettlement = Data.TaggedEnum<{
   Paid: {
     /**
-     * The payment date a manual invoice states. A reservation invoice records
-     * the payment instant (`paidAt`) on the document instead.
+     * The payment date a manual invoice states or was recorded with. A
+     * reservation invoice records the payment instant (`paidAt`) on the
+     * document instead.
      */
     readonly paidOn: PlainDate | null;
     /** The bank payment reference, printed only when money changed hands. */
@@ -44,6 +47,12 @@ export type InvoiceTotal = {
 };
 
 export type InvoicePaymentStatus = "paid" | "issued" | "due" | "overdue";
+
+/** Partial credit note facts that reduce an invoice's payable or net-paid amount. */
+export type InvoicePartialCreditAdjustment = Pick<
+  InvoicePartialCreditFact,
+  "documentNumber" | "creditedAmount" | "currency"
+>;
 
 /**
  * How an invoice with a zero or negative total settles, per invoice kind. The
@@ -81,24 +90,63 @@ export const formatInvoiceTotal = (total: InvoiceTotal, locale: Locale) =>
     fractionDigits: findWorkspaceCurrencyDefinition(total.currency)?.exponent,
   });
 
+/**
+ * The invoice's remaining amount after any issued partial credit notes,
+ * clamped at zero. Without partial credits this is the exact issued total.
+ */
+export const getInvoiceEffectiveTotal = (
+  document: InvoiceDocument,
+  partialCredits: readonly InvoicePartialCreditAdjustment[] = []
+): InvoiceTotal => {
+  const issued = getInvoiceTotal(document);
+  if (partialCredits.length === 0) return issued;
+  const zero = BigDecimal.fromNumberUnsafe(0);
+  const credited = partialCredits.reduce(
+    (sum, credit) =>
+      BigDecimal.sum(sum, BigDecimal.fromStringUnsafe(credit.creditedAmount)),
+    zero
+  );
+  const remaining = BigDecimal.subtract(
+    BigDecimal.fromStringUnsafe(issued.amount),
+    credited
+  );
+  return {
+    amount: BigDecimal.isLessThanOrEqualTo(remaining, zero)
+      ? "0"
+      : toPlainDecimalString(remaining),
+    currency: issued.currency,
+  };
+};
+
+/**
+ * `recordedPayment` and `partialCredits` are the invoice's own: the document of
+ * an invoice paid or partially credited after issuance never changes, so read
+ * them together.
+ */
 export const getInvoiceSettlement = (
-  document: InvoiceDocument
+  document: InvoiceDocument,
+  recordedPayment: RecordedInvoicePayment | null,
+  partialCredits: readonly InvoicePartialCreditAdjustment[] = []
 ): InvoiceSettlement => {
   const positiveTotal = BigDecimal.isPositive(
-    BigDecimal.fromStringUnsafe(getInvoiceTotal(document).amount)
+    BigDecimal.fromStringUnsafe(
+      getInvoiceEffectiveTotal(document, partialCredits).amount
+    )
   );
   if (!isLineItemInvoiceDocument(document)) {
     return positiveTotal
       ? paidWithoutStatedDate()
       : settleNonPositiveTotal("reservation", null);
   }
-  // A paid manual invoice stores its payment; a due one only its `dueDate`.
-  if ("payment" in document) {
-    return InvoiceSettlement.Paid({
-      paidOn: document.payment.date,
+  // A manual invoice issued as paid stores its payment; a due one stores only
+  // its `dueDate`, and its payment is recorded beside it.
+  const paid = (paidOn: PlainDate) =>
+    InvoiceSettlement.Paid({
+      paidOn,
       variableSymbol: positiveTotal ? document.variableSymbol : null,
     });
-  }
+  if ("payment" in document) return paid(document.payment.date);
+  if (recordedPayment) return paid(recordedPayment.paidOn);
   return positiveTotal
     ? InvoiceSettlement.PaymentRequested({
         dueDate: document.dueDate,
@@ -110,9 +158,13 @@ export const getInvoiceSettlement = (
 /** The payment status operators see; `today` is the Prague calendar date. */
 export const getInvoicePaymentStatus = (
   document: InvoiceDocument,
-  today: PlainDate
+  recordedPayment: RecordedInvoicePayment | null,
+  today: PlainDate,
+  partialCredits: readonly InvoicePartialCreditAdjustment[] = []
 ): InvoicePaymentStatus =>
-  Match.value(getInvoiceSettlement(document)).pipe(
+  Match.value(
+    getInvoiceSettlement(document, recordedPayment, partialCredits)
+  ).pipe(
     Match.tagsExhaustive({
       Paid: () => "paid" as const,
       NothingDue: () => "issued" as const,

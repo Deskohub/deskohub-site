@@ -100,6 +100,10 @@ type OwnerAnswers = {
     typeof ReservationAccessRepository,
     "listForReservations"
   >;
+  readonly issuedPins: ReadOf<
+    typeof ReservationAccessRepository,
+    "listIssuedPinsForReservations"
+  >;
   readonly withdrawals: ReadOf<
     typeof WithdrawalRepository,
     "listRecordsForAccount"
@@ -194,11 +198,13 @@ export const exportInvoice: Invoice = (() => {
     invoiceNumber: document.invoiceNumber,
     issuedAt: at("2026-08-01T08:07:00Z"),
     document,
+    recordedPayment: null,
     cancellation: {
       cancelledAt: at("2026-08-25T09:00:00Z"),
       cause: "invoice_cancellation",
       correctiveDocumentNumber: exportCorrectiveDocumentNumber,
     },
+    partialCredits: [],
     archivedAt: null,
     replacesInvoiceId: null,
     replacedByInvoiceId: null,
@@ -326,6 +332,7 @@ export const syntheticExportSources = (): AccountDataExportSources => ({
       paymentAttemptId: null,
       documentSnapshotRecordedAt: null,
       cancellation: null,
+      partialCredits: [],
       archivedAt: null,
     },
   ]),
@@ -370,6 +377,16 @@ export const syntheticExportSources = (): AccountDataExportSources => ({
       accessStartsAt: at("2026-08-10T06:45:00Z"),
       accessEndsAt: at("2026-08-10T15:15:00Z"),
       issuedAt: at("2026-08-10T06:30:00Z"),
+    },
+  ]),
+  issuedPins: Effect.succeed([
+    {
+      workspaceReservationId: exportReservationId,
+      validFrom: at("2026-08-09T06:00:00Z"),
+      validUntil: at("2026-08-09T16:00:00Z"),
+      issuedAt: at("2026-08-08T06:30:00Z"),
+      retiredAt: at("2026-08-08T09:00:00Z"),
+      retirementReason: "booking_moved",
     },
   ]),
   passkeys: Effect.succeed([
@@ -628,6 +645,10 @@ export const fakeAccountDataExportSources = (
     }),
     Layer.mock(ReservationAccessRepository, {
       listForReservations: read("accessGrants", () => sources().accessGrants),
+      listIssuedPinsForReservations: read(
+        "issuedPins",
+        () => sources().issuedPins
+      ),
     }),
     Layer.mock(WithdrawalRepository, {
       listRecordsForAccount: read("withdrawals", () => sources().withdrawals),

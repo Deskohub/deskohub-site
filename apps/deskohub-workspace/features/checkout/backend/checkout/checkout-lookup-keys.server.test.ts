@@ -1,7 +1,7 @@
 import {
   InviteeEmail,
-  type ValidOfficePeople,
-} from "@/features/office/office-people";
+  type ValidReservationPeople,
+} from "@/features/reservation-invitees/reservation-people";
 import "@/shared/polyfills/temporal";
 import "@/shared/testing/workspace-test-env";
 
@@ -228,7 +228,7 @@ describe("checkout attempt key", () => {
     });
     const first = InviteeEmail.make(testEmailAddress("attempt-key-first"));
     const second = InviteeEmail.make(testEmailAddress("attempt-key-second"));
-    const keyFor = (people?: ValidOfficePeople) =>
+    const keyFor = (people?: ValidReservationPeople) =>
       withKeyRing(originalKey)(
         deriveCheckoutAttemptKeys({
           checkoutSessionId,

@@ -1,80 +1,32 @@
-import { Temporal } from "@js-temporal/polyfill";
+import { administrationCalendarDate } from "@deskohub/workspace-admin-api/calendar-date";
+import {
+  AdministrationCustomerMarketingConsent,
+  AdministrationCustomerSearchOutcome,
+  AdministrationCustomerSearchQuery,
+} from "@deskohub/workspace-admin-api/customers";
+import {
+  AdministrationDotyposCustomerId,
+  AdministrationDotyposDiscountGroupId,
+  AdministrationDotyposReservationId,
+  AdministrationNexiOrderId,
+  AdministrationPaymentAttemptId,
+  AdministrationWorkspaceReservationId,
+} from "@deskohub/workspace-admin-api/identifiers";
+import { AdministrationMoney } from "@deskohub/workspace-admin-api/money";
+import {
+  AdministrationPaymentAttemptState,
+  AdministrationPaymentRefundState,
+} from "@deskohub/workspace-admin-api/payment-attempts";
+import {
+  AdministrationReservationFamily,
+  AdministrationReservationPurpose,
+  AdministrationReservationSortDirection,
+  AdministrationReservationStatusGroup,
+} from "@deskohub/workspace-admin-api/reservations";
+import { AdministrationWithdrawalSettlement } from "@deskohub/workspace-admin-api/withdrawals";
 import { Schema } from "effect";
 import { Rpc, RpcGroup } from "effect/rpc";
 import { CallerContext, RequireAdministrator } from "./caller";
-
-// The administration API's index reaches i18n routing, so the identifiers
-// it brands are restated here under the same brands.
-const AdministrationDotyposCustomerId = Schema.NonEmptyString.pipe(
-  Schema.brand("DotyposCustomerId")
-);
-const AdministrationDotyposDiscountGroupId = Schema.NonEmptyString.pipe(
-  Schema.brand("DotyposDiscountGroupId")
-);
-const AdministrationDotyposReservationId = Schema.NonEmptyString.pipe(
-  Schema.brand("DotyposReservationId")
-);
-const AdministrationNexiOrderId = Schema.NonEmptyString.pipe(
-  Schema.brand("NexiOrderId")
-);
-const AdministrationPaymentAttemptId = Schema.NonEmptyString.pipe(
-  Schema.brand("PaymentAttemptId")
-);
-const AdministrationWorkspaceReservationId = Schema.NonEmptyString.pipe(
-  Schema.brand("WorkspaceReservationId")
-);
-
-const AdministrationMoney = Schema.Struct({
-  value: Schema.Number,
-  exponent: Schema.Number,
-  currency: Schema.String,
-});
-
-const AdministrationReservationFamily = Schema.Literals([
-  "cowork",
-  "meeting-room",
-  "office",
-  "table",
-]);
-
-const AdministrationReservationSortDirection = Schema.Literals(["asc", "desc"]);
-
-const AdministrationReservationStatusGroup = Schema.Literals([
-  "attention",
-  "in_progress",
-  "complete",
-  "cancelled",
-]);
-
-const AdministrationCustomerMarketingConsent = Schema.Struct({
-  documentHash: Schema.String,
-  locale: Schema.String,
-  grantedAt: Schema.String,
-  withdrawnAt: Schema.NullOr(Schema.String),
-});
-
-export const AdminCustomerSearchQuery = Schema.Struct({
-  query: Schema.Trim.check(
-    Schema.isMinLength(2),
-    Schema.isMaxLength(100),
-    Schema.isPattern(/^[^|;]+$/)
-  ),
-});
-
-const isCalendarDate = (value: string) => {
-  try {
-    return Temporal.PlainDate.from(value).toString() === value;
-  } catch {
-    return false;
-  }
-};
-
-/** A Workspace calendar date, `YYYY-MM-DD`. */
-const CalendarDate = Schema.String.check(
-  Schema.makeFilter(isCalendarDate, {
-    description: "A calendar date in YYYY-MM-DD format.",
-  })
-);
 
 const PositiveInt = Schema.Number.check(
   Schema.isInt(),
@@ -132,8 +84,8 @@ export const AdminCustomerSummary = Schema.Struct({
 
 const customerListCriteria = {
   direction: Schema.optionalKey(AdministrationReservationSortDirection),
-  from: Schema.optionalKey(CalendarDate),
-  to: Schema.optionalKey(CalendarDate),
+  from: Schema.optionalKey(administrationCalendarDate),
+  to: Schema.optionalKey(administrationCalendarDate),
   marketingConsent: Schema.optionalKey(AdminMarketingConsentStatus),
   sort: Schema.optionalKey(Schema.Literals(["activity", "reservations"])),
 };
@@ -155,7 +107,7 @@ export const AdminCustomerPage = Schema.Struct({
 });
 
 export const AdminCustomerSearchResult = Schema.Struct({
-  kind: Schema.Literals(["matched", "not-found", "ambiguous"]),
+  kind: AdministrationCustomerSearchOutcome,
   customers: Schema.Array(AdminCustomerView),
 });
 
@@ -180,19 +132,14 @@ export const AdminCustomerReservationsRequest = Schema.Struct({
 /** A payment attempt as the Admin UI shows it. */
 export const AdminPaymentAttempt = Schema.Struct({
   id: AdministrationPaymentAttemptId,
-  state: Schema.Literals([
-    "created",
-    "pending",
-    "paid",
-    "failed",
-    "cancelled",
-    "expired",
-  ]),
-  refundState: Schema.Literals(["not_required", "required", "refunded"]),
+  state: AdministrationPaymentAttemptState,
+  refundState: AdministrationPaymentRefundState,
   providerOrderId: Schema.NullOr(AdministrationNexiOrderId),
   provider: Schema.Literals(["nexi", "mock", "fio", "internal"]),
   providerLabel: Schema.String,
   stateLabel: Schema.String,
+  /** The hold cleanup gave up on the payment after the local payment window. */
+  abandoned: Schema.optionalKey(Schema.Boolean),
   failureCode: Schema.NullOr(Schema.String),
   amount: AdministrationMoney,
   refundTarget: Schema.NullOr(AdministrationMoney),
@@ -243,11 +190,7 @@ export const AdminReservationSummary = Schema.Struct({
     Schema.Struct({
       refundAmount: AdministrationMoney,
       refundAmountDue: AdministrationMoney,
-      settlement: Schema.Literals([
-        "settled",
-        "in_progress",
-        "needs_attention",
-      ]),
+      settlement: AdministrationWithdrawalSettlement,
     })
   ),
   dotyposReservationId: Schema.NullOr(AdministrationDotyposReservationId),
@@ -261,14 +204,25 @@ export const AdminReservationSummary = Schema.Struct({
   type: AdministrationReservationFamily,
   product: AdminReservationProduct,
   typeLabel: Schema.String,
-  purpose: Schema.NullOr(Schema.Literals(["personal", "business"])),
+  purpose: Schema.NullOr(AdministrationReservationPurpose),
   status: Schema.Struct({
     group: AdministrationReservationStatusGroup,
     code: ReservationStatusCode,
     label: Schema.String,
   }),
   statusNote: Schema.NullOr(Schema.String),
+  /**
+   * A closed list to released websites, which reject the whole answer for a
+   * code they don't know. Send a new one in a field of its own.
+   */
   statusNoteCode: Schema.NullOr(ReservationStatusNoteCode),
+  /**
+   * What a restore left unfinished, shown in place of the status note. Absent
+   * when nothing is, and from a backend that predates it.
+   */
+  restorationNoteCode: Schema.optionalKey(
+    Schema.Literals(["confirmed_in_dotypos", "restoration_unfinished"])
+  ),
   createdAt: Schema.String,
   latestPayment: Schema.NullOr(AdminPaymentAttempt),
   updatedAt: Schema.String,
@@ -307,13 +261,13 @@ export const AdminCustomerActivity = Schema.Struct({
 
 /** A customer's reservations per day over the last 365 days, by product. */
 export const AdminCustomerReservationActivity = Schema.Struct({
-  from: CalendarDate,
-  to: CalendarDate,
+  from: administrationCalendarDate,
+  to: administrationCalendarDate,
   /** Null when Dotypos couldn't be reached. */
   dates: Schema.NullOr(
     Schema.Array(
       Schema.Struct({
-        date: CalendarDate,
+        date: administrationCalendarDate,
         count: Schema.Number,
         category: Schema.Literals([
           "cowork-basic",
@@ -354,7 +308,7 @@ export class AdminCustomersRpcs extends RpcGroup.make(
     error: AdminCustomersUnavailable,
   }),
   Rpc.make("AdminCustomers.searchCustomers", {
-    payload: AdminCustomerSearchQuery,
+    payload: AdministrationCustomerSearchQuery,
     success: AdminCustomerSearchResult,
     error: AdminCustomersUnavailable,
   }),

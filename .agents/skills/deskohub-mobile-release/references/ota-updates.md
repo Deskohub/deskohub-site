@@ -148,8 +148,13 @@ check because the native loader already checked. Foreground checks still run.
 
 For subsequent APKs, `app.config.ts` sets `checkAutomatically: "ON_ERROR_RECOVERY"`
 and `fallbackToCacheTimeout: 0`. The app boots the cached bundle immediately.
-On a cold start, JS checks the OTA manifest behind the native splash for up
-to 5 seconds. A new bundle or rollback gets up to 15 seconds to download
+On a cold start, JS checks the OTA manifest for up to 5 seconds. The native
+splash covers the first `launchFeedbackDelayMs` (`src/updates/launch-flow.ts`).
+After that a launch still checking or restoring the session shows the same
+logo, held still, with a status line. It never delays opening the app, and
+the logo stays still so the reveal needs no landing. If an update ends without
+a restart while other launch work runs, its die lands at once and the launch
+waits the same way. A new bundle or rollback gets up to 15 seconds to download
 behind the animated die. The die lands before Expo restarts with a matching
 reload image. `restartCount > 0` skips the OTA launch check. A late download
 or failed restart keeps the download available for required recovery and

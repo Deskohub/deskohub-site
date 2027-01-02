@@ -42,7 +42,7 @@ export class HeldCustomerAccount extends Context.Service<
  */
 type CustomerAccountRecheck = "session" | "active" | "present";
 
-type CustomerAccountSectionOptions = {
+export type CustomerAccountSectionOptions = {
   /** Defaults to `session`. */
   readonly recheck?: CustomerAccountRecheck;
   /** Take this pass order key with the account key on the same connection. */
@@ -232,8 +232,8 @@ export class CustomerAccountSections extends Context.Service<
           work.pipe(Effect.mapError((error) => new SectionFailure({ error })))
         ).pipe(
           Effect.provideService(WorkspaceDatabaseAdvisoryLock, advisoryLock),
-          Effect.catchTag("SqlError", () =>
-            Effect.fail(customerAccountUnavailable("account-link.lock"))
+          Effect.catchTag("SqlError", (cause) =>
+            Effect.fail(customerAccountUnavailable("account-link.lock", cause))
           ),
           Effect.catchTag("CustomerAccountSectionFailure", (failure) =>
             Effect.fail(failure.error)

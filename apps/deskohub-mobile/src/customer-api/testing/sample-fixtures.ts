@@ -52,6 +52,7 @@ export interface SampleInvoice {
   readonly invoice: CustomerInvoice;
   readonly pdf?: Uint8Array;
   readonly creditNotePdf?: Uint8Array;
+  readonly partialCreditPdfs?: Readonly<Record<string, Uint8Array>>;
 }
 
 export interface FakeWorkspaceData {

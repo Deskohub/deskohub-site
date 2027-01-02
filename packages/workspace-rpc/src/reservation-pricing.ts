@@ -172,6 +172,22 @@ export class ReservationPricingRpcs extends RpcGroup.make(
     ),
     error: ReservationPricingUnavailable,
   }),
+  Rpc.make("ReservationPricing.calendarSales", {
+    payload: Schema.Struct({ bookingDate: date }),
+    success: Schema.Struct({
+      sales: Schema.Array(CalendarSale),
+      complete: Schema.Boolean,
+    }),
+    error: ReservationPricingUnavailable,
+  }),
+  Rpc.make("ReservationPricing.calendarDefinitions", {
+    payload: Schema.Struct({ ids: Schema.Array(Schema.NonEmptyString) }),
+    success: Schema.Struct({
+      definitions: Schema.Array(DiscountDefinition),
+      complete: Schema.Boolean,
+    }),
+    error: ReservationPricingUnavailable,
+  }),
   Rpc.make("ReservationPricing.calendarDiscounts", {
     payload: Schema.Struct({ bookingDate: date }),
     success: CalendarDiscountSource,

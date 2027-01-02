@@ -12,6 +12,7 @@ import {
 
 mock.module("expo-router", () => expoRouterStandIn());
 const { PassPurchaseReview } = await import("./pass-purchase-review");
+const { EntryPackBookingRule } = await import("../entry-pack-booking-rule");
 
 const locale = "en-US";
 const money = (value: number) => ({ value, currency: "CZK", exponent: 2 });
@@ -40,24 +41,24 @@ const price = {
   discounts: [],
 };
 
+const review = (quote: CustomerPassPurchase, recipient?: string) =>
+  elementTree(PassPurchaseReview, {
+    quote,
+    showEarlyStart: true,
+    recipient,
+    buyer: "Test Buyer",
+    checked: false,
+    busy: false,
+    onToggle: () => undefined,
+    onChange: () => undefined,
+    onCode: () => undefined,
+    locale,
+  });
+
+const reviewTree = (quote: CustomerPassPurchase) => hostTree(review(quote));
+
 const reviewText = (quote: CustomerPassPurchase) =>
-  findAll(
-    hostTree(
-      elementTree(PassPurchaseReview, {
-        quote,
-        showEarlyStart: true,
-        recipient: undefined,
-        buyer: "Test Buyer",
-        checked: false,
-        busy: false,
-        onToggle: () => undefined,
-        onChange: () => undefined,
-        onCode: () => undefined,
-        locale,
-      })
-    ),
-    "Text"
-  ).map(textOf);
+  findAll(reviewTree(quote), "Text").map(textOf);
 
 test("Membership Pay shows the purchase terms, monitor setup and daily door code", () => {
   const text = reviewText(
@@ -79,6 +80,23 @@ test("Membership Pay shows the purchase terms, monitor setup and daily door code
   expect(text).toContain(m.pass_purchase_daily_code({}, { locale }));
 });
 
+test("only Entry pack Pay repeats the rule for the days it books", () => {
+  const unlimited = createQuote(
+    { tier: "open-space", startDate, coffee: false },
+    price
+  );
+  const entryPack: CustomerPassPurchase = {
+    ...unlimited,
+    product: { kind: "entry-pack", tier: "open-space", size: 5 },
+  };
+  const rules = (quote: CustomerPassPurchase, recipient?: string) =>
+    findAll(review(quote, recipient), EntryPackBookingRule);
+  expect(rules(entryPack)).toHaveLength(1);
+  // The quote doesn't say whether the buyer is a business, so neither may the rule.
+  expect(rules(entryPack, "Test Recipient")).toHaveLength(1);
+  expect(rules(unlimited)).toHaveLength(0);
+});
+
 test("Unlimited Pay itemizes Coffee using the quote's exact add-on amount", () => {
   const coffeePrice = money(99000);
   const text = reviewText(
@@ -93,4 +111,21 @@ test("Unlimited Pay itemizes Coffee using the quote's exact add-on amount", () =
   expect(
     text.filter((line) => line === formatMoney(money(448000), locale))
   ).toHaveLength(1);
+});
+
+test("Pay opens the code field with a code the replaced order couldn't pass on", () => {
+  const fields = (
+    unappliedDiscountCode?: CustomerPassPurchase["price"]["unappliedDiscountCode"]
+  ) =>
+    findAll(
+      reviewTree(
+        createQuote(
+          { tier: "reserved-desk", startDate },
+          { ...price, ...(unappliedDiscountCode && { unappliedDiscountCode }) }
+        )
+      ),
+      "TextInput"
+    ).map(({ props }) => props.value);
+  expect(fields()).toEqual([]);
+  expect(fields({ code: "DEMO", reason: "unavailable" })).toEqual(["DEMO"]);
 });

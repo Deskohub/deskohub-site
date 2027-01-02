@@ -62,10 +62,24 @@ export class CustomerRequestRejected extends Schema.TaggedError<CustomerRequestR
   static schema = this.pipe(HttpApiSchema.status("Forbidden"));
 }
 
-/** The account spent its request budget; retry later. */
+/**
+ * The account spent its request budget. The same request can be granted again
+ * from `retryAt`; a Workspace that doesn't know when leaves it out.
+ * `retryAfterSeconds` is the same wait by the Workspace's clock, for a client
+ * to measure on its own: the device's clock may differ.
+ */
 export class CustomerRateLimited extends Schema.TaggedError<CustomerRateLimited>()(
   "CustomerRateLimited",
-  {}
+  {
+    retryAt: Schema.optionalKey(
+      Schema.String.annotate({ description: "ISO 8601 instant." })
+    ),
+    retryAfterSeconds: Schema.optionalKey(
+      Schema.Int.check(Schema.isGreaterThanOrEqualTo(1)).annotate({
+        description: "Seconds from this answer until `retryAt`.",
+      })
+    ),
+  }
 ) {
   static schema = this.pipe(HttpApiSchema.status("TooManyRequests"));
 }
@@ -78,7 +92,10 @@ export class CustomerRateLimited extends Schema.TaggedError<CustomerRateLimited>
  */
 export class CustomerServiceUnavailable extends Schema.TaggedError<CustomerServiceUnavailable>()(
   "CustomerServiceUnavailable",
-  {}
+  {
+    /** Starting a checkout had already released the earlier unpaid booking. */
+    earlierBookingReleased: Schema.optionalKey(Schema.Literal(true)),
+  }
 ) {
   static schema = this.pipe(HttpApiSchema.status("ServiceUnavailable"));
 }

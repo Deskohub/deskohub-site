@@ -6,6 +6,7 @@ import {
 import { DateTime, Duration, Effect, Layer, Option } from "effect";
 import { AsyncResult, AtomRegistry } from "effect/reactivity";
 import { TestClock } from "effect/testing";
+import { automaticRefreshReserve } from "../../customer-api/account-read-budget";
 import { customerDataRuntime } from "../../customer-api/customer-data-runtime";
 import {
   type CustomerRequestFailure,
@@ -19,6 +20,7 @@ import {
 import {
   makeCustomerDataRegistry,
   makeFakeCustomerData,
+  remainingAccountReads,
   settle,
 } from "../../customer-api/testing/customer-data-test-registry";
 import {
@@ -38,10 +40,12 @@ import {
   copyAccessCodeAtom,
   copyAddressAtom,
   copyPinWithFeedbackAtom,
+  refreshPinAutomaticallyAtom,
   reservationAccessAtom,
   shownAccess,
   showsCopied,
 } from "./access-screen-state";
+import { reservationHistoryAtom } from "./reservations-list-state";
 
 const orderId = CustomerReservationOrderId.make("test-order-access");
 const pin = "482915";
@@ -153,7 +157,7 @@ describe("accessErrorMessage", () => {
 
   test("leaves every other failure to the shared copy", () => {
     for (const error of [
-      CustomerViewError.RateLimited(),
+      CustomerViewError.RateLimited({}),
       CustomerViewError.Unavailable(),
       CustomerViewError.InvoiceNotIssued(),
       CustomerViewError.Unexpected(),
@@ -228,6 +232,66 @@ describe("shownAccess", () => {
     expect(AsyncResult.isFailure(result)).toBe(true);
     expect(AsyncResult.value(shownAccess(result))).toMatchObject(
       Option.some({ code: pin })
+    );
+  });
+});
+
+describe("a door code beside the account's other reads", () => {
+  const open = async () => {
+    const data = makeFakeCustomerData("linked");
+    const { registry, workspace } = data;
+    const read = reservationAccessAtom(orderId);
+    registry.mount(read);
+    registry.mount(refreshPinAutomaticallyAtom(orderId));
+    await Effect.runPromise(
+      Effect.result(AtomRegistry.getResult(read)(registry))
+    );
+    const asked = () =>
+      workspace.calls.filter((call) => call === "getReservationAccess").length;
+    const settled = () =>
+      Effect.runPromise(
+        Effect.result(
+          AtomRegistry.getResult(read, { suspendOnWaiting: true })(registry)
+        )
+      );
+    const askOnItsOwn = async () => {
+      registry.set(refreshPinAutomaticallyAtom(orderId), undefined);
+      await settle(registry, refreshPinAutomaticallyAtom(orderId));
+      await settled();
+    };
+    const askByHand = async () => {
+      registry.refresh(read);
+      await settled();
+    };
+    return { ...data, asked, askOnItsOwn, askByHand };
+  };
+
+  test("is asked for by hand, and never automatically, while the server refuses them", async () => {
+    const { registry, workspace, asked, askOnItsOwn, askByHand } = await open();
+    workspace.rateLimitedForSeconds = 600;
+    workspace.fail("listReservations", "rate-limited");
+    await settle(registry, reservationHistoryAtom).catch(() => undefined);
+    expect(await remainingAccountReads(registry)).toBe(0);
+
+    await askOnItsOwn();
+    expect(asked()).toBe(1);
+    await askByHand();
+    expect(asked()).toBe(2);
+  });
+
+  test("is asked for automatically only while reads are left for the customer", async () => {
+    const { registry, asked, askOnItsOwn, askByHand } = await open();
+    while ((await remainingAccountReads(registry)) >= automaticRefreshReserve) {
+      await askOnItsOwn();
+    }
+    const automatic = asked();
+    await askOnItsOwn();
+    expect(asked()).toBe(automatic);
+
+    await askByHand();
+    expect(asked()).toBe(automatic + 1);
+    expect(await remainingAccountReads(registry)).toBe(
+      automaticRefreshReserve - 2
     );
   });
 });

@@ -28,11 +28,6 @@ export const encodeBase64Url = (bytes: Uint8Array): string => {
 /** Random bytes behind each verifier and each handoff state. */
 export const pkceRandomByteCount = 32;
 
-const verifierPattern = /^[A-Za-z0-9\-._~]{43,128}$/;
-
-export const isPkceVerifier = (value: string): boolean =>
-  verifierPattern.test(value);
-
 /** A 43-character verifier from 32 random bytes. */
 export const pkceVerifierFromBytes = (bytes: Uint8Array): string => {
   if (bytes.length < pkceRandomByteCount) {

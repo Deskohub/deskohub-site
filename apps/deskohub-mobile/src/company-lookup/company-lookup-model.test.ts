@@ -69,7 +69,7 @@ describe("lookupSettled: each server outcome to its state", () => {
       state._tag === "Refused" && state.refusal._tag === "RequestFailed"
         ? state.refusal.error
         : undefined;
-    expect(viewError(refusedBy(new CustomerRateLimited()))?._tag).toBe(
+    expect(viewError(refusedBy(new CustomerRateLimited({})))?._tag).toBe(
       "RateLimited"
     );
     expect(viewError(refusedBy(new CustomerServiceUnavailable()))?._tag).toBe(
@@ -104,7 +104,9 @@ describe("lookupAction", () => {
       "look-up"
     );
     // The rate limit says to wait; the button stays for a later lookup.
-    expect(lookupAction(refusedBy(new CustomerRateLimited()))).toBe("look-up");
+    expect(lookupAction(refusedBy(new CustomerRateLimited({})))).toBe(
+      "look-up"
+    );
   });
 });
 
@@ -132,7 +134,7 @@ describe("lookupStatus", () => {
       new CustomerCompanyIdInvalid(),
       new CustomerCompanyNotFound(),
       new CustomerCompanyRegistryUnavailable(),
-      new CustomerRateLimited(),
+      new CustomerRateLimited({}),
       new CustomerAccountLinkRequired({ reason: "deletion-pending" }),
     ]) {
       const status = lookupStatus(refusedBy(failure), {
@@ -172,7 +174,7 @@ describe("lookupAfterEdit: typing by hand stays possible in every state", () => 
     lookupApplied({ companyId: "12345679", company: withVat }, allFields),
     refusedBy(new CustomerCompanyNotFound()),
     refusedBy(new CustomerCompanyRegistryUnavailable()),
-    refusedBy(new CustomerRateLimited()),
+    refusedBy(new CustomerRateLimited({})),
   ];
 
   test("the state shows while the field holds its ID", () => {

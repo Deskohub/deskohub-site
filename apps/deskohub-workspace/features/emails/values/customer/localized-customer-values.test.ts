@@ -13,6 +13,7 @@ import {
   CustomerActivityReads,
   deliveryCustomerValueSource,
 } from "@deskohub/workspace-backend/features/emails/values/customer/customer-value-source.service";
+import { customerActivityIn } from "@deskohub/workspace-backend/features/emails/values/customer/localized-customer-details";
 import { customerValueSnapshot } from "@deskohub/workspace-backend/features/emails/values/preparation/email-value-generation";
 import {
   getAdministrationPaymentAttemptStateLabel,
@@ -21,9 +22,13 @@ import {
 } from "@deskohub/workspace-domain/features/administration/payment-presentation";
 import { getAdministrationReservationStatusLabel } from "@deskohub/workspace-domain/features/administration/reservation-presentation";
 import { getAdministrationReservationProductTitle } from "@deskohub/workspace-domain/features/administration/reservation-product";
+import {
+  reservationRestorationNoteLabels,
+  reservationStatusNoteLabels,
+} from "@deskohub/workspace-domain/features/administration/reservation-status-labels";
 import { getClaimReleaseReasonLabel } from "@deskohub/workspace-domain/features/discounts/admin/claim-release-reason";
 import { discountLabelFor } from "@deskohub/workspace-domain/features/discounts/discount-label";
-import { Effect, Layer, Result, Schema } from "effect";
+import { Effect, Layer, Result, Schema, Struct } from "effect";
 import { render, toPlainText } from "react-email";
 import type { AdministrationCustomerActivity } from "@/features/administration/administration.service";
 import { m as administrationMessages } from "@/features/administration/i18n";
@@ -389,6 +394,60 @@ const time = (locale: Locale, instant: string) =>
     .format(new Date(instant))
     .replace(/\s/g, " ");
 
+const aReservation = reservation(
+  "019c0000-0000-7000-8000-000000000001",
+  "2026-12-22T19:18:45Z",
+  "2026-12-22"
+);
+
+/** The label or note of `reservation` as the customer's email shows it. */
+const reservationIn = (
+  locale: Locale,
+  changes: Partial<AdministrationCustomerActivity["reservations"][number]>
+) =>
+  customerActivityIn(
+    { ...activity, reservations: [{ ...aReservation, ...changes }] },
+    locale
+  ).reservations[0];
+
+/** The statuses that stand for work staff must do, in the customer's words. */
+const statusesIn = (locale: Locale) =>
+  Object.fromEntries(
+    (
+      [
+        "recovering_payment",
+        "recovery_review",
+        "confirmation_issue",
+        "refund_required",
+        "cancellation_issue",
+        "abandoned",
+        "withdrawn",
+      ] as const
+    ).map((code) => [
+      code,
+      reservationIn(locale, {
+        status: { group: "attention", code, label: "" },
+      })?.status.label,
+    ])
+  );
+
+const statusNotesIn = (locale: Locale) => ({
+  ...Object.fromEntries(
+    Struct.keys(reservationStatusNoteLabels).map((code) => [
+      code,
+      reservationIn(locale, { statusNoteCode: code, statusNote: "" })
+        ?.statusNote,
+    ])
+  ),
+  ...Object.fromEntries(
+    Struct.keys(reservationRestorationNoteLabels).map((code) => [
+      code,
+      reservationIn(locale, { restorationNoteCode: code, statusNote: "" })
+        ?.statusNote,
+    ])
+  ),
+});
+
 describe("customer values in the recipient's language", () => {
   test.each(supportedLocales)(
     "names products, statuses and dates in %s",
@@ -417,7 +476,7 @@ describe("customer values in the recipient's language", () => {
           { locale }
         ),
         m.reservationPurposeBusinessLabel({}, { locale }),
-        administrationMessages.administrationPaymentNeedsRefund({}, { locale }),
+        m.emailRefundPending({}, { locale }),
         getClaimReleaseReasonLabel("nexi_payment_failed", locale),
         getClaimReleaseReasonLabel("synthetic_reason", locale),
         getAdministrationPaymentAttemptStateLabel("failed", locale),
@@ -436,6 +495,42 @@ describe("customer values in the recipient's language", () => {
       expect(text).not.toMatch(
         /^-(cowork|complete|failed|business|required|released|nexi_payment_failed|synthetic_reason)$/m
       );
+    }
+  );
+
+  test.each(supportedLocales)(
+    "tells a customer nothing worded as work for staff in %s",
+    (locale) => {
+      const beingConfirmed = m.emailReservationBeingConfirmed({}, { locale });
+      const beingChecked = m.emailReservationBeingChecked({}, { locale });
+      const refundPending = m.emailRefundPending({}, { locale });
+
+      expect(statusesIn(locale)).toEqual({
+        recovering_payment: beingConfirmed,
+        recovery_review: beingChecked,
+        confirmation_issue: beingChecked,
+        refund_required: refundPending,
+        cancellation_issue: getAdministrationReservationStatusLabel(
+          "cancelling",
+          locale
+        ),
+        abandoned: m.emailReservationNotCompleted({}, { locale }),
+        withdrawn: m.emailReservationWithdrawn({}, { locale }),
+      });
+      expect(statusNotesIn(locale)).toEqual({
+        needs_refund: refundPending,
+        recovery_in_progress: beingConfirmed,
+        recovery_review: beingChecked,
+        refunded: getAdministrationReservationStatusLabel("refunded", locale),
+        refund_required: refundPending,
+        payment_review: m.emailPaymentBeingChecked({}, { locale }),
+        cancelled_in_dotypos: getAdministrationReservationStatusLabel(
+          "cancelled",
+          locale
+        ),
+        confirmed_in_dotypos: beingChecked,
+        restoration_unfinished: beingChecked,
+      });
     }
   );
 

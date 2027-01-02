@@ -38,7 +38,6 @@ import {
   completeAuthCallback,
   reauthenticate,
   resumeGoogleSignIn,
-  signInFailureOf,
   signInWithEmail,
   signInWithGoogle,
   startPendingSignIn,
@@ -113,7 +112,7 @@ const webSignInAs =
   };
 
 const failureTag = (exit: Exit.Exit<unknown, { readonly _tag: string }>) =>
-  Option.getOrUndefined(signInFailureOf(exit as never))?._tag;
+  Option.getOrUndefined(Exit.findErrorOption(exit))?._tag;
 
 const storedCookie = (store: MemorySecureStore) =>
   store.values.get("deskohub_cookie") ?? "";

@@ -1,5 +1,6 @@
 export {
   formatInvoiceTotal,
+  getInvoiceEffectiveTotal,
   getInvoicePaymentStatus,
   getInvoiceSettlement,
   getInvoiceTotal,

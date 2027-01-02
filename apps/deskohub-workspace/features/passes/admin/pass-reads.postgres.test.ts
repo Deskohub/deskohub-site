@@ -7,15 +7,18 @@ import {
   DotyposCustomerIdSchema,
 } from "@deskohub/dotypos";
 import { testEmailAddress } from "@deskohub/test-email";
+import { passStatuses } from "@deskohub/workspace-domain/features/passes/pass";
 import { Effect, Layer } from "effect";
 import { AdministrationCustomerDirectory } from "@/features/administration/customer-directory.service";
 import { orderIdSchema } from "@/features/order";
 import { workspaceReservationIdSchema } from "@/features/reservation/persistence-contracts";
+import { getWorkspaceDate } from "@/features/reservation/reservation-date";
 import {
   createWorkspacePostgresSuiteDatabase,
   requireTestDatabase,
   type WorkspacePostgresSuiteDatabase,
 } from "@/shared/testing/workspace-postgres-test-database.test-utils";
+import { adminPassStatuses } from "./pass-list-contract";
 import {
   listAdminPasses,
   readAdminCustomerPasses,
@@ -133,7 +136,7 @@ describe.skipIf(!process.env.WORKSPACE_TEST_DATABASE_URL)(
           (order_id, document_key, document_path, document_hash, hash_algorithm,
            accepted, accepted_at, locale, source, acknowledgements)
          values ($1, 'termsAndConditions', '/conditions', 'synthetic-hash',
-           'sha256', true, now(), 'en-US', 'payment_submit', '{"entryPackEarlyStartRequested":true}')`,
+           'sha256', true, now(), 'en-US', 'payment_submit', '{"earlyPerformanceConsent":true}')`,
         [passId]
       );
       const pack = await pool.query<{ id: string }>(
@@ -169,10 +172,10 @@ describe.skipIf(!process.env.WORKSPACE_TEST_DATABASE_URL)(
       dayReservationId = workspaceReservationIdSchema.make(dayRow.id);
       await pool.query(
         `insert into reservation_access_grants
-          (workspace_reservation_id, device_id, state, reservation_starts_at,
-           access_starts_at, access_ends_at, issued_at)
+          (workspace_reservation_id, device_id, state, access_starts_at,
+           access_ends_at, issued_at)
          values ($1, 'synthetic-device', 'expired', now(),
-           now(), now() + interval '1 hour', now())`,
+           now() + interval '1 hour', now())`,
         [dayReservationId]
       );
       await pool.query(
@@ -211,6 +214,54 @@ describe.skipIf(!process.env.WORKSPACE_TEST_DATABASE_URL)(
       expect(
         (await run(listAdminPasses({ query: passId }))).passes
       ).toMatchObject([{ id: passId }]);
+    });
+
+    test("lists every pass under exactly the status it shows", async () => {
+      const today = getWorkspaceDate(Temporal.Now.instant());
+      const period = (from: number, until: number) =>
+        [from, until].map((days) => today.add({ days }).toString());
+      const stored = await database.pool.query<{
+        status: string;
+        from: string;
+        until: string;
+      }>(
+        "select status, valid_from::text as from, valid_until::text as until from pass_purchases where id = $1",
+        [passId]
+      );
+      const [original] = stored.rows;
+      assert(original);
+      const setPass = (status: string, dates: readonly string[]) =>
+        database.pool.query(
+          "update pass_purchases set status = $1, valid_from = $2, valid_until = $3 where id = $4",
+          [status, ...dates, passId]
+        );
+      try {
+        for (const status of passStatuses) {
+          for (const dates of [
+            period(-30, 0),
+            period(-30, 1),
+            period(0, 30),
+            period(1, 31),
+          ]) {
+            await setPass(status, dates);
+            const shown = (await run(readAdminPass(passId)))?.pass.status;
+            const listed: string[] = [];
+            for (const filter of adminPassStatuses) {
+              const { passes } = await run(
+                listAdminPasses({ query: passId, status: filter })
+              );
+              if (passes.length) listed.push(filter);
+            }
+            expect({ status, dates, listed }).toEqual({
+              status,
+              dates,
+              listed: [String(shown)],
+            });
+          }
+        }
+      } finally {
+        await setPass(original.status, [original.from, original.until]);
+      }
     });
 
     test("keeps eligible unlinked invitations searchable during a customer directory outage", async () => {
@@ -427,6 +478,40 @@ describe.skipIf(!process.env.WORKSPACE_TEST_DATABASE_URL)(
       }
     });
 
+    test("names a payment whose money staff have to settle, in the pass and in the list", async () => {
+      const read = async () => {
+        const pack = await run(readAdminPass(passId));
+        const { passes } = await run(listAdminPasses({ query: passId }));
+        return {
+          problems: pack?.attempts.map(
+            ({ id, unsettledProblem }) =>
+              unsettledProblem && [id, unsettledProblem]
+          ),
+          listed: passes.map(({ paymentNeedsReview }) => paymentNeedsReview),
+        };
+      };
+      expect(await read()).toEqual({
+        problems: [null, null],
+        listed: [undefined],
+      });
+
+      const ended = crypto.randomUUID();
+      await database.pool.query(
+        `insert into payment_attempts
+          (id, order_id, provider, provider_order_id, state, failure_code,
+           last_provider_status, amount_value, amount_exponent, currency)
+         values ($1, $2, 'mock', 'ended-synthetic-order', 'failed', 'declined',
+           'workspace_payment_partly_refunded', 100000, 2, 'CZK')`,
+        [ended, passId]
+      );
+      const { problems, listed } = await read();
+      await database.pool.query("delete from payment_attempts where id = $1", [
+        ended,
+      ]);
+      expect(problems?.filter(Boolean)).toEqual([[ended, "partly_refunded"]]);
+      expect(listed).toEqual([true]);
+    });
+
     test("projects attempts, consent, claims and day moves without provider credentials", async () => {
       const pack = await run(readAdminPass(passId));
       expect(pack?.attempts).toHaveLength(2);
@@ -439,7 +524,7 @@ describe.skipIf(!process.env.WORKSPACE_TEST_DATABASE_URL)(
       expect(pack?.consent).toMatchObject([
         {
           accepted: true,
-          acknowledgements: { entryPackEarlyStartRequested: true },
+          acknowledgements: { earlyPerformanceConsent: true },
         },
       ]);
       expect(pack?.claims).toMatchObject([

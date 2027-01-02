@@ -5,12 +5,10 @@ import { DotyposServiceMock } from "@deskohub/dotypos/backend/service.mock";
 import { makeInMemoryDotypos } from "@deskohub/dotypos/testing";
 import { EmailRecipientDomainServiceMock } from "@deskohub/email/backend/recipient-domain.service.mock";
 import { testEmailAddress } from "@deskohub/test-email";
+import { makeRecordingAdvisoryLock } from "@deskohub/workspace-backend/db/postgres-advisory-lock.test-utils";
 import { RestoredInvoicePlans } from "@deskohub/workspace-backend/features/accounting/backend/restored-invoice-plan";
 import { WorkspaceReservationRepository } from "@deskohub/workspace-backend/features/reservation/backend/workspace-reservation.repository";
-import {
-  meetingRoomAdvertisedPriceReservationSchema,
-  normalizedMeetingRoomReservationOrderSchema,
-} from "@deskohub/workspace-domain/features/reservation/meeting-room-reservation.i18n";
+import { meetingRoomAdvertisedPriceReservationSchema } from "@deskohub/workspace-domain/features/reservation/meeting-room-reservation.i18n";
 import { Effect, Layer, Option, Schema } from "effect";
 import { ReservationAuthorDirectory } from "@/features/account";
 import { customerAgentClientIdSchema } from "@/features/account/backend/auth/customer-agent-authorization.service";
@@ -67,6 +65,7 @@ import {
 import type { PreparePayStateInput } from "./prepare-pay-state.schema";
 import "@/shared/polyfills/temporal";
 import "@/shared/testing/workspace-test-env";
+import { normalizedMeetingRoomReservationOrderSchema } from "@deskohub/workspace-domain/features/reservation/normalized-reservation-order";
 
 mock.module("server-only", () => ({}));
 const nextHeaders = await import("next/headers");
@@ -260,7 +259,9 @@ describe.skipIf(!database)(
           "@/features/reservation/backend/reservation-booking.test-utils"
         );
       const operation = prepareWorkspacePayState(input).pipe(
-        Effect.provide(services),
+        Effect.provide(
+          Layer.merge(services, makeRecordingAdvisoryLock().layer)
+        ),
         // A consenting visitor, so every outcome the booking captures reaches
         // PostHog.
         Effect.provideService(

@@ -5,6 +5,7 @@ import { customerPassesAgentScope } from "@deskohub/workspace-domain/features/ac
 import type { CustomerAccountId } from "@deskohub/workspace-domain/features/account/customer-account";
 import { AgentToolError } from "@deskohub/workspace-domain/features/agent-tools/agent-tool-error";
 import { orderIdSchema } from "@deskohub/workspace-domain/features/order/order";
+import { entryPackTerms } from "@deskohub/workspace-domain/features/passes/entry-pack-terms";
 import {
   entryPackProductSchema,
   passTiers,
@@ -250,8 +251,7 @@ const startPassPurchase = Effect.fn("agentTools.startPassPurchase")(function* (
 const passPurchaseTool = {
   name: "start_pass_purchase",
   title: "Start a Deskohub Workspace entry pack or membership purchase",
-  description:
-    "Prepares the selected entry pack or Unlimited membership for the signed-in customer. An Unlimited membership purchase covers 30 days. Reuse the purchase_request_id and product when retrying. Give the customer the pay_url to finish any missing details, review the terms and start-date consent, and pay on the signed-in website. If payment already started, give them the status_url instead.",
+  description: `Prepares the selected entry pack or Unlimited membership for the signed-in customer. Before starting an entry pack purchase, give the customer these terms: ${entryPackTerms} An Unlimited membership purchase covers 30 days. Starting a new Unlimited purchase ends the customer's earlier unpaid one, whose pay_url then stops working. Reuse the purchase_request_id and product when retrying. Give the customer the pay_url to finish any missing details, review the terms and start-date consent, and pay on the signed-in website. If payment already started, give them the status_url instead.`,
   input: purchaseInput,
   output: purchaseOutput,
   readOnly: false,

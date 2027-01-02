@@ -93,6 +93,18 @@ describe("booking preselection", () => {
     ).toEqual(Option.none());
   });
 
+  test("a link without a date needs a choice of its own family", () => {
+    expect(bookingPreselectionOf("cowork", { tier: "open-space" })).toEqual(
+      Option.some({ selection: { family: "cowork", tier: "open-space" } })
+    );
+    expect(bookingPreselectionOf("cowork", { coffee: "true" })).toEqual(
+      Option.none()
+    );
+    expect(bookingPreselectionOf("office", { dayCount: "0" })).toEqual(
+      Option.none()
+    );
+  });
+
   test("params that don't name a selection are ignored", () => {
     expect(
       bookingPreselectionOf("cowork", {

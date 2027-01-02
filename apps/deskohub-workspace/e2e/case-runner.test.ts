@@ -276,6 +276,40 @@ describe("case outcomes", () => {
     expect(annotations(observations)).toEqual([]);
   });
 
+  test("fails an interrupted case when its cleanup fails", async () => {
+    const observations: E2ETelemetryObservation[] = [];
+    const cleanupFailure = workspaceE2EError("cleanup failed after interrupt");
+
+    const exit = await runCase(
+      {
+        body: () => Effect.interrupt,
+        cleanup: Effect.fail(cleanupFailure),
+      },
+      observations
+    );
+
+    expect(Exit.isFailure(exit)).toBe(true);
+    if (Exit.isFailure(exit)) {
+      expect(Cause.hasInterruptsOnly(exit.cause)).toBe(false);
+      expect(Cause.squash(exit.cause)).toBe(cleanupFailure);
+    }
+    expect(observations).toContainEqual({
+      caseId,
+      failureKind: "error",
+      outcome: "failed",
+      scope: "case",
+      timeoutMs: 1_000,
+    });
+    expect(annotations(observations)).toEqual([
+      {
+        caseId,
+        failureKind: "error",
+        outcome: "failed",
+        scope: "annotation",
+      },
+    ]);
+  });
+
   test("classifies a dying cleanup as a failed defect", async () => {
     const observations: E2ETelemetryObservation[] = [];
 
@@ -412,21 +446,25 @@ describe("case finalization", () => {
     }
   );
 
-  test("lets a failing cleanup replace the body or watchdog failure", async () => {
-    const observations: E2ETelemetryObservation[] = [];
+  test("keeps the body or watchdog failure alongside a failing cleanup", async () => {
+    const failedObservations: E2ETelemetryObservation[] = [];
+    const timedOutObservations: E2ETelemetryObservation[] = [];
+    const bodyFailure = workspaceE2EError("verification failed", {
+      diagnosticCode: "nexi_hosted_continue_provider_error_page",
+    });
     const cleanupFailure = workspaceE2EError("journal flush failed");
 
     const failed = await runCase(
       {
         body: (step) =>
           step({
-            execute: Effect.fail(workspaceE2EError("verification failed")),
+            execute: Effect.fail(bodyFailure),
             id: "verify",
             timeoutMs: 100,
           }),
         cleanup: Effect.fail(cleanupFailure),
       },
-      []
+      failedObservations
     );
     const timedOut = await runCase(
       {
@@ -434,17 +472,51 @@ describe("case finalization", () => {
         cleanup: Effect.fail(cleanupFailure),
         watchdogMs: 20,
       },
-      observations
+      timedOutObservations
     );
 
-    for (const exit of [failed, timedOut]) {
-      expect(Exit.isFailure(exit)).toBe(true);
-      if (Exit.isFailure(exit)) {
-        expect(Cause.squash(exit.cause)).toBe(cleanupFailure);
-      }
+    expect(Exit.isFailure(failed)).toBe(true);
+    if (Exit.isFailure(failed)) {
+      const squashed = Cause.squash(failed.cause);
+      expect(squashed).toMatchObject({
+        cause: bodyFailure,
+        cleanupFailure,
+        diagnosticCode: "nexi_hosted_continue_provider_error_page",
+      });
     }
-    expect(annotations(observations)).toEqual([
-      { caseId, failureKind: "error", outcome: "failed", scope: "annotation" },
+    expect(annotations(failedObservations)).toEqual([
+      {
+        caseId,
+        diagnosticCode: "nexi_hosted_continue_provider_error_page",
+        failureKind: "error",
+        outcome: "failed",
+        scope: "annotation",
+        stepId: "verify",
+      },
+    ]);
+    expect(failedObservations).toContainEqual({
+      caseId,
+      failureKind: "error",
+      outcome: "failed",
+      phaseId: "case-finalization",
+      scope: "phase",
+    });
+
+    expect(Exit.isFailure(timedOut)).toBe(true);
+    if (Exit.isFailure(timedOut)) {
+      const squashed = Cause.squash(timedOut.cause);
+      expect(squashed).toMatchObject({
+        cause: expect.objectContaining({ reason: "timeout" }),
+        cleanupFailure,
+      });
+    }
+    expect(annotations(timedOutObservations)).toEqual([
+      {
+        caseId,
+        failureKind: "timeout",
+        outcome: "timed_out",
+        scope: "annotation",
+      },
     ]);
   });
 

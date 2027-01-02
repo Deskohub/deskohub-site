@@ -24,6 +24,7 @@ import {
   customerReferralCodeHeader,
   type SubmitCustomerCheckout,
 } from "@deskohub/workspace-customer-api";
+import { carryEarlierBookingRelease } from "@deskohub/workspace-domain/features/reservation/earlier-booking-release";
 import type { DeploymentStage } from "@deskohub/workspace-domain/shared/deployment/deployment-stage";
 import { getFirstInvalidFieldPath } from "@deskohub/workspace-domain/shared/utils/schema-issue";
 import { currentInstant } from "@deskohub/workspace-domain/shared/utils/temporal";
@@ -49,15 +50,18 @@ import type { PayStateTokenError } from "../checkout/backend/checkout/pay-state"
 import { getPayStateCheckoutView } from "../checkout/backend/checkout/pay-state-checkout-view";
 import type { DiscountCodeChangeUnavailable } from "../checkout/backend/checkout/pay-state-discount-code";
 import { getPaymentReturnDestination } from "../checkout/backend/checkout/payment-return-url";
+import {
+  isCurrentPaymentSubmitAcceptance,
+  PaymentSubmitDocuments,
+} from "../checkout/backend/checkout/payment-submit-documents";
 import { getDiscountCodeChangeDeadline } from "../checkout/backend/checkout/remembered-discount-code-change";
-import { isCurrentPaymentSubmitLegalAcceptance } from "../legal/payment-submit-evidence";
 import {
   type QuoteSelection,
   resolveBookingQuoteSelection,
   withEarlySetup,
 } from "../reservation/backend/booking-selection";
 import { requireCoworkPassesRelease } from "../reservation/backend/entry-pack-booking-quote";
-import type { OfficePeopleRejection } from "../reservation/backend/office-people-submission";
+import type { ReservationPeopleRejection } from "../reservation/backend/reservation-people-submission";
 import { preparePayStateInputSchema } from "../reservation/prepare-pay-state.schema";
 import { getPreparePayStateDeadline } from "../reservation/prepare-pay-state-deadline";
 import { TeamTableReleaseGate } from "../team-table/backend/team-table-release-gate";
@@ -120,7 +124,8 @@ export const handleCustomerBookingCheckout = <R>(
   handlers: CustomerBookingHandlers<R>
 ) =>
   Effect.gen(function* () {
-    const { forRequest, checkout, passes } = yield* checkoutRequestLayers;
+    const { forRequest, checkout, passes, paymentDocuments } =
+      yield* checkoutRequestLayers;
     const { savedPaymentMethodsRelease } = yield* CustomerAccountLayers;
 
     return handlers
@@ -178,9 +183,12 @@ export const handleCustomerBookingCheckout = <R>(
       .handle("submitCheckout", ({ payload, headers }) =>
         submitCheckout(payload, savedPaymentMethodsRelease).pipe(
           Effect.provide(
-            forRequest(
-              headers[customerReferralCodeHeader],
-              CheckoutServicesUnavailable.whenUnbuilt(checkout)
+            Layer.merge(
+              forRequest(
+                headers[customerReferralCodeHeader],
+                CheckoutServicesUnavailable.whenUnbuilt(checkout)
+              ),
+              paymentDocuments
             )
           ),
           Effect.catchTag(
@@ -198,7 +206,8 @@ export const handleCustomerBookingCheckout = <R>(
 const checkoutRequestLayers = Effect.gen(function* () {
   const { operations, checkout, inventory, passes, releases } =
     yield* CustomerBookingCheckoutLayers;
-  const { teamTableRelease } = yield* CustomerBookingCatalogLayers;
+  const { teamTableRelease, paymentDocuments } =
+    yield* CustomerBookingCatalogLayers;
   const authentication = Layer.succeed(
     CustomerAuthentication,
     yield* CustomerAuthentication
@@ -223,7 +232,13 @@ const checkoutRequestLayers = Effect.gen(function* () {
         )
       )
     );
-  return { forRequest, checkout, passes, teamTableRelease };
+  return {
+    forRequest,
+    checkout,
+    passes,
+    teamTableRelease,
+    paymentDocuments,
+  };
 });
 
 export const customerTeamTableCheckout = Effect.gen(function* () {
@@ -287,7 +302,7 @@ const resolveCheckoutSelection = Effect.fn(
  * form's input, and prepared with the site's services.
  */
 const createCheckout = Effect.fn("customerApi.createCheckout")(function* <
-  Unavailable,
+  Unavailable extends object,
 >(
   payload: CreateCustomerCheckout | CreateCustomerTeamTableCheckout,
   selection: QuoteSelection,
@@ -302,7 +317,7 @@ const createCheckout = Effect.fn("customerApi.createCheckout")(function* <
       Effect.catch(answerPreparationFailure(operation, offeringUnavailable))
     );
 
-  return yield* toCheckoutStart(prepared);
+  return yield* toCheckoutStart(operation, prepared);
 });
 
 /**
@@ -372,7 +387,7 @@ const toCheckoutDetailsField = (issue: SchemaIssue.Issue) => {
  * or the office's capacity is the selection's `seats`, and a list beside
  * anything but an office is the selection's `people`.
  */
-const toOfficePeopleAnswer = (rejection: OfficePeopleRejection) =>
+const toReservationPeopleAnswer = (rejection: ReservationPeopleRejection) =>
   Match.value(rejection).pipe(
     Match.tagsExhaustive({
       InviteeRejected: ({ index }) =>
@@ -384,12 +399,23 @@ const toOfficePeopleAnswer = (rejection: OfficePeopleRejection) =>
         new CustomerBookingSelectionInvalid({ field: "seats" }),
       SeatsMismatch: () =>
         new CustomerBookingSelectionInvalid({ field: "seats" }),
-      NotOffice: () => new CustomerBookingSelectionInvalid({ field: "people" }),
+      PeopleNotSupported: () =>
+        new CustomerBookingSelectionInvalid({ field: "people" }),
     })
   );
 
+/** The space is taken. */
+const answerSelectionTaken = () =>
+  Effect.fail(
+    new CustomerSelectionUnavailable({ reason: "availability_changed" })
+  );
+
+/** Answers a failed preparation, saying whether it lost the earlier booking. */
 const answerPreparationFailure =
-  <Unavailable>(operation: string, offeringUnavailable: () => Unavailable) =>
+  <Unavailable extends object>(
+    operation: string,
+    offeringUnavailable: () => Unavailable
+  ) =>
   (failure: PreparationFailure) =>
     Match.value(failure).pipe(
       Match.tags({
@@ -397,16 +423,22 @@ const answerPreparationFailure =
           Effect.fail(accessFailure).pipe(answerCustomerApiFailure(operation)),
         AdvertisedPriceMismatchError: () =>
           Effect.fail(new CustomerQuoteExpired()),
-        OfficePeopleRejectedError: ({ rejection }) =>
-          Effect.fail(toOfficePeopleAnswer(rejection)),
+        ReservationPeopleRejectedError: ({ rejection }) =>
+          Effect.fail(toReservationPeopleAnswer(rejection)),
         // Preparation seals the checkout it starts; the client sent no
         // checkout token, so this is the server's failure.
         PayStateTokenError: (tokenFailure) =>
           unavailable(operation, tokenFailure),
-        CheckoutAttemptUnavailableError: () =>
-          Effect.fail(
-            new CustomerSelectionUnavailable({ reason: "checkout_conflict" })
-          ),
+        // One still in progress says nothing about the selection: the same
+        // request can go through soon.
+        CheckoutAttemptUnavailableError: ({ _tag, stillInProgress }) =>
+          stillInProgress
+            ? answerUnavailable(operation, { failure: _tag })
+            : Effect.fail(
+                new CustomerSelectionUnavailable({
+                  reason: "checkout_conflict",
+                })
+              ),
         AgentBookingPaymentInProgressError: () =>
           Effect.fail(
             new CustomerSelectionUnavailable({ reason: "checkout_conflict" })
@@ -415,14 +447,8 @@ const answerPreparationFailure =
           Effect.fail(
             new CustomerAccountLinkRequired({ reason: "profile-missing" })
           ),
-        WorkspaceTableUnavailableError: () =>
-          Effect.fail(
-            new CustomerSelectionUnavailable({ reason: "availability_changed" })
-          ),
-        TableAssignmentUnavailableError: () =>
-          Effect.fail(
-            new CustomerSelectionUnavailable({ reason: "availability_changed" })
-          ),
+        WorkspaceTableUnavailableError: answerSelectionTaken,
+        TableAssignmentUnavailableError: answerSelectionTaken,
         OfficeReservationsDisabledError: () =>
           Effect.fail(offeringUnavailable()),
         TeamTableReservationsDisabledError: () =>
@@ -444,15 +470,17 @@ const answerPreparationFailure =
         answerUnavailable(operation, {
           failure: "_tag" in failure ? failure._tag : "checkout-preparation",
         })
-      )
+      ),
+      Effect.mapError((answer) => carryEarlierBookingRelease(failure)(answer))
     );
 
 /**
  * The checkout a preparation started: a review account's hold has no
- * checkout to continue, a conflicting submission holds the selection, and
- * any other hold answers its signed state.
+ * checkout to continue, one another request got ahead of can go through when
+ * sent again, and any other hold answers its signed state.
  */
 const toCheckoutStart = (
+  operation: string,
   prepared: PreparationResult
 ): Effect.Effect<
   CustomerCheckoutStart,
@@ -461,9 +489,9 @@ const toCheckoutStart = (
 > =>
   Match.value(prepared).pipe(
     Match.discriminatorsExhaustive("status")({
-      error: () =>
-        Effect.fail(
-          new CustomerSelectionUnavailable({ reason: "checkout_conflict" })
+      error: (conflict) =>
+        answerUnavailable(operation, { failure: "contended" }).pipe(
+          Effect.mapError(carryEarlierBookingRelease(conflict))
         ),
       ready: (ready) =>
         "reviewSandbox" in ready
@@ -699,11 +727,11 @@ const submitCheckout = Effect.fn("customerApi.submitCheckout")(function* (
   if (payload.legalConsent !== true) {
     return yield* new CustomerConsentRequired({ consent: "legal" });
   }
+  const documents = yield* (yield* PaymentSubmitDocuments).forLocale(
+    payload.locale
+  );
   if (
-    !isCurrentPaymentSubmitLegalAcceptance(
-      payload.locale,
-      payload.acceptedLegalDocuments
-    )
+    !isCurrentPaymentSubmitAcceptance(documents, payload.acceptedLegalDocuments)
   ) {
     return yield* new CustomerLegalDocumentsChanged();
   }
@@ -723,6 +751,7 @@ const submitCheckout = Effect.fn("customerApi.submitCheckout")(function* (
         {
           payStateToken: payload.payStateToken,
           legalConsent: payload.legalConsent,
+          documents,
           ...(payload.savedCardId !== undefined && {
             savedCardId: payload.savedCardId,
           }),
@@ -908,7 +937,7 @@ const checkoutAt = (
     );
 
     const people = yield* operations
-      .findOfficePeople(state.orderId)
+      .findReservationPeople(state.orderId)
       .pipe(Effect.catch(retryable("customerApi.findCheckoutOfficePeople")));
 
     return toCustomerCheckout(

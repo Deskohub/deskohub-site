@@ -1,7 +1,9 @@
 import * as m from "@deskohub/i18n/administration/paraglide/messages";
 import type { SupportedLocale as Locale } from "@deskohub/i18n/locale-registry";
-import { Schema } from "effect";
+import { BigDecimal, Schema } from "effect";
+import { workspaceCurrencyDefinitions } from "../../../shared/money/currencies";
 import { plainDateStringSchema } from "../../../shared/utils/temporal";
+import { findMoneyEntryProblem } from "../../administration/money-entry-message";
 import {
   findWorkspaceProductTargetsIssue,
   type WorkspaceProductTargetKey,
@@ -11,14 +13,25 @@ import {
   toDiscountProductTargets,
 } from "./product-target-options";
 
-const minorUnitsField = (locale: Locale) =>
+const promotionAmountExponent = Math.max(
+  ...workspaceCurrencyDefinitions.map(({ exponent }) => exponent)
+);
+
+/**
+ * Voucher credit and fixed discounts, in whole currency units. The database
+ * keeps their minor units in a 32-bit integer.
+ */
+const promotionAmountLimits = {
+  exponent: promotionAmountExponent,
+  minimum: BigDecimal.make(1n, promotionAmountExponent),
+  maximum: BigDecimal.make(2_147_483_647n, promotionAmountExponent),
+};
+
+const promotionAmountField = (locale: Locale) =>
   Schema.String.check(
-    Schema.isNonEmpty({
-      message: m.discountsValidationMinorUnitsRequired({}, { locale }),
-    }),
     Schema.makeFilter(
-      (value) => Number.isSafeInteger(Number(value)) && Number(value) >= 1,
-      { message: m.discountsValidationMinorUnitsWhole({}, { locale }) }
+      (value) =>
+        findMoneyEntryProblem(value, promotionAmountLimits, locale) ?? true
     )
   );
 
@@ -164,24 +177,14 @@ const definitionFilters = <Values extends DiscountDefinitionCheckValues>(
         }
       );
     }),
-    Schema.makeFilter<Values>(
-      (values) =>
-        !applies(values) ||
-        values.adjustmentKind !== "fixed" ||
-        values.fixedAmountValue.length > 0 || {
-          path: ["fixedAmountValue"],
-          issue: m.discountsValidationMinorUnitsRequired({}, { locale }),
-        }
-    ),
     Schema.makeFilter<Values>((values) => {
       if (!applies(values) || values.adjustmentKind !== "fixed") return true;
-      const parsed = Number(values.fixedAmountValue);
-      return (
-        (Number.isSafeInteger(parsed) && parsed >= 1) || {
-          path: ["fixedAmountValue"],
-          issue: m.discountsValidationMinorUnitsWhole({}, { locale }),
-        }
+      const issue = findMoneyEntryProblem(
+        values.fixedAmountValue,
+        promotionAmountLimits,
+        locale
       );
+      return issue === undefined || { path: ["fixedAmountValue"], issue };
     }),
     Schema.makeFilter<Values>(
       (values) =>
@@ -250,7 +253,7 @@ export const createVoucherFormSchema = (locale: Locale) => {
   const { code, enabled, validFrom, validUntil } =
     discountCodeConfigurationFields(locale);
   return Schema.Struct({
-    voucherValue: minorUnitsField(locale),
+    voucherValue: promotionAmountField(locale),
     voucherCurrency: currencyField(locale),
     code,
     enabled,

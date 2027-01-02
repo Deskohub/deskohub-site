@@ -29,10 +29,7 @@ import {
   connectWorkspacePostgresTestDatabase,
   readReservationOrderMirror,
 } from "@/shared/testing/workspace-postgres-test-database.test-utils";
-import {
-  FulfillmentLedger,
-  fulfillmentEmailFailureCode,
-} from "./fulfillment-ledger.repository";
+import { FulfillmentLedger } from "./fulfillment-ledger.repository";
 
 const testDatabase = await connectWorkspacePostgresTestDatabase();
 
@@ -186,7 +183,10 @@ describe.skipIf(!testDatabase)(
         [
           "a confirmed booking whose fulfillment failed",
           { reservation: "confirmed", payment: "paid", fulfillment: "failed" },
-          { fulfillmentFailureCode: fulfillmentEmailFailureCode },
+          {
+            fulfillmentEmailFailed: true,
+            fulfillmentFailureCode: "fulfillment_email_failed",
+          },
         ],
         [
           "a stale processing claim",
@@ -244,7 +244,8 @@ describe.skipIf(!testDatabase)(
           { reservation: "confirmed", payment: "paid", fulfillment: "failed" },
           {
             fulfillmentFailedAt: at(1),
-            fulfillmentFailureCode: fulfillmentEmailFailureCode,
+            fulfillmentEmailFailed: true,
+            fulfillmentFailureCode: "fulfillment_email_failed",
           }
         );
         const customerEmailDeliveryId =

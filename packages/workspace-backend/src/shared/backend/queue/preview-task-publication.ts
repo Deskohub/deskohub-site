@@ -1,15 +1,11 @@
 import { decodePreviewEnvironmentBinding } from "@deskohub/workspace-cloud-run/preview-environment-binding";
-import { previewRuntimeVariables } from "@deskohub/workspace-cloud-run/preview-environment-proof";
 import type { PreviewProofTarget } from "@deskohub/workspace-cloud-run/preview-proof-target";
+import { Context, Effect, Layer, Option, Predicate } from "effect";
 import {
-  Config,
-  Context,
-  Effect,
-  Layer,
-  Option,
-  Predicate,
-  Schema,
-} from "effect";
+  isPreviewApplicationRole,
+  type PreviewApplicationRole,
+  previewRuntimeSettings,
+} from "../../preview-application-runtime";
 import { GoogleAccessToken } from "../google-cloud/google-access-token";
 import { PreviewTaskPublisher } from "./preview-task-publisher";
 import {
@@ -20,7 +16,7 @@ import {
 } from "./queue-publisher";
 
 /** The PR runtimes that publish tasks. */
-export type PreviewTaskPublisherRole = "api" | "tasks-worker";
+export type PreviewTaskPublisherRole = PreviewApplicationRole;
 
 /** What a trusted startup adapter hands over for one PR runtime. */
 export interface PreviewTaskPublicationInput {
@@ -32,17 +28,6 @@ export interface PreviewTaskPublicationInput {
   /** The only transport tasks are created through. */
   readonly transport: typeof globalThis.fetch;
 }
-
-const runtimeSettings = Config.all({
-  env: Config.all(
-    Object.fromEntries(
-      previewRuntimeVariables.map((name) => [name, Config.String(name)])
-    )
-  ),
-  databaseUrl: Config.Redacted("DATABASE_URL"),
-});
-
-const isPublisherRole = Schema.is(Schema.Literals(["api", "tasks-worker"]));
 
 interface PublicationSettings {
   readonly expected: PreviewProofTarget;
@@ -79,7 +64,7 @@ class PreviewTaskTarget {
     const refused = new QueueMessageSendError({ topic: publication.topic });
     if (!settings) return Effect.fail(refused);
     const { expected, role, access, transport } = settings;
-    return runtimeSettings.pipe(
+    return previewRuntimeSettings.pipe(
       Effect.mapError(() => refused),
       Effect.flatMap(({ env, databaseUrl }) =>
         Effect.flatMap(QueuePublisher, (publisher) =>
@@ -141,7 +126,7 @@ const snapshot = (
   const record = decodePreviewEnvironmentBinding(binding);
   const { get, invalidate } = access;
   return record &&
-    isPublisherRole(role) &&
+    isPreviewApplicationRole(role) &&
     Effect.isEffect(get) &&
     Predicate.isFunction(invalidate) &&
     Predicate.isFunction(transport)

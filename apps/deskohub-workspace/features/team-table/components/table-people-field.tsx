@@ -7,8 +7,8 @@ import { type Locale, m } from "@/features/i18n";
 import {
   breakEmail,
   getInitials,
-  OfficePersonRow,
-} from "@/features/office/components/office-person-row";
+  ReservationPersonRow,
+} from "@/features/reservation-invitees/components/reservation-person-row";
 import { Button } from "@/shared/components/ui/button";
 import { Checkbox } from "@/shared/components/ui/checkbox";
 import { Input } from "@/shared/components/ui/input";
@@ -110,7 +110,7 @@ export function TablePeopleField({
       <div className="overflow-hidden rounded-tile border border-navy-blue/10 bg-white">
         <ul aria-labelledby={labelId} className="divide-y divide-navy-blue/10">
           {people.contactAttends && (
-            <OfficePersonRow
+            <ReservationPersonRow
               avatar={
                 contact?.name ? (
                   getInitials(contact.name)
@@ -131,7 +131,7 @@ export function TablePeopleField({
                   ? breakEmail(contactEmail)
                   : m.officePeopleContactEmailLater({}, { locale })}
               </span>
-            </OfficePersonRow>
+            </ReservationPersonRow>
           )}
 
           {people.visitors.map((visitor, index) => {

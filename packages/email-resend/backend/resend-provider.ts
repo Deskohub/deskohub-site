@@ -118,6 +118,24 @@ const getResendErrorMessage = (refusal: ResendRefusal) =>
     Option.getOrElse(() => "Unknown Resend error")
   );
 
+/**
+ * Resend already accepted another request under the idempotency key, so it
+ * answers this one, with different content, by sending nothing.
+ */
+export const resendIdempotencyMismatchCode =
+  "resend-idempotency-payload-mismatch";
+
+const isIdempotencyMismatch = ({ name, statusCode }: ResendRefusal) =>
+  Option.contains(statusCode, 409) &&
+  Option.contains(name, "invalid_idempotent_request");
+
+const resendIdempotencyMismatch = () =>
+  new NetworkError({
+    message: "Resend reports a different request for the idempotency key",
+    code: resendIdempotencyMismatchCode,
+    failureKind: "unknown-outcome",
+  });
+
 const resendProviderRefusal = (code: string, definitivelyUnsent?: true) =>
   new EmailServiceError("Resend cannot send now", undefined, "resend", {
     failureKind: "provider",
@@ -144,7 +162,8 @@ const resendMessageRefusal = (code: string, definitivelyUnsent?: true) =>
  * |---|---|---|---|
  * | 429 quota or rate limit | `EmailServiceError` `provider` | next provider | no |
  * | 401, 403, 404 key, scope, or missing resource | `EmailServiceError` `provider` | next provider | no |
- * | 409 idempotency key in use or reused | `NetworkError` `unknown-outcome` | stops; caller replays | yes |
+ * | 409 idempotency key in use | `NetworkError` `unknown-outcome` | stops; caller replays | yes |
+ * | 409 idempotency key reused with other content | `NetworkError` `unknown-outcome` | stops | no |
  * | other 4xx, such as 400 and 422 validation | `EmailServiceError` `message` | stops | no |
  * | 5xx | `NetworkError` `provider` | next provider | yes |
  *
@@ -152,10 +171,12 @@ const resendMessageRefusal = (code: string, definitivelyUnsent?: true) =>
  * authentication or unverified-domain refusal is provider-level, any other
  * invalid or bad request is message-level, and the rest is a server failure.
  * The message heuristic controls fallback without proving non-delivery.
- * Codes are `http-<status>` or `resend-<kind>`; the raw provider message is
+ * Codes are `http-<status>` or `resend-<kind>`, a reused key's
+ * `resendIdempotencyMismatchCode` among them; the raw provider message is
  * discarded so spans and logs never carry it.
  */
 const classifyResendError = (refusal: ResendRefusal): EmailSendError => {
+  if (isIdempotencyMismatch(refusal)) return resendIdempotencyMismatch();
   if (Option.isNone(refusal.statusCode)) {
     const message = getResendErrorMessage(refusal).toLowerCase();
     if (
@@ -228,8 +249,9 @@ const requestResend = <A>(
     )
   );
 
+/** The same request under a reused key gets the same refusal again. */
 const isRetryableResendFailure = (error: EmailSendError) =>
-  error._tag === "NetworkError";
+  error._tag === "NetworkError" && error.code !== resendIdempotencyMismatchCode;
 
 const isUnknownOutcome = (error: EmailSendError) =>
   error._tag === "NetworkError" && error.failureKind === "unknown-outcome";
@@ -301,23 +323,11 @@ export interface ResendEmailProviderConfig {
   readonly timeouts: ResendRequestTimeouts;
 }
 
-export const resendIdempotencyMismatchCode =
-  "resend-idempotency-payload-mismatch";
-
 const classifyResendDurableRefusal = (
   refusal: ResendRefusal
 ): EmailSendError => {
+  if (isIdempotencyMismatch(refusal)) return resendIdempotencyMismatch();
   const status = Option.getOrUndefined(refusal.statusCode);
-  if (
-    status === 409 &&
-    Option.contains(refusal.name, "invalid_idempotent_request")
-  ) {
-    return new NetworkError({
-      message: "Resend reports a different request for the idempotency key",
-      code: resendIdempotencyMismatchCode,
-      failureKind: "unknown-outcome",
-    });
-  }
   return status !== undefined &&
     [400, 401, 403, 404, 405, 422, 429].includes(status)
     ? classifyResendError(refusal)

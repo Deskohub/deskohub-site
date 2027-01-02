@@ -6,6 +6,7 @@ import {
   createDiscountCodeCreationFormSchema,
   createDiscountCodeFormSchema,
   createDiscountDefinitionFormSchema,
+  createVoucherFormSchema,
   type DiscountCodeCreationFormValues,
   type DiscountDefinitionFormValues,
 } from "./form-schemas";
@@ -35,7 +36,7 @@ const discountDefinition = (
   labelCs: "Letní sleva",
   adjustmentKind: "percentage",
   percentage: "10",
-  fixedAmountValue: "10000",
+  fixedAmountValue: "100",
   fixedAmountCurrency: "CZK",
   products: [],
   ...overrides,
@@ -86,11 +87,19 @@ describe("discount definition form schema", () => {
   test.each([
     ["", false],
     ["0", false],
+    ["0,01", true],
     ["1", true],
-    ["1.5", false],
+    ["1.5", true],
+    ["1 500,50", true],
+    ["1,500", false],
+    ["1.555", false],
+    ["0,555", false],
+    ["-5", false],
+    ["21 474 836,47", true],
+    ["21 474 836,48", false],
     ["9007199254740992", false],
   ])(
-    "accepts fixed minor units %p only as a whole number of at least 1: %p",
+    "accepts the fixed amount %p only as one positive amount that can be stored: %p",
     async (fixedAmountValue, accepted) => {
       expect(
         await failingFields(
@@ -98,6 +107,16 @@ describe("discount definition form schema", () => {
           discountDefinition({ adjustmentKind: "fixed", fixedAmountValue })
         )
       ).toEqual(accepted ? [] : ["fixedAmountValue"]);
+      expect(
+        await failingFields(createVoucherFormSchema("en-US"), {
+          voucherValue: fixedAmountValue,
+          voucherCurrency: "CZK",
+          code: "GIFT100",
+          enabled: true,
+          validFrom: "",
+          validUntil: "",
+        })
+      ).toEqual(accepted ? [] : ["voucherValue"]);
     }
   );
 

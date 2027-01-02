@@ -45,6 +45,7 @@ const catalog: CustomerPassCatalog = {
     },
   ],
   unlimitedCoffeePrice: prices(99000),
+  entryPackCoffeePrice: prices(5000),
 };
 
 const dates: CustomerUnlimitedStartDates = {

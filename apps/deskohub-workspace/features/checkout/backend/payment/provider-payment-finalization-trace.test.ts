@@ -98,6 +98,7 @@ const fail =
 const emptyPendingProvider = {
   operationId: undefined,
   operationCount: 0,
+  operationsHoldNoMoney: true,
   authorizedAmount: "0",
   capturedAmount: "0.00",
   orderStatus: "PENDING",
@@ -239,6 +240,7 @@ describe("ProviderPaymentFinalizationService.finalizePendingProviderPayment trac
       Effect.succeed<PaymentVerification>({
         status: "failure",
         hasActivity: true,
+        mayHoldMoney: false,
         mismatches: [],
         failureCode: "mock_payment_failed",
         providerStatus: "declined",

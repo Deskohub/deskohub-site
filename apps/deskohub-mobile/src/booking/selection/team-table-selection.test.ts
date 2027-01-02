@@ -6,6 +6,7 @@ import type {
 } from "@deskohub/workspace-customer-api";
 import { tableInvitations, tablePeople } from "./team-table-people";
 import {
+  bookableTeamTableOpening,
   openingTeamTableDraft,
   type TeamTableDraft,
   teamTableSelection,
@@ -45,6 +46,40 @@ const draft: TeamTableDraft = {
     ],
   }),
 };
+
+describe("bookableTeamTableOpening", () => {
+  const limits = {
+    maxSeats: 6,
+    bookableDates: { earliest: "2026-11-28", latest: "2027-05-27" },
+  };
+  const selection = {
+    family: "table",
+    seats: 4,
+    date,
+    startTime: "10:00",
+    endTime: "12:00",
+  } as const;
+
+  test("keeps a party and a day the calendar still offers", () => {
+    const opening = { selection, date, seats: 4 };
+    expect(bookableTeamTableOpening(opening, limits)).toEqual(opening);
+  });
+
+  test("drops a day outside the calendar with its times, keeping the party", () => {
+    const past = "2026-11-20";
+    expect(
+      bookableTeamTableOpening(
+        { selection: { ...selection, date: past }, date: past, seats: 4 },
+        limits
+      )
+    ).toEqual({ selection: undefined, date: undefined, seats: 4 });
+  });
+
+  test("opens a party larger than any table as the smallest one", () => {
+    expect(bookableTeamTableOpening({ seats: 8 }, limits).seats).toBe(2);
+    expect(bookableTeamTableOpening({}, limits).seats).toBe(2);
+  });
+});
 
 describe("teamTableSelection", () => {
   test("offers just the live starts and each start's ends, including tomorrow", () => {

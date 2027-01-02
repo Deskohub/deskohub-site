@@ -36,10 +36,11 @@ import { FioAccounts } from "@deskohub/workspace-backend/features/checkout/backe
 import { FioMovements } from "@deskohub/workspace-backend/features/checkout/backend/fio/fio-movements.service";
 import { publishFioPollJob } from "@deskohub/workspace-backend/features/checkout/backend/fio/fio-poll-queue";
 import { WorkspaceCheckoutNetworkDetailsService } from "@deskohub/workspace-backend/features/checkout/backend/fulfillment/network-details.service";
-import { PaidFulfillmentQueueService } from "@deskohub/workspace-backend/features/checkout/backend/fulfillment/paid-fulfillment-queue.service";
+import { paidFulfillmentTopic } from "@deskohub/workspace-backend/features/checkout/backend/fulfillment/paid-fulfillment-queue-publication";
 import { WorkspaceReservationEmailService } from "@deskohub/workspace-backend/features/checkout/backend/fulfillment/workspace-reservation-email.service";
 import { ReservationHoldCleanupScheduleService } from "@deskohub/workspace-backend/features/checkout/backend/holds/reservation-hold-cleanup-queue.service";
 import { FioPaymentSettlementService } from "@deskohub/workspace-backend/features/checkout/backend/payment/fio-payment-settlement.service";
+import { latePaymentRecoveryTopic } from "@deskohub/workspace-backend/features/checkout/backend/payment/late-payment-recovery-queue.service";
 import { mockHostedPaymentPath } from "@deskohub/workspace-backend/features/checkout/backend/payment/mock-payment-provider";
 import { PaymentProviders } from "@deskohub/workspace-backend/features/checkout/backend/payment/payment-provider";
 import { LatePaymentRecoveryRepository } from "@deskohub/workspace-backend/features/checkout/backend/repositories/late-payment-recovery.repository";
@@ -47,12 +48,9 @@ import { PaymentLifecycleRepository } from "@deskohub/workspace-backend/features
 import { QrPaymentRepository } from "@deskohub/workspace-backend/features/checkout/backend/repositories/qr-payment.repository";
 import {
   checkoutPaymentMode,
-  enqueueLatePaymentRecovery,
-  enqueuePaidFulfillment,
   getCheckoutUrls,
   getProviderRuntime,
-  orderHandlers,
-  publishFioPollWake,
+  paymentFinalizationRuntime,
 } from "@deskohub/workspace-backend/features/checkout/checkout-payment-runtime";
 import {
   authorizeMockPaymentRpc,
@@ -82,7 +80,6 @@ import {
 import { customerAccountIdSchema } from "@deskohub/workspace-domain/features/account/customer-account";
 import { paymentAttemptIdSchema } from "@deskohub/workspace-domain/features/checkout/checkout-identifiers";
 import { discountQuoteCodec } from "@deskohub/workspace-domain/features/discounts/contracts";
-import { InviteeEmail } from "@deskohub/workspace-domain/features/office/office-people";
 import { orderIdSchema } from "@deskohub/workspace-domain/features/order/order";
 import { unlimitedAccessTokenQueryParam } from "@deskohub/workspace-domain/features/passes/unlimited-access";
 import {
@@ -90,6 +87,7 @@ import {
   workspaceReservationIdSchema,
 } from "@deskohub/workspace-domain/features/reservation/persistence-contracts";
 import { reservationInviteeIdSchema } from "@deskohub/workspace-domain/features/reservation-invitees/reservation-invitee";
+import { InviteeEmail } from "@deskohub/workspace-domain/features/reservation-invitees/reservation-people";
 import { moneyCodec } from "@deskohub/workspace-domain/shared/money/money";
 import { plainDateStringSchema } from "@deskohub/workspace-domain/shared/utils/temporal";
 import {
@@ -276,20 +274,14 @@ test.each(["nexi", "fallback"] as const)(
     const { runtime, checkout } = await Effect.runPromise(
       onApi(
         Effect.all({
-          runtime: getProviderRuntime(mode),
+          runtime: paymentFinalizationRuntime({
+            provider: mode,
+            publisher: Layer.mock(QueuePublisher)({}),
+            analytics: Layer.mock(CheckoutAnalytics)({}),
+            fulfillReservation: "queued",
+          }),
           checkout: getCheckoutUrls,
         }).pipe(Effect.provide(database.layer))
-      )
-    );
-    const handlers = orderHandlers(Layer.mock(QueuePublisher)({})).pipe(
-      Layer.provide(
-        Layer.mergeAll(
-          database.layer,
-          Layer.mock(WorkspaceReservationRepository)({}),
-          Layer.mock(PaymentLifecycleRepository)({}),
-          Layer.mock(PaidFulfillmentQueueService)({}),
-          Layer.mock(LatePaymentRecoveryRepository)({})
-        )
       )
     );
     let attempts = 0;
@@ -322,10 +314,15 @@ test.each(["nexi", "fallback"] as const)(
         }).pipe(
           Effect.scoped,
           Effect.provide(
-            Layer.mergeAll(
-              runtime.providers,
-              handlers,
-              Layer.mock(CheckoutAnalytics)({})
+            runtime.layer.pipe(
+              Layer.provide(
+                Layer.mergeAll(
+                  database.layer,
+                  Layer.mock(WorkspaceReservationRepository)({}),
+                  Layer.mock(PaymentLifecycleRepository)({}),
+                  Layer.mock(LatePaymentRecoveryRepository)({})
+                )
+              )
             )
           )
         )
@@ -408,13 +405,13 @@ const workerInvokers = manualPreviewWorkerInvokers;
 const paymentPublications = [
   {
     topic: "workspace-paid-fulfillment",
-    publication: enqueuePaidFulfillment({
+    publication: paidFulfillmentTopic.publish({
       orderId: reservationIdForOrder(orderId),
     }),
   },
   {
     topic: "workspace-late-payment-recovery",
-    publication: enqueueLatePaymentRecovery({
+    publication: latePaymentRecoveryTopic.publish({
       paymentAttemptId: paymentAttemptIdSchema.make(
         "01a24fb1-f37f-75c0-a1e4-8189ed2a94cb"
       ),
@@ -684,11 +681,33 @@ test("the manual preview tasks worker template builds the hold cleanup runtime w
     await activeSnapshotKey(api)
   );
   // Without the worker providers the runtime has no Dotypos to release with.
-  const withoutProviders = await buildOn(
-    resolvedEnvironment("tasks-worker", { ...target, workerInvokers }),
-    ReservationHoldCleanupLive
+  // Run in a fresh process so the process-wide shared ContainerDotypos from
+  // earlier builds in this process cannot mask missing Dotypos configuration.
+  const withoutProvidersEnvironment = resolvedEnvironment("tasks-worker", {
+    ...target,
+    workerInvokers,
+  });
+  const child = Bun.spawn(
+    [
+      process.execPath,
+      "-e",
+      `
+        import { Effect, Exit, Layer } from "effect";
+        import { ReservationHoldCleanupLive } from ${JSON.stringify(new URL("./reservation-hold-cleanup-routes.ts", import.meta.url).pathname)};
+        const exit = await Effect.runPromiseExit(Effect.scoped(Layer.build(ReservationHoldCleanupLive)));
+        process.exit(Exit.isFailure(exit) ? 0 : 1);
+      `,
+    ],
+    {
+      env: { PATH: process.env.PATH ?? "", ...withoutProvidersEnvironment },
+      stderr: "pipe",
+    }
   );
-  expect(withoutProviders._tag).toBe("Failure");
+  const [exitCode, stderr] = await Promise.all([
+    child.exited,
+    new Response(child.stderr).text(),
+  ]);
+  expect({ exitCode, stderr }).toEqual({ exitCode: 0, stderr: "" });
 });
 
 // The manual preview's synthetic paid reservation with one invited person.
@@ -966,6 +985,8 @@ const unlimitedPurchase: typeof passPurchases.$inferSelect = {
   holderVersion: 0,
   renewsPassId: null,
   autoRenew: false,
+  renewalAgreementId: null,
+  renewedDeskName: null,
 };
 const unlimitedOrder: typeof orders.$inferSelect = {
   id: unlimitedOrderId,
@@ -1120,7 +1141,7 @@ const fioDeliveryId = "0b5c8f1e-3d4a-4b6c-9e8f-1a2b3c4d5e6f";
 
 /** The checkout wake and the poller's delayed requeue. */
 const fioPollPublications = {
-  "checkout wake": publishFioPollWake({
+  "checkout wake": publishFioPollJob({
     accountKey: fioAccountKey,
     deliveryId: fioDeliveryId,
   }),

@@ -120,14 +120,22 @@ const harness = (scenario: Scenario = {}) => {
       }),
     analyticsLedger: (documentHash) =>
       Layer.mock(AnalyticsConsentLedger, {
+        privacyNoticeVersion: (locale) =>
+          Effect.sync(() => documentHash(locale)),
         record: (input) =>
           Effect.sync(() => {
-            analytics.push({ ...input, documentHash: documentHash() });
+            analytics.push({
+              ...input,
+              documentHash: documentHash(input.locale),
+            });
             return decidedAt;
           }),
         mirror: (input) =>
           Effect.sync(() => {
-            analytics.push({ ...input, documentHash: documentHash() });
+            analytics.push({
+              ...input,
+              documentHash: documentHash(input.locale),
+            });
             return false;
           }),
         currentDecision: () =>
