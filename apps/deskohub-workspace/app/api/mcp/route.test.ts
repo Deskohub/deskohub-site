@@ -7,6 +7,7 @@ import { testEmailAddress } from "@deskohub/test-email";
 import { makeRecordingAdvisoryLock } from "@deskohub/workspace-backend/db/postgres-advisory-lock.test-utils";
 import type { AgentTrafficEvent } from "@deskohub/workspace-backend/shared/backend/agent-traffic/agent-traffic-events";
 import type { CustomerUnlimitedAutoRenewal } from "@deskohub/workspace-customer-api";
+import { entryPackTerms } from "@deskohub/workspace-domain/features/passes/entry-pack-terms";
 import type { CallToolResult, Resource } from "@modelcontextprotocol/client";
 import type { StandardSchemaV1 } from "@standard-schema/spec";
 import { Data, Effect, Layer, Option, Schema } from "effect";
@@ -823,6 +824,7 @@ describe("cowork passes through agent transports", () => {
     expect(new URL(result.customer_url).pathname).toBe(
       "/cs-CZ/passes/entry-pack"
     );
+    expect(result.instruction).toContain(entryPackTerms);
     expect(passOperations).toEqual([]);
   });
 

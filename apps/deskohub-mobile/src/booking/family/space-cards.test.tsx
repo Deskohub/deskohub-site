@@ -71,6 +71,7 @@ const passCatalog = {
     },
   ],
   unlimitedCoffeePrice: czk(49),
+  entryPackCoffeePrice: czk(50),
 } satisfies CustomerPassCatalog;
 
 const render = (
