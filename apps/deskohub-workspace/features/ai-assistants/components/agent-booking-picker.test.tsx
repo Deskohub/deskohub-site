@@ -13,8 +13,12 @@ const environmentMatchMedia = window.matchMedia.bind(window);
 const { customerMcpServerUrl } = await import(
   "@/features/account/customer-agent-routes"
 );
-const { agentBookingAssistants, getAgentBookingInstruction, getAssistantName } =
-  await import("../agent-booking-assistants");
+const {
+  assistantSettingsUrls,
+  getAgentBookingInstruction,
+  getAssistantName,
+  getChatGptQuestionUrl,
+} = await import("../agent-booking-assistants");
 const { AgentBookingHeroLink } = await import("./agent-booking-hero-link");
 const { AgentBookingBanner } = await import("./agent-booking-banner");
 
@@ -52,22 +56,91 @@ const openPicker = async () => {
   return { view, opener, picker: view.getByRole("dialog") };
 };
 
-test("offers each assistant as a new-tab link carrying the instruction", async () => {
+const connectableAssistants = ["claude", "grok"] as const;
+
+const getConnectorTile = (
+  view: ReturnType<typeof render>,
+  assistant: (typeof connectableAssistants)[number]
+) =>
+  view.getByRole("link", {
+    name: m.agentBookingOpenConnectors(
+      { assistant: getAssistantName(assistant) },
+      { locale }
+    ),
+  });
+
+const expectNewTab = (link: HTMLElement, href: string) => {
+  expect(link.getAttribute("href")).toBe(href);
+  expect(link.getAttribute("target")).toBe("_blank");
+  expect(link.getAttribute("rel")).toContain("noopener");
+};
+
+test("ChatGPT's tile opens a chat and copies nothing", async () => {
+  const { view } = await openPicker();
+  const tile = view.getByRole("link", {
+    name: m.agentBookingOpenInAssistant({ assistant: "ChatGPT" }, { locale }),
+  });
+
+  expectNewTab(tile, getChatGptQuestionUrl(locale));
+  fireEvent.click(tile);
+  await flushWorkspaceComponentWork();
+  expect(writeText).not.toHaveBeenCalled();
+});
+
+test.each(connectableAssistants)(
+  "%s's tile opens its connector settings, copies the address and keeps saying so",
+  async (assistant) => {
+    const { view } = await openPicker();
+    const tile = getConnectorTile(view, assistant);
+    expectNewTab(tile, assistantSettingsUrls[assistant]);
+
+    await act(async () => {
+      fireEvent.click(tile);
+    });
+
+    const copied = m.agentBookingAddressCopied(
+      { assistant: getAssistantName(assistant) },
+      { locale }
+    );
+    expect(writeText).toHaveBeenLastCalledWith(customerMcpServerUrl);
+    expect(statusTexts(view)).toContain(copied);
+    expect(view.getByText(customerMcpServerUrl).tagName).toBe("CODE");
+    expect(
+      view
+        .getAllByRole("link")
+        .filter(
+          (link) =>
+            link.getAttribute("href") === assistantSettingsUrls[assistant]
+        )
+    ).toHaveLength(2);
+
+    // The customer comes back from the assistant's tab later than a toast.
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 2100));
+    });
+    expect(statusTexts(view)).toContain(copied);
+  }
+);
+
+test("a refused copy stays reported next to the address to select by hand", async () => {
+  writeText.mockImplementation(async () => {
+    throw new Error("denied");
+  });
   const { view } = await openPicker();
 
-  for (const assistant of agentBookingAssistants) {
-    const tile = view.getByRole("link", {
-      name: m.agentBookingOpenInAssistant(
-        { assistant: getAssistantName(assistant) },
-        { locale }
-      ),
-    });
-    expect(tile.getAttribute("target")).toBe("_blank");
-    expect(tile.getAttribute("rel")).toContain("noopener");
-    expect(new URL(tile.getAttribute("href") ?? "").searchParams.get("q")).toBe(
-      getAgentBookingInstruction(locale)
-    );
-  }
+  await act(async () => {
+    fireEvent.click(getConnectorTile(view, "claude"));
+  });
+  await act(async () => {
+    await new Promise((resolve) => setTimeout(resolve, 2100));
+  });
+
+  expect(statusTexts(view)).toContain(
+    m.agentBookingAddressCopyFailed({}, { locale })
+  );
+  expect(view.getByText(customerMcpServerUrl).className).toContain(
+    "select-all"
+  );
 });
 
 test("opens as a dialog on wide screens and as a swipeable bottom sheet on phones", async () => {

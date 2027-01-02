@@ -86,12 +86,12 @@ export const publicPageDefinitions: Readonly<
   "/faq": {
     title: m.faqMetadataTitle,
     description: m.faqMetadataDescription,
-    contentDate: "2026-12-28",
+    contentDate: "2027-01-02",
   },
   "/ai-assistants": {
     title: m.aiAssistantsMetadataTitle,
     description: m.aiAssistantsMetadataDescription,
-    contentDate: "2026-10-22",
+    contentDate: "2027-01-02",
   },
   "/developers": {
     title: m.developersTitle,

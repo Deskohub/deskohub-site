@@ -200,8 +200,8 @@ Columns:
 |---|---|---|---|---|---|
 | I01 | C | AI asistent | AI assistant | `cust:aiAssistantsMetadataTitle` | Czech never says "AI agent" in UI. Keep "assistant". |
 | I02 | C | konektor | connector | `cust:aiAssistantsCustomConnectorHeading` | Claude custom connector. |
-| I03 | C | aplikace (ChatGPT) | app (ChatGPT Apps) | `cust:aiAssistantsChatGptStepFind` | Name of ChatGPT's menu; use ChatGPT's own UI label in the target language. |
-| I04 | C | ChatGPT / Claude | ChatGPT / Claude | `cust:aiAssistantsChatGptStepFind` | Third-party product names. |
+| I03 | C | Connectors, Plugins, Add custom MCP server | same | `cust:aiAssistantsChatGptStepAdd` | Menu and button names of Claude, Grok and ChatGPT stay in English, as their official help pages write them (*Connectors*, *Plugins*, *Add custom MCP server*). |
+| I04 | C | ChatGPT / Claude | ChatGPT / Claude | `cust:aiAssistantsChatGptStepOpen` | Third-party product names. |
 | I05 | C | MCP | MCP | `cust:aiAssistantsCustomConnectorIntro` | Protocol acronym. |
 
 ## M: Mobile app

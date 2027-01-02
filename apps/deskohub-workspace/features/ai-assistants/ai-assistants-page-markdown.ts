@@ -26,7 +26,7 @@ export const aiAssistantsPageMarkdown = (
       name,
       (content: PhrasingContent[]) =>
         markdownLink(
-          href.startsWith("mailto:") ? href : getWorkspacePageUrl(href),
+          href.startsWith("/") ? getWorkspacePageUrl(href) : href,
           ...content
         ),
     ])

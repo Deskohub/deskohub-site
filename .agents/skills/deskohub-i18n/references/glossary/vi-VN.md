@@ -167,7 +167,7 @@ Columns: concept ID(s) | Czech | English | Vietnamese | Notes and forbidden alte
 |---|---|---|---|---|
 | I01 | AI asistent | AI assistant | **trợ lý AI** | ✗ *tác nhân AI*, ✗ *AI agent*. |
 | I02 | konektor | connector | **trình kết nối** | Claude custom connector: *trình kết nối tùy chỉnh*. |
-| I03, I04 | aplikace (ChatGPT); ChatGPT / Claude | app; ChatGPT / Claude | **Ứng dụng** (ChatGPT's Vietnamese menu label); **ChatGPT**, **Claude** | Product names stay. |
+| I03, I04 | Connectors, Plugins; ChatGPT / Claude | same | same | Product names stay. Menu and button names of Claude, Grok and ChatGPT stay in English, as their official help pages write them (*Connectors*, *Plugins*, *Add custom MCP server*). |
 | I05 | MCP | MCP | **MCP** | |
 
 ### M: mobile

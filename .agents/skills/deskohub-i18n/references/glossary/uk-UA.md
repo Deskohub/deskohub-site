@@ -179,7 +179,7 @@ Gender: m./f./n., pl. = plural-only. "Forbidden" lists wrong or competing forms,
 |---|---|---|---|---|
 | I01 | AI asistent | AI assistant | **ШІ-асистент** (m.; ШІ = штучний інтелект) | Czech never says "agent" in UI. Forbidden: «AI-агент», «ШІ-агент», «бот», «чат-бот». |
 | I02 | konektor | connector | **конектор** (m.) | Claude custom connector; follow Claude's uk UI label if it differs. Forbidden: «коннектор», «зʼєднувач». |
-| I03 | Aplikace (ChatGPT menu); aplikace | Apps; app | ChatGPT menu: **use ChatGPT's own uk label** (default «Застосунки»); generic app **застосунок** (m.) | Generic mobile/web app is always «застосунок». Forbidden: «додаток», «апка», «програмка». |
+| I03 | Connectors, Plugins; aplikace | same; app | assistants' menus: **English label**; generic app **застосунок** (m.) | Menu and button names of Claude, Grok and ChatGPT stay in English, as their official help pages write them (*Connectors*, *Plugins*, *Add custom MCP server*). Generic mobile/web app is always «застосунок». Forbidden: «додаток», «апка», «програмка». |
 | I04, I05 | ChatGPT / Claude; MCP | ChatGPT / Claude; MCP | **ChatGPT**, **Claude**, **MCP** | Latin, uninflected: «у ChatGPT», «через протокол MCP». Forbidden: «Чат GPT», «Клод». |
 
 ### M · Mobile app

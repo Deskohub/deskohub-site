@@ -167,7 +167,7 @@ Columns: concept ID(s) | Czech | English | Slovak (gender: m./f./n., pl.) | Note
 |---|---|---|---|---|
 | I01, I04, I05 | AI asistent; ChatGPT / Claude; MCP | AI assistant; same | **AI asistent** (m., pl. *AI asistenti*); **ChatGPT**, **Claude**, **MCP** | ✗ *AI agent*, ✗ *UI asistent*. Uninflected. |
 | I02 | konektor | connector | **konektor** (m.) | Claude's custom connector. Check the label in Claude's Slovak UI if one ships. |
-| I03 | Aplikace (ChatGPT) | Apps | **Aplikácie** | Use ChatGPT's Slovak menu label. *Aplikácie* is the expected form, but unverified against the live ChatGPT Slovak UI: check before release. `aiAssistantsChatGptStepFind` → *V ChatGPT otvor Aplikácie a vyhľadaj „Deskohub Workspace“.* ✗ *vyhledej*. |
+| I03 | Connectors, Plugins | same | same | Menu and button names of Claude, Grok and ChatGPT stay in English, as their official help pages write them (*Connectors*, *Plugins*, *Add custom MCP server*). |
 
 ### M: mobile
 
@@ -263,7 +263,7 @@ Defined terms are capitalised in every inflected form, exactly like the Czech (*
   - *k* → *ku* only before *k, g*: *ku kódu*, *ku Google* (but *k dverám*, *k účtu*).
   - Time "in X from now" is *o*, not *za*: *o 5 minút*, *o chvíľu*. Slovak *za* means "within" or "per".
 - **One-letter prepositions at line end** (*k, s, v, z, o, u, a, i*): Slovak typography (STN 01 6910) avoids them at line end in print. The Czech catalog has no non-breaking spaces (0 in `cs-CZ.json`), and style guide §9 forbids layout characters by default. So **don't insert NBSP** into catalog strings.
-- **Quotation marks**: *„…“* (U+201E … U+201C), as in Czech: `aiAssistantsChatGptStepFind` → *vyhľadaj „Deskohub Workspace“*. Apostrophe: *’*. Definitions: *(ďalej len „VOP“)*. Dashes: keep the Czech dash characters; spaced en dash *–* in new prose.
+- **Quotation marks**: *„…“* (U+201E … U+201C), as in Czech: `aiAssistantsChatGptStepAdd` → *klikni na „Create as a plugin“*. Apostrophe: *’*. Definitions: *(ďalej len „VOP“)*. Dashes: keep the Czech dash characters; spaced en dash *–* in new prose.
 - **Number words and plurals** (CLDR sk: `one` = 1, `few` = 2–4, `many` = fractions, `other` = 0 and 5+):
 
   | | one (1) | few (2–4) | many (1,5) | other (0, 5+) |
