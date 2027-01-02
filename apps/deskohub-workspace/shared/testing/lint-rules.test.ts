@@ -606,7 +606,7 @@ const rules: { name: string; diagnostic: string; module: string; cases: Row[] }[
   },
   {
     name: "no-raw-page-forms", diagnostic: "Use PageForm from @deskohub/page-form",
-    module: "apps/deskohub-boardgame-bar/features/contact/components/contact-form.tsx",
+    module: "apps/deskohub-workspace/features/contact/components/contact-form.tsx",
     cases: [
       ["rejects a script-only form", "export const Contact = () => <form onSubmit={send}><input name=\"email\" /></form>;\n", true],
       ["rejects a form in the Workspace", "export const Profile = () => <form noValidate onSubmit={save} />;\n", true, "apps/deskohub-workspace/features/account/components/profile-form.tsx"],

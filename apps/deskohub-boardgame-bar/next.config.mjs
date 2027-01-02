@@ -10,7 +10,6 @@ const nextConfig = {
     "@deskohub/email",
     "@deskohub/games",
     "@deskohub/reservation",
-    "@deskohub/page-form",
     "@deskohub/tooltip",
   ],
   experimental: {

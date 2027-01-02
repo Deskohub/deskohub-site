@@ -1,6 +1,5 @@
 "use client";
 
-import { PageForm } from "@deskohub/page-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { Popover, PopoverContent, PopoverTrigger } from "@ui-sdk/react/popover";
 import { format } from "date-fns";
@@ -73,7 +72,7 @@ export function ReservationForm() {
       </h2>
 
       <Form {...form}>
-        <PageForm
+        <form
           onSubmit={form.handleSubmit(onSubmit)}
           className="space-y-6"
           noValidate // Use our custom validation
@@ -474,7 +473,7 @@ export function ReservationForm() {
               ? m["trainingReservation.form.submitting"]()
               : m["trainingReservation.form.submit"]()}
           </Button>
-        </PageForm>
+        </form>
       </Form>
     </section>
   );

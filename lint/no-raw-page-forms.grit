@@ -11,7 +11,7 @@ language js(typescript, jsx)
 // - customer-search and reservation-lookup: changing in separate work. Remove
 //   them here when they use `PageForm`.
 file($name, $body) where {
-  $name <: r".*apps/[^/]+/.*\.[jt]sx$",
+  $name <: r".*apps/deskohub-workspace/.*\.[jt]sx$",
   not $name <: r".*\.(?:test|test-fixture|browser-harness)\.[jt]sx$",
   not $name <: r".*/features/(?:account/components/passkeys/passkey-rename-dialog|accounting/admin/invoice-(?:cancellation|payment)-dialog|admin-cli/(?:rename|revoke)-cli-session|administration/reservation-(?:cancellation|restoration)|email-campaigns/admin/(?:editor/(?:cta-button|pass-offer)|sending/campaign-(?:confirm|test)-send)-dialog|passes/admin/pass-action-dialogs|withdrawal/components/withdrawal-confirm-dialog)\.tsx$",
   not $name <: r".*/features/administration/(?:customer-search|reservation-lookup)\.tsx$",

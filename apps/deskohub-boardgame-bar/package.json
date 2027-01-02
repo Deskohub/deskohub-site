@@ -25,7 +25,6 @@
     "@deskohub/google-calendar": "workspace:*",
     "@deskohub/i18n": "workspace:*",
     "@deskohub/next-effect": "workspace:*",
-    "@deskohub/page-form": "workspace:*",
     "@deskohub/tooltip": "workspace:*",
     "@doist/react-interpolate": "^2.2.1",
     "@hookform/resolvers": "^5.1.1",
