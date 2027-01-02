@@ -739,11 +739,14 @@ The processor and transfer rows are in
 
 ## Person anonymisation
 
+Anonymisation deletes the PostHog person `workspace-account:<accountId>`,
+with its person properties and distinct IDs, and keeps its events and
+recordings. Two owners run it until the website stops: the backend's durable
+[worker](#the-durable-worker), which guarantees it, and the website's
 `AnalyticsPersonAnonymisation`
-(`features/account/backend/analytics-person-anonymisation.ts`) deletes the
-PostHog person `workspace-account:<accountId>`, with its person properties
-and distinct IDs, and keeps its events and recordings. It calls
-`PostHogPersonsService.deletePersonKeepingEvents` from
+(`features/account/backend/analytics-person-anonymisation.ts`), which runs it
+once right after the response. Whichever comes second finds no person. Both
+call `PostHogPersonsService.deletePersonKeepingEvents` from
 `@deskohub/analytics-posthog/persons`, which sends `POST
 /api/projects/<projectId>/persons/bulk_delete/` with `delete_events: false`
 and `delete_recordings: false`. The kept events stay queryable as
@@ -751,6 +754,57 @@ pseudonymous records keyed by the account's distinct ID and, on lifecycle
 events, `properties.reservation_id`. It sends nothing else to PostHog.
 Kept campaign email engagement events still carry the recipient address and
 subject ([campaign email through PostHog](#campaign-email-through-posthog)).
+
+### The durable worker
+
+- `recordPersonAnonymisation`
+  (`person-anonymisation-requests.repository.ts`) writes one
+  `analytics_person_anonymisations` row per account, in the transaction that
+  tombstones the account (`CustomerAccountRepository.tombstone`) or appends
+  the opt-out (`AnalyticsConsentLedger.record` with a `withdraw` from
+  `preference`). The row holds the account ID, a request ID, and retry
+  state. A repeated request replaces the row and is due at once. A withdrawal
+  from the banner records none.
+- The `workspace-person-anonymisations` Cloud Scheduler job calls `GET
+  /api/cron/workspace/person-anonymisations` on the scheduler worker every 15
+  minutes. `PersonAnonymisationWorker` claims due rows one at a time; the
+  claim sets the next attempt, 10 minutes later and doubling to 6 hours, so a
+  run that is cut off is repeated.
+- A deleted account's person always goes. Otherwise the worker rereads the
+  ledger before every request to PostHog and sends nothing unless the current
+  decision is a withdrawal. An account that granted again settles its request
+  without a deletion; an unreadable ledger leaves it for a later run.
+- Settling deletes the row only if its request ID is unchanged, so a
+  withdrawal made during the deletion gets its own run.
+- Every failed deletion is repeated, one that may have applied included. A
+  rate limit or a refused key ends the run. From the fifth failed attempt the
+  request logs the error `posthog_person_anonymisation_held_up`. The run
+  returns and logs counts only; database errors drop their cause, whose
+  parameters include the account ID.
+- `workers/person-anonymisation-live.ts` uses the key only when the stage is
+  `production` and no installed-preview marker is present. Otherwise, or
+  without a key, the run answers `not-configured`, attempts nothing, and logs
+  `posthog_person_anonymisation_unavailable` with how many requests wait.
+
+To supply the key in production:
+
+1. Use a PostHog personal API key with only `person:write`, such as the
+   website's, and add it from stdin as a version of the Secret Manager secret
+   `workspace-posthog-person-privacy-api-key` in
+   `deskohub-workspace-production`.
+2. Grant the deployer
+   `projects/deskohub-workspace-production/roles/workspaceSecretIamManager` on
+   that secret.
+3. Set `GCP_PRODUCTION_POSTHOG_PERSON_PRIVACY_API_KEY_VERSION` in the
+   `workspace-gcp-production` environment to the pinned version and deploy.
+   The stack grants only the scheduler worker access. Requests recorded
+   earlier are carried out by the next run.
+
+Before the website stops acting on `personAnonymisation`, confirm that a
+production run answers `ran`. In that change, make the setting `required` in
+`production-backend-settings.ts`.
+
+### The website's immediate deletion
 
 - Two entry points. Account deletion calls `anonymiseDeletedAccount` after
   the tombstone, and only when every earlier step succeeded
@@ -762,8 +816,7 @@ subject ([campaign email through PostHog](#campaign-email-through-posthog)).
   skill's
   [analytics consent](../../deskohub-workspace-domain/references/analytics-consent.md)
   reference.
-- The backend can't run work after its response, so it reports the person and
-  the website runs the anonymisation (`person-anonymisation.server.ts`). An
+- The backend reports the person and the website runs the anonymisation (`person-anonymisation.server.ts`). An
   account or legal RPC returns `personAnonymisation`; a request forwarded
   through `EdgeGateway.forward`, such as the app's, returns it on
   `HttpExchangeResponse`, and `forwarded-person-anonymisation.server.ts`
@@ -789,8 +842,8 @@ subject ([campaign email through PostHog](#campaign-email-through-posthog)).
   nothing unless the account's current decision is still a withdrawal. A
   later grant, an empty ledger (its rows went with a deleted account), or a
   failed read skips it.
-- Best effort: both run after the response through
-  `runWorkspaceEffectAfterResponse`, and neither fails nor delays its caller.
+- Best effort, because the durable worker repeats it: both run after the
+  response through `runWorkspaceEffectAfterResponse`, and neither fails nor delays its caller.
   Each outcome logs a stable `code` and never the account ID, distinct ID,
   key, or response body: `posthog_person_anonymised`, `…_absent` (no person),
   `…_skipped`, `…_ledger_unavailable`, `…_uncertain`, `…_failed`, and
@@ -827,7 +880,7 @@ PostHog `reset` changes only local identity state; it doesn't delete remote
 events or unmerge aliases. Public legal copy uses generic provider-settings
 language for analytics retention; don't promise deletion deadlines. How
 PostHog erasure requests are handled is the project owner's decision and must
-not block account deletion; account deletion only schedules the
+not block account deletion; account deletion only records the
 [person anonymisation](#person-anonymisation). Better Auth retention is in
 [privacy and retention](privacy-and-retention.md).
 

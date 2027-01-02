@@ -14,6 +14,7 @@ import { randomBytes } from "node:crypto";
 import { format } from "node:util";
 import { PostHogProjectId } from "@deskohub/analytics-posthog/identifiers";
 import { testEmailAddress } from "@deskohub/test-email";
+import { analyticsPersonAnonymisations } from "@deskohub/workspace-backend/db/schema";
 import { magicLinkDevelopmentLogCode } from "@deskohub/workspace-backend/features/account/auth/magic-link-policy";
 import { AdminApiGateway } from "@deskohub/workspace-backend/features/admin-cli/admin-api-gateway";
 import { AgentToolsGateway } from "@deskohub/workspace-backend/features/agent-tools/agent-tools-gateway";
@@ -516,7 +517,7 @@ describe.skipIf(!testDatabase)(
         "account.analytics-withdrawal",
       ],
     ] as const)(
-      "leaves a record without the account when the reply to a %s is lost",
+      "stays recorded for the backend, and unnamed in logs, when the reply to a %s is lost",
       async (label, act, operation) => {
         const customer = await signIn(`lost-${label}`);
         consoleLines.length = 0;
@@ -530,6 +531,20 @@ describe.skipIf(!testDatabase)(
           1
         );
         expect(consoleLines.join("\n")).not.toContain(customer.accountId);
+        const requests = await Effect.runPromise(
+          database()
+            .db.select({
+              accountId: analyticsPersonAnonymisations.accountId,
+              attemptCount: analyticsPersonAnonymisations.attemptCount,
+            })
+            .from(analyticsPersonAnonymisations)
+            .where(
+              eq(analyticsPersonAnonymisations.accountId, customer.accountId)
+            )
+        );
+        expect(requests).toEqual([
+          { accountId: customer.accountId, attemptCount: 0 },
+        ]);
       }
     );
 

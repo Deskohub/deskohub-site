@@ -21,6 +21,7 @@ import {
   readLimitSentinel,
   requireWithinReadLimit,
 } from "../../../shared/backend/read-limit";
+import { recordPersonAnonymisation } from "../../account/backend/person-anonymisation-requests.repository";
 import { WorkspaceFeatureFlagSourcesLoader } from "../../feature-flags/backend/workspace-feature-flag.service";
 import { publishedPrivacyNoticeVersion } from "./published-privacy-notice";
 
@@ -73,7 +74,9 @@ export interface IAnalyticsConsentLedger {
   /**
    * Appends the decision, made at the current instant, against the current
    * privacy notice of the locale. Returns the instant it stored, so a copy
-   * of the decision, such as the device's consent cookie, can carry it.
+   * of the decision, such as the device's consent cookie, can carry it. An
+   * opt-out also records, in the same transaction, that the account's PostHog
+   * person is to be deleted.
    */
   readonly record: (
     input: AnalyticsConsentDecisionRecord
@@ -112,6 +115,10 @@ export interface IAnalyticsConsentLedger {
     AnalyticsConsentUnavailable | ReadLimitExceededError
   >;
 }
+
+/** Whether the decision turns the account's analytics preference off. */
+const isOptOut = ({ decision, source }: AnalyticsConsentDecisionRecord) =>
+  decision === "withdraw" && source === "preference";
 
 const unavailable = (cause: unknown) =>
   new AnalyticsConsentUnavailable({ cause });
@@ -224,12 +231,17 @@ export class AnalyticsConsentLedger extends Context.Service<
           // Both writes read the notice's version before they take the lock.
           record: Effect.fn("AnalyticsConsentLedger.record")(function* (input) {
             const documentHash = yield* privacyNoticeVersion(input.locale);
-            return yield* underLedgerLock(input.accountId, (now) => {
-              const decidedAt = toStoredInstant(now);
-              return append(
-                storedDecision(input, documentHash, decidedAt)
-              ).pipe(Effect.as(decidedAt));
-            });
+            return yield* underLedgerLock(
+              input.accountId,
+              Effect.fnUntraced(function* (now) {
+                const decidedAt = toStoredInstant(now);
+                yield* append(storedDecision(input, documentHash, decidedAt));
+                if (isOptOut(input)) {
+                  yield* recordPersonAnonymisation(input.accountId, decidedAt);
+                }
+                return decidedAt;
+              })
+            );
           }, Effect.mapError(unavailable)),
           mirror: Effect.fn("AnalyticsConsentLedger.mirror")(function* (input) {
             const documentHash = yield* privacyNoticeVersion(input.locale);
