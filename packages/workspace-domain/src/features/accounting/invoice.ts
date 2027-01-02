@@ -44,6 +44,20 @@ export const formatInvoiceNumber = (input: {
   );
 };
 
+/**
+ * What a searched part of an invoice number may read as: itself, and for a
+ * year and sequence written without padding, such as `2026-42`, the padded
+ * number `formatInvoiceNumber` gives.
+ */
+export const getInvoiceNumberSearchParts = (
+  part: string
+): readonly string[] => {
+  const [, year, sequence] = /(\d{4})[-/](\d{1,5})$/.exec(part) ?? [];
+  return year && sequence
+    ? [part, `${year}-${sequence.padStart(6, "0")}`]
+    : [part];
+};
+
 export const getInvoiceVariableSymbol = (
   invoiceNumber: InvoiceNumber
 ): InvoiceVariableSymbol =>

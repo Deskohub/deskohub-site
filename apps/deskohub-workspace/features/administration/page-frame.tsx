@@ -41,11 +41,11 @@ export function AdministrationPageHeader({
             {eyebrow}
           </p>
         )}
-        <h1 className="text-3xl leading-tight tracking-[-0.025em] sm:text-4xl">
+        <h1 className="text-3xl leading-tight tracking-[-0.025em] wrap-anywhere sm:text-4xl">
           {title}
         </h1>
         {description && (
-          <p className="mt-2 max-w-2xl text-sm leading-6 text-navy-blue/62">
+          <p className="mt-2 max-w-2xl text-sm leading-6 text-navy-blue/62 wrap-anywhere">
             {description}
           </p>
         )}

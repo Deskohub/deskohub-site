@@ -295,9 +295,12 @@ describe.skipIf(!process.env.WORKSPACE_TEST_DATABASE_URL)(
                     );
                     return new Response(prelude).text();
                   },
-                  // After the profile loads, passes and reservation links each
-                  // start reading as soon as their own access check returns.
-                  { parallelBatches: [4, 2], concurrentReads: first ? 2 : 0 }
+                  // Passes and reservation links read after their access checks.
+                  // Both profiles also stream their own linked invoices.
+                  { parallelBatches: [4, 2], concurrentReads: first ? 3 : 1 }
+                );
+                expect(rendered).toContain(
+                  m.accountingInvoiceLinkedEmpty({}, { locale })
                 );
                 expect(
                   rendered.includes(m.passActionsGrant({}, { locale }))

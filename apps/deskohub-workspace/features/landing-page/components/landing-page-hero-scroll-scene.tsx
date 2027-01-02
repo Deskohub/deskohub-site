@@ -64,7 +64,7 @@ export function LandingPageHeroScrollScene({
         )}
       >
         <motion.div
-          className="relative z-1 flex flex-col items-center text-center"
+          className="relative z-1 flex w-full min-w-0 flex-col items-center text-center"
           style={
             reducedMotion
               ? { opacity: 1, y: 0 }

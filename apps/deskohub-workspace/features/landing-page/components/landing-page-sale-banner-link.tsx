@@ -21,7 +21,7 @@ export function LandingPageSaleBannerLink({
   label: string;
 }) {
   return (
-    <Button asChild size="md" shape="rounded" caps>
+    <Button asChild size="md" shape="rounded" caps wrap>
       <Link
         aria-label={label}
         href={href}

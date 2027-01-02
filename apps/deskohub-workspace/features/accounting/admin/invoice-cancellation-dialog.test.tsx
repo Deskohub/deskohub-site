@@ -113,6 +113,23 @@ const livePreview = ({
     ? {
         reservationId,
         label: "Open space, 30 Sept 2026",
+        subject: {
+          customer: "Synthetic Customer",
+          product: "Open space",
+          when: "30 Sept 2026",
+          paymentFacts: {
+            funding: "paid",
+            amounts: [
+              {
+                paid: { value: 68_000, exponent: 2, currency: "CZK" },
+                returned: { value: 0, exponent: 2, currency: "CZK" },
+                toReturn: { value: 68_000, exponent: 2, currency: "CZK" },
+                dropped: { value: 0, exponent: 2, currency: "CZK" },
+              },
+            ],
+            passEntry: null,
+          },
+        },
       }
     : null,
   passStaysActive,
@@ -194,6 +211,9 @@ describe("InvoiceCancellation", () => {
       expect(dialog.queryByText(sentWarning) !== null).toBe(sent);
       expect(dialog.queryByText(reservationWarning) !== null).toBe(reservation);
       expect(dialog.queryByText(reservationEffects) !== null).toBe(reservation);
+      for (const fact of ["Synthetic Customer", "30 Sept 2026"])
+        expect(dialog.queryByText(fact) !== null).toBe(reservation);
+      expect(dialog.queryAllByText(/680/)).toHaveLength(reservation ? 2 : 0);
       expect(
         dialog.queryByRole("checkbox", { name: emailCheckbox }) !== null
       ).toBe(reservation);
