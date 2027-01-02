@@ -185,10 +185,13 @@ export function TableReservationForm({
   initialValues,
   locale,
   priorDateUnavailable,
-  replacementToken,
+  replacementToken: initialReplacementToken,
   submittedCode,
   today,
 }: TableReservationFormProps) {
+  const [replacementToken, setReplacementToken] = useState(
+    initialReplacementToken
+  );
   const form = useForm<
     TableBookingFormInput & ReservationEmailConfirmationValues,
     unknown,
@@ -307,7 +310,10 @@ export function TableReservationForm({
     <>
       <ReservationCheckoutForm
         advertisedPrice={advertisedPrices.checkout}
-        availability={availability}
+        availability={{
+          ...availability,
+          requested: interval && { ...interval, kind: "table" },
+        }}
         checkoutCustomer={checkoutCustomer}
         checkoutSessionId={checkoutSessionId}
         confirmSelection={confirmSelection}
@@ -324,6 +330,7 @@ export function TableReservationForm({
         form={form}
         getReservation={getTableBookingOrder}
         locale={locale}
+        onHoldPrepared={setReplacementToken}
         selection={{
           kind: "table",
           // A quote cannot supply new guests or decide which existing guests to drop.

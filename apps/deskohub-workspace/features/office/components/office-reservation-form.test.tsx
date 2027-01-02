@@ -20,6 +20,7 @@ import type { ReservationCheckoutAccount } from "@deskohub/workspace-domain/feat
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { Effect, Layer, Schema } from "effect";
 import { type ComponentProps, isValidElement } from "react";
+import { mockBrowserAccountSession } from "@/features/account/account-session.test-utils";
 import { makeOfficePayRouteFixture } from "@/features/checkout/backend/checkout/office-pay-route.test-utils";
 import { getOfficeCheckoutSummary } from "@/features/checkout/checkout-summary-office";
 import { buildOfficeReservationQuote } from "@/features/checkout/reservation-quote-office";
@@ -70,6 +71,7 @@ mock.module("@/features/reservation/actions/get-advertised-price", () => ({
   getAdvertisedPrices,
 }));
 
+mockBrowserAccountSession();
 const verifyEmail = mockCheckoutEmailVerification();
 const checkoutStep = mockReservationCheckoutStep();
 mock.module("next/root-params", () => ({

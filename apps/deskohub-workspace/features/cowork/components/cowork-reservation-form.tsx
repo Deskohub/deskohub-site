@@ -22,6 +22,7 @@ import {
   getCoworkReservationDefaultValues,
   type NormalizedCoworkReservationOrder,
 } from "@deskohub/workspace-domain/features/reservation/cowork-reservation.i18n";
+import { getCoworkReservationInterval } from "@deskohub/workspace-domain/features/reservation/cowork-reservation-time";
 import { coworkSelectionLink } from "@deskohub/workspace-domain/features/reservation/cowork-selection-link";
 import type { ReservationCheckoutCustomerForm } from "@deskohub/workspace-domain/features/reservation/reservation-existing-customer";
 import {
@@ -121,6 +122,7 @@ import {
 } from "./cowork-team-table-cta";
 import {
   type CoworkWorkstationOriginValues,
+  getChosenCoffee,
   useCoworkAddonNormalization,
 } from "./use-cowork-addon-normalization";
 import { useCoworkAdvertisedPrices } from "./use-cowork-advertised-prices";
@@ -210,11 +212,14 @@ export function CoworkReservationForm({
   checkoutSessionId,
   checkoutCustomer,
   initialAvailability,
-  replacementToken,
+  replacementToken: initialReplacementToken,
   submittedCode,
   teamTableOffer,
   today,
 }: CoworkReservationFormProps) {
+  const [replacementToken, setReplacementToken] = useState(
+    initialReplacementToken
+  );
   const searchParams = useSearchParams();
   const router = useRouter();
   const { step: checkoutStep } = useReservationCheckoutStep();
@@ -235,6 +240,7 @@ export function CoworkReservationForm({
     ),
     defaultValues: {
       ...defaultValues,
+      coffee: getChosenCoffee(defaultValues),
       workstationAutoAdded: initialWorkstationAutoAdded,
     },
     mode: "onBlur",
@@ -387,6 +393,29 @@ export function CoworkReservationForm({
     selection
   );
 
+  // What the customer's own booking may have taken: the day's last place, only
+  // the selected workstation, or the day of the pack.
+  const { isDayFull } = selectionAvailability;
+  const placeTaken =
+    isDayFull || packUnavailable || workstation.isSelectedMonitorUnavailable;
+  const requested =
+    selection.date && placeTaken
+      ? {
+          kind: "cowork" as const,
+          entryTier: selectedTier,
+          ...getCoworkReservationInterval(
+            selectedTier,
+            selection.date,
+            isOvernightStay ? "overnight" : undefined
+          ),
+          ...(!isDayFull && {
+            otherPlaceFree: true,
+            ...(!packUnavailable && {
+              takenMonitorOption: selectedMonitorOption,
+            }),
+          }),
+        }
+      : undefined;
   const checkoutForm = (
     <ReservationCheckoutForm
       checkoutCustomer={checkoutCustomer}
@@ -395,17 +424,19 @@ export function CoworkReservationForm({
         packUnavailable
           ? {
               ...availability,
+              requested,
               unavailableMessage: m.coworkEntryPackUnavailableDescription(
                 {},
                 { locale }
               ),
             }
-          : availability
+          : { ...availability, requested }
       }
       checkoutSessionId={checkoutSessionId}
       form={form}
       getReservation={getCoworkCurrentReservationOrder}
       locale={locale}
+      onHoldPrepared={setReplacementToken}
       selectionSummary={getCoworkReservationSelectionSummary(selection, locale)}
       fields={{
         selection: coworkSelectionLink.params,
@@ -424,11 +455,14 @@ export function CoworkReservationForm({
           if (monitorOption !== undefined) onManualWorkstationSelection();
         },
         fromSearchParams: (searchParams, visit) => {
-          for (const { name, value } of coworkSelectionLink.readFieldValues(
-            searchParams,
-            { locale }
-          )) {
-            visit(name, value);
+          const linked = coworkSelectionLink.readSelection(searchParams, {
+            locale,
+          });
+          for (const name of coworkSelectionLink.params) {
+            visit(
+              name,
+              name === "coffee" ? getChosenCoffee(linked) : linked[name]
+            );
           }
         },
       }}

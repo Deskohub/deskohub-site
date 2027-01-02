@@ -263,8 +263,16 @@ export interface IWorkspaceAvailabilityService {
   >;
 }
 
+/** The customer's own booking, which doesn't count as taken for them. */
 export type WorkspaceAvailabilityOccupancyExclusion = {
   readonly dotyposReservationId: DotyposReservationId;
+  /**
+   * Whether the booking is the customer's paid one now. Dotypos confirms a
+   * booking once its payment arrives, which can happen while the inventory is
+   * read, so this is asked only after Dotypos listed the booking as anything
+   * but `NEW`. One that staff confirmed unpaid is no longer a checkout hold.
+   */
+  readonly isPaidNow: Effect.Effect<boolean>;
 };
 
 type WorkspaceAvailabilityRequest = {
@@ -361,19 +369,30 @@ const implementation = Effect.gen(function* () {
       const expiredDotyposReservationIds =
         yield* Effect.fromResult(expiredIdsRead);
       const { reservations } = observations;
-      const requestedExclusions = new Set(input.displacedHoldIds);
-      if (input.occupancyExclusion)
-        requestedExclusions.add(input.occupancyExclusion.dotyposReservationId);
-      const pendingExclusions = new Set(
+      const { occupancyExclusion } = input;
+      const ownId = occupancyExclusion?.dotyposReservationId;
+      const unpaidExclusions = new Set(input.displacedHoldIds);
+      if (ownId) unpaidExclusions.add(ownId);
+      const ownListed = reservations.find(({ id }) => id === ownId);
+      const ownIsPaid =
+        occupancyExclusion && ownListed && ownListed.status !== "NEW"
+          ? yield* occupancyExclusion.isPaidNow
+          : false;
+      const requestedExclusions = new Set(
         reservations
           .filter(
-            ({ id, status }) => status === "NEW" && requestedExclusions.has(id)
+            ({ id, status }) =>
+              (status === "NEW" && unpaidExclusions.has(id)) ||
+              (ownIsPaid && id === ownId)
           )
           .map(({ id }) => id)
       );
       const activeReservations = excludeDotyposReservationsById<
         DotyposReservation | ReservationRecord
-      >(reservations, [...expiredDotyposReservationIds, ...pendingExclusions]);
+      >(reservations, [
+        ...expiredDotyposReservationIds,
+        ...requestedExclusions,
+      ]);
       const movablePassDays =
         input.allowPassDayMove &&
         observations.passDayIntents.some(

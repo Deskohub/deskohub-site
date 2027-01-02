@@ -1,8 +1,11 @@
+import type { ExistingBooking } from "@deskohub/workspace-domain/features/checkout/existing-booking";
 import {
   earlierBookingReleaseOf,
   isSelectionTaken,
 } from "@deskohub/workspace-domain/features/reservation/earlier-booking-release";
 import { Effect, type Layer, Match } from "effect";
+import type { CustomerAccountId } from "@/features/account/customer-account";
+import { getReservationStatusPath } from "@/features/checkout/backend/checkout/reservation-status-url";
 import { type Locale, m } from "@/features/i18n";
 import type {
   prepareWorkspacePayState,
@@ -65,6 +68,28 @@ export const reservationFailureMessage = <Failure>({
     ? m.reservationEditUnavailableReleased({}, { locale })
     : m.reservationFailedReleased({ reason }, { locale });
 };
+
+/**
+ * The booking the customer already has, whose page also continues its
+ * payment. With `payment`, they can say that they want another one.
+ */
+export const toExistingBooking = (
+  {
+    accountId,
+    orderId,
+    payment,
+    noOtherPlace,
+  }: Pick<ExistingBooking, "orderId" | "noOtherPlace"> &
+    Partial<Pick<ExistingBooking, "payment">> & {
+      readonly accountId?: CustomerAccountId;
+    },
+  locale: Locale
+) => ({
+  status: "existing_booking" as const,
+  ...(accountId && { accountId }),
+  redirectUrl: getReservationStatusPath({ locale, orderId }),
+  ...(payment && { orderId, payment, ...(noOtherPlace && { noOtherPlace }) }),
+});
 
 type ReservationFormFailure =
   | Layer.Error<typeof ReservationBooking.Live>

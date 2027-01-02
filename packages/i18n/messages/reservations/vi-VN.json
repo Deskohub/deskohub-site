@@ -61,5 +61,13 @@
   "reservationPaymentRetryUnavailable": "Không thể thanh toán lại đặt chỗ này. Hãy tạo đặt chỗ mới hoặc liên hệ với chúng tôi nếu bạn cần trợ giúp.",
   "reservationEditUnavailableReleased": "Lựa chọn mới của bạn không còn trống và chúng tôi đã hủy giữ chỗ trước đó. Hãy chọn phương án khác và đặt lại.",
   "reservationFailedReleased": "{reason} Chúng tôi đã hủy giữ chỗ trước đó của bạn.",
-  "reservationErrorMessage": "Không thể bắt đầu thanh toán. Hãy kiểm tra lại thông tin và thử lại."
+  "reservationErrorMessage": "Không thể bắt đầu thanh toán. Hãy kiểm tra lại thông tin và thử lại.",
+  "reservationRepeatedPendingTitle": "Bạn đã bắt đầu thanh toán cho đặt chỗ của mình",
+  "reservationRepeatedPendingDescription": "Hãy hoàn tất thanh toán trong đặt chỗ đó. Hoặc đặt thêm một chỗ nữa, ví dụ cho đồng nghiệp.",
+  "reservationRepeatedPaidTitle": "Bạn đã có đặt chỗ này",
+  "reservationRepeatedPaidDescription": "Đặt chỗ này đã được thanh toán. Nếu muốn, bạn có thể đặt thêm một chỗ nữa, ví dụ cho đồng nghiệp.",
+  "reservationRepeatedFullTitle": "Không còn chỗ trống nào khác",
+  "reservationRepeatedFullDescription": "Vào thời gian này chỉ còn lại chỗ mà bạn đã đặt.",
+  "reservationRepeatedOpen": "Mở đặt chỗ của tôi",
+  "reservationRepeatedAnother": "Đặt thêm một chỗ"
 }

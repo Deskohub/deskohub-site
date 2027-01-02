@@ -489,44 +489,89 @@ describe("PayableCheckout.reconfirm", () => {
   });
 });
 
-describe("PayableCheckout.findReplaceableHold", () => {
-  const findReplaceableHold = async (
+describe("PayableCheckout.findOwnBooking", () => {
+  const findOwnBooking = async (
     input: Parameters<typeof runPayableCheckout>[1]
   ) => {
-    const state = await openState(await issueToken());
-    return runPayableCheckout(
-      (checkout) => checkout.findReplaceableHold(state),
+    const token = await issueToken();
+    const run = runPayableCheckout(
+      (checkout) =>
+        PayState.inspect(token).pipe(
+          Effect.provide(TestSealedStateKeys),
+          Effect.flatMap(checkout.findOwnBooking)
+        ),
       input
-    ).result;
+    );
+    const found = await run.result;
+    expect(run.getReservationStatus).not.toHaveBeenCalled();
+    if (found._tag === "Failure") throw found.failure;
+    return found.success;
   };
-
-  test("finds the hold of an order nobody started paying", async () => {
-    expect(await findReplaceableHold({})).toMatchObject({
-      _tag: "Success",
-      success: DotyposReservationIdSchema.make("dotypos-reservation-id"),
-    });
-  });
+  const dotyposReservationId = DotyposReservationIdSchema.make(
+    "dotypos-reservation-id"
+  );
 
   test.each([
+    "not_started",
+    "pending",
+    "failed",
+    "cancelled",
+    "expired",
+  ] as const)(
+    "finds a held booking whose payment is %s",
+    async (paymentState) => {
+      expect(await findOwnBooking({ stored: row({ paymentState }) })).toEqual({
+        dotyposReservationId,
+        isPaid: false,
+      });
+    }
+  );
+
+  test.each(["held", "confirming", "confirmed"] as const)(
+    "finds a paid booking that is %s",
+    async (reservationState) => {
+      expect(
+        await findOwnBooking({
+          stored: row({ paymentState: "paid", reservationState }),
+        })
+      ).toEqual({ dotyposReservationId, isPaid: true });
+    }
+  );
+
+  test.each([
+    { name: "a missing order", input: { stored: null } },
     {
-      name: "is being paid",
-      input: { stored: row({ paymentState: "pending" }) },
+      name: "a released booking",
+      input: { stored: row({ reservationState: "cancelled" }) },
     },
     {
-      name: "is paid",
+      name: "a paid booking that is being cancelled",
       input: {
-        stored: row({ paymentState: "paid", reservationState: "confirmed" }),
+        stored: row({ paymentState: "paid", reservationState: "cancelling" }),
       },
     },
     {
-      name: "is confirmed in Dotypos",
-      input: { dotyposStatus: "CONFIRMED" as const },
+      name: "a booking without its Dotypos reservation",
+      input: { stored: row({ dotyposReservationId: null }) },
     },
-  ])("finds none while the order $name", async ({ input }) => {
-    const found = await findReplaceableHold(input);
-
-    expect(found._tag).toBe("Success");
-    if (found._tag !== "Success") return;
-    expect(found.success).toBeUndefined();
+    {
+      name: "a booking a newer one of its session replaced",
+      input: {
+        current: row({
+          id: workspaceReservationIdSchema.make("replacement-id"),
+        }),
+      },
+    },
+    {
+      name: "a booking of another checkout session",
+      input: {
+        stored: row({
+          checkoutSessionKey:
+            checkoutSessionKeySchema.make("other-session-key"),
+        }),
+      },
+    },
+  ])("finds none for $name", async ({ input }) => {
+    expect(await findOwnBooking(input)).toBeUndefined();
   });
 });

@@ -14,6 +14,7 @@ import { QueuePublisher } from "@/shared/backend/queue/queue-publisher";
 import { PublicSafeActionError } from "@/shared/utils/safe-action-client";
 import { preparePayStateInputSchema } from "./prepare-pay-state.schema";
 
+const accountId = "synthetic-account";
 const orderId = "72823c14-d2de-4a19-94ec-8b70ad590242";
 const expiresAt = "2099-07-01T10:00:00Z";
 const readCookie = mock(() => ({ value: "SYNTHETIC" }));
@@ -24,6 +25,9 @@ let cleanup = false;
 let forgetReferral = false;
 let analytics = false;
 let replyDelay = 0;
+let bookedAlready:
+  | { readonly payment?: "pending"; readonly noOtherPlace?: true }
+  | undefined;
 let rejection:
   | {
       readonly reason?: "not_booked" | "entry_pack_unavailable";
@@ -62,6 +66,17 @@ mock.module("@/shared/rpc/workspace-rpc-client.server", () => ({
 const preparePayState = (payload: typeof PreparePayStateRequest.Type) =>
   Effect.sync(() => {
     requests.push(Schema.decodeUnknownSync(PreparePayStateRequest)(payload));
+    if (bookedAlready) {
+      return {
+        invalidated: [],
+        result: {
+          status: "existing_booking",
+          accountId,
+          orderId,
+          ...bookedAlready,
+        },
+      };
+    }
     return {
       invalidated: [
         workspaceCacheTags.reservations,
@@ -71,6 +86,7 @@ const preparePayState = (payload: typeof PreparePayStateRequest.Type) =>
         ? { status: "rejected", reason: "unavailable", ...rejection }
         : {
             status: "ready",
+            accountId,
             orderId,
             redirectUrl: "/en-US/checkout/pay",
             payStateToken: "synthetic.iv.payload.tag",
@@ -112,6 +128,7 @@ const book = (
     readonly referrals?: boolean;
     readonly cookie?: string;
     readonly absentOptionals?: boolean;
+    readonly ownBookingChoice?: { readonly besides?: string };
   } = {}
 ) =>
   preparePayStateRemotely(
@@ -120,6 +137,9 @@ const book = (
       checkoutSessionId: "synthetic-session",
       checkoutAttemptId: "synthetic-attempt",
       advertisedPriceToken: "synthetic-token",
+      ...(input.ownBookingChoice && {
+        ownBookingChoice: input.ownBookingChoice,
+      }),
       ...(input.absentOptionals && { marketingConsent: undefined }),
       reservation: {
         ...(input.absentOptionals && { stay: undefined }),
@@ -152,12 +172,13 @@ beforeEach(() => {
   analytics = false;
   replyDelay = 0;
   rejection = undefined;
+  bookedAlready = undefined;
   publish.mockClear();
 });
 
 test("omits explicit undefined fields at both levels of the RPC submission", async () => {
   const result = await Effect.runPromise(book({ absentOptionals: true }));
-  expect(result.status).toBe("ready");
+  expect(result).toMatchObject({ status: "ready", accountId });
   const submission = requests[0]?.submission;
   expect(submission).toBeDefined();
   expect(submission).not.toHaveProperty("marketingConsent");
@@ -247,6 +268,33 @@ test("keeps a late successful RPC reply when the analytics lookup stalls", async
   } finally {
     CheckoutAnalytics.Live = live;
   }
+});
+
+test("leads to the booking the same submission already made", async () => {
+  bookedAlready = {};
+  const result = await Effect.runPromise(book());
+  if (result.status !== "existing_booking") throw new Error(result.status);
+  expect(new URL(result.redirectUrl, "https://deskohub.test").pathname).toBe(
+    `/en-US/reservation/status/${orderId}`
+  );
+  // A backend from before the choice says nothing about the payment.
+  expect(result).not.toHaveProperty("payment");
+});
+
+test("passes on the customer's booking and their choice to book beside it", async () => {
+  bookedAlready = { payment: "pending", noOtherPlace: true };
+  expect(
+    await Effect.runPromise(book({ ownBookingChoice: { besides: orderId } }))
+  ).toMatchObject({
+    status: "existing_booking",
+    accountId,
+    orderId,
+    payment: "pending",
+    noOtherPlace: true,
+  });
+  expect(requests.at(-1)?.submission).toMatchObject({
+    ownBookingChoice: { besides: orderId },
+  });
 });
 
 test("tells an edit that lost the earlier booking apart from any other refusal", async () => {

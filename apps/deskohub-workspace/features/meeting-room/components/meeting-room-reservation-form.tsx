@@ -18,7 +18,7 @@ import {
 } from "@deskohub/workspace-domain/features/reservation/meeting-room-reservation.i18n";
 import { meetingRoomSelectionLink } from "@deskohub/workspace-domain/features/reservation/meeting-room-selection-link";
 import type { ReservationCheckoutCustomerForm } from "@deskohub/workspace-domain/features/reservation/reservation-existing-customer";
-import { useMemo } from "react";
+import { useMemo, useState } from "react";
 import { useForm } from "react-hook-form";
 import type { CheckoutSessionId } from "@/features/checkout/checkout-identifiers";
 import { workspaceMeetingRoomCatalog } from "@/features/checkout/product-catalog";
@@ -105,9 +105,12 @@ export function MeetingRoomReservationForm({
   initialReservation,
   initialValues,
   locale,
-  replacementToken,
+  replacementToken: initialReplacementToken,
   submittedCode,
 }: MeetingRoomReservationFormProps) {
+  const [replacementToken, setReplacementToken] = useState(
+    initialReplacementToken
+  );
   const defaultValues =
     initialValues ??
     (initialReservation
@@ -202,19 +205,26 @@ export function MeetingRoomReservationForm({
     <ReservationCheckoutForm
       checkoutCustomer={checkoutCustomer}
       advertisedPrice={advertisedPrices.checkout}
-      availability={getReservationCheckoutAvailability({
-        isError: availabilityQueryResult.isError,
-        isPending: availabilityQueryResult.isPending,
-        locale,
-        unavailable: unavailableInterval && {
-          date: getMeetingRoomReservationDate(unavailableInterval),
-          reservation: { kind: "meeting-room" },
+      availability={{
+        ...getReservationCheckoutAvailability({
+          isError: availabilityQueryResult.isError,
+          isPending: availabilityQueryResult.isPending,
+          locale,
+          unavailable: unavailableInterval && {
+            date: getMeetingRoomReservationDate(unavailableInterval),
+            reservation: { kind: "meeting-room" },
+          },
+        }),
+        requested: unavailableInterval && {
+          kind: "meeting-room",
+          ...unavailableInterval,
         },
-      })}
+      }}
       checkoutSessionId={checkoutSessionId}
       form={form}
       getReservation={getMeetingRoomReservationOrder}
       locale={locale}
+      onHoldPrepared={setReplacementToken}
       selectionSummary={getMeetingRoomReservationSelectionSummary(
         {
           durationKey: selectedDurationKey,

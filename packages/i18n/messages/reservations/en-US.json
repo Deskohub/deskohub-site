@@ -62,5 +62,13 @@
   "reservationPaymentRetryUnavailable": "This reservation can't be paid again. Start a new one, or contact us if you need help.",
   "reservationEditUnavailableReleased": "Your new choice is no longer available, and your earlier booking has been released. Choose another option and book again.",
   "reservationFailedReleased": "{reason} Your earlier booking has been released.",
-  "reservationErrorMessage": "Checkout could not be started. Please check your details and try again."
+  "reservationErrorMessage": "Checkout could not be started. Please check your details and try again.",
+  "reservationRepeatedPendingTitle": "You’ve already started paying for your booking",
+  "reservationRepeatedPendingDescription": "Finish the payment from your booking. Or book another place as well, for example for a colleague.",
+  "reservationRepeatedPaidTitle": "You already have this booking",
+  "reservationRepeatedPaidDescription": "It’s paid. If you like, you can book another place as well, for example for a colleague.",
+  "reservationRepeatedFullTitle": "No other place is free",
+  "reservationRepeatedFullDescription": "The only place left at this time is the one you’ve already booked.",
+  "reservationRepeatedOpen": "Open my booking",
+  "reservationRepeatedAnother": "Book another place"
 }

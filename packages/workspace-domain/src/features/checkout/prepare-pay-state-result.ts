@@ -1,7 +1,9 @@
 import { Schema } from "effect";
 import { moneyCodec } from "../../shared/money/money";
 import { plainDateStringSchema } from "../../shared/utils/temporal";
+import { customerAccountIdSchema } from "../account/customer-account";
 import { workspaceReservationIdSchema } from "../reservation/persistence-contracts";
+import { existingBookingSchema } from "./existing-booking";
 
 const preparedOffice = Schema.Struct({
   startsOn: plainDateStringSchema,
@@ -12,7 +14,15 @@ const preparedOffice = Schema.Struct({
   discount: Schema.optionalKey(moneyCodec),
 });
 
+/**
+ * The account the backend authenticated this request as. The page that asked
+ * shows or follows the answer only for that account. A backend from before
+ * this field leaves it out.
+ */
+const accountId = Schema.optionalKey(customerAccountIdSchema);
+
 const ready = {
+  accountId,
   orderId: workspaceReservationIdSchema,
   redirectUrl: Schema.String,
   expiresAt: Schema.String,
@@ -50,6 +60,18 @@ export const preparePayStateResultSchema = Schema.Union([
 
 export const preparePayStateResponseSchema = Schema.Union([
   preparePayStateResultSchema,
+  /**
+   * The customer already has this booking, and its payment is under way or
+   * done, so nothing was booked. A website from before this status shows its
+   * usual failure message. A backend that only knows bookings of the same
+   * submission leaves `payment` out.
+   */
+  Schema.Struct({
+    status: Schema.Literal("existing_booking"),
+    accountId,
+    ...existingBookingSchema.fields,
+    payment: Schema.optionalKey(existingBookingSchema.fields.payment),
+  }),
   Schema.Struct({
     status: Schema.Literal("rejected"),
     reason: Schema.Literals([

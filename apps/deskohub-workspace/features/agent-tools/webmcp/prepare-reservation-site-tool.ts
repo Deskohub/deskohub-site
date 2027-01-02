@@ -581,6 +581,12 @@ const toPrepareReservationResult = ({
         marketingConsent,
       };
     }
+    case "existing_booking":
+      return {
+        status: submission.status,
+        booking_url: new URL(submission.redirectUrl, window.location.origin)
+          .href,
+      };
     case "error":
       return siteToolError("checkout_failed", submission.message);
     case "email-verification":

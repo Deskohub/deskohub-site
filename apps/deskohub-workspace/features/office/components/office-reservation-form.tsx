@@ -7,6 +7,7 @@ import {
   getOfficeSeatAdvertisedPriceRequests,
   officeSeatOptions,
 } from "@deskohub/workspace-domain/features/reservation/office-advertised-price";
+import { getOfficeReservationIntervalInput } from "@deskohub/workspace-domain/features/reservation/office-reservation";
 import {
   getOfficeReservationDayCount,
   getOfficeReservationEndsOn,
@@ -20,7 +21,7 @@ import { officeSelectionLink } from "@deskohub/workspace-domain/features/reserva
 import type { CheckoutPeopleSelection } from "@deskohub/workspace-domain/features/reservation/reservation-checkout-contact";
 import type { ReservationCheckoutCustomerForm } from "@deskohub/workspace-domain/features/reservation/reservation-existing-customer";
 import { Option, Result, Schema } from "effect";
-import { useId, useMemo } from "react";
+import { useId, useMemo, useState } from "react";
 import {
   type FieldName,
   type Resolver,
@@ -230,10 +231,13 @@ export function OfficeReservationForm({
   initialAvailability,
   initialValues,
   locale,
-  replacementToken,
+  replacementToken: initialReplacementToken,
   submittedCode,
   today,
 }: OfficeReservationFormProps) {
+  const [replacementToken, setReplacementToken] = useState(
+    initialReplacementToken
+  );
   const initialPeople =
     checkoutPeopleSelection?.kind === "seats"
       ? null
@@ -363,7 +367,13 @@ export function OfficeReservationForm({
     >
       checkoutCustomer={checkoutCustomer}
       advertisedPrice={advertisedPrices.checkout}
-      availability={availability}
+      availability={{
+        ...availability,
+        requested: selection && {
+          kind: "office",
+          ...getOfficeReservationIntervalInput(selection),
+        },
+      }}
       checkoutSessionId={checkoutSessionId}
       fields={{
         selection: [...officeSelectionLink.params, "people"],
@@ -373,6 +383,7 @@ export function OfficeReservationForm({
       form={form}
       getReservation={getOfficeReservationOrder}
       locale={locale}
+      onHoldPrepared={setReplacementToken}
       selectionSummary={getOfficeReservationSelectionSummary(
         { startsOn, dayCount, seats },
         locale

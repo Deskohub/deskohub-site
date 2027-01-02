@@ -144,6 +144,19 @@ export const CheckoutRpcHandlers = CheckoutRpcs.toLayer(
               : logUnavailableFailure("unavailable", error)
           ),
           Effect.catchTags({
+            CheckoutAttemptBookedError: ({
+              accountId,
+              orderId,
+              payment,
+              noOtherPlace,
+            }) =>
+              Effect.succeed({
+                status: "existing_booking" as const,
+                accountId,
+                orderId,
+                payment,
+                ...(noOtherPlace && { noOtherPlace }),
+              }),
             EntryPackUnavailableError: (failure) =>
               Effect.succeed({
                 status: "rejected" as const,

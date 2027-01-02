@@ -5,10 +5,12 @@ import type { ReservationExistingCustomerForm } from "@deskohub/workspace-domain
 import { Schema } from "effect";
 import { type ComponentProps, type ReactNode, useState } from "react";
 import { useForm } from "react-hook-form";
+import { mockBrowserAccountSession } from "@/features/account/account-session.test-utils";
 import type { SiteToolReservationForm } from "@/features/agent-tools/webmcp/use-prepare-reservation-site-tool";
 import { discountIdSchema } from "@/features/discounts/contracts";
 import { m } from "@/features/i18n";
 import { orderIdSchema } from "@/features/order";
+import { workspaceReservationIdSchema } from "@/features/reservation/persistence-contracts";
 import { reservationCustomerEmailSchema } from "@/features/reservation/reservation-contact";
 import { Input } from "@/shared/components/ui/input";
 import { formatMoney } from "@/shared/money/money";
@@ -19,7 +21,10 @@ import {
   unregisterWorkspaceComponentTestEnv,
 } from "@/shared/testing/workspace-component-test-env";
 import { plainDateStringSchema } from "@/shared/utils/temporal";
-import type { useReservationCheckout } from "./use-reservation-checkout";
+import type {
+  ReservationExistingBooking,
+  useReservationCheckout,
+} from "./use-reservation-checkout";
 
 const adaEmail = testEmailAddress("ada");
 const graceEmail = testEmailAddress("grace");
@@ -34,6 +39,7 @@ const startCheckout = mock(
 );
 const verifyEmail = mock();
 const capturePrePaymentOutcome = mock((_outcome: string) => undefined);
+const clearRepeatedBooking = mock(() => undefined);
 const clearSubmissionError = mock(() => undefined);
 const setSubmissionError = mock((_message: string) => undefined);
 const clearEmailVerificationError = mock(() => undefined);
@@ -43,20 +49,28 @@ let checkoutState: {
   isPreparingCheckout?: boolean;
   isSubmittingCheckout?: boolean;
   preparedCheckout?: unknown;
+  repeatedBooking?: ReservationExistingBooking;
   submissionError?: string;
 } = {};
 let emailVerificationState: { error?: string; isVerifying?: boolean } = {};
 let siteTool: SiteToolReservationForm | undefined;
 
 let refuseOffer: Parameters<typeof useReservationCheckout>[0]["onOfferRefused"];
+let prepareHold:
+  | Parameters<typeof useReservationCheckout>[0]["onHoldPrepared"]
+  | undefined;
 
+mockBrowserAccountSession();
 mock.module("./use-reservation-checkout", () => ({
   useReservationCheckout: ({
+    onHoldPrepared,
     onOfferRefused,
   }: Parameters<typeof useReservationCheckout>[0]) => {
     refuseOffer = onOfferRefused;
+    prepareHold = onHoldPrepared;
     return {
       capturePrePaymentOutcome,
+      clearRepeatedBooking,
       clearSubmissionError,
       hasPreparedPayRedirect: false,
       isPreparingCheckout: false,
@@ -205,6 +219,7 @@ function Harness({
         makeTestReservation({ email, name, phone })
       }
       locale="en-US"
+      onHoldPrepared={() => undefined}
       selectionSummary={selectionSummary}
       selection={{ kind: "cowork", fromSearchParams }}
       space={space}
@@ -333,6 +348,7 @@ describe("ReservationCheckoutForm", () => {
     emailVerificationState = {};
     siteTool = undefined;
     refuseOffer = undefined;
+    prepareHold = undefined;
   });
 
   afterAll(async () => {
@@ -372,6 +388,30 @@ describe("ReservationCheckoutForm", () => {
         elementOf(view.getByLabelText("Reservation date"), HTMLInputElement)
           .value
       ).toBe("2026-10-20");
+    });
+
+    test("moves focus to the heading of the step it changes to", async () => {
+      initialStep = "selection";
+      const view = render(<Harness advertisedPrice={signedPrice} />);
+      const focusedHeading = () =>
+        document.activeElement?.tagName === "H2"
+          ? document.activeElement.textContent
+          : undefined;
+      // Opening the page leaves the focus alone.
+      expect(focusedHeading()).toBeUndefined();
+
+      getContinueButton(view).focus();
+      fireEvent.click(getContinueButton(view));
+      await waitFor(() =>
+        expect(focusedHeading()).toBe(m.checkoutOrderStepContact({}, en))
+      );
+
+      fireEvent.click(
+        view.getByRole("button", { name: m.reservationSelectionChange({}, en) })
+      );
+      await waitFor(() =>
+        expect(focusedHeading()).toBe(m.checkoutOrderStepChooseSpace({}, en))
+      );
     });
 
     test("stays on the space while the selection is incomplete", async () => {
@@ -453,6 +493,41 @@ describe("ReservationCheckoutForm", () => {
       fireEvent.click(getSubmitButton(view));
       await waitFor(() => expect(startCheckout).toHaveBeenCalledTimes(1));
     });
+
+    test.each([
+      { name: "somebody else took the place", unavailableMessage: "Taken" },
+      {
+        name: "availability could not be confirmed",
+        unavailableMessage: m.reservationAvailabilityError({}, en),
+      },
+    ])(
+      "blocks the customer's own earlier choice on the contact step once $name",
+      async ({ unavailableMessage }) => {
+        const harness = (availability: CheckoutFormProps["availability"]) => (
+          <Harness
+            advertisedPrice={signedPrice}
+            availability={availability}
+            checkoutCustomer={linked()}
+          />
+        );
+        const view = render(harness({ isPending: false }));
+        act(() => prepareHold?.("held"));
+        // The server leaves their own booking out, so the place reads as free.
+        view.rerender(harness({ isPending: false }));
+        expect(getSubmitButton(view).disabled).toBe(false);
+
+        view.rerender(harness({ isPending: false, unavailableMessage }));
+
+        expect(view.getAllByText(unavailableMessage)).not.toBeEmpty();
+        expect(getSubmitButton(view).disabled).toBe(true);
+        await act(async () => {
+          fireEvent.submit(
+            elementOf(view.container.querySelector("form"), HTMLFormElement)
+          );
+        });
+        expect(startCheckout).not.toHaveBeenCalled();
+      }
+    );
 
     test("returns to the space when the selection went stale before submitting", async () => {
       const view = render(
@@ -1488,6 +1563,62 @@ describe("ReservationCheckoutForm", () => {
       expect(getSubmitButton(view).dataset.reservationPriceLoading).toBe(
         "true"
       );
+    });
+  });
+
+  describe("for a booking the customer already has", () => {
+    const orderId = workspaceReservationIdSchema.make(
+      "01a2d599-7790-7bd2-8eb2-f621aaff7ed6"
+    );
+    const bookingUrl = `/en-US/reservation/status/${orderId}`;
+    const renderRepeated = (
+      booking: Pick<ReservationExistingBooking, "payment" | "noOtherPlace">
+    ) => {
+      checkoutState = { repeatedBooking: { ...booking, orderId, bookingUrl } };
+      const view = render(
+        <Harness advertisedPrice={signedPrice} checkoutCustomer={linked()} />
+      );
+      return {
+        view,
+        notice: elementOf(
+          view.container.querySelector("[data-existing-booking]"),
+          HTMLElement
+        ),
+        another: view.container.querySelector(
+          "#reservation-repeated-booking-another"
+        ),
+      };
+    };
+
+    test.each(["pending", "paid"] as const)(
+      "offers the %s booking first, and another one only as a choice",
+      async (payment) => {
+        const { another, notice, view } = renderRepeated({ payment });
+
+        expect(document.activeElement).toBe(notice);
+        expect(querySubmitButton(view)).toBeNull();
+        expect(notice.querySelector(`a[href="${bookingUrl}"]`)).not.toBeNull();
+        expect(startCheckout).not.toHaveBeenCalled();
+
+        await act(async () => {
+          fireEvent.click(elementOf(another, HTMLButtonElement));
+        });
+
+        expect(startCheckout).toHaveBeenCalledTimes(1);
+        expect(startCheckout.mock.calls[0]?.[0]).toMatchObject({
+          besidesOrderId: orderId,
+        });
+      }
+    );
+
+    test("only opens the booking when no other place is free", () => {
+      const { another, notice } = renderRepeated({
+        payment: "pending",
+        noOtherPlace: true,
+      });
+
+      expect(another).toBeNull();
+      expect(notice.querySelector(`a[href="${bookingUrl}"]`)).not.toBeNull();
     });
   });
 

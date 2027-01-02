@@ -4,6 +4,7 @@ import {
   checkoutAttemptIdSchema,
   checkoutSessionIdSchema,
 } from "./checkout-identifiers";
+import { ownBookingChoiceSchema } from "./existing-booking";
 
 export const preparePayStateCommonSchema = Schema.Struct({
   locale: Schema.Literals(supportedLocales),
@@ -15,6 +16,8 @@ export const preparePayStateCommonSchema = Schema.Struct({
   marketingConsentSource: Schema.optional(Schema.Literal("site_tool")),
   /** Books as the signed-in account's own contact and Dotypos customer. */
   customer: Schema.optional(Schema.Literal("account")),
+  /** Whether the caller can ask about a booking the customer already has. */
+  ownBookingChoice: Schema.optional(ownBookingChoiceSchema),
 });
 
 /** A consent source only labels a grant, so it needs `marketingConsent: true`. */

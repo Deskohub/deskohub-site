@@ -17,6 +17,7 @@ import type {
   WorkspaceReservationId,
 } from "@deskohub/workspace-domain/features/reservation/persistence-contracts";
 import { failedHoldReleaseRetryAfter } from "@deskohub/workspace-domain/features/reservation/reservation-hold-deadline";
+import type { WorkspaceReservationKind } from "@deskohub/workspace-domain/features/reservation/reservation-kind";
 import type { ReservationPurpose } from "@deskohub/workspace-domain/features/reservation/reservation-purpose";
 import {
   and,
@@ -117,7 +118,10 @@ import {
   appendReservationAuditEvent,
   type ReservationAuditAttempt,
 } from "./reservation-audit";
-import { isSupersedableRow } from "./reservation-supersession";
+import {
+  isLiveBookingRow,
+  isSupersedableRow,
+} from "./reservation-supersession";
 import {
   decodeRows,
   encode,
@@ -426,6 +430,20 @@ export interface IWorkspaceReservationRepository {
   }) => Effect.Effect<
     readonly WorkspaceReservation[],
     EffectDrizzleQueryError | WorkspaceReservationDetailsMalformedError
+  >;
+  /**
+   * The account's bookings of one kind that still have a place in Dotypos,
+   * newest first: its holds, whatever their payment, and its paid bookings.
+   */
+  readonly findLiveBookingsOfAuthor: (input: {
+    readonly authorAccountId: CustomerAccountId;
+    readonly kind: WorkspaceReservationKind;
+  }) => Effect.Effect<
+    readonly {
+      readonly id: WorkspaceReservationId;
+      readonly dotyposReservationId: DotyposReservationId;
+    }[],
+    EffectDrizzleQueryError
   >;
   readonly findCurrentByCheckoutSessionKey: (
     checkoutSessionKey: CheckoutSessionKey
@@ -1831,6 +1849,32 @@ export class WorkspaceReservationRepository extends Context.Service<
               desc(workspaceReservations.id)
             );
           return yield* Effect.forEach(rows, decodeWorkspaceReservation);
+        }),
+        findLiveBookingsOfAuthor: Effect.fn(
+          "workspaceReservations.findLiveBookingsOfAuthor"
+        )(function* (input) {
+          const rows = yield* db
+            .select({
+              id: workspaceReservations.id,
+              dotyposReservationId: workspaceReservations.dotyposReservationId,
+            })
+            .from(workspaceReservations)
+            .where(
+              and(
+                eq(
+                  workspaceReservations.authorAccountId,
+                  input.authorAccountId
+                ),
+                isNull(workspaceReservations.passId),
+                isNotNull(workspaceReservations.dotyposReservationId),
+                sql`${workspaceReservations.reservationDetails}->>'kind' = ${input.kind}`,
+                isLiveBookingRow
+              )
+            )
+            .orderBy(desc(workspaceReservations.id));
+          return rows.flatMap(({ id, dotyposReservationId }) =>
+            dotyposReservationId ? [{ id, dotyposReservationId }] : []
+          );
         }),
         findCurrentByCheckoutSessionKey: Effect.fn(
           "workspaceReservations.findCurrentByCheckoutSessionKey"

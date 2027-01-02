@@ -1,7 +1,8 @@
 import type { CheckoutStatusSummaryPresentation } from "@/features/checkout/checkout-status-summary-presentation";
-import type {
-  WorkspaceCoworkProductTier,
-  WorkspaceProductMonitorOption,
+import {
+  getCoworkTierCoffeeAddon,
+  type WorkspaceCoworkProductTier,
+  type WorkspaceProductMonitorOption,
 } from "@/features/checkout/product-catalog";
 import {
   getWorkspaceProductMonitorTitle,
@@ -43,7 +44,8 @@ export const getCoworkReservationSelectionSummary = (
           },
         ]
       : []),
-    ...(selection.coffee
+    ...(selection.coffee ||
+    getCoworkTierCoffeeAddon(selection.entryTier) === "included"
       ? [
           {
             label: m.checkoutStatusSummaryCoffeeLabel({}, { locale }),

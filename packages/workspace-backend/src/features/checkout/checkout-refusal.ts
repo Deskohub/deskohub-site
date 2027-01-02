@@ -18,6 +18,7 @@ const refusalTags: ReadonlySet<unknown> = new Set([
   "AgentBookingPaymentInProgressError",
   "AgentBookingProfileRequiredError",
   "AvailabilityQueryInvalid",
+  "CheckoutAttemptBookedError",
   "CheckoutAttemptUnavailableError",
   "CheckoutUnavailableError",
   "EntryPackPurchaseError",

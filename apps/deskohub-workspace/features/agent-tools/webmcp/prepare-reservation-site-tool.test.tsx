@@ -308,6 +308,7 @@ function Harness({
         )
       }
       locale="en-US"
+      onHoldPrepared={() => undefined}
       selectionSummary={{
         reservationTitle: "Open Space",
         rows: [{ label: "Date", value: date }],
@@ -391,6 +392,7 @@ type PrepareActionResult = {
           { status: "ready" | "pricing_changed" }
         >["preparedOffice"];
       }
+    | { readonly status: "existing_booking"; readonly redirectUrl: string }
     | { readonly status: "error"; readonly message: string };
 };
 
@@ -449,6 +451,7 @@ describe("prepare_reservation site tool", () => {
     );
     // Like next-safe-action, a settled call runs the hook's callbacks first.
     workspaceUseAction.mockImplementation((action, options) => ({
+      reset: () => undefined,
       executeAsync: async (input) => {
         // The hook mock types its input as unknown; the form sends this.
         Schema.asserts(preparePayStateInputSchema, input);
@@ -541,6 +544,19 @@ describe("prepare_reservation site tool", () => {
     expect(workspaceRouterPush).toHaveBeenCalledWith(payPath);
   });
 
+  test("returns the booking when the same submission already made one", async () => {
+    await renderForm({ existingCustomer: accountCustomer() });
+    const statusPath = "/en-US/reservation/status/booked";
+    executeAsync.mockResolvedValue({
+      data: { status: "existing_booking", redirectUrl: statusPath },
+    });
+
+    expect(await runTool({ family: "cowork", date: "2099-07-31" })).toEqual({
+      status: "existing_booking",
+      booking_url: `https://deskohub.test${statusPath}`,
+    });
+  });
+
   test("submits a matching applied pack with the sealed browser quote and returns only the safe summary", async () => {
     const passId = orderIdSchema.make("11111111-1111-4111-8111-111111111111");
     const token = "synthetic-sealed-funding";
@@ -624,6 +640,7 @@ describe("prepare_reservation site tool", () => {
 
   test("never reuses a cached checkout for a site tool's new selection", async () => {
     workspaceUseAction.mockImplementation(() => ({
+      reset: () => undefined,
       executeAsync: (input) => {
         Schema.asserts(preparePayStateInputSchema, input);
         return executeAsync(input);

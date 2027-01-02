@@ -191,24 +191,24 @@ const emptyInventory = Layer.succeed(AdvisoryAvailabilityInventory, {
   listLimitations: () => Effect.succeed([]),
 });
 
-/** A replaced Pay state's hold that is still payable and unpaid. */
-const supersedableHold = (state: SignedPayState) =>
+/** The Pay state's own booking, still held and unpaid. */
+const heldBooking = (state: SignedPayState) =>
   payableReservationFixture({ id: state.orderId });
 
-/** Payable checkouts that confirm every replaced hold with `confirm`. */
-const replacedHolds = (confirm: Parameters<typeof PayableCheckoutMock>[0]) =>
+/** Payable checkouts that find every Pay state's own booking with `confirm`. */
+const ownBookings = (confirm: Parameters<typeof PayableCheckoutMock>[0]) =>
   Layer.merge(
     PayableCheckoutMock(confirm).pipe(Layer.provide(TestSealedStateKeys)),
     TestSealedStateKeys
   );
 
-/** Availability served by `service`, with no replacement hold to ignore. */
+/** Availability served by `service`, with no booking of the customer's own. */
 const availabilityWith = (
   service: Partial<WorkspaceAvailabilityService["Service"]>
 ) =>
   Layer.merge(
     Layer.mock(WorkspaceAvailabilityService, service),
-    replacedHolds((state) =>
+    ownBookings((state) =>
       Effect.fail(
         new CheckoutUnavailableError({
           orderId: state.orderId,
@@ -746,7 +746,7 @@ describe("getAvailability", () => {
     }
   );
 
-  test("ignores the hold of the pay state the client replaces", async () => {
+  test("ignores the customer's own booking from the pay state the client sends", async () => {
     const queries: AvailabilityRequest[] = [];
     const lookups: unknown[] = [];
     const api = makeCustomerApiTestServer({
@@ -758,10 +758,12 @@ describe("getAvailability", () => {
               return Effect.succeed(testAvailability);
             },
           }),
-          replacedHolds((state) => {
-            lookups.push(state);
-            return Effect.succeed(supersedableHold(state));
-          })
+          ownBookings((state) =>
+            Effect.sync(() => {
+              lookups.push(state);
+              return heldBooking(state);
+            })
+          )
         ),
       },
     });
@@ -783,7 +785,12 @@ describe("getAvailability", () => {
       }),
     ]);
     expect(queries.map(({ occupancyExclusion }) => occupancyExclusion)).toEqual(
-      [{ dotyposReservationId: "dotypos-reservation-1" }]
+      [
+        {
+          dotyposReservationId: "dotypos-reservation-1",
+          isPaidNow: expect.anything(),
+        },
+      ]
     );
   });
 
@@ -1094,7 +1101,7 @@ describe("getMeetingRoomUnavailableDates", () => {
                 return Effect.succeed(calendar);
               },
             }),
-            replacedHolds((state) => Effect.succeed(supersedableHold(state)))
+            ownBookings((state) => Effect.succeed(heldBooking(state)))
           ),
         },
       });

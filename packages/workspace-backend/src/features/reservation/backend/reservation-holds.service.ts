@@ -18,6 +18,7 @@ import {
   checkoutSessionIdSchema,
   promoteCheckoutAttemptToSessionId,
 } from "@deskohub/workspace-domain/features/checkout/checkout-identifiers";
+import type { OwnBookingChoice } from "@deskohub/workspace-domain/features/checkout/existing-booking";
 import {
   type CheckoutDetails,
   checkoutDetailsLogFields,
@@ -74,6 +75,7 @@ import {
 } from "../../checkout/backend/reservation/dotypos-reservation.adapter";
 import {
   getWorkspaceReservationInterval,
+  TableAssignmentUnavailableError,
   WorkspaceTableAssignmentService,
 } from "../../checkout/backend/reservation/workspace-table-assignment.service";
 import {
@@ -95,7 +97,17 @@ import {
   deriveAgentCheckoutAttemptId,
 } from "./booking-agent";
 import { explainedFailureColumns, holdOutcomeColumns } from "./hold-outcome";
-import { findSupersedableHold } from "./reservation-supersession";
+import {
+  findBooked,
+  findOwnBookings,
+  refuseRepeatedBooking,
+  toCheckoutAttemptBookedError,
+} from "./own-bookings";
+import {
+  findSupersedableHold,
+  isAwaitingPayment,
+  isPaidBooking,
+} from "./reservation-supersession";
 import {
   WorkspaceAvailabilityService,
   WorkspaceTableUnavailableError,
@@ -114,6 +126,11 @@ type ReservationHoldRequest = {
   readonly checkout: {
     readonly sessionId: CheckoutSessionId;
     readonly attemptId: CheckoutAttemptId;
+    /**
+     * Set by a caller that can ask its customer about a booking they already
+     * have. Without it the request books beside the customer's others.
+     */
+    readonly ownBookingChoice?: OwnBookingChoice | undefined;
   };
   /** The normalized reservation the advertisement priced; attempt keys bind it. */
   readonly reservation: NormalizedReservationOrder;
@@ -186,6 +203,10 @@ interface IReservationHolds {
    * created behind the checkout session lock, and only the request that
    * claims a draft's hold creation writes to Dotypos. A failed Dotypos write
    * or attach is compensated before the failure surfaces.
+   *
+   * The caller holds the author's account section, which starting a payment
+   * takes as well, so two tabs never both book one visit. A Team Table's
+   * capacity section includes it.
    */
   readonly holdForAttempt: (
     request: ReservationHoldRequest
@@ -297,12 +318,14 @@ const lookupTeamTableDisplacedHolds = Effect.fnUntraced(function* (
   const repository = yield* WorkspaceReservationRepository;
   const checkout = yield* selectCheckoutAttempt(request);
   if (checkout.kind !== "attempt") return [];
-  const current = yield* findSessionHoldToSupersede(repository, {
+  const replaced = yield* findHoldsToReplace(repository, {
+    ownBookingChoice: request.checkout.ownBookingChoice,
     checkoutSessionId: checkout.checkoutSessionId,
     checkoutAttemptId: checkout.checkoutAttemptId,
     reservation: request.reservation,
     people: request.reservationPeople?.valid,
     entryPack: request.entryPack,
+    customer: request.booking.customer,
     author: {
       authorAccountId: request.booking.author,
       agentSelectionKey: request.booking.agent?.selectionKey,
@@ -318,34 +341,84 @@ const lookupTeamTableDisplacedHolds = Effect.fnUntraced(function* (
           followsReservationId: checkout.followsReservationId,
         })
       : [];
-  const prior =
-    current && !rotated.some(({ id }) => id === current.id)
-      ? [current, ...rotated]
-      : rotated;
+  const prior = Array.from(
+    new Map(
+      [...replaced, ...rotated].map((hold) => [hold.id, hold] as const)
+    ).values()
+  );
   const holds = yield* Effect.forEach(prior, readDisplacedTeamTableHold);
   return holds.filter((hold) => hold !== undefined);
 }, followAgentRequest);
 
-const holdForAttemptWithCapacity = Effect.fnUntraced(function* (
-  request: ReservationHoldRequest
-) {
-  const { reservation, recheckTeamTableAuthority } = request;
-  if (
-    reservation.kind !== "table" ||
-    request.teamTableCapacity ||
-    !recheckTeamTableAuthority
-  )
-    return yield* holdReportingRelease(request);
-  return yield* withTeamTableBookingCapacity(
-    {
-      reservation,
-      authorAccountId: request.booking.author,
-      lookupDisplacedHolds: lookupTeamTableDisplacedHolds(request),
-    },
-    (teamTableCapacity) =>
-      recheckTeamTableAuthority.pipe(
-        Effect.andThen(holdReportingRelease({ ...request, teamTableCapacity }))
+const holdForAttemptWithCapacity = Effect.fnUntraced(
+  function* (request: ReservationHoldRequest) {
+    const { booking, reservation, recheckTeamTableAuthority } = request;
+    if (
+      reservation.kind !== "table" ||
+      request.teamTableCapacity ||
+      !recheckTeamTableAuthority
+    )
+      return yield* holdReportingRelease(request);
+    return yield* withTeamTableBookingCapacity(
+      {
+        reservation,
+        authorAccountId: booking.author,
+        lookupDisplacedHolds: lookupTeamTableDisplacedHolds(request),
+      },
+      (teamTableCapacity) =>
+        recheckTeamTableAuthority.pipe(
+          Effect.andThen(
+            holdReportingRelease({ ...request, teamTableCapacity })
+          )
+        )
+    );
+  },
+  (effect, request) =>
+    effect.pipe(
+      Effect.catchIf(isPlaceTaken, (taken) =>
+        request.checkout.ownBookingChoice
+          ? explainOwnBookingInTheWay(request, taken)
+          : Effect.fail(taken)
       )
+    )
+);
+
+const isPlaceTaken = <E>(
+  failure: E
+): failure is Extract<
+  E,
+  WorkspaceTableUnavailableError | TableAssignmentUnavailableError
+> =>
+  failure instanceof WorkspaceTableUnavailableError ||
+  failure instanceof TableAssignmentUnavailableError;
+
+/**
+ * Nothing else is free. When the customer's own booking is at that place and
+ * time, the answer leads back to it instead of calling the place taken.
+ */
+const explainOwnBookingInTheWay = Effect.fnUntraced(function* <
+  Taken extends object,
+>(request: ReservationHoldRequest, taken: Taken) {
+  const booked = findBooked(
+    yield* findOwnBookings({
+      authorAccountId: request.booking.author,
+      reservation: request.reservation,
+    }).pipe(
+      Effect.catch((cause) =>
+        Effect.logWarning("Own bookings at a taken place are unknown", {
+          cause,
+        }).pipe(Effect.as([]))
+      )
+    )
+  );
+  return yield* Effect.fail(
+    booked
+      ? carryEarlierBookingRelease(taken)(
+          toCheckoutAttemptBookedError(booked, request.booking.author, {
+            noOtherPlace: true,
+          })
+        )
+      : taken
   );
 });
 
@@ -424,6 +497,7 @@ const holdForAttempt = Effect.fn("ReservationHolds.holdForAttempt")(function* (
       checkoutSessionId: checkout.checkoutSessionId,
       checkoutAttemptId: checkout.checkoutAttemptId,
       reservation,
+      ownBookingChoice: request.checkout.ownBookingChoice,
       releasedEarlier: request.releasedEarlier,
       ...(request.teamTableCapacity && {
         teamTableCapacity: request.teamTableCapacity,
@@ -1154,6 +1228,7 @@ type ReservationDraftRequest = {
   readonly checkoutSessionId: CheckoutSessionId;
   readonly checkoutAttemptId: CheckoutAttemptId;
   readonly reservation: NormalizedReservationOrder;
+  readonly ownBookingChoice: OwnBookingChoice | undefined;
   readonly releasedEarlier: ReleaseRecord["releasedEarlier"];
   readonly entryPack?: EntryPackRedemption;
   readonly people?: ValidReservationPeople;
@@ -1376,52 +1451,122 @@ const readCurrentDraftSession = Effect.fnUntraced(function* (
   };
 });
 
-/** Follows draft preparation's session rotation without settling or cancelling any row. */
-const findSessionHoldToSupersede = Effect.fnUntraced(function* (
+/**
+ * Whether the attempt already has its booking: the live hold a repeat
+ * reuses, or one whose payment started or finished, which a repeat is led to.
+ */
+const hasOwnBooking = (attempt: WorkspaceReservation | null) =>
+  attempt !== null &&
+  (isReusableSubmissionReservation(attempt) ||
+    isAwaitingPayment(attempt) ||
+    isPaidBooking(attempt));
+
+type SessionPassInput = DraftAttemptSelection & {
+  readonly checkoutSessionId: CheckoutSessionId;
+  readonly author: SessionAuthor;
+  readonly customer: DotyposCustomerId;
+  readonly ownBookingChoice: OwnBookingChoice | undefined;
+};
+
+/**
+ * Starts one pass over a checkout session. Every way to a hold that can be
+ * paid goes through here in the account's section: a new draft, one resumed
+ * after a failed try, a booking adopted after a lost reply, a replaced or
+ * rotated session, and the Team Table lookup before its capacity is taken.
+ *
+ * Unless the attempt already has its booking, the customer's other bookings
+ * are checked first. The pass is refused while the session's booking is being
+ * paid, so an edit never leaves a second order to pay beside it, and when it
+ * would repeat a booking being paid or paid without its customer's word.
+ *
+ * `replaceable` are the customer's unpaid holds of the same visit, wherever
+ * they were made, which a pass that books releases, so that they can't be
+ * paid as well. A hold for another person stays. A caller that can't ask its
+ * customer replaces and repeats nothing: each of its checkouts is a booking
+ * of its own.
+ */
+const startSessionPass = Effect.fnUntraced(function* (
   reservations: IWorkspaceReservationRepository,
-  input: DraftAttemptSelection & {
-    readonly checkoutSessionId: CheckoutSessionId;
-    readonly author: SessionAuthor;
+  input: SessionPassInput
+) {
+  const { author, ownBookingChoice: choice } = input;
+  const attemptKeys = yield* getDraftAttemptKeys(
+    input,
+    input.checkoutSessionId
+  );
+  const attempt = yield* reservations.findByAttemptKeys(attemptKeys.accepted);
+  const session = yield* readCurrentDraftSession(
+    reservations,
+    input.checkoutSessionId,
+    author
+  );
+  const pass = { attemptKeys, attempt, session };
+  if (!choice || hasOwnBooking(attempt)) return { ...pass, replaceable: [] };
+
+  const { current } = session;
+  if (
+    current &&
+    isAwaitingPayment(current) &&
+    !isAnotherAccountsReservation(current, author.authorAccountId)
+  ) {
+    yield* refuseRepeatedBooking([current], author.authorAccountId, choice);
   }
+  const own = yield* findOwnBookings({
+    authorAccountId: author.authorAccountId,
+    reservation: input.reservation,
+  });
+  yield* refuseRepeatedBooking(own, author.authorAccountId, choice);
+  return {
+    ...pass,
+    replaceable: own.filter(
+      (hold) =>
+        hold.dotyposCustomerId === input.customer &&
+        hold.id !== attempt?.id &&
+        hold.id !== current?.id &&
+        findSupersedableHold(hold) !== undefined
+    ),
+  };
+});
+
+/**
+ * The holds draft preparation will release for the attempt. It follows the
+ * same passes without settling or cancelling any row.
+ */
+const findHoldsToReplace = Effect.fnUntraced(function* (
+  reservations: IWorkspaceReservationRepository,
+  input: SessionPassInput
 ) {
   const walk = makeSessionWalk(input.checkoutSessionId);
   while (true) {
     const checkoutSessionId = walk.current();
-    const attemptKeys = yield* getDraftAttemptKeys(input, checkoutSessionId);
-    const existingAttempt = yield* reservations.findByAttemptKeys(
-      attemptKeys.accepted
-    );
-    if (existingAttempt) {
+    const {
+      attempt,
+      replaceable,
+      session: { current },
+    } = yield* startSessionPass(reservations, { ...input, checkoutSessionId });
+    if (attempt) {
       // Pending provider receipt recovery belongs to draft preparation.
-      if (
-        isHoldTransitionPending(existingAttempt) &&
-        !isReplaced(existingAttempt)
-      )
-        return;
+      if (isHoldTransitionPending(attempt) && !isReplaced(attempt))
+        return replaceable;
       const next = yield* continueExistingAttempt({
         ...input,
         checkoutSessionId,
-        reservation: existingAttempt,
+        reservation: attempt,
       });
-      if (next.kind === "prepared") return;
+      if (next.kind === "prepared") return replaceable;
       yield* walk.follow(next);
       continue;
     }
 
-    const { current } = yield* readCurrentDraftSession(
-      reservations,
-      checkoutSessionId,
-      input.author
-    );
-    if (!current) return;
+    if (!current) return replaceable;
 
     const action = getSessionReservationAction(
       current,
       input.author.authorAccountId
     );
-    if (action === "supersede") return current;
+    if (action === "supersede") return [current, ...replaceable];
     // Preparation replaces the draft, which holds nothing.
-    if (action === "replace") return;
+    if (action === "replace") return replaceable;
     if (action === "wait")
       return yield* new CheckoutAttemptUnavailableError({
         reservation: current,
@@ -1563,14 +1708,12 @@ const attachTeamTableCheckoutHold = Effect.fn(
   yield* claims.attached(claim, record.id, now);
 });
 
-const findSettledAttemptReservation = Effect.fnUntraced(function* (
+const settleAttemptReservation = Effect.fnUntraced(function* (
   reservations: IWorkspaceReservationRepository,
-  checkoutAttemptKeys: CheckoutAttemptKeys,
+  attempt: WorkspaceReservation | null,
   request: Pick<ReservationDraftRequest, "draft" | "entryPack">
 ) {
-  let existingAttempt = yield* reservations.findByAttemptKeys(
-    checkoutAttemptKeys.accepted
-  );
+  let existingAttempt = attempt;
   if (
     existingAttempt?.reservationState === "creating_hold" &&
     existingAttempt.reservationDetails.kind === "table"
@@ -1648,7 +1791,12 @@ const findSettledAttemptReservation = Effect.fnUntraced(function* (
   return existingAttempt;
 });
 
-/** Resumes the attempt's own reservation, rotates past it, or refuses it. */
+/**
+ * Resumes the attempt's own reservation, rotates past it, or refuses it. One
+ * read of the row decides: an unpaid hold and a payment that started or
+ * finished since it was made both stay with the attempt, so a payment that
+ * moves on meanwhile never leads to a second booking.
+ */
 const continueExistingAttempt = Effect.fnUntraced(function* (
   input: Parameters<typeof leaveReservationSession>[0]
 ) {
@@ -1675,6 +1823,18 @@ const continueExistingAttempt = Effect.fnUntraced(function* (
     return yield* new AgentRequestMovedOnError({
       reservation: existingAttempt,
     });
+  }
+
+  const { authorAccountId } = input.author;
+  if (
+    authorAccountId !== null &&
+    existingAttempt.authorAccountId === authorAccountId &&
+    (isAwaitingPayment(existingAttempt) || isPaidBooking(existingAttempt))
+  ) {
+    return yield* toCheckoutAttemptBookedError(
+      existingAttempt,
+      authorAccountId
+    );
   }
 
   if (!findSupersedableHold(existingAttempt)) {
@@ -1927,34 +2087,52 @@ const prepareDraftInSession = Effect.fnUntraced(function* (
   checkoutSessionId: CheckoutSessionId
 ) {
   const { reservations } = services;
-  const checkoutAttemptKeys = yield* getDraftAttemptKeys(
-    request,
-    checkoutSessionId
-  );
+  const pass = yield* startSessionPass(reservations, {
+    ...request,
+    checkoutSessionId,
+    author: request.draft,
+    customer: request.draft.dotyposCustomerId,
+  });
+  const { attemptKeys: checkoutAttemptKeys } = pass;
+  const releaseReplaceable = releaseReplacedHolds({
+    holds: pass.replaceable,
+    reason: "checkout_repeated",
+    capacity: request.teamTableCapacity,
+    releasedEarlier: request.releasedEarlier,
+  });
 
-  const existingAttempt = yield* findSettledAttemptReservation(
+  const existingAttempt = yield* settleAttemptReservation(
     reservations,
-    checkoutAttemptKeys,
+    pass.attempt,
     request
   );
   if (existingAttempt) {
-    return yield* continueExistingAttempt({
+    const step = yield* continueExistingAttempt({
       checkoutSessionId,
       checkoutAttemptId: request.checkoutAttemptId,
       reservation: existingAttempt,
       author: request.draft,
     });
+    if (step.kind === "prepared") yield* releaseReplaceable;
+    return step;
   }
 
   const {
     sessionKeys: checkoutSessionKeys,
     sessionKey: checkoutSessionKey,
     current: currentReservation,
-  } = yield* readCurrentDraftSession(
-    reservations,
-    checkoutSessionId,
-    request.draft
-  );
+  } = pass.session;
+  // Only a pass that books here replaces other holds: a rotated one leaves
+  // them to the session it goes on in, which supersedes its own.
+  if (
+    !currentReservation ||
+    getSessionReservationAction(
+      currentReservation,
+      request.draft.authorAccountId
+    ) === "supersede"
+  ) {
+    yield* releaseReplaceable;
+  }
   if (currentReservation) {
     return yield* resolveSessionReservation({
       services,
@@ -2052,53 +2230,74 @@ const supersedeRotatedAgentHolds = Effect.fn(
   "preparePayState.supersedeRotatedAgentHolds"
 )(function* (
   input: AgentHoldScope,
-  { releasedEarlier }: ReleaseRecord,
+  release: ReleaseRecord,
   capacity?: TeamTableBookingCapacity
 ) {
-  const rotatedHolds = yield* findRotatedAgentHolds(input);
-  const unpaidHoldRelease = yield* UnpaidHoldRelease;
-  yield* Effect.forEach(
-    rotatedHolds,
-    Effect.fn(function* (hold) {
-      yield* capacity?.assertCanDisplace?.(hold) ?? Effect.void;
-      const dotyposReleaseFailed = (cause: DotyposWriteFailure) =>
-        Effect.logError("Checkout supersession Dotypos cancellation failed", {
-          reservationId: hold.id,
-          dotyposReservationId: hold.dotyposReservationId,
-          cause,
-        });
-      // A hold Dotypos refused or failed to cancel is left to its own
-      // lifecycle, marked `cancellation_failed`.
-      const released = yield* unpaidHoldRelease
-        .release({ reason: "agent_rotated", reservationId: hold.id })
-        .pipe(
-          Effect.catchTags({
-            DotyposUnavailable: dotyposReleaseFailed,
-            DotyposRejected: dotyposReleaseFailed,
-            DotyposUncertain: dotyposReleaseFailed,
-          })
-        );
-      if (Predicate.hasProperty(released, "refused")) {
-        yield* Effect.logError(
-          "Checkout supersession refused to cancel a non-pending Dotypos reservation",
-          {
+  yield* releaseReplacedHolds({
+    ...release,
+    holds: yield* findRotatedAgentHolds(input),
+    reason: "agent_rotated",
+    capacity,
+  });
+});
+
+/** Releases unpaid holds outside the request's session that it replaces. */
+const releaseReplacedHolds = Effect.fn("preparePayState.releaseReplacedHolds")(
+  function* ({
+    holds,
+    reason,
+    capacity,
+    releasedEarlier,
+  }: ReleaseRecord & {
+    readonly holds: readonly WorkspaceReservation[];
+    readonly reason: "agent_rotated" | "checkout_repeated";
+    readonly capacity: TeamTableBookingCapacity | undefined;
+  }) {
+    const unpaidHoldRelease = yield* UnpaidHoldRelease;
+    yield* Effect.forEach(
+      holds,
+      Effect.fn(function* (hold) {
+        yield* capacity?.assertCanDisplace?.(hold) ?? Effect.void;
+        const dotyposReleaseFailed = (cause: DotyposWriteFailure) =>
+          Effect.logError("Checkout supersession Dotypos cancellation failed", {
             reservationId: hold.id,
             dotyposReservationId: hold.dotyposReservationId,
-            status: released.refused,
-          }
-        );
-      }
-      if (Predicate.hasProperty(released, "released")) {
-        yield* Ref.set(releasedEarlier, true);
-        yield* Effect.logInfo(
-          "Agent client's hold in a rotated checkout session superseded",
-          { reservationId: hold.id }
-        );
-      }
-    }),
-    { discard: true }
-  );
-}, Effect.provide(UnpaidHoldRelease.Default));
+            cause,
+          });
+        // A hold Dotypos refused or failed to cancel is left to its own
+        // lifecycle, marked `cancellation_failed`.
+        const released = yield* unpaidHoldRelease
+          .release({ reason, reservationId: hold.id })
+          .pipe(
+            Effect.catchTags({
+              DotyposUnavailable: dotyposReleaseFailed,
+              DotyposRejected: dotyposReleaseFailed,
+              DotyposUncertain: dotyposReleaseFailed,
+            })
+          );
+        if (Predicate.hasProperty(released, "refused")) {
+          yield* Effect.logError(
+            "Checkout supersession refused to cancel a non-pending Dotypos reservation",
+            {
+              reservationId: hold.id,
+              dotyposReservationId: hold.dotyposReservationId,
+              status: released.refused,
+            }
+          );
+        }
+        if (Predicate.hasProperty(released, "released")) {
+          yield* Ref.set(releasedEarlier, true);
+          yield* Effect.logInfo("Replaced hold outside the session released", {
+            reservationId: hold.id,
+            reason,
+          });
+        }
+      }),
+      { discard: true }
+    );
+  },
+  Effect.provide(UnpaidHoldRelease.Default)
+);
 
 type AgentCheckout =
   | {
@@ -2132,11 +2331,6 @@ const settleLatestAgentReservation = (
         reservationId: latestFound.id,
       }).pipe(Effect.map((settled) => settled ?? latestFound))
     : Effect.succeed(latestFound);
-
-/** A held reservation whose payment has started and decides the booking. */
-const isAwaitingPayment = (reservation: WorkspaceReservation) =>
-  reservation.reservationState === "held" &&
-  reservation.paymentState === "pending";
 
 /**
  * Keeps an agent booking whose payment is pending: a repeat neither holds

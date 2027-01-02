@@ -64,5 +64,13 @@
   "reservationPaymentRetryUnavailable": "Це бронювання не можна оплатити ще раз. Створіть нове або зв’яжіться з нами, якщо потрібна допомога.",
   "reservationEditUnavailableReleased": "Ваш новий вибір уже недоступний, а попереднє бронювання ми звільнили. Оберіть інший варіант і забронюйте знову.",
   "reservationFailedReleased": "{reason} Ваше попереднє бронювання ми звільнили.",
-  "reservationErrorMessage": "Не вдалося розпочати оплату. Перевірте дані й спробуйте ще раз."
+  "reservationErrorMessage": "Не вдалося розпочати оплату. Перевірте дані й спробуйте ще раз.",
+  "reservationRepeatedPendingTitle": "Оплату вашого бронювання вже розпочато",
+  "reservationRepeatedPendingDescription": "Завершіть її у своєму бронюванні. Або забронюйте ще одне місце, наприклад для колеги.",
+  "reservationRepeatedPaidTitle": "Ви вже маєте це бронювання",
+  "reservationRepeatedPaidDescription": "Його оплачено. За бажанням можна забронювати ще одне місце, наприклад для колеги.",
+  "reservationRepeatedFullTitle": "Інших вільних місць немає",
+  "reservationRepeatedFullDescription": "На цей час залишалося тільки місце, яке ви вже забронювали.",
+  "reservationRepeatedOpen": "Відкрити моє бронювання",
+  "reservationRepeatedAnother": "Забронювати ще одне місце"
 }

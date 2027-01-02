@@ -10,14 +10,18 @@ import type { HostServiceFailure } from "../../../shared/host-service-failure";
 import { PayState } from "../../checkout/backend/checkout/pay-state";
 import { PayableCheckout } from "../../checkout/backend/checkout/payable-checkout.service";
 import { recoverReplacementPayState } from "../../checkout/backend/checkout/replacement-pay-state";
-import { WorkspaceAvailabilityService } from "./workspace-availability.service";
+import {
+  type WorkspaceAvailabilityOccupancyExclusion,
+  WorkspaceAvailabilityService,
+} from "./workspace-availability.service";
 import { recoverReplacementOccupancyExclusion } from "./workspace-availability-replacement";
 
 /**
- * The occupancy a replacement may ignore: only the verified current hold of
- * the signed Pay state being replaced, only for the same reservation kind, and
- * only while booking again would release that hold. An invalid or foreign
- * replacement excludes nothing; the effect fails only when the current hold
+ * The occupancy that is the customer's own: only the verified booking of the
+ * signed Pay state they hold, only for the same reservation kind, and only
+ * while that booking is held, being paid or paid. The state says whose booking
+ * it is, so it may have expired: a payment can outlast it. An invalid or
+ * foreign state excludes nothing; the effect fails only when the booking
  * cannot be looked up.
  */
 export const verifyReplacementOccupancyExclusion = Effect.fn(
@@ -32,13 +36,28 @@ export const verifyReplacementOccupancyExclusion = Effect.fn(
   const token = replacementToken?.trim();
   if (!token) return undefined;
 
-  const state = yield* PayState.open(token).pipe(recoverReplacementPayState);
+  const state = yield* PayState.inspect(token).pipe(recoverReplacementPayState);
   if (!state || state.reservation.kind !== kind) return undefined;
 
   const payableCheckout = yield* PayableCheckout;
-  const dotyposReservationId =
-    yield* payableCheckout.findReplaceableHold(state);
-  return dotyposReservationId && { dotyposReservationId };
+  const own = yield* payableCheckout.findOwnBooking(state);
+  if (!own) return undefined;
+  const { dotyposReservationId } = own;
+  return {
+    dotyposReservationId,
+    isPaidNow: Effect.suspend(() => payableCheckout.findOwnBooking(state)).pipe(
+      Effect.map(
+        (current) =>
+          current?.isPaid === true &&
+          current.dotyposReservationId === dotyposReservationId
+      ),
+      Effect.catch((cause) =>
+        Effect.logWarning("Own booking's payment could not be read again", {
+          cause,
+        }).pipe(Effect.as(false))
+      )
+    ),
+  } satisfies WorkspaceAvailabilityOccupancyExclusion;
 });
 
 const loadOccupancyExclusion = (
