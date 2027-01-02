@@ -5765,16 +5765,6 @@
                           }
                         ]
                       },
-                      "factsVersion": {
-                        "anyOf": [
-                          {
-                            "type": "string"
-                          },
-                          {
-                            "type": "null"
-                          }
-                        ]
-                      },
                       "unsettledPayments": {
                         "type": "array",
                         "items": {
@@ -6157,10 +6147,6 @@
                         "bookingUpdatedAt"
                       ],
                       "additionalProperties": false
-                    },
-                    "confirmedFactsVersion": {
-                      "type": "string",
-                      "description": "The reservation's factsVersion from the same read whose customer, product, time and paymentFacts the operator saw and confirmed. The server changes nothing when any of them differs now: read the reservation again, show it and ask the operator again. Always pass it when the reservation has one."
                     }
                   },
                   "required": [
@@ -6406,10 +6392,6 @@
                     "declineOwedRestorationEmail": {
                       "type": "boolean",
                       "description": "On a reservation already restored whose restorationOwed.email is true: true ends the owed email without ever sending it, when sendRestorationEmail is false. Only when the operator says not to email the customer."
-                    },
-                    "confirmedFactsVersion": {
-                      "type": "string",
-                      "description": "The reservation's factsVersion from the same read whose customer, product, time and paymentFacts the operator saw and confirmed. The server changes nothing when any of them differs now: read the reservation again, show it and ask the operator again. Always pass it when the reservation has one."
                     }
                   },
                   "required": [
@@ -19951,10 +19933,6 @@
                       "properties": {
                         "sendCancellationEmail": {
                           "type": "boolean"
-                        },
-                        "confirmedFactsVersion": {
-                          "type": "string",
-                          "description": "Before cancelling an invoice whose cancellationPlan.reservation is cancels_reservation, read that reservation and show the operator its customer, product, time and paymentFacts: what was paid for the booking and is returned, which isn't the invoice's balance. Pass the factsVersion of that read here. The server changes nothing when any of them differs now; read the reservation again and ask the operator again. Always pass it when the reservation has one."
                         }
                       },
                       "required": [

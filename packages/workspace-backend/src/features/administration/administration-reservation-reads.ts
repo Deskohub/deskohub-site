@@ -135,7 +135,6 @@ import {
   getReservationDate,
   sortByBookedStart,
 } from "./reservation-booked-date";
-import { getReservationFactsVersion } from "./reservation-facts-version";
 import { getReservationLookupConditions } from "./reservation-lookup-conditions";
 import {
   type AdministrationReservationOperatorNotice,
@@ -279,11 +278,6 @@ export type AdministrationReservationDetail = {
    * finds; null from a backend that predates it.
    */
   readonly paymentFacts: AdministrationReservationPaymentFactsType | null;
-  /**
-   * Stands for the customer, product, time and payment facts read here, which
-   * a cancellation or restore sends back; null from a backend that predates it.
-   */
-  readonly factsVersion: string | null;
   /** The reservation's latest invoice; `null` without one. */
   readonly invoice: ReservationInvoiceStanding | null;
   readonly reservation: AdministrationReservationSummary;
@@ -1330,18 +1324,6 @@ export const makeAdministrationReservationReads = Effect.fnUntraced(function* ({
           bookingUpdatedAt: dotyposCancellation.bookingUpdatedAt,
         },
         paymentFacts,
-        factsVersion: getReservationFactsVersion({
-          customer: live.customer,
-          interval:
-            live.reservation &&
-            Option.getOrNull(
-              decodeBookedReservation(live.reservation, row.reservationDetails)
-                .interval
-            ),
-          now,
-          paymentFacts,
-          reservationDetails: row.reservationDetails,
-        }),
         withdrawal: withdrawal && toAdministrationWithdrawal(withdrawal),
         canRestore: restoration !== null,
         restoration: restoration && {

@@ -1,11 +1,4 @@
-import {
-  type DotyposConditionalWriteFailure,
-  type DotyposReadFailure,
-  type DotyposReservation,
-  type DotyposReservationCancelledError,
-  type DotyposReservationId,
-  DotyposService,
-} from "@deskohub/dotypos";
+import { type DotyposReservationId, DotyposService } from "@deskohub/dotypos";
 import type { WorkspaceReservationId } from "@deskohub/workspace-domain/features/reservation/persistence-contracts";
 import { Context, Data, Effect, Layer, Match } from "effect";
 import {
@@ -16,7 +9,6 @@ import {
   type DatabaseQueryError,
   isDatabaseQueryError,
 } from "../../../db/sql-constraint";
-import type { CheckedBookingChanged } from "../../administration/checked-booking";
 import {
   administrationForcedPaymentCancellationFailureCode,
   isCancelledOnRequest,
@@ -79,14 +71,6 @@ export type ReservationCancellationInput = {
 
 /** What a caller adds to the transactions that move the reservation. */
 export type ReservationCancellationSteps<Recorded> = {
-  /**
-   * Judges the booking Dotypos holds as its cancellation there begins, also
-   * one already cancelled: only an accepted one is cancelled and recorded.
-   * Absent, Dotypos cancels whatever it holds.
-   */
-  readonly checkBooking?: (
-    live: DotyposReservation
-  ) => Effect.Effect<void, CheckedBookingChanged | DotyposReadFailure>;
   /** Commits with the claim, before Dotypos is asked. Failing undoes the claim. */
   readonly claimed: (claim: {
     readonly reservation: ClaimedReservation;
@@ -233,8 +217,7 @@ export class ReservationCancellation extends Context.Service<
         claimed: WorkspaceReservation,
         step: CancellationStep,
         steps: Pick<ReservationCancellationSteps<unknown>, "failed">,
-        failureCode: string,
-        cancelledInDotypos = false
+        failureCode: string
       ) =>
         transaction(
           reservations
@@ -242,79 +225,51 @@ export class ReservationCancellation extends Context.Service<
               id: claimed.id,
               claimedAt: claimed.updatedAt,
               failureCode,
-              ...(cancelledInDotypos && { cancelledInDotypos }),
             })
             .pipe(Effect.andThen(() => steps.failed(step)))
         ).pipe(Effect.ignore);
 
       /**
-       * Cancels the reservation in Dotypos, or nothing when `checkBooking`
-       * refuses the booking there. After a failure the booking is read again:
-       * one already cancelled, and accepted, counts as done, since only the
-       * answer was lost. Otherwise the claim is marked failed, with the
-       * sighting of a changed booking somebody cancelled in Dotypos.
+       * Cancels the reservation in Dotypos. When that fails, a reservation
+       * Dotypos already reports as cancelled counts as done; otherwise the
+       * claim is marked failed.
        */
       const cancelInDotypos = Effect.fnUntraced(function* (
         details: WorkspaceReservationDetails,
         claimed: WorkspaceReservation,
         cause: RequestedCancellationCause,
         administrationForceCancellation: boolean,
-        steps: Pick<
-          ReservationCancellationSteps<unknown>,
-          "checkBooking" | "failed"
-        >
+        steps: Pick<ReservationCancellationSteps<unknown>, "failed">
       ) {
-        const { dotyposReservationId: id } = details;
-        const { checkBooking } = steps;
-        if (!checkBooking && details.providerStatus === "CANCELLED") return;
-        const request: Effect.Effect<
-          unknown,
-          | CheckedBookingChanged
-          | DotyposReservationCancelledError
-          | DotyposConditionalWriteFailure
-        > = checkBooking
-          ? dotypos.setReservationStatusIf({
-              reservationId: id,
-              status: "CANCELLED",
-              check: checkBooking,
-            })
-          : dotypos.cancelReservation(id);
-        yield* request.pipe(
-          Effect.catch((error) =>
-            error._tag === "CheckedBookingChanged"
-              ? Effect.fail(error)
-              : dotypos.getReservationWithoutCustomer(id).pipe(
-                  Effect.tap((live) => checkBooking?.(live) ?? Effect.void),
-                  Effect.filterOrFail(
-                    ({ status }) => status === "CANCELLED",
-                    () => error
-                  ),
-                  Effect.mapError((reread) =>
-                    reread._tag === "CheckedBookingChanged" ? reread : error
-                  )
+        yield* dotypos.cancelReservation(details.dotyposReservationId).pipe(
+          Effect.catch(
+            Effect.fn(function* (error) {
+              const cancelled = yield* reservationDetails
+                .getReservation(claimed.id)
+                .pipe(
+                  Effect.map((latest) => latest.providerStatus === "CANCELLED"),
+                  Effect.orElseSucceed(() => false)
+                );
+              if (cancelled) return;
+
+              yield* markFailed(
+                claimed,
+                "dotypos",
+                steps,
+                getCancellationFailureCode(
+                  administrationForceCancellation,
+                  cancellationFailureCodes[cause].dotypos
                 )
-          ),
-          Effect.tapError((error) =>
-            markFailed(
-              claimed,
-              "dotypos",
-              steps,
-              getCancellationFailureCode(
-                administrationForceCancellation,
-                cancellationFailureCodes[cause].dotypos
-              ),
-              error._tag === "CheckedBookingChanged" && error.cancelled
-            )
+              );
+              return yield* Effect.fail(error);
+            })
           ),
           Effect.mapError((error) =>
-            error._tag === "CheckedBookingChanged" ||
-            (checkBooking && error._tag === "DotyposVersionConflict")
-              ? confirmationStale()
-              : cancellationFailed(
-                  "dotypos_failed",
-                  "Dotypos could not cancel the reservation.",
-                  error
-                )
+            cancellationFailed(
+              "dotypos_failed",
+              "Dotypos could not cancel the reservation.",
+              error
+            )
           )
         );
       });
@@ -476,13 +431,15 @@ export class ReservationCancellation extends Context.Service<
             )
           );
 
-          yield* cancelInDotypos(
-            details,
-            claimed,
-            input.cause,
-            administrationForceCancellation,
-            steps
-          );
+          if (details.providerStatus !== "CANCELLED") {
+            yield* cancelInDotypos(
+              details,
+              claimed,
+              input.cause,
+              administrationForceCancellation,
+              steps
+            );
+          }
 
           const { cancelledAt, recorded } = yield* recordCancellation(
             claimed,
@@ -541,15 +498,6 @@ const cancellationFailed = (
     reason,
     message,
     cause,
-  });
-
-/** The booking is no longer what the operator confirmed cancelling. */
-export const confirmationStale = () =>
-  new ReservationCancellationError({
-    code: "not_cancellable",
-    reason: "confirmation_stale",
-    message:
-      "The reservation or its payment changed since the cancellation was confirmed. Refresh and review its customer, product, time and amounts again.",
   });
 
 const claimFailed = (cause: unknown) =>

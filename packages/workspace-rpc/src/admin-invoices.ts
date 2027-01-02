@@ -261,7 +261,6 @@ export const AdminInvoiceCancelledReservation = Schema.Struct({
   paymentFacts: Schema.optionalKey(
     Schema.NullOr(AdministrationReservationPaymentFacts)
   ),
-  factsVersion: Schema.optionalKey(Schema.NullOr(Schema.String)),
 });
 
 /**

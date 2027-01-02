@@ -278,10 +278,6 @@ export function ReservationRestoration({
               sendRestorationEmail:
                 restoration.cancellationEmailRecorded &&
                 values.sendRestorationEmail,
-              // The server refuses a booking that changed since.
-              ...(subject.factsVersion && {
-                confirmedFactsVersion: subject.factsVersion,
-              }),
             });
           }}
           open={open}

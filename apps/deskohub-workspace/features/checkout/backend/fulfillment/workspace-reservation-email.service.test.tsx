@@ -933,13 +933,6 @@ describe("sendPaidReservationEmails internal notification failure", () => {
       providerStatus: "CONFIRMED",
       seats: 1,
       placement: { kind: "assigned", table: { name: "12" } },
-      booking: {
-        id: DotyposReservationIdSchema.make("dotypos-reservation-id"),
-        status: "CONFIRMED",
-        startDate: "2026-06-12T07:00:00.000Z",
-        endDate: "2026-06-12T11:00:00.000Z",
-        seats: "1",
-      },
       customer: {
         id: DotyposCustomerIdSchema.make("dotypos-customer-id"),
         name: "Ada",

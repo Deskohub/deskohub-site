@@ -587,13 +587,6 @@ describe.skipIf(!testDatabase)("ReservationInvitees on Postgres", () => {
                   display: true,
                   deleted: false,
                 },
-                booking: {
-                  id: providerId,
-                  status: delivery.providerStatus,
-                  startDate: reservedUntil.subtract({ hours: 24 }).toString(),
-                  endDate: reservedUntil.toString(),
-                  seats: teamTable ? "3" : "1",
-                },
                 reservedFrom: reservedUntil.subtract({ hours: 24 }),
                 reservedUntil,
                 providerStatus: delivery.providerStatus,

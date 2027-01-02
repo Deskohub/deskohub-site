@@ -4,7 +4,6 @@ import {
   type DotyposReservation,
   DotyposReservationIdSchema,
   DotyposReservationSchema,
-  DotyposTableIdSchema,
 } from "@deskohub/dotypos";
 import { NexiCorrelationIdSchema } from "@deskohub/nexi";
 import type { WorkspaceReservation } from "@deskohub/workspace-backend/features/reservation/backend/workspace-reservation.repository";
@@ -93,7 +92,7 @@ export const workspaceReservationDetailsFixture = (
   const reservation = workspaceReservationFixture();
   const reservedFrom = Temporal.Instant.from("2099-06-01T08:00:00Z");
   const reservedUntil = Temporal.Instant.from("2099-06-01T16:00:00Z");
-  const details = {
+  return {
     id: reservation.id,
     dotyposCustomerId: reservation.dotyposCustomerId,
     authorAccountId: reservation.authorAccountId,
@@ -111,17 +110,6 @@ export const workspaceReservationDetailsFixture = (
     seats: 1,
     placement: {},
     ...overrides,
-  } satisfies Omit<WorkspaceReservationDetails, "booking">;
-  return {
-    ...details,
-    booking: overrides.booking ?? {
-      id: details.dotyposReservationId,
-      status: details.providerStatus,
-      _tableId: DotyposTableIdSchema.make("table"),
-      startDate: (details.setupFrom ?? details.reservedFrom).toString(),
-      endDate: details.reservedUntil.toString(),
-      seats: String(details.seats),
-    },
   };
 };
 

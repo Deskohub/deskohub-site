@@ -51,12 +51,6 @@ import {
   verifyReservationStatusTransition,
 } from "./service";
 
-// A fake of one booking settles it the way the service does.
-export {
-  restorableReservationStatus,
-  settleCheckedReservationStatus,
-} from "./service";
-
 /** What Dotypos holds when the fake starts. */
 export type InMemoryDotyposSeed = {
   readonly customers?: Iterable<DotyposCustomer>;
@@ -541,7 +535,7 @@ export const makeInMemoryDotypos = (
           )
         )
       ),
-    restoreCancelledReservation: ({ check, reservationId, expectedBooking }) =>
+    restoreCancelledReservation: ({ reservationId, expectedBooking }) =>
       normalizeId(
         DotyposReservationIdSchema,
         reservationId,
@@ -561,7 +555,7 @@ export const makeInMemoryDotypos = (
             "reservation.version"
           ).pipe(
             Effect.flatMap((reservation) =>
-              restorableReservationStatus(reservation, expected, check).pipe(
+              restorableReservationStatus(reservation, expected).pipe(
                 Effect.flatMap(
                   (status): Effect.Effect<RestoreCancelledReservationResult> =>
                     status === "CANCELLED"

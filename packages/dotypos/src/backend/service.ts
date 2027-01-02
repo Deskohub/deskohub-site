@@ -813,14 +813,6 @@ export type SetDotyposReservationStatusIfInput<E> = {
   readonly check: (reservation: DotyposReservation) => Effect.Effect<void, E>;
 };
 
-export type RestoreDotyposReservationIfInput<E> =
-  RestoreDotyposReservationInput & {
-    /** Judges the reservation as just read. A failure leaves it as it is. */
-    readonly check?: (
-      reservation: DotyposReservation
-    ) => Effect.Effect<void, E>;
-  };
-
 /** Some is a reservation that already has the status; none allows the change. */
 export const settleCheckedReservationStatus = <E>(
   reservation: DotyposReservation,
@@ -829,13 +821,15 @@ export const settleCheckedReservationStatus = <E>(
   Option.Option<DotyposReservation>,
   E | DotyposReservationCancelledError
 > => {
-  if (reservation.status === "CANCELLED" && status !== "CANCELLED") {
-    return Effect.fail(
-      new DotyposReservationCancelledError({
-        reservationId: reservation.id,
-        message: "Dotypos reservation is already cancelled.",
-      })
-    );
+  if (reservation.status === "CANCELLED") {
+    return status === "CANCELLED"
+      ? Effect.succeedSome(reservation)
+      : Effect.fail(
+          new DotyposReservationCancelledError({
+            reservationId: reservation.id,
+            message: "Dotypos reservation is already cancelled.",
+          })
+        );
   }
   return check(reservation).pipe(
     Effect.as(
@@ -915,22 +909,10 @@ export const verifyReservationCustomerReassignment = (
 
 /**
  * The status of a reservation restoreCancelledReservation may act on: one
- * that `check` accepts, holds `booking` and is CANCELLED or already CONFIRMED.
- * Any other reservation fails DotyposReservationNotRestorable.
+ * that holds `booking` and is CANCELLED or already CONFIRMED. Any other
+ * reservation fails DotyposReservationNotRestorable.
  */
-export const restorableReservationStatus = <E>(
-  reservation: DotyposReservation,
-  booking: DotyposReservationBooking,
-  check?: RestoreDotyposReservationIfInput<E>["check"]
-): Effect.Effect<
-  "CANCELLED" | "CONFIRMED",
-  E | DotyposReservationNotRestorable
-> =>
-  (check?.(reservation) ?? Effect.void).pipe(
-    Effect.andThen(() => restorableStatusOf(reservation, booking))
-  );
-
-const restorableStatusOf = (
+export const restorableReservationStatus = (
   reservation: DotyposReservation,
   booking: DotyposReservationBooking
 ): Effect.Effect<
@@ -1284,9 +1266,9 @@ export interface IDotyposService {
   ) => Effect.Effect<DotyposReservation, DotyposConditionalWriteFailure>;
   /**
    * Reads the reservation, lets `check` judge it, and changes its status only
-   * while it is still the version `check` accepted. `check` judges a
-   * reservation that already has the status too. An already CANCELLED one
-   * refuses a confirmation without it.
+   * while it is still the version `check` accepted. A reservation that is
+   * already CANCELLED settles a cancellation without `check` and refuses a
+   * confirmation.
    */
   readonly setReservationStatusIf: <E>(
     input: SetDotyposReservationStatusIfInput<E>
@@ -1320,13 +1302,13 @@ export interface IDotyposService {
    * as confirmReservation's do: a CONFIRMED reread on the settling rerun is Restored, a CANCELLED one patches under the
    * fresh ETag, and a CANCELLED reread under the replayed ETag stays DotyposUncertain. A refusing reread on the settling
    * rerun stays DotyposUncertain too, since the replayed PATCH may have landed before the change. A plain 412 on the first PATCH is
-   * DotyposVersionConflict. `check` judges every read before its booking is compared, and its refusal settles the same way.
+   * DotyposVersionConflict.
    */
-  readonly restoreCancelledReservation: <E = never>(
-    input: RestoreDotyposReservationIfInput<E>
+  readonly restoreCancelledReservation: (
+    input: RestoreDotyposReservationInput
   ) => Effect.Effect<
     RestoreCancelledReservationResult,
-    E | DotyposConditionalWriteFailure | DotyposReservationNotRestorable
+    DotyposConditionalWriteFailure | DotyposReservationNotRestorable
   >;
   /** None means the customer does not exist, and nothing was applied. */
   readonly patchCustomer: (
@@ -1990,13 +1972,10 @@ const makeDotyposService: Effect.Effect<
       effect.pipe(Effect.annotateLogs({ reservationId }))
   );
 
-  const restoreCancelledReservation = <E = never>(
-    input: RestoreDotyposReservationIfInput<E>
-  ): Effect.Effect<
-    RestoreCancelledReservationResult,
-    E | DotyposConditionalWriteFailure | DotyposReservationNotRestorable
-  > =>
-    Effect.gen(function* () {
+  const restoreCancelledReservation = Effect.fn(
+    "DotyposService.restoreCancelledReservation"
+  )(
+    function* (input: RestoreDotyposReservationInput) {
       const id = yield* normalizeInputIdentifier(
         DotyposReservationIdSchema,
         input.reservationId,
@@ -2018,17 +1997,13 @@ const makeDotyposService: Effect.Effect<
         operation: "restoreCancelledReservation",
         status: "CONFIRMED",
         settle: (current, replayed) =>
-          restorableReservationStatus(
-            current,
-            expectedBooking,
-            input.check
-          ).pipe(
+          restorableReservationStatus(current, expectedBooking).pipe(
             // A refusal on the settling rerun can't show that nothing was
             // applied: the replayed PATCH may have landed before the change.
             Effect.mapError((refusal) =>
               Option.getOrElse(
                 replayed,
-                (): E | DotyposReservationNotRestorable | DotyposUncertain =>
+                (): DotyposReservationNotRestorable | DotyposUncertain =>
                   refusal
               )
             ),
@@ -2059,10 +2034,10 @@ const makeDotyposService: Effect.Effect<
       });
 
       return restored;
-    }).pipe(
-      Effect.withSpan("DotyposService.restoreCancelledReservation"),
-      Effect.annotateLogs({ reservationId: input.reservationId })
-    );
+    },
+    (effect, input) =>
+      effect.pipe(Effect.annotateLogs({ reservationId: input.reservationId }))
+  );
 
   const setReservationStatusIfMatches = Effect.fn(
     "DotyposService.setReservationStatusIfMatches"

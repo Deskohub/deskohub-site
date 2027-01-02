@@ -94,8 +94,6 @@ describe.skipIf(!database)("Entry pack withdrawals on Postgres", () => {
       Layer.mergeAll(
         storage,
         Layer.mock(DotyposService, {
-          getReservationWithoutCustomer: (id) =>
-            Effect.succeed({ status: providerStatuses.get(id) ?? "CONFIRMED" }),
           cancelReservation: (id) =>
             Effect.suspend(() => {
               providerCalls.push(id);

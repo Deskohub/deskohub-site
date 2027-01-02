@@ -295,14 +295,6 @@ export const AdministrationReservationPaymentFacts = Schema.Struct({
 export type AdministrationReservationPaymentFacts =
   typeof AdministrationReservationPaymentFacts.Type;
 
-/** The version of the facts the operator confirmed, which the server checks again. */
-const confirmedFactsVersion = Schema.optionalKey(
-  Schema.String.annotate({
-    description:
-      "The reservation's factsVersion from the same read whose customer, product, time and paymentFacts the operator saw and confirmed. The server changes nothing when any of them differs now: read the reservation again, show it and ask the operator again. Always pass it when the reservation has one.",
-  })
-);
-
 export const AdministrationReservationCancellationInput = Schema.Struct({
   force: Schema.optionalKey(Schema.Boolean),
   sendCancellationEmail: Schema.Boolean,
@@ -333,8 +325,6 @@ export const AdministrationReservationCancellationInput = Schema.Struct({
       ),
     })
   ),
-  /** Released `dhw` binaries omit it, and the check is skipped. */
-  confirmedFactsVersion,
 });
 export type AdministrationReservationCancellationInput =
   typeof AdministrationReservationCancellationInput.Type;
@@ -381,8 +371,6 @@ export const AdministrationReservationRestorationInput = Schema.Struct({
         "On a reservation already restored whose restorationOwed.email is true: true ends the owed email without ever sending it, when sendRestorationEmail is false. Only when the operator says not to email the customer.",
     })
   ),
-  /** Released `dhw` binaries omit it, and the check is skipped. */
-  confirmedFactsVersion,
 });
 export type AdministrationReservationRestorationInput =
   typeof AdministrationReservationRestorationInput.Type;

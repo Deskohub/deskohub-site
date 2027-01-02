@@ -453,9 +453,9 @@ Policy:
 
 Ordering. Never call a provider inside a transaction:
 
-1. Plain preflight reads: the row, the session's current reservation, the live booking with its customer (`WorkspaceReservationService.getReservation`, never a cached record), which everything after uses, the restoration email too, the booking and held span, the access grant and plan.
+1. Plain preflight reads: the row, the session's current reservation, the live Dotypos record (`getReservationWithoutCustomer`, never a cached record), the booking and held span, the access grant and plan.
 2. `reconcileReservationRefunds` asks Nexi about every attempt still awaiting a refund, then the refund acknowledgement check.
-3. The returned Entry pack entry (`checkReleasedEntryPackClaim`), table availability, then `restoreCancelledReservation` (`Restored` or `AlreadyConfirmed`), which refuses a booking or customer that differs from step 1 as `confirmation_stale`.
+3. The returned Entry pack entry (`checkReleasedEntryPackClaim`), table availability, then `restoreCancelledReservation` (`Restored` or `AlreadyConfirmed`).
 4. One `WorkspaceDatabase.transaction`: `prepareRestoredAccess` (grant row first), `markAdministrationRestored` (the CAS re-asserts every restore predicate and the cancellation instant the restore read, keeps `cancellation_email_sent_at` only when the operator asked for the email, and moves `required` refunds to `not_required`), the returned entry, the refund acknowledgement check again on the attempts read after the flip, and `retractCancellationEvent`. Lock order: grant, reservation, payment attempts, Entry pack holder, account and pack, customer events (skipped, never awaited).
 5. After commit: `issueRestoredAccess` when the plan was `issue` (a failure reports `failed`; the administration access retry accepts the `pending` or `failed` grant), then the restoration email. Once it is sent, `settleOwedRestorationEmail` clears `cancellation_email_sent_at`.
 6. `ReservationAdministrationService.restore` then issues the replacement of the invoice cancelled with the reservation, or, for a finished booking that never got one, the invoice its payment asked for.

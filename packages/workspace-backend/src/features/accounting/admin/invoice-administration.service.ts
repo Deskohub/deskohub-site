@@ -384,8 +384,6 @@ type InvoiceAdministrationCancelInput = {
    */
   readonly reservation?: {
     readonly sendCancellationEmail: boolean;
-    /** The `factsVersion` staff saw. Released `dhw` binaries omit it. */
-    readonly confirmedFactsVersion?: string;
   };
 };
 

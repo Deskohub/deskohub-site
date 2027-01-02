@@ -179,7 +179,6 @@ const readCancelledReservation = Effect.fn(
     startsAt,
     endsAt,
     paymentFacts: detail.paymentFacts,
-    factsVersion: detail.factsVersion,
   };
 });
 

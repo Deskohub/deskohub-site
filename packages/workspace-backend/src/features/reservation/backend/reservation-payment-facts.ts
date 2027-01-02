@@ -5,7 +5,7 @@ import type {
 import type { PaymentAttemptId } from "@deskohub/workspace-domain/features/checkout/checkout-identifiers";
 import { findWorkspaceCurrencyDefinition } from "@deskohub/workspace-domain/shared/money/currencies";
 import { and, asc, eq, sql } from "drizzle-orm";
-import { BigDecimal, Effect, Equal } from "effect";
+import { BigDecimal, Effect } from "effect";
 import type { WorkspaceDatabaseClient } from "../../../db/database.service";
 import {
   fioPaymentSettlements,
@@ -16,7 +16,7 @@ import {
   type WorkspaceReservationRow,
 } from "../../../db/schema";
 import {
-  incomingFioCredit,
+  incomingCredit,
   pendingFioRefund,
 } from "../../checkout/backend/repositories/fio-payment-settlement.repository";
 import { hasReturnableEntry } from "../../passes/backend/entry-pack-redemption";
@@ -48,10 +48,10 @@ type PricedAttempt = RefundableAttempt &
 /**
  * Whether a staff cancellation makes the attempt's whole payment owed back:
  * money that came in from outside Workspace and that no refund settled or
- * awaits yet. The cancellation itself and what staff see before confirming
- * both follow it.
+ * awaits yet. Restates `completeRequestedCancellation` in the reservation
+ * repository.
  */
-export const isOwedBackByStaffCancellation = (attempt: RefundableAttempt) =>
+const isOwedBackByStaffCancellation = (attempt: RefundableAttempt) =>
   attempt.provider !== "internal" &&
   attempt.state === "paid" &&
   attempt.refundState === "not_required";
@@ -59,10 +59,10 @@ export const isOwedBackByStaffCancellation = (attempt: RefundableAttempt) =>
 /**
  * The refunds still awaited that restoring a cancelled booking drops, because
  * the payment pays for the booking again. A losing attempt of a card and QR
- * payment window keeps its own refund. The restore and what staff see before
- * confirming both follow it.
+ * payment window keeps its own refund. Restates `markAdministrationRestored` in the
+ * reservation repository.
  */
-export const isRefundDroppedByRestore = (
+const isRefundDroppedByRestore = (
   activePaymentAttemptId: PaymentAttemptId | null
 ) =>
   sql<boolean>`(${paymentAttempts.refundState} = 'required' and (${paymentAttempts.id} is not distinct from ${activePaymentAttemptId} or not exists (select 1 from ${reservationPaymentWindows} where ${reservationPaymentWindows.orderId} = ${paymentAttempts.orderId})))`;
@@ -146,7 +146,7 @@ const toTransferReceipt = (
  * What came in, went back and still has to go back, per currency; empty when
  * nothing came in.
  */
-export const getReservationPaymentAmounts = (
+const getReservationPaymentAmounts = (
   {
     attempts,
     transfers,
@@ -213,7 +213,7 @@ const getTransferAmount = ({
  * is owed back of them. An attempt counts the transfer that paid it, so only
  * the other transfers are added.
  */
-export const readReservationPaymentAmounts = Effect.fn(
+const readReservationPaymentAmounts = Effect.fn(
   "readReservationPaymentAmounts"
 )(function* (
   db: WorkspaceDatabaseClient,
@@ -278,7 +278,7 @@ export const readReservationPaymentAmounts = Effect.fn(
       and(
         // A reservation and its order share one ID.
         sql`${fioPaymentSettlements.orderId} = ${id}`,
-        incomingFioCredit
+        incomingCredit
       )
     )
     .orderBy(asc(fioPaymentSettlements.id));
@@ -366,9 +366,8 @@ type ReservationPaymentFactsInput = {
 
 /**
  * How the booking was paid, and what cancelling it owes back; for a cancelled
- * booking, what a restore leaves owed and what it drops. Staff
- * see it before they confirm either, and the change reads it again when it
- * acts.
+ * booking, what a restore leaves owed and what it drops. Only shown to staff
+ * before they confirm; neither change reads it.
  */
 export const readReservationPaymentFacts = Effect.fn(
   "readReservationPaymentFacts"
@@ -389,16 +388,3 @@ export const readReservationPaymentFacts = Effect.fn(
     passEntry,
   } satisfies AdministrationReservationPaymentFacts;
 });
-
-/**
- * Whether the money a restore just left behind is what staff confirmed. The
- * refunds it dropped are gone by then, so the rest tells.
- */
-export const isConfirmedRestorePayment = (
-  confirmed: ReservationPaymentAmounts,
-  restored: ReservationPaymentAmounts
-) => {
-  const withoutDropped = (amounts: ReservationPaymentAmounts) =>
-    amounts.map(({ dropped: _dropped, ...kept }) => kept);
-  return Equal.equals(withoutDropped(confirmed), withoutDropped(restored));
-};

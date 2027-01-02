@@ -68,13 +68,6 @@ const reservation: WorkspaceReservationDetails = {
   reservationDetails: { kind: "office", seats: 3, dayCount: 1 },
   locale: "cs-CZ",
   customer,
-  booking: {
-    id: dotyposReservationId,
-    status: "CONFIRMED",
-    startDate: "2026-11-17T08:00:00Z",
-    endDate: "2026-11-17T16:00:00Z",
-    seats: "3",
-  },
   reservedFrom: Temporal.Instant.from("2026-11-17T08:00:00Z"),
   reservedUntil: Temporal.Instant.from("2026-11-17T16:00:00Z"),
   providerStatus: "CONFIRMED",

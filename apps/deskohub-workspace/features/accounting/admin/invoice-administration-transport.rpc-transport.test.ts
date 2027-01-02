@@ -441,11 +441,11 @@ describe("invoice administration over the Workspace backend", () => {
   });
 
   test.each([
-    ["that reports its facts", "synthetic-facts"],
-    ["that predates them", null],
+    ["that reports its payment", true],
+    ["that predates it", false],
   ])(
     "names the reservation a remote cancellation preview cancels, from a backend %s",
-    async (_backend, factsVersion) => {
+    async (_backend, reportsPayment) => {
       const paymentFacts = {
         funding: "free",
         amounts: [],
@@ -462,7 +462,7 @@ describe("invoice administration over the Workspace backend", () => {
           date: null,
           startsAt: null,
           endsAt: null,
-          ...(factsVersion && { customer: null, factsVersion, paymentFacts }),
+          ...(reportsPayment && { customer: null, paymentFacts }),
         },
       });
 
@@ -481,8 +481,7 @@ describe("invoice administration over the Workspace backend", () => {
               customer: expect.any(String),
               product: expect.any(String),
               when: expect.any(String),
-              factsVersion,
-              paymentFacts: factsVersion ? paymentFacts : null,
+              paymentFacts: reportsPayment ? paymentFacts : null,
             },
           },
           // The backend above predates the field.

@@ -101,9 +101,7 @@ const livePreview = ({
   sent,
   reservation,
   passStaysActive = null,
-  factsVersion = "synthetic-facts",
 }: {
-  readonly factsVersion?: string | null;
   readonly sent: boolean;
   readonly reservation: boolean;
   readonly passStaysActive?: "entry-pack" | "unlimited" | null;
@@ -131,7 +129,6 @@ const livePreview = ({
             ],
             passEntry: null,
           },
-          factsVersion,
         },
       }
     : null,
@@ -233,7 +230,6 @@ describe("InvoiceCancellation", () => {
         ...(reservation && {
           reservation: {
             sendCancellationEmail: true,
-            confirmedFactsVersion: "synthetic-facts",
           },
         }),
       });
@@ -259,7 +255,6 @@ describe("InvoiceCancellation", () => {
         confirmedCustomerNotice: sent,
         reservation: {
           sendCancellationEmail: false,
-          confirmedFactsVersion: "synthetic-facts",
         },
       });
     }
@@ -295,32 +290,6 @@ describe("InvoiceCancellation", () => {
       });
     }
   );
-
-  test("after a refusal confirms the booking's facts it read again", async () => {
-    const { view } = renderCancellation();
-    const dialog = await openWith(
-      view,
-      livePreview({ sent: false, reservation: true })
-    );
-    await submit(dialog);
-    await act(async () => {
-      cancelCallbacks?.onError({ error: { serverError: "Changed." } });
-    });
-    await act(async () => {
-      previewCallbacks?.onSuccess({
-        data: livePreview({
-          sent: false,
-          reservation: true,
-          factsVersion: "changed-facts",
-        }),
-      });
-    });
-    await submit(dialog);
-
-    expect(executeCancel.mock.calls[1]?.[0]).toMatchObject({
-      reservation: { confirmedFactsVersion: "changed-facts" },
-    });
-  });
 
   test("dismissing the dialog cancels nothing", async () => {
     const { view } = renderCancellation();

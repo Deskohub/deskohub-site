@@ -60,7 +60,7 @@ export type FioStaffSettlement = FioPaymentSettlement & {
  * and nonzero digits without rounding a fractional credit or accepting
  * negative zero.
  */
-export const incomingFioCredit = or(
+export const incomingCredit = or(
   gt(fioPaymentSettlements.amountValue, 0),
   sql`${fioPaymentSettlements.decimalAmount} ~ '^[0-9]+([.][0-9]+)?$'
     and ${fioPaymentSettlements.decimalAmount} ~ '[1-9]'`
@@ -80,7 +80,7 @@ const reservationEnded = inArray(workspaceReservations.reservationState, [
 export const pendingFioRefund = (transferReservationEnded: SQL) =>
   and(
     isNotNull(fioPaymentSettlements.orderId),
-    incomingFioCredit,
+    incomingCredit,
     or(
       eq(fioPaymentSettlements.disposition, "refund_required"),
       and(
@@ -139,7 +139,7 @@ const recordableFioRefundCondition = or(
   and(
     isNull(fioPaymentSettlements.orderId),
     eq(fioPaymentSettlements.disposition, "discrepancy"),
-    incomingFioCredit
+    incomingCredit
   )
 );
 

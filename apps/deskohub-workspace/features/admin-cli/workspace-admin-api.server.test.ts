@@ -2834,8 +2834,7 @@ describe("customer and reservation administration endpoints", () => {
       counted(
         "dotypos",
         Layer.mock(DotyposService, {
-          // Its check of the booking has its own suite.
-          setReservationStatusIf: () => Effect.succeed({ status: "CANCELLED" }),
+          cancelReservation: () => Effect.void,
           getReservation: (id) =>
             Effect.succeed(
               Option.some({

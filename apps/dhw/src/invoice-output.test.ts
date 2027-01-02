@@ -21,7 +21,6 @@ const reservation = {
     customerId: "customer-d1",
     status: { label: "Confirmed" },
   },
-  factsVersion: "synthetic-facts",
   paymentFacts: {
     funding: "paid",
     amounts: [
@@ -81,9 +80,7 @@ describe("planInvoiceCancellation", () => {
         for (const fact of [reservation.reservation.id, "450 CZK", "350 CZK"])
           expect(planned.prompt.includes(fact)).toBe(showsReservation);
         expect(planned.input.reservation).toEqual(
-          showsReservation
-            ? { ...flags, confirmedFactsVersion: "synthetic-facts" }
-            : undefined
+          showsReservation ? flags : undefined
         );
       }
     }

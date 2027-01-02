@@ -97,7 +97,6 @@ const subject: ReservationChangeSubject = {
     ],
     passEntry: null,
   },
-  factsVersion: "synthetic-facts",
 };
 
 const renderCancellation = async (
@@ -177,48 +176,35 @@ describe("ReservationCancellation", () => {
     expect(execute).toHaveBeenCalledTimes(1);
     expect(submittedActionInput(execute.mock.calls)).toEqual({
       confirmedConsequences: { invoice: false, customerNotice: false },
-      confirmedFactsVersion: "synthetic-facts",
       reservationId: fixtureReservationId,
       sendCancellationEmail: true,
     });
   });
 
-  test("names the booking and confirms the amounts on screen, also after they changed", async () => {
-    withActionOptions();
-    const view = await renderCancellation();
+  test("names the booking and its amounts, each currency on its own", async () => {
+    const { paymentFacts } = subject;
+    assert(paymentFacts, "Expected amounts");
+    const returned = { value: 12_300, exponent: 2, currency: "EUR" };
+    const view = await renderCancellation({
+      subject: {
+        ...subject,
+        paymentFacts: {
+          ...paymentFacts,
+          amounts: paymentFacts.amounts.flatMap((amount) => [
+            amount,
+            { ...amount, returned },
+          ]),
+        },
+      },
+    });
     await openDialog(view);
     const dialog = within(view.getByRole("dialog"));
     for (const fact of [subject.customer, subject.product, subject.when]) {
       expect(dialog.getByText(fact)).toBeDefined();
     }
-    await submitDialog(view);
-    act(() => actionOptions?.onError({ error: { serverError: "Changed." } }));
-
-    const { paymentFacts } = subject;
-    assert(paymentFacts, "Expected amounts");
-    const returned = { value: 12_300, exponent: 2, currency: "EUR" };
-    const changed = {
-      ...paymentFacts,
-      amounts: paymentFacts.amounts.flatMap((amount) => [
-        amount,
-        { ...amount, returned },
-      ]),
-    };
-    view.refresh({
-      subject: {
-        ...subject,
-        paymentFacts: changed,
-        factsVersion: "changed-facts",
-      },
-    });
     expect(view.getByRole("dialog").textContent).toContain(
       formatMoney(returned, "en-US")
     );
-    await submitDialog(view);
-
-    expect(submittedActionInput(execute.mock.calls)).toMatchObject({
-      confirmedFactsVersion: "changed-facts",
-    });
   });
 
   test.each(["free", "pass", "unpaid"] as const)(
@@ -235,16 +221,14 @@ describe("ReservationCancellation", () => {
     }
   );
 
-  test("omits facts an older backend doesn't report", async () => {
-    withActionOptions();
+  test("still names the booking when an older backend reports no payment", async () => {
     const view = await renderCancellation({
-      subject: { ...subject, paymentFacts: null, factsVersion: null },
+      subject: { ...subject, paymentFacts: null },
     });
     await openDialog(view);
-    await submitDialog(view);
-    expect(submittedActionInput(execute.mock.calls)).not.toHaveProperty(
-      "confirmedFactsVersion"
-    );
+    const dialog = within(view.getByRole("dialog"));
+    expect(dialog.getByText(subject.customer)).toBeDefined();
+    expect(view.getByRole("dialog").textContent).not.toContain("CZK");
   });
 
   describe("a booking already cancelled in Dotypos", () => {
@@ -328,7 +312,6 @@ describe("ReservationCancellation", () => {
     await submitDialog(view);
     expect(submittedActionInput(execute.mock.calls)).toEqual({
       confirmedConsequences: { invoice: false, customerNotice: false },
-      confirmedFactsVersion: "synthetic-facts",
       reservationId: fixtureReservationId,
       sendCancellationEmail: false,
     });

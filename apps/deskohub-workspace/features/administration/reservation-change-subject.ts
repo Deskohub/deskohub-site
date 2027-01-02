@@ -12,23 +12,16 @@ export type ReservationChangeSubject = {
   readonly customer: string;
   readonly product: string;
   readonly when: string;
-  /** Null from a backend that predates them. */
+  /** Null from a backend that predates it. */
   readonly paymentFacts: AdministrationReservationPaymentFactsType | null;
-  /**
-   * Stands for all of the above. The change sends it back, and the server
-   * refuses when any of them differs by then. Null from a backend that
-   * predates it.
-   */
-  readonly factsVersion: string | null;
 };
 
 /** What a dialog that cancels or restores the reservation shows of it. */
 export const getReservationChangeSubject = (
   {
-    factsVersion,
     paymentFacts,
     reservation,
-  }: Pick<AdministrationReservationDetail, "factsVersion" | "paymentFacts"> & {
+  }: Pick<AdministrationReservationDetail, "paymentFacts"> & {
     readonly reservation: Pick<
       AdministrationReservationDetail["reservation"],
       "customer" | "product"
@@ -48,5 +41,4 @@ export const getReservationChangeSubject = (
     formatAdministrationReservationDate(reservation, locale) ??
     m.administrationReservationUnavailable({}, { locale }),
   paymentFacts,
-  factsVersion,
 });

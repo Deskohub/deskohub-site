@@ -375,7 +375,6 @@ export const loadFixtureReservation = (
       ],
       passEntry: null,
     },
-    factsVersion: "fixture-facts",
     withdrawal: null,
     unsettledPayments: [],
     canRestore: false,

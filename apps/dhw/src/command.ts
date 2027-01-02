@@ -147,7 +147,7 @@ import {
   formatProviderOrderRow,
 } from "./payment-provider-output";
 import { pollUntil } from "./polling";
-import { planReservationChange } from "./reservation-change-output";
+import { describeReservationChange } from "./reservation-change-output";
 import { createStaffAdapter } from "./staff-ports";
 import { updateCommand } from "./update.command";
 
@@ -541,7 +541,7 @@ const reservationsCancelCommand = Command.make(
         const invoiceConsequences = planReservationInvoiceConsequences(
           detail.invoice
         );
-        const change = planReservationChange(detail);
+        const changeLines = describeReservationChange(detail);
         const finish = yield* planDotyposCancellationFinish(
           detail.dotyposCancellation,
           cancelledInTime
@@ -551,7 +551,7 @@ const reservationsCancelCommand = Command.make(
           yes,
           json,
           [
-            ...change.lines,
+            ...changeLines,
             ...finish.lines,
             force
               ? "Force-cancel this reservation? A pending payment will be cancelled locally; a later provider settlement will require recovery or a refund."
@@ -569,7 +569,6 @@ const reservationsCancelCommand = Command.make(
           {
             confirmedConsequences: invoiceConsequences.confirmedConsequences,
             ...finish.input,
-            ...change.input,
             force,
             sendCancellationEmail,
           }
@@ -670,18 +669,16 @@ const reservationsRestoreCommand = Command.make(
           accessToken,
           decodedReservationId
         );
-        const change = planReservationChange(
+        const changeLines = describeReservationChange(
           // A restore already made has no money left to confirm.
-          detail.restorationOwed
-            ? { ...detail, factsVersion: null, paymentFacts: null }
-            : detail
+          detail.restorationOwed ? { ...detail, paymentFacts: null } : detail
         );
         const confirmed = yield* confirmChangeShowingConsequences(
           "administration.restoreReservation",
           yes,
           json,
           [
-            ...change.lines,
+            ...changeLines,
             ...(detail.restorationOwed
               ? [
                   "This reservation is already restored. Finish what its restore still owes the customer?",
@@ -705,7 +702,6 @@ const reservationsRestoreCommand = Command.make(
           reservationId,
           {
             acknowledgeRefundedPayment,
-            ...change.input,
             sendRestorationEmail,
             ...(declineOwedRestorationEmail && { declineOwedRestorationEmail }),
           }

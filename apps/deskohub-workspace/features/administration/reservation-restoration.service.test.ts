@@ -21,14 +21,13 @@ import {
 import { EmailServiceError } from "@deskohub/email/backend/service";
 import { testEmailAddress } from "@deskohub/test-email";
 import { makeRecordingAdvisoryLock } from "@deskohub/workspace-backend/db/postgres-advisory-lock.test-utils";
-import { toReservationRecord } from "@deskohub/workspace-backend/features/reservation/backend/reservation-record";
 import {
   type WorkspaceReservation,
   WorkspaceReservationRepository,
   WorkspaceReservationSessionTakenError,
 } from "@deskohub/workspace-backend/features/reservation/backend/workspace-reservation.repository";
 import { EffectDrizzleQueryError } from "drizzle-orm/effect-core";
-import { Cause, Data, Effect, Layer, Logger, References } from "effect";
+import { Data, Effect, Layer, Logger, References } from "effect";
 import { customerAccountIdSchema } from "@/features/account/customer-account";
 import { AccountingDocumentSnapshots } from "@/features/accounting/backend/accounting-document-snapshots";
 import { WorkspaceReservationEmailService } from "@/features/checkout/backend/fulfillment/workspace-reservation-email.service";
@@ -178,9 +177,7 @@ const paidAttempt: RestorationRefundAttempt = {
   amountExponent: 2,
   amountValue: 45_000,
   currency: "CZK",
-  provider: "nexi",
   refundState: "not_required",
-  refundTargetValue: null,
   refundedAmountValue: null,
   state: "paid",
 };
@@ -210,6 +207,13 @@ const accessIssuanceError = () =>
 const emailError = () =>
   new EmailServiceError("synthetic email failure", undefined, undefined, {
     failureKind: "provider",
+  });
+
+const detailsError = () =>
+  new WorkspaceReservationDetailsError({
+    reservationId: id,
+    errorCode: "dotypos_reservation_load_failed",
+    message: "synthetic details failure",
   });
 
 class TestRestorationBookingChanged extends Data.TaggedError(
@@ -262,13 +266,6 @@ type Fakes = {
   readonly failRetraction: boolean;
 };
 
-/** The reservation's details as read with `booking` in Dotypos. */
-const readAs = (booking: ReturnType<typeof dotyposReservation>) => ({
-  ...details,
-  booking: toReservationRecord(booking),
-  providerStatus: booking.status,
-});
-
 /** Runs one restore over fakes, recording each call, the SQL its transaction ran, the order of both, and the levels it logged. */
 const restoreWith = async (overrides: Partial<Fakes> = {}) => {
   const database = await makeRecordingWorkspaceDatabase();
@@ -315,25 +312,7 @@ const restoreWith = async (overrides: Partial<Fakes> = {}) => {
     issueRestoredAccess: () => Effect.succeed("issued"),
     reconcileReservationRefunds: () => Effect.succeed([paidAttempt]),
     getAssignedTableAvailability: () => Effect.succeed("available"),
-    getReservation: () =>
-      (
-        overrides.getReservationWithoutCustomer ??
-        (() => Effect.succeed(dotyposReservation()))
-      )(dotyposReservationId).pipe(
-        Effect.map(readAs),
-        Effect.mapError(
-          (cause) =>
-            new WorkspaceReservationDetailsError({
-              reservationId: id,
-              errorCode: "dotypos_reservation_load_failed",
-              message: "synthetic details failure",
-              cause:
-                cause._tag === "DotyposRejected" && cause.reason === "not-found"
-                  ? new Cause.NoSuchElementError()
-                  : cause,
-            })
-        )
-      ),
+    getReservation: () => Effect.succeed(details),
     sendRestorationEmail: () => Effect.void,
     getRestorationBooking: () => Effect.succeed(booking),
     ...overrides,
@@ -538,7 +517,6 @@ test("restores an upcoming reservation: checks the table, confirms Dotypos, reco
   });
   expect(run.calls.getAssignedTableAvailability).toHaveBeenCalledTimes(1);
   expect(run.calls.restoreCancelledReservation).toHaveBeenCalledWith({
-    check: expect.any(Function),
     reservationId: dotyposReservationId,
     expectedBooking: booking,
   });
@@ -565,7 +543,7 @@ test("restores an upcoming reservation: checks the table, confirms Dotypos, reco
     reservedUntil: Temporal.Instant.from(upcoming.endDate),
   });
   expect(run.calls.sendRestorationEmail).toHaveBeenCalledWith({
-    reservation: readAs(dotyposReservation()),
+    reservation: details,
     cancelledAt,
     accessReissued: true,
     entryRetaken: false,
@@ -601,7 +579,7 @@ test("restores an ended reservation without a table check or new access", async 
   expect(run.calls.getAssignedTableAvailability).not.toHaveBeenCalled();
   expect(run.calls.issueRestoredAccess).not.toHaveBeenCalled();
   expect(run.calls.sendRestorationEmail).toHaveBeenCalledWith({
-    reservation: readAs(endedRecord),
+    reservation: details,
     cancelledAt,
     accessReissued: false,
     entryRetaken: false,
@@ -1160,7 +1138,7 @@ test("a retried restore sends the email its restore still owes, with the door ac
     });
     expect(run.verdict).toBe("changed");
     expect(run.calls.sendRestorationEmail).toHaveBeenCalledWith({
-      reservation: readAs(dotyposReservation({ status: "CONFIRMED" })),
+      reservation: details,
       cancelledAt,
       accessReissued,
       entryRetaken: false,
@@ -1335,12 +1313,18 @@ test("tells the customer only when asked and when they were told about the cance
   const sendFailed = await restored({
     sendRestorationEmail: () => Effect.fail(emailError()),
   });
+  const detailsFailed = await restored({
+    getReservation: () => Effect.fail(detailsError()),
+  });
 
   expect(
-    [notRequested, notAvailable, sendFailed].map(({ value }) => value)
+    [notRequested, notAvailable, sendFailed, detailsFailed].map(
+      ({ value }) => value
+    )
   ).toEqual([
     { outcome: "restored", email: "not_requested", access: "issued" },
     { outcome: "restored", email: "not_available", access: "issued" },
+    { outcome: "restored", email: "failed", access: "issued" },
     { outcome: "restored", email: "failed", access: "issued" },
   ]);
   expect(notRequested.calls.sendRestorationEmail).not.toHaveBeenCalled();
@@ -1363,7 +1347,7 @@ test("keeps the restore when its new access can't be issued", async () => {
   });
   expect(run.committed).toBe(true);
   expect(run.calls.sendRestorationEmail).toHaveBeenCalledWith({
-    reservation: readAs(dotyposReservation()),
+    reservation: details,
     cancelledAt,
     accessReissued: false,
     entryRetaken: false,
@@ -1383,7 +1367,7 @@ test("keeps the restored transition when both code issuance and booker email fai
   });
   expect(run.committed).toBe(true);
   expect(run.calls.sendRestorationEmail).toHaveBeenCalledWith({
-    reservation: readAs(dotyposReservation()),
+    reservation: details,
     cancelledAt,
     accessReissued: false,
     entryRetaken: false,

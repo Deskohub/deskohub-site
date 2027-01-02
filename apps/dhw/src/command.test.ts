@@ -745,29 +745,28 @@ describe("dhw mutation commands", () => {
   });
 
   test.each(["cancel", "restore"] as const)(
-    "shows whose reservation it will %s and sends back the amounts it showed",
+    "shows whose reservation it will %s and its amounts",
     async (command) => {
-      const inputs: { readonly confirmedFactsVersion?: string }[] = [];
+      let changes = 0;
       const { errors, layer } = makeCommandLayer({
         getReservation: () =>
           Effect.succeed({
             reservation: reservationSummary,
             invoice: null,
             paymentFacts,
-            factsVersion: "synthetic-facts",
           } as never),
-        cancelReservation: (_accessToken, _id, input) =>
+        cancelReservation: () =>
           Effect.sync(() => {
-            inputs.push(input);
+            changes++;
             return {
               outcome: "cancelled",
               email: "not_requested",
               invoice: null,
             } as const;
           }),
-        restoreReservation: (_accessToken, _id, input) =>
+        restoreReservation: () =>
           Effect.sync(() => {
-            inputs.push(input);
+            changes++;
             return {
               outcome: "restored",
               email: "not_requested",
@@ -793,9 +792,7 @@ describe("dhw mutation commands", () => {
       ]) {
         expect(shown).toContain(fact);
       }
-      expect(inputs).toMatchObject([
-        { confirmedFactsVersion: "synthetic-facts" },
-      ]);
+      expect(changes).toBe(1);
     }
   );
 
@@ -949,7 +946,6 @@ describe("dhw mutation commands", () => {
           Effect.succeed({
             reservation: reservationSummary,
             paymentFacts,
-            factsVersion: "synthetic-facts",
             restoration: null,
             restorationOwed: owed,
           } as never),

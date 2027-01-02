@@ -1180,14 +1180,6 @@ export const AdministrationReservationDetail = Schema.Struct({
   restorationOwed: nullableField(AdministrationReservationRestorationOwed),
   /** Null from servers that predate it. */
   paymentFacts: nullableField(AdministrationReservationPaymentFacts),
-  /**
-   * Changes whenever the customer, product, time or paymentFacts do. Null
-   * from servers that predate it.
-   */
-  factsVersion: nullableField(Schema.String).annotate({
-    description:
-      "Stands for the customer, product, time and paymentFacts of this read. Pass it back as confirmedFactsVersion when the operator confirmed cancelling or restoring after seeing them.",
-  }),
   /** Empty from servers that predate it. */
   unsettledPayments: fieldWithDefault(
     Schema.Array(AdministrationUnsettledPayment),

@@ -79,8 +79,6 @@ const restorationErrorMessages = {
     m.administrationReservationRestorationErrorRefundAcknowledgementRequired,
   refund_check_failed:
     m.administrationReservationRestorationErrorRefundCheckFailed,
-  confirmation_stale:
-    m.administrationReservationRestorationErrorConfirmationStale,
   table_unavailable:
     m.administrationReservationRestorationErrorTableUnavailable,
   entry_unavailable:

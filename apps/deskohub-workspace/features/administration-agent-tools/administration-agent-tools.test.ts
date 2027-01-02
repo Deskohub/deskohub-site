@@ -185,7 +185,6 @@ describe("administration agent tool for restoring a reservation", () => {
     expect([...restore.argumentNames].sort()).toEqual([
       "acknowledgeRefundedPayment",
       "confirm",
-      "confirmedFactsVersion",
       "declineOwedRestorationEmail",
       "reservationId",
       "sendRestorationEmail",
@@ -225,64 +224,24 @@ test("exposes optional accounting eventDate on invoice cancel and credit MCP too
   }
 });
 
-test.each([
-  [
-    "admin_list_invoices",
-    {
-      number: "2026-42",
-      customerId: "customer-7",
-      reservationId: "01980000-0000-7000-8000-00000000abcd",
-      passId: "01980000-0000-7000-8000-00000000000b",
-      payment: "issued",
-      delivery: "sent",
-    },
-  ],
-  [
-    "admin_cancel_reservation",
-    { confirmedFactsVersion: "synthetic-facts", sendCancellationEmail: false },
-  ],
-  [
-    "admin_restore_reservation",
-    {
-      confirmedFactsVersion: "synthetic-facts",
-      acknowledgeRefundedPayment: false,
-      sendRestorationEmail: false,
-    },
-  ],
-  [
-    "admin_cancel_invoice",
-    {
-      confirmedCustomerNotice: false,
-      reservation: {
-        confirmedFactsVersion: "synthetic-facts",
-        sendCancellationEmail: false,
-      },
-    },
-  ],
-])(
-  "%s passes the search or the confirmed facts on to its endpoint",
-  async (name, input) => {
-    const tool = administrationOperationTools.find(
-      (each) => each.name === name
-    );
-    if (!tool) throw new Error(`No tool ${name}.`);
-    const ids = {
-      reservationId: "01980000-0000-7000-8000-00000000abcd",
-      invoiceId: "018f47d2-8f7c-7c5e-9f9a-6ef21f90cb21",
-    };
-    const path = Object.fromEntries(
-      Object.entries(ids).filter(([argument]) =>
-        tool.requiredArgumentNames.has(argument)
-      )
-    );
-    const request = await Effect.runPromise(
-      tool.toRequest(
-        Schema.decodeUnknownSync(tool.input)({ ...path, ...input })
-      )
-    );
-    expect({ ...request.query, ...request.payload }).toMatchObject(input);
-  }
-);
+test("the invoice list tool passes its search and filters on", async () => {
+  const input = {
+    number: "2026-42",
+    customerId: "customer-7",
+    reservationId: "01980000-0000-7000-8000-00000000abcd",
+    passId: "01980000-0000-7000-8000-00000000000b",
+    payment: "issued",
+    delivery: "sent",
+  };
+  const tool = administrationOperationTools.find(
+    ({ name }) => name === "admin_list_invoices"
+  );
+  if (!tool) throw new Error("No invoice list tool.");
+  const request = await Effect.runPromise(
+    tool.toRequest(Schema.decodeUnknownSync(tool.input)(input))
+  );
+  expect(request.query).toMatchObject(input);
+});
 
 describe("administration agent tool derivation", () => {
   const Secret = Schema.String.annotate({ credential: true });

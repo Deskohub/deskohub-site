@@ -334,16 +334,6 @@ export const AdministrationInvoiceCancellationInput = Schema.Struct({
   reservation: Schema.optionalKey(
     Schema.Struct({
       sendCancellationEmail: Schema.Boolean,
-      /**
-       * The reservation's `factsVersion` the operator confirmed. Released
-       * `dhw` binaries omit it, and the check is skipped.
-       */
-      confirmedFactsVersion: Schema.optionalKey(
-        Schema.String.annotate({
-          description:
-            "Before cancelling an invoice whose cancellationPlan.reservation is cancels_reservation, read that reservation and show the operator its customer, product, time and paymentFacts: what was paid for the booking and is returned, which isn't the invoice's balance. Pass the factsVersion of that read here. The server changes nothing when any of them differs now; read the reservation again and ask the operator again. Always pass it when the reservation has one.",
-        })
-      ),
     })
   ),
   /**

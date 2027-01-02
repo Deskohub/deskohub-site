@@ -5,19 +5,16 @@ import { afterAll, describe, expect, mock, test } from "bun:test";
 import assert from "node:assert/strict";
 import {
   DotyposReservationIdSchema,
-  DotyposReservationSchema,
   DotyposService,
   DotyposUnavailable,
-  DotyposUncertain,
 } from "@deskohub/dotypos";
 import { type EmailDeliveryId, EmailDeliveryIdSchema } from "@deskohub/email";
 import { NexiOrderIdSchema } from "@deskohub/nexi";
-import { getReservationFactsVersion } from "@deskohub/workspace-backend/features/administration/reservation-facts-version";
 import { unpaidOutcomeColumns } from "@deskohub/workspace-backend/features/checkout/backend/payment/unpaid-outcome";
 import { readReservationPaymentFacts } from "@deskohub/workspace-backend/features/reservation/backend/reservation-payment-facts";
 import { WorkspaceReservationRepository } from "@deskohub/workspace-backend/features/reservation/backend/workspace-reservation.repository";
 import { eq } from "drizzle-orm";
-import { Effect, Layer, Result, Schema } from "effect";
+import { Effect, Layer } from "effect";
 import { WorkspaceDatabase } from "@/db/database.service";
 import {
   latePaymentRecoveries,
@@ -30,8 +27,6 @@ import {
   ReservationAuthorDirectory,
 } from "@/features/account";
 import { accountingSnapshotKeyIdSchema } from "@/features/accounting/accounting-document-snapshot";
-import { InvoiceAdministrationService } from "@/features/accounting/admin/invoice-administration.service";
-import { ManualInvoiceCreationRequests } from "@/features/accounting/admin/manual-invoice-creation-requests.service";
 import { AccountingSnapshotKeyError } from "@/features/accounting/backend/accounting-snapshot-key.service";
 import { InvoiceRepository } from "@/features/accounting/backend/invoice.repository";
 import { InvoiceCancellationService } from "@/features/accounting/backend/invoice-cancellation.service";
@@ -56,14 +51,10 @@ import {
 import { WorkspaceCheckoutAccessCodeService } from "@/features/checkout/backend/reservation/access-code.service";
 import { paymentAttemptIdSchema } from "@/features/checkout/checkout-identifiers";
 import { startReservationAudit } from "@/features/reservation/backend/reservation-audit";
-import {
-  type WorkspaceReservationDetails,
-  WorkspaceReservationService,
-} from "@/features/reservation/backend/workspace-reservation.service";
+import { WorkspaceReservationService } from "@/features/reservation/backend/workspace-reservation.service";
 import { workspaceReservationDetailsFixture } from "@/features/reservation/backend/workspace-reservation.test-utils";
 import type { WorkspaceReservationId } from "@/features/reservation/persistence-contracts";
 import { standaloneReservationOrderId } from "@/features/reservation/reservation-order-id.test-utils";
-import { dotyposCustomerFixture } from "@/shared/testing/dotypos-customer.test-utils";
 import { requireValue } from "@/shared/testing/require-value.test-utils";
 import { workspaceFixtures } from "@/shared/testing/workspace-fixtures.test-utils";
 import { waitForPostgresLockWaiter } from "@/shared/testing/workspace-postgres-lock-waiters.test-utils";
@@ -71,7 +62,6 @@ import {
   createWorkspacePostgresSuiteDatabase,
   requireTestDatabase,
 } from "@/shared/testing/workspace-postgres-test-database.test-utils";
-import { UnusedAdministrationCustomerDirectory } from "./customer-directory.test-utils";
 import {
   ReservationAdministrationService,
   type ReservationCancellationInput,
@@ -134,18 +124,12 @@ const makeCancellation = (
   options: {
     readonly encryptionKeyFails?: boolean;
     readonly decryptionKeyFails?: boolean;
-    /** What Dotypos holds of the booking by now. */
-    readonly booked?: Partial<WorkspaceReservationDetails>;
-    /** What it holds once it is asked to cancel, when that changed since. */
-    readonly bookedAtCancel?: Partial<WorkspaceReservationDetails>;
     /** Runs in the claim's transaction, just before the reservation is claimed. */
     readonly beforeClaim?: Effect.Effect<void>;
     /** Runs in the claim's transaction, after the claim, before it commits. */
     readonly afterClaim?: Effect.Effect<void>;
     /** Runs while Dotypos cancels, after the claim committed. */
     readonly duringProviderCancel?: Effect.Effect<void, DotyposUnavailable>;
-    /** Dotypos cancels the booking, but its answer never arrives. */
-    readonly losesAnswer?: boolean;
   } = {}
 ) => {
   const repositories = requireKit().layer({
@@ -171,31 +155,6 @@ const makeCancellation = (
   const cancelReservation = mock(
     () => options.duringProviderCancel ?? Effect.void
   );
-  /** The booking as Dotypos holds it when it is asked to cancel. */
-  const readLiveBooking = () => {
-    const { customer, reservedFrom, reservedUntil } =
-      workspaceReservationDetailsFixture({
-        ...options.booked,
-        ...options.bookedAtCancel,
-      });
-    return {
-      customer: requireValue(customer, "Expected the booking's customer"),
-      reservation: Schema.decodeSync(DotyposReservationSchema)({
-        id: "synthetic-booking",
-        _branchId: "branch",
-        _cloudId: "cloud",
-        _customerId: customer.id,
-        _tableId: "table",
-        startDate: reservedFrom.toString(),
-        endDate: reservedUntil.toString(),
-        seats: "1",
-        status:
-          options.losesAnswer && cancelReservation.mock.calls.length > 0
-            ? "CANCELLED"
-            : "CONFIRMED",
-      }),
-    };
-  };
   const reservations = Layer.effect(
     WorkspaceReservationRepository,
     Effect.map(WorkspaceReservationRepository, (real) => ({
@@ -226,27 +185,7 @@ const makeCancellation = (
         repositories,
         reservations,
         invoiceCancellation,
-        Layer.mock(DotyposService, {
-          getCustomer: () =>
-            Effect.sync(() => readLiveBooking().customer).pipe(Effect.asSome),
-          getReservationWithoutCustomer: () =>
-            Effect.sync(() => readLiveBooking().reservation),
-          setReservationStatusIf: ({ check }) =>
-            Effect.sync(() => readLiveBooking().reservation).pipe(
-              Effect.tap(check),
-              Effect.tap(cancelReservation),
-              Effect.tap(() =>
-                options.losesAnswer
-                  ? Effect.fail(
-                      new DotyposUncertain({
-                        operation: "setReservationStatusIf",
-                        reason: "timeout",
-                      })
-                    )
-                  : Effect.void
-              )
-            ),
-        }),
+        Layer.mock(DotyposService, { cancelReservation }),
         Layer.mock(ReservationRestorationService, {}),
         Layer.mock(ReservationInvoiceService, {}),
         Layer.mock(PaidFulfillmentQueueService, {}),
@@ -269,7 +208,6 @@ const makeCancellation = (
                   row.dotypos_reservation_id
                 ),
                 providerStatus: "CONFIRMED",
-                ...options.booked,
               });
             }),
         })
@@ -314,38 +252,7 @@ const makeCancellation = (
         Effect.provide(layer)
       )
     );
-  /** Cancels through the invoice, whose cancellation takes the booking along. */
-  const cancelInvoice = (
-    input: Parameters<InvoiceAdministrationService["Service"]["cancel"]>[0]
-  ) =>
-    Effect.runPromise(
-      InvoiceAdministrationService.pipe(
-        Effect.flatMap((service) => Effect.result(service.cancel(input))),
-        Effect.provide(
-          InvoiceAdministrationService.Default.pipe(
-            Layer.provide(
-              Layer.mergeAll(
-                layer,
-                invoiceCancellation,
-                repositories,
-                UnusedAdministrationCustomerDirectory,
-                Layer.mock(DotyposService, {}),
-                Layer.mock(InvoiceEmailDeliveryService, {}),
-                Layer.mock(ManualInvoiceCreationRequests, {})
-              )
-            )
-          )
-        )
-      )
-    );
-  return {
-    cancel,
-    cancelFailure,
-    cancelInvoice,
-    cancelReservation,
-    deliver,
-    readAudit,
-  };
+  return { cancel, cancelFailure, cancelReservation, deliver, readAudit };
 };
 
 /**
@@ -651,30 +558,6 @@ const readPaymentFacts = (id: WorkspaceReservationId) =>
     })
   );
 
-/** The version the booking's page issues for what staff see on it. */
-const readFactsVersion = async (id: WorkspaceReservationId) => {
-  const { customer, reservedFrom, reservedUntil } =
-    workspaceReservationDetailsFixture({ id });
-  const [reservation] = await requireKit().run(
-    Effect.flatMap(WorkspaceDatabase, ({ db }) =>
-      db
-        .select({
-          reservationDetails: workspaceReservations.reservationDetails,
-        })
-        .from(workspaceReservations)
-        .where(eq(workspaceReservations.id, id))
-    )
-  );
-  return getReservationFactsVersion({
-    customer,
-    interval: { startsAt: reservedFrom, endsAt: reservedUntil },
-    now: new Date(),
-    paymentFacts: await readPaymentFacts(id),
-    reservationDetails: requireValue(reservation, "Expected the booking")
-      .reservationDetails,
-  });
-};
-
 const cancellationInput = async (
   reservationId: WorkspaceReservationId,
   confirmedConsequences?: ReservationCancellationInput["confirmedConsequences"]
@@ -728,7 +611,7 @@ describe.skipIf(!testDatabase)(
       expect(deliver.mock.calls[0]?.[0].invoiceId).toBe(invoice.id);
     });
 
-    describe("the money staff confirm", () => {
+    describe("the money staff see before they confirm", () => {
       const czk = (value: number) => ({ value, exponent: 2, currency: "CZK" });
       const paidBooking = async (columns: string) => {
         const paid = await requireKit().createPaidReservation();
@@ -753,7 +636,6 @@ describe.skipIf(!testDatabase)(
         const { amount, paymentAttemptId, reservation } = await paidBooking(
           "refund_state = 'not_required'"
         );
-        const confirmedFactsVersion = await readFactsVersion(reservation.id);
         expect(await readPaymentFacts(reservation.id)).toEqual({
           funding: "paid",
           amounts: [
@@ -767,10 +649,9 @@ describe.skipIf(!testDatabase)(
           passEntry: null,
         });
 
-        await makeCancellation().cancel({
-          ...(await cancellationInput(reservation.id)),
-          confirmedFactsVersion,
-        });
+        await makeCancellation().cancel(
+          await cancellationInput(reservation.id)
+        );
 
         expect(await readRefund(paymentAttemptId)).toBe("required");
         // Restoring pays for the booking again, so nothing stays owed.
@@ -788,7 +669,6 @@ describe.skipIf(!testDatabase)(
         const { amount, paymentAttemptId, reservation } = await paidBooking(
           "refund_state = 'refunded', refunded_amount_value = 1000, refunded_at = now()"
         );
-        const confirmedFactsVersion = await readFactsVersion(reservation.id);
         expect((await readPaymentFacts(reservation.id)).amounts).toEqual([
           {
             paid: czk(amount),
@@ -798,10 +678,9 @@ describe.skipIf(!testDatabase)(
           },
         ]);
 
-        await makeCancellation().cancel({
-          ...(await cancellationInput(reservation.id)),
-          confirmedFactsVersion,
-        });
+        await makeCancellation().cancel(
+          await cancellationInput(reservation.id)
+        );
 
         expect(await readRefund(paymentAttemptId)).toBe("refunded");
       });
@@ -810,7 +689,6 @@ describe.skipIf(!testDatabase)(
         const { amount, paymentAttemptId, reservation } = await paidBooking(
           "refund_state = 'required', refund_target_value = amount_value, refunded_amount_value = 1000, refunded_at = now()"
         );
-        const confirmedFactsVersion = await readFactsVersion(reservation.id);
         expect((await readPaymentFacts(reservation.id)).amounts).toEqual([
           {
             paid: czk(amount),
@@ -820,10 +698,9 @@ describe.skipIf(!testDatabase)(
           },
         ]);
 
-        await makeCancellation().cancel({
-          ...(await cancellationInput(reservation.id)),
-          confirmedFactsVersion,
-        });
+        await makeCancellation().cancel(
+          await cancellationInput(reservation.id)
+        );
 
         expect(await readRefund(paymentAttemptId)).toBe("required");
         expect((await readPaymentFacts(reservation.id)).amounts).toEqual([
@@ -846,158 +723,6 @@ describe.skipIf(!testDatabase)(
           amounts: [],
           passEntry: null,
         });
-      });
-
-      test("refuses the cancellation and changes nothing once a refund came between", async () => {
-        const { paymentAttemptId, reservation } = await paidBooking(
-          "refund_state = 'not_required'"
-        );
-        const confirmedFactsVersion = await readFactsVersion(reservation.id);
-        await requireKit().query(
-          "update payment_attempts set refund_state = 'refunded', refunded_amount_value = 1000, refunded_at = now() where id = $1",
-          [paymentAttemptId]
-        );
-        const { cancelFailure, cancelReservation } = makeCancellation();
-
-        expect(
-          await cancelFailure({
-            ...(await cancellationInput(reservation.id)),
-            confirmedFactsVersion,
-          })
-        ).toMatchObject({
-          code: "not_cancellable",
-          reason: "confirmation_stale",
-        });
-        expect(cancelReservation).not.toHaveBeenCalled();
-        expect((await readState(reservation.id)).reservation).toBe("confirmed");
-      });
-
-      test.each([
-        [
-          "time",
-          {
-            reservedFrom: Temporal.Instant.from("2099-06-02T08:00:00Z"),
-            reservedUntil: Temporal.Instant.from("2099-06-02T16:00:00Z"),
-          },
-        ],
-        [
-          "customer",
-          { customer: dotyposCustomerFixture("other-synthetic-customer") },
-        ],
-      ])(
-        "refuses a booking whose %s changed after staff saw it, until they confirm again",
-        async (_what, booked) => {
-          const { reservation } = await paidBooking(
-            "refund_state = 'not_required'"
-          );
-          const confirmedFactsVersion = await readFactsVersion(reservation.id);
-          const input = await cancellationInput(reservation.id);
-          const { cancel, cancelFailure, cancelReservation } = makeCancellation(
-            { booked }
-          );
-
-          expect(
-            await cancelFailure({ ...input, confirmedFactsVersion })
-          ).toMatchObject({ reason: "confirmation_stale" });
-          expect(cancelReservation).not.toHaveBeenCalled();
-          expect((await readState(reservation.id)).reservation).toBe(
-            "confirmed"
-          );
-          // Released `dhw` binaries confirm no facts.
-          expect(await cancel(input)).toMatchObject({ outcome: "cancelled" });
-        }
-      );
-
-      test("corrects the invoice once when Dotypos cancelled the booking and its answer was lost", async () => {
-        const { invoice, reservation } =
-          await requireKit().issueReservationInvoice();
-        const input = {
-          invoiceId: String(invoice.id),
-          actor: await requireKit().makeActor("invoice-lost-answer"),
-          confirmedCustomerNotice: false,
-          reservation: {
-            confirmedFactsVersion: await readFactsVersion(reservation.id),
-            sendCancellationEmail: false,
-          },
-        };
-        const { cancelInvoice, cancelReservation, deliver } = makeCancellation({
-          losesAnswer: true,
-        });
-
-        expect(Result.isSuccess(await cancelInvoice(input))).toBe(true);
-
-        expect(cancelReservation).toHaveBeenCalledTimes(1);
-        expect(deliver).toHaveBeenCalledTimes(1);
-        const state = await readState(reservation.id, invoice.id);
-        expect(state.reservation).toBe("cancelled");
-        expect(state.cancellations).toHaveLength(1);
-      });
-
-      test("cancels nothing through the invoice once a refund or the time changed", async () => {
-        const { invoice, paymentAttemptId, reservation } =
-          await requireKit().issueReservationInvoice();
-        const confirmedFactsVersion = await readFactsVersion(reservation.id);
-        const input = {
-          invoiceId: String(invoice.id),
-          actor: await requireKit().makeActor("invoice-with-booking"),
-          confirmedCustomerNotice: false,
-          reservation: { confirmedFactsVersion, sendCancellationEmail: false },
-        };
-        const refused = {
-          failure: {
-            _tag: "ReservationAdministrationError",
-            reason: "confirmation_stale",
-          },
-        };
-        const untouched = { reservation: "confirmed", cancellations: [] };
-
-        const moved = makeCancellation({
-          booked: {
-            reservedFrom: Temporal.Instant.from("2099-06-02T08:00:00Z"),
-          },
-        });
-        expect(await moved.cancelInvoice(input)).toMatchObject(refused);
-        expect(await readState(reservation.id, invoice.id)).toEqual(untouched);
-
-        const movedMeanwhile = makeCancellation({
-          bookedAtCancel: {
-            reservedFrom: Temporal.Instant.from("2099-06-02T08:00:00Z"),
-          },
-        });
-        expect(await movedMeanwhile.cancelInvoice(input)).toMatchObject(
-          refused
-        );
-        expect(movedMeanwhile.cancelReservation).not.toHaveBeenCalled();
-        expect(movedMeanwhile.deliver).not.toHaveBeenCalled();
-        // The claim was made, so it ends as a failed one staff confirm again.
-        const onlyClaimed = {
-          ...untouched,
-          reservation: "cancellation_failed",
-        };
-        expect(await readState(reservation.id, invoice.id)).toEqual(
-          onlyClaimed
-        );
-
-        const { cancelInvoice, cancelReservation } = makeCancellation();
-        await requireKit().query(
-          "update payment_attempts set refund_state = 'refunded', refunded_amount_value = 1000, refunded_at = now() where id = $1",
-          [paymentAttemptId]
-        );
-        expect(await cancelInvoice(input)).toMatchObject(refused);
-        expect(cancelReservation).not.toHaveBeenCalled();
-        expect(await readState(reservation.id, invoice.id)).toEqual(
-          onlyClaimed
-        );
-
-        expect(
-          await cancelInvoice({
-            ...input,
-            reservation: {
-              ...input.reservation,
-              confirmedFactsVersion: await readFactsVersion(reservation.id),
-            },
-          })
-        ).toMatchObject({ success: { outcome: "cancelled" } });
       });
 
       test("counts every transfer once, each currency on its own, before and after the cancellation and the restore", async () => {
@@ -1040,10 +765,9 @@ describe.skipIf(!testDatabase)(
           euro,
         ]);
 
-        await makeCancellation().cancel({
-          ...(await cancellationInput(reservation.id)),
-          confirmedFactsVersion: await readFactsVersion(reservation.id),
-        });
+        await makeCancellation().cancel(
+          await cancellationInput(reservation.id)
+        );
         const owed = await requireKit().query<{ owed: string }>(
           "select sum(amount_value)::int as owed from fio_payment_settlements where payment_attempt_id = $1 and disposition = 'refund_required' and currency = 'CZK'",
           [paymentAttemptId]
@@ -2418,17 +2142,16 @@ describe.skipIf(!testDatabase)(
       });
     });
 
-    test("owes what staff confirmed of a late payment still being recovered", async () => {
+    test("shows staff what a cancellation leaves owed of a late payment still being recovered", async () => {
       const order = await insertLatePayment({ state: "pending" });
       const facts = await readPaymentFacts(order.reservationId);
       const late = { value: 29_000, exponent: 2, currency: "CZK" };
       expect(facts.amounts).toMatchObject([{ paid: late, toReturn: late }]);
 
       expect(
-        await makeCancellation().cancel({
-          ...(await cancellationInput(order.reservationId)),
-          confirmedFactsVersion: await readFactsVersion(order.reservationId),
-        })
+        await makeCancellation().cancel(
+          await cancellationInput(order.reservationId)
+        )
       ).toMatchObject({ outcome: "cancelled" });
 
       expect((await readLatePayment(order)).attempt).toMatchObject({

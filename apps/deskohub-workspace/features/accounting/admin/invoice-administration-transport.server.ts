@@ -416,8 +416,6 @@ export const previewAdministrationInvoiceCancellation = (
                         ),
                         subject: getReservationChangeSubject(
                           {
-                            factsVersion:
-                              preview.reservation.factsVersion ?? null,
                             paymentFacts:
                               preview.reservation.paymentFacts ?? null,
                             reservation: {

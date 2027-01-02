@@ -75,21 +75,16 @@ const formatPaymentFacts = ({
 };
 
 /**
- * What the operator reads before confirming a cancellation or restoration,
- * and the version of it the request confirms, from the same reading. Servers
- * that predate the facts get none.
+ * What the operator reads before confirming a cancellation or restoration.
+ * Servers that predate the payment facts show none.
  */
-export const planReservationChange = ({
-  factsVersion,
+export const describeReservationChange = ({
   paymentFacts,
   reservation,
 }: Pick<
   AdministrationReservationDetailType,
-  "factsVersion" | "paymentFacts" | "reservation"
->) => ({
-  lines: [
-    `Reservation ${formatReservationReference(reservation)}`,
-    ...(paymentFacts ? formatPaymentFacts(paymentFacts) : []),
-  ],
-  input: factsVersion ? { confirmedFactsVersion: factsVersion } : {},
-});
+  "paymentFacts" | "reservation"
+>): readonly string[] => [
+  `Reservation ${formatReservationReference(reservation)}`,
+  ...(paymentFacts ? formatPaymentFacts(paymentFacts) : []),
+];

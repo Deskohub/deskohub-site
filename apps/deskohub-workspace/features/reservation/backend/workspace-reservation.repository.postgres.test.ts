@@ -19,11 +19,7 @@ import {
   recordOperatorCancellation,
   recordOperatorCancellationClaim,
 } from "@deskohub/workspace-backend/features/administration/reservation-cancellation-record";
-import {
-  isConfirmedRestorePayment,
-  readReservationPaymentAmounts,
-  readReservationPaymentFacts,
-} from "@deskohub/workspace-backend/features/reservation/backend/reservation-payment-facts";
+import { readReservationPaymentFacts } from "@deskohub/workspace-backend/features/reservation/backend/reservation-payment-facts";
 import { findSupersedableHold } from "@deskohub/workspace-backend/features/reservation/backend/reservation-supersession";
 import {
   WorkspaceReservationRepository,
@@ -1497,7 +1493,7 @@ describe.skipIf(!testDatabase)(
         ).toEqual([]);
       });
 
-      test("keeps owing the losing payment of a card and QR window, as staff were told", async () => {
+      test("keeps owing the losing payment of a card and QR window, as staff are told", async () => {
         const id = await insertRestorable();
         const losing = await insertActivePaymentAttempt(id, {
           amountValue: 12_000,
@@ -1529,7 +1525,7 @@ describe.skipIf(!testDatabase)(
           currency: "CZK",
         });
 
-        const restored = await restore(id);
+        await restore(id);
 
         expect(seen.amounts).toEqual([
           {
@@ -1545,19 +1541,6 @@ describe.skipIf(!testDatabase)(
         expect((await readPaymentAttempt(winning))?.refundState).toBe(
           "not_required"
         );
-        assert(restored, "Expected the restored booking");
-        const left = await Effect.runPromise(
-          readReservationPaymentAmounts(testDatabase.db, reservation, {
-            cancelled: true,
-          })
-        );
-        expect(isConfirmedRestorePayment(seen.amounts, left)).toBe(true);
-        expect(
-          isConfirmedRestorePayment(
-            seen.amounts.map((amount) => ({ ...amount, returned: czk(1) })),
-            left
-          )
-        ).toBe(false);
       });
 
       test.each<{

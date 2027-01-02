@@ -11,10 +11,7 @@ import type { WorkspaceReservationId } from "@deskohub/workspace-domain/features
 import { getWorkspaceDate } from "@deskohub/workspace-domain/features/reservation/reservation-date";
 import type { PlainDate } from "@deskohub/workspace-domain/shared/utils/temporal";
 import { Context, Effect, Layer, Option, Result } from "effect";
-import {
-  WorkspaceDatabase,
-  WorkspaceTransaction,
-} from "../../db/database.service";
+import { WorkspaceDatabase } from "../../db/database.service";
 import { WorkspaceDatabaseAdvisoryLock } from "../../db/postgres-advisory-lock";
 import {
   type DatabaseQueryError,
@@ -50,7 +47,6 @@ import {
 } from "../reservation/backend/dotypos-cancellation";
 import { startReservationAudit } from "../reservation/backend/reservation-audit";
 import {
-  confirmationStale,
   ReservationCancellation,
   ReservationCancellationError,
   type ReservationCancellationFailureReason,
@@ -69,10 +65,6 @@ import { isFulfilledReservation } from "../reservation/fulfilled-reservation";
 import { ReservationAccessService } from "../reservation-access/backend/reservation-access.service";
 import { ReservationInvitations } from "../reservation-invitees/backend/reservation-invitations.service";
 import { readCancellationRefundOutcome } from "./cancellation-refund-outcome";
-import {
-  CheckedBookingChanged,
-  requireCheckedBooking,
-} from "./checked-booking";
 import { ReservationAdministrationError } from "./reservation-administration-error";
 import { readReservationAudit } from "./reservation-audit-read";
 import {
@@ -80,7 +72,6 @@ import {
   recordOperatorCancellationClaim,
   recordOperatorCancellationFailure,
 } from "./reservation-cancellation-record";
-import { requireConfirmedFacts } from "./reservation-facts-version";
 import {
   type ReservationRestorationInput,
   type ReservationRestorationResult,
@@ -157,11 +148,6 @@ export type ReservationCancellationInput = {
    */
   readonly dotyposCancellation?: SeenDotyposCancellation;
   readonly confirmedConsequences?: ReservationCancellationConfirmedConsequences;
-  /**
-   * The `factsVersion` of the customer, product, time and money staff saw.
-   * Released `dhw` binaries omit it.
-   */
-  readonly confirmedFactsVersion?: string;
   readonly force?: boolean;
   /** The pass change that cancels the booking settles its Entry pack entry. */
   readonly isEntrySettledByPassChange?: boolean;
@@ -243,17 +229,40 @@ export class ReservationAdministrationService extends Context.Service<
 
       /**
        * Checks a cancellation already made in Dotypos before Workspace
-       * finishes it. Refuses a booking that changed there since staff saw it,
-       * and one whose Entry pack entry needs staff's answer. Returns whether
-       * Dotypos cancelled it before the booked day ended, and staff's answer
-       * when it decided that.
+       * finishes it. Reads the booking again, because Workspace won't write to
+       * Dotypos: a restore since `details` were read would go unnoticed. That
+       * leaves only the moment between this read and the claim. Refuses a
+       * booking that changed there since staff saw it, and one whose Entry pack
+       * entry needs staff's answer. Returns whether Dotypos cancelled it before
+       * the booked day ended, and staff's answer when it decided that.
        */
       const checkDotyposCancellation = Effect.fnUntraced(function* (
         input: ReservationCancellationInput,
         current: WorkspaceReservation,
         details: WorkspaceReservationDetails
       ) {
-        const cancelled = details.providerStatus === "CANCELLED";
+        const booking =
+          details.providerStatus === "CANCELLED"
+            ? yield* dotypos
+                .getReservationWithoutCustomer(details.dotyposReservationId)
+                .pipe(
+                  Effect.map(({ status, versionDate }) => ({
+                    status,
+                    updatedAt: versionDate ?? null,
+                  })),
+                  Effect.mapError((cause) =>
+                    cancellationFailed(
+                      "details_unavailable",
+                      "The current reservation details could not be loaded.",
+                      cause
+                    )
+                  )
+                )
+            : {
+                status: details.providerStatus,
+                updatedAt: details.providerUpdatedAt ?? null,
+              };
+        const cancelled = booking.status === "CANCELLED";
         const seen = input.dotyposCancellation;
         const seenAt =
           cancelled || current.dotyposCancellationSeenAt
@@ -263,11 +272,11 @@ export class ReservationAdministrationService extends Context.Service<
                 seenAt: Temporal.Now.instant(),
               })
             : null;
-        if (
-          seen &&
-          (!cancelled ||
-            seen.bookingUpdatedAt !== (details.providerUpdatedAt ?? null))
-        ) {
+        const changed =
+          booking.status !== details.providerStatus ||
+          booking.updatedAt !== (details.providerUpdatedAt ?? null) ||
+          (seen && (!cancelled || seen.bookingUpdatedAt !== booking.updatedAt));
+        if (changed) {
           return yield* new ReservationCancellationError({
             code: "not_cancellable",
             reason: "changed",
@@ -296,31 +305,6 @@ export class ReservationAdministrationService extends Context.Service<
           });
         }
         return { inTime: seen.cancelledInTime, answer: seen.cancelledInTime };
-      });
-
-      /**
-       * Refuses a booking that isn't what staff confirmed any more, unless the
-       * caller confirmed none. Runs in the claim's transaction, after the claim
-       * settled the booking's late payments, so the money it reads is what the
-       * completion marks as owed.
-       */
-      const checkConfirmedFacts = Effect.fnUntraced(function* (
-        confirmedFactsVersion: string | undefined,
-        facts: Omit<
-          Parameters<typeof requireConfirmedFacts>[1],
-          "confirmedFactsVersion"
-        >
-      ) {
-        if (!confirmedFactsVersion) return;
-        const { db: claimDb } = yield* WorkspaceTransaction;
-        yield* requireConfirmedFacts(claimDb, {
-          ...facts,
-          confirmedFactsVersion,
-        }).pipe(
-          Effect.catchTag("ConfirmedFactsChanged", () =>
-            Effect.fail(confirmationStale())
-          )
-        );
       });
 
       /**
@@ -410,41 +394,19 @@ export class ReservationAdministrationService extends Context.Service<
           )
         );
         const audit = yield* startReservationAudit(input.actor);
-        const bookedDay = getWorkspaceDate(details.reservedFrom);
         return {
-          // Somebody else may have cancelled the same booking meanwhile.
-          checkBooking: (live) =>
-            live.status === details.providerStatus ||
-            live.status === "CANCELLED"
-              ? requireCheckedBooking(dotypos, details, live)
-              : Effect.fail(new CheckedBookingChanged({ cancelled: false })),
           claimed: ({ forcedPendingPayment, reservation: claimed }) =>
             recordOperatorCancellationClaim({
               audit,
               claimed,
               forcedPendingPayment,
-            }).pipe(
-              Effect.andThen(() => checkInvoiceConsequences(input)),
-              Effect.andThen(() =>
-                checkConfirmedFacts(input.confirmedFactsVersion, {
-                  checked: details,
-                  payment: {
-                    bookedDay,
-                    dotyposCancellation: {
-                      asks: cancelledInDotypos.answer !== null,
-                      inTime: cancelledInDotypos.inTime,
-                    },
-                    reservation: claimed,
-                  },
-                })
-              )
-            ),
+            }).pipe(Effect.andThen(() => checkInvoiceConsequences(input))),
           completed: Effect.fnUntraced(function* ({ cancelledAt }) {
             const returnedEntry = yield* recordOperatorCancellation({
               audit,
               id,
               cancelledAt,
-              bookedDay,
+              bookedDay: getWorkspaceDate(details.reservedFrom),
               cancelledInDotyposInTime: cancelledInDotypos.inTime,
               cancelledInTimeAnswer: cancelledInDotypos.answer,
             });

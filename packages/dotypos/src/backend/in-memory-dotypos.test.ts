@@ -424,11 +424,8 @@ describe("makeInMemoryDotypos reservation transitions", () => {
     expect((await run(setStatus("CANCELLED", accept))).status).toBe(
       "CANCELLED"
     );
-    expect((await run(setStatus("CANCELLED", accept))).status).toBe(
+    expect((await run(setStatus("CANCELLED", refuse))).status).toBe(
       "CANCELLED"
-    );
-    expect(await exit(setStatus("CANCELLED", refuse))).toEqual(
-      Exit.fail("refused")
     );
     expect(await exit(setStatus("CONFIRMED", accept))).toEqual(
       Exit.fail(

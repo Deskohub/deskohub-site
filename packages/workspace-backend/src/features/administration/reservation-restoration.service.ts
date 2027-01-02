@@ -5,7 +5,6 @@ import {
   type RestoreCancelledReservationResult,
 } from "@deskohub/dotypos";
 import { baseLocale } from "@deskohub/i18n/locale-registry";
-import type { AdministrationReservationPaymentFactsType } from "@deskohub/workspace-admin-api";
 import type { AdministrationVerdict } from "@deskohub/workspace-domain/features/admin-cli/administration-action";
 import type { AdministrationActor } from "@deskohub/workspace-domain/features/administrators/administration-source";
 import type { WorkspaceReservationId } from "@deskohub/workspace-domain/features/reservation/persistence-contracts";
@@ -18,7 +17,6 @@ import { formatMoney } from "@deskohub/workspace-domain/shared/money/money";
 import { getPlainDatesBetween } from "@deskohub/workspace-domain/shared/utils/temporal";
 import { eq } from "drizzle-orm";
 import {
-  Cause,
   Context,
   Data,
   Effect,
@@ -28,10 +26,7 @@ import {
   Predicate,
   Result,
 } from "effect";
-import {
-  WorkspaceDatabase,
-  WorkspaceTransaction,
-} from "../../db/database.service";
+import { WorkspaceDatabase } from "../../db/database.service";
 import { WorkspaceDatabaseAdvisoryLock } from "../../db/postgres-advisory-lock";
 import { passEntryClaims, passPurchases } from "../../db/schema";
 import { WorkspaceLockSections } from "../../db/workspace-locks";
@@ -52,10 +47,9 @@ import {
   startReservationAudit,
 } from "../reservation/backend/reservation-audit";
 import {
-  isConfirmedRestorePayment,
-  readReservationPaymentAmounts,
-} from "../reservation/backend/reservation-payment-facts";
-import type { ReservationRecord } from "../reservation/backend/reservation-record";
+  type ReservationRecord,
+  toReservationRecord,
+} from "../reservation/backend/reservation-record";
 import {
   type WorkspaceReservation,
   WorkspaceReservationRepository,
@@ -63,17 +57,14 @@ import {
 } from "../reservation/backend/workspace-reservation.repository";
 import {
   getDotyposReservationAccessTiming,
-  type WorkspaceReservationDetails,
   WorkspaceReservationService,
 } from "../reservation/backend/workspace-reservation.service";
 import { isRestorationEmailOwed } from "../reservation/owed-restoration-email";
 import { ReservationAccessService } from "../reservation-access/backend/reservation-access.service";
-import { requireCheckedBooking } from "./checked-booking";
 import {
   ReservationAdministrationError,
   type ReservationRestorationFailureReason,
 } from "./reservation-administration-error";
-import { requireConfirmedFacts } from "./reservation-facts-version";
 import {
   getRestorationRefund,
   type RestorationRefundAttempt,
@@ -93,17 +84,7 @@ export type ReservationRestorationInput = {
   readonly sendRestorationEmail: boolean;
   /** For a reservation already restored: end its owed email unsent. */
   readonly declineOwedRestorationEmail?: boolean;
-  /**
-   * The `factsVersion` of the customer, product, time and money the
-   * administrator saw. Released `dhw` binaries omit it.
-   */
-  readonly confirmedFactsVersion?: string;
 };
-
-/** The booking's money staff confirmed; null for a caller that confirmed none. */
-type ConfirmedAmounts =
-  | AdministrationReservationPaymentFactsType["amounts"]
-  | null;
 
 export type ReservationRestorationResult = {
   /** `already_confirmed`: an earlier restore already finished; only what it still owes was done. */
@@ -351,29 +332,6 @@ export class ReservationRestorationService extends Context.Service<
           )
         );
 
-      /**
-       * The booking this restore is checked against and acts on, read once:
-       * its customer, table, time and seats in Dotypos.
-       */
-      const readCheckedBooking = ({
-        reservation,
-      }: {
-        readonly reservation: WorkspaceReservation;
-      }) =>
-        reservationDetails.getReservation(reservation.id).pipe(
-          Effect.mapError((cause) => {
-            if (cause.errorCode !== "dotypos_reservation_load_failed") {
-              return restorationError("details_unavailable", cause);
-            }
-            return restorationError(
-              Cause.isNoSuchElementError(cause.cause)
-                ? "changed_in_dotypos"
-                : "dotypos_failed",
-              cause
-            );
-          })
-        );
-
       /** The reservation as Dotypos holds it now, read past every cache. */
       const readDotyposReservation = (
         dotyposReservationId: DotyposReservationId
@@ -491,38 +449,6 @@ export class ReservationRestorationService extends Context.Service<
           )
         );
 
-      /**
-       * Refuses a booking that isn't what staff confirmed any more. Returns
-       * the confirmed money, which the restore's record checks once more; null
-       * for a caller that confirmed none.
-       */
-      const checkConfirmedFacts = ({
-        checked,
-        confirmedFactsVersion,
-        reservation,
-      }: {
-        readonly checked: WorkspaceReservationDetails;
-        readonly confirmedFactsVersion?: string;
-        readonly reservation: WorkspaceReservation;
-      }): Effect.Effect<ConfirmedAmounts, ReservationAdministrationError> =>
-        confirmedFactsVersion
-          ? requireConfirmedFacts(db, {
-              checked,
-              confirmedFactsVersion,
-              payment: {
-                bookedDay: null,
-                dotyposCancellation: null,
-                reservation,
-              },
-            }).pipe(
-              Effect.mapError((cause) =>
-                cause._tag === "ConfirmedFactsChanged"
-                  ? restorationError("confirmation_stale")
-                  : restorationError("details_unavailable", cause)
-              )
-            )
-          : Effect.succeed(null);
-
       /** Refuses a restore whose table someone else booked since. */
       const requireTableAvailable = ({
         reservation,
@@ -558,33 +484,27 @@ export class ReservationRestorationService extends Context.Service<
 
       const restoreInDotypos = ({
         cancellation,
-        checked,
         expectedBooking,
       }: {
         readonly cancellation: RestorableCancellation;
-        readonly checked: WorkspaceReservationDetails;
         readonly expectedBooking: DotyposReservationBooking;
       }) =>
         dotypos
           .restoreCancelledReservation({
             reservationId: cancellation.dotyposReservationId,
             expectedBooking,
-            check: (live) => requireCheckedBooking(dotypos, checked, live),
           })
           .pipe(
-            Effect.mapError((cause) => {
-              if (cause._tag === "CheckedBookingChanged") {
-                return restorationError("confirmation_stale", cause);
-              }
-              return restorationError(
+            Effect.mapError((cause) =>
+              restorationError(
                 cause._tag === "DotyposReservationNotRestorable" ||
                   (cause._tag === "DotyposRejected" &&
                     cause.reason === "not-found")
                   ? "changed_in_dotypos"
                   : "dotypos_failed",
                 cause
-              );
-            })
+              )
+            )
           );
 
       const prepareAccess = (input: {
@@ -668,7 +588,6 @@ export class ReservationRestorationService extends Context.Service<
         readonly reservedFrom: Temporal.Instant;
         readonly reservedUntil: Temporal.Instant;
         readonly acknowledgeRefundedPayment: boolean;
-        readonly confirmedAmounts: ConfirmedAmounts;
         readonly sendRestorationEmail: boolean;
         readonly now: Temporal.Instant;
       }) =>
@@ -687,9 +606,6 @@ export class ReservationRestorationService extends Context.Service<
                 attempts: restored.paymentAttempts,
                 acknowledgeRefundedPayment,
               })
-            ),
-            Effect.tap(({ restored, confirmedAmounts }) =>
-              requireConfirmedPayment(restored.reservation, confirmedAmounts)
             ),
             Effect.tap(retractCancellation),
             Effect.map(({ accessPlan, entryRetaken }) =>
@@ -891,7 +807,6 @@ export class ReservationRestorationService extends Context.Service<
         cancellation,
         span,
         acknowledgeRefundedPayment,
-        confirmedAmounts,
         sendRestorationEmail,
         now,
         dotyposRestore,
@@ -901,7 +816,6 @@ export class ReservationRestorationService extends Context.Service<
         readonly cancellation: RestorableCancellation;
         readonly span: HeldSpan;
         readonly acknowledgeRefundedPayment: boolean;
-        readonly confirmedAmounts: ConfirmedAmounts;
         readonly sendRestorationEmail: boolean;
         readonly now: Temporal.Instant;
         readonly dotyposRestore: RestoreCancelledReservationResult;
@@ -913,7 +827,6 @@ export class ReservationRestorationService extends Context.Service<
           reservedFrom: span.reservedFrom,
           reservedUntil: span.reservedUntil,
           acknowledgeRefundedPayment,
-          confirmedAmounts,
           sendRestorationEmail,
           now,
         }).pipe(
@@ -925,49 +838,6 @@ export class ReservationRestorationService extends Context.Service<
               refusal,
             })
           )
-        );
-
-      /**
-       * Confirms the booking in Dotypos and records it, once it is still what
-       * staff confirmed. The money of a booking another restore finished while
-       * this one waited differs too, so that one is reported as restored.
-       */
-      const confirmInDotypos = (
-        input: Parameters<typeof checkConfirmedFacts>[0] &
-          Parameters<typeof restoreInDotypos>[0] &
-          Omit<
-            Parameters<typeof finalizeRestoration>[0],
-            "confirmedAmounts" | "dotyposRestore"
-          >
-      ) =>
-        checkConfirmedFacts(input).pipe(
-          Effect.matchEffect({
-            onFailure: (error) =>
-              error.reason === "confirmation_stale"
-                ? Effect.result(loadReservation(input.reservation.id)).pipe(
-                    Effect.flatMap(findFinishedRestore),
-                    Effect.flatMap(
-                      Option.match({
-                        onNone: () => Effect.fail(error),
-                        onSome: () =>
-                          Effect.succeed(
-                            RestorationRecording.AlreadyRestored()
-                          ),
-                      })
-                    )
-                  )
-                : Effect.fail(error),
-            onSuccess: (confirmedAmounts) =>
-              restoreInDotypos(input).pipe(
-                Effect.flatMap((dotyposRestore) =>
-                  finalizeRestoration({
-                    ...input,
-                    confirmedAmounts,
-                    dotyposRestore,
-                  })
-                )
-              ),
-          })
         );
 
       const issueAccess = ({
@@ -999,28 +869,22 @@ export class ReservationRestorationService extends Context.Service<
        * (`restorationEmailDeliveryReports`).
        */
       const sendOwedRestorationEmail = ({
-        details,
         reservationId,
         cancellationEmailSentAt,
         cancelledAt,
         accessReissued,
         entryRetaken,
       }: {
-        /** The booking the restore acted on; absent, it is read again now. */
-        readonly details?: WorkspaceReservationDetails;
         readonly reservationId: WorkspaceReservationId;
         readonly cancellationEmailSentAt: Temporal.Instant;
         readonly cancelledAt: Temporal.Instant;
         readonly accessReissued: boolean;
         readonly entryRetaken: boolean;
       }) =>
-        (details
-          ? Effect.succeed(details)
-          : reservationDetails.getReservation(reservationId)
-        ).pipe(
-          Effect.flatMap((reservation) =>
+        reservationDetails.getReservation(reservationId).pipe(
+          Effect.flatMap((details) =>
             emails.sendRestorationEmail({
-              reservation,
+              reservation: details,
               cancelledAt,
               accessReissued,
               entryRetaken,
@@ -1051,7 +915,6 @@ export class ReservationRestorationService extends Context.Service<
         );
 
       const sendRestorationEmail = (input: {
-        readonly details: WorkspaceReservationDetails;
         readonly reservation: WorkspaceReservation;
         readonly cancelledAt: Temporal.Instant;
         readonly send: boolean;
@@ -1148,7 +1011,6 @@ export class ReservationRestorationService extends Context.Service<
 
       /** Issues the restored reservation's access and tells its customer, once the restore is recorded. */
       const completeRestoration = (input: {
-        readonly checked: WorkspaceReservationDetails;
         readonly reservation: WorkspaceReservation;
         readonly cancellation: RestorableCancellation;
         readonly span: HeldSpan;
@@ -1160,7 +1022,6 @@ export class ReservationRestorationService extends Context.Service<
           Effect.bind("accessOutcome", issueAccess),
           Effect.bind("email", ({ reservation, cancellation, accessOutcome }) =>
             sendRestorationEmail({
-              details: input.checked,
               reservation,
               cancelledAt: cancellation.cancelledAt,
               send: input.sendRestorationEmail,
@@ -1187,12 +1048,16 @@ export class ReservationRestorationService extends Context.Service<
             readRestorablePackFunding(reservation.id)
           ),
           Effect.bind("cancellation", getRestorableCancellation),
-          Effect.bind("checked", readCheckedBooking),
+          Effect.bind("dotyposReservation", ({ cancellation }) =>
+            readDotyposReservation(cancellation.dotyposReservationId)
+          ),
           Effect.filterOrFail(
-            ({ checked }) => checked.providerStatus !== "NEW",
+            ({ dotyposReservation }) => dotyposReservation.status !== "NEW",
             () => restorationError("changed_in_dotypos")
           ),
-          Effect.let("record", ({ checked }) => checked.booking),
+          Effect.let("record", ({ dotyposReservation }) =>
+            toReservationRecord(dotyposReservation)
+          ),
           Effect.bind("expectedBooking", getBooking),
           Effect.bind("span", getHeldSpan),
           Effect.bind("accessPlan", planRestoredAccess),
@@ -1210,7 +1075,8 @@ export class ReservationRestorationService extends Context.Service<
               ),
               Effect.tap(requireTableAvailable),
               Effect.bind("audit", ({ actor }) => startReservationAudit(actor)),
-              Effect.bind("recording", confirmInDotypos)
+              Effect.bind("dotyposRestore", restoreInDotypos),
+              Effect.bind("recording", finalizeRestoration)
             );
             const restore = restoration.packId
               ? performRestore.pipe(
@@ -1305,7 +1171,6 @@ const restorationErrorCodes = {
   cancellation_in_progress: "not_restorable",
   superseded: "not_restorable",
   refund_acknowledgement_required: "not_restorable",
-  confirmation_stale: "not_restorable",
   table_unavailable: "not_restorable",
   entry_unavailable: "not_restorable",
   changed_in_dotypos: "not_restorable",
@@ -1331,8 +1196,6 @@ const restorationErrorMessages = {
     "The reservation is still being cancelled. Try again after the cancellation finishes.",
   superseded:
     "Another reservation of the same checkout replaced this one, so it cannot be restored.",
-  confirmation_stale:
-    "The reservation or its payment changed since the restore was confirmed. Refresh and review its customer, product, time and amounts again.",
   table_unavailable:
     "The reservation's table is no longer free for its time, so it cannot be restored.",
   entry_unavailable:
@@ -1371,24 +1234,6 @@ const requireRefundAcknowledgement = ({
         Effect.fail(refundAcknowledgementRequired(refundedPayment)),
     })
   );
-
-/**
- * Refuses a restore whose money changed after staff confirmed it, by what its
- * own transaction leaves paid and owed.
- */
-const requireConfirmedPayment = Effect.fnUntraced(function* (
-  reservation: WorkspaceReservation,
-  confirmed: ConfirmedAmounts
-) {
-  if (!confirmed) return;
-  const { db } = yield* WorkspaceTransaction;
-  const left = yield* readReservationPaymentAmounts(db, reservation, {
-    cancelled: true,
-  });
-  if (!isConfirmedRestorePayment(confirmed, left)) {
-    return yield* restorationError("confirmation_stale");
-  }
-});
 
 const refundAcknowledgementRequired = (
   refundedPayment: RestorationRefundedPayment

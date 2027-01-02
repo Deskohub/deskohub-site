@@ -133,10 +133,6 @@ export function ReservationCancellation({
                 invoice: liveInvoice !== null,
                 customerNotice: liveInvoice?.customerNotice === "owed",
               },
-              // The server refuses a booking that changed since.
-              ...(subject.factsVersion && {
-                confirmedFactsVersion: subject.factsVersion,
-              }),
               ...(finishing && {
                 dotyposCancellation: {
                   bookingUpdatedAt: finishing.bookingUpdatedAt,

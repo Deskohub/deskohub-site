@@ -245,11 +245,6 @@ export function InvoiceCancellation({
                 ...(preview.reservation && {
                   reservation: {
                     sendCancellationEmail,
-                    // The server refuses a booking that changed since.
-                    ...(preview.reservation.subject.factsVersion && {
-                      confirmedFactsVersion:
-                        preview.reservation.subject.factsVersion,
-                    }),
                   },
                 }),
               });

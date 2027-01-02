@@ -3758,20 +3758,12 @@ describe("DotyposService checked reservation status", () => {
       etags: ['"reservation-v1"'],
     },
     {
-      label: "settles an earlier cancellation the check accepts",
-      status: "CANCELLED",
-      current: "CANCELLED",
-      expected: "Success",
-      checked: 1,
-      etags: [],
-    },
-    {
-      label: "doesn't settle an earlier cancellation the check refuses",
+      label: "settles an earlier cancellation",
       status: "CANCELLED",
       current: "CANCELLED",
       refuse: true,
-      expected: "SyntheticRefusal",
-      checked: 1,
+      expected: "Success",
+      checked: 0,
       etags: [],
     },
     {

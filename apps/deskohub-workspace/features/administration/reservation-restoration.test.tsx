@@ -112,7 +112,6 @@ const subject: ReservationChangeSubject = {
     ],
     passEntry: null,
   },
-  factsVersion: "synthetic-facts",
 };
 
 const renderRestoration = async (
@@ -213,7 +212,6 @@ describe("ReservationRestoration", () => {
     expect(usedAction).toBe(restoreReservation);
     expect(execute).toHaveBeenCalledTimes(1);
     expect(execute.mock.calls[0]?.[0]).toEqual({
-      confirmedFactsVersion: "synthetic-facts",
       reservationId: fixtureReservationId,
       acknowledgeRefundedPayment: false,
       sendRestorationEmail: true,
@@ -284,7 +282,6 @@ describe("ReservationRestoration", () => {
     await submitDialog(dialog);
 
     expect(execute.mock.calls[0]?.[0]).toEqual({
-      confirmedFactsVersion: "synthetic-facts",
       reservationId: fixtureReservationId,
       acknowledgeRefundedPayment: true,
       sendRestorationEmail: true,
@@ -643,7 +640,6 @@ describe("ReservationRestoration", () => {
     await submitDialog(refreshed);
 
     expect(execute.mock.calls.at(-1)?.[0]).toEqual({
-      confirmedFactsVersion: "synthetic-facts",
       reservationId: fixtureReservationId,
       acknowledgeRefundedPayment: true,
       sendRestorationEmail: true,
