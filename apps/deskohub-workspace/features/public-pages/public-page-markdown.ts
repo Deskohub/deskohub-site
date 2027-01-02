@@ -50,6 +50,8 @@ export interface PublicPageMarkdownSources {
   readonly passes?: { readonly offersAutoRenewal: boolean };
   /** Whether legal pages include the Unlimited Pass automatic renewal terms. */
   readonly unlimitedAutoRenewalEnabled?: boolean;
+  /** Whether overnight stays are released for every visitor. */
+  readonly overnightStays?: boolean;
 }
 
 export interface PublicPageMarkdown {

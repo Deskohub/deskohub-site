@@ -1,3 +1,4 @@
+import Interpolate from "@doist/react-interpolate";
 import Link from "next/link";
 import { connection } from "next/server";
 import { type ReactNode, Suspense } from "react";
@@ -36,20 +37,32 @@ export function TtrpgRoomPage({
           {m.ttrpgRoomHeroLead({}, { locale })}
         </p>
 
-        <section className="mt-14 grid items-center border-y border-navy-blue/18 py-10 md:grid-cols-2 md:gap-10 lg:gap-16">
+        <section className="@container mt-14 grid grid-cols-1 items-center border-y border-navy-blue/18 py-10 md:grid-cols-2 md:gap-10 lg:gap-16">
           <div className="min-w-0">{carousel}</div>
-          <div>
+          <div className="min-w-0 @max-[18rem]:hyphens-auto @max-[18rem]:wrap-break-word">
             <p className="text-sm font-semibold tracking-[0.16em] text-burned-orange uppercase">
               {room.eyebrow}
             </p>
-            <h2 className="mt-4 text-4xl leading-tight text-balance sm:text-5xl">
+            <h2 className="mt-4 text-4xl leading-tight text-balance @max-[18rem]:text-2xl sm:text-5xl md:text-4xl lg:text-5xl">
               {room.title}
             </h2>
             <p className="mt-5 text-2xl text-navy-blue/74">{room.seats}</p>
             <p className="mt-4 max-w-xl leading-7 text-navy-blue/74">
               {room.description}
             </p>
-            <Button asChild size="lg" caps className="mt-8">
+            <p className="mt-4 leading-7 text-navy-blue/74">
+              <Interpolate
+                string={m.ttrpgRoomPricingNote({}, { locale })}
+                mapping={{
+                  pricing: (content) => (
+                    <Link href={`/${locale}/pricing`} className={textLink()}>
+                      {content}
+                    </Link>
+                  ),
+                }}
+              />
+            </p>
+            <Button asChild size="lg" caps wrap className="mt-8">
               <Link href={room.href}>{room.cta}</Link>
             </Button>
           </div>

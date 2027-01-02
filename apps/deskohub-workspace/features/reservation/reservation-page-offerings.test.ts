@@ -11,6 +11,7 @@ import { Schema } from "effect";
 import { workspaceMeetingRoomProductsByDurationKey } from "@/features/checkout/meeting-room-product-catalog";
 import {
   getWorkspaceOfficeAccessPrice,
+  getWorkspaceOfficePrice,
   getWorkspaceOfficeSeatPrice,
   getWorkspaceProductByTier,
   getWorkspaceProductCoffeeLinePriceForTier,
@@ -163,6 +164,7 @@ describe("getOfficePageOfferings", () => {
       kind: "office",
       price: getWorkspaceOfficeAccessPrice(1),
       seatPrice: getWorkspaceOfficeSeatPrice(1),
+      startingPrice: getWorkspaceOfficePrice({ seats: 1, dayCount: 1 }),
       maximumSeats: 4,
     });
   });

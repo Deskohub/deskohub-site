@@ -11,7 +11,7 @@ import { getOfficeSeatAdvertisedPriceRequests } from "@deskohub/workspace-domain
 import type { NormalizedOfficeReservationOrder } from "@deskohub/workspace-domain/features/reservation/office-reservation.i18n";
 import { Effect } from "effect";
 import { getOfficeCheckoutSummary } from "@/features/checkout/checkout-summary-office";
-import { getWorkspaceOfficeAccessPrice } from "@/features/checkout/product-catalog";
+import { getWorkspaceOfficePrice } from "@/features/checkout/product-catalog";
 import { getPublicOfferingsStructuredData } from "@/features/checkout/public-offerings-structured-data";
 import { buildOfficeReservationQuote } from "@/features/checkout/reservation-quote-office";
 import { m } from "@/features/i18n";
@@ -217,10 +217,14 @@ test("prices the office offer at the amounts shown for the URL selection", async
         ? displayed.quote.items[0]
         : undefined;
     if (!displayedItem) throw new Error("Expected the selection's price");
-    const perDay = (money: Money) =>
-      moneyMajorAmount(
-        moneyWithValue(money.value / displayedItem.dayCount, money)
-      );
+    // One day with one seat, at the amounts the form shows.
+    const smallestBooking = moneyMajorAmount(
+      moneyWithValue(
+        (displayedItem.accessAmount.value + displayedItem.seatAmount.value) /
+          displayedItem.dayCount,
+        displayedItem.accessAmount
+      )
+    );
 
     expect(form.initialValues).toMatchObject({
       startsOn: "2099-08-10",
@@ -229,11 +233,10 @@ test("prices the office offer at the amounts shown for the URL selection", async
     });
     expect(displayedItem.dayCount).toBe(2);
     expect(office.offers.priceSpecification).toMatchObject([
-      { price: perDay(displayedItem.accessAmount) },
-      { price: perDay(displayedItem.seatAmount) },
+      { price: smallestBooking },
     ]);
     expect(office.offers.priceSpecification[0].price).not.toBe(
-      moneyMajorAmount(getWorkspaceOfficeAccessPrice(1))
+      moneyMajorAmount(getWorkspaceOfficePrice({ seats: 1, dayCount: 1 }))
     );
   } finally {
     Temporal.Now.instant = originalNow;

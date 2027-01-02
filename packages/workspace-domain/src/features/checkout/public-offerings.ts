@@ -8,6 +8,7 @@ import {
   getCoworkTierWorkstationAddon,
   getWorkspaceMeetingRoomPriceForDuration,
   getWorkspaceOfficeAccessPrice,
+  getWorkspaceOfficePrice,
   getWorkspaceOfficeSeatPrice,
   getWorkspaceProductByTier,
   getWorkspaceProductCoffeeLinePriceForTier,
@@ -38,7 +39,10 @@ import {
   type MeetingRoomReservationDuration,
 } from "@deskohub/workspace-domain/features/reservation/meeting-room-reservation-duration";
 import { getOfficeAdvertisedPriceRequest } from "@deskohub/workspace-domain/features/reservation/office-advertised-price";
-import { officeReservationMaximumDurationHours } from "@deskohub/workspace-domain/features/reservation/office-reservation.i18n";
+import {
+  officeReservationMaximumDays,
+  officeReservationMaximumDurationHours,
+} from "@deskohub/workspace-domain/features/reservation/office-reservation.i18n";
 import type { ReservationSelection } from "@deskohub/workspace-domain/features/reservation/selection-path";
 import type { Money } from "@deskohub/workspace-domain/shared/money/money";
 import { joinSentences } from "@deskohub/workspace-domain/shared/utils/sentences";
@@ -103,6 +107,11 @@ export type PublicCatalogOffering = PublicOfferingCopy &
         readonly price: Money;
         /** Per reserved seat per day. */
         readonly seatPrice: Money;
+        /**
+         * The least a customer can pay: one day with one seat. Show this as
+         * the office's price, because nobody can book access without a seat.
+         */
+        readonly startingPrice: Money;
         /** Absent while the office capacity cannot be read. */
         readonly maximumSeats?: number;
         /** Elapsed hours one booking may span, measured between Prague midnights. */
@@ -348,11 +357,15 @@ const getOfficeOffering = (
   name: getWorkspaceOfficeProductTitle(locale),
   description: m.publicOfferingOfficeDescription({}, { locale }),
   usage: m.publicOfferingOfficeUsage(
-    { hours: officeReservationMaximumDurationHours },
+    {
+      days: officeReservationMaximumDays.usual,
+      clockChangeDays: officeReservationMaximumDays.whenClocksGoBack,
+    },
     { locale }
   ),
   price: getWorkspaceOfficeAccessPrice(1),
   seatPrice: getWorkspaceOfficeSeatPrice(1),
+  startingPrice: getWorkspaceOfficePrice({ seats: 1, dayCount: 1 }),
   ...(maximumSeats !== undefined && { maximumSeats }),
   maximumDurationHours: officeReservationMaximumDurationHours,
 });

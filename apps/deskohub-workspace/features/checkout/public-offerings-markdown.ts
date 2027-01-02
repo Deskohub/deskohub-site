@@ -2,6 +2,7 @@ import type { PublicOffering } from "@deskohub/workspace-domain/features/checkou
 import type { List, ListItem } from "mdast";
 import { workspaceProductMonitorDescriptionMessages } from "@/features/checkout/product-catalog.i18n";
 import { type Locale, m } from "@/features/i18n";
+import { getOfferingStartingPriceCopy } from "@/features/pricing/starting-price";
 import {
   markdownBlockListItem,
   markdownList,
@@ -90,9 +91,17 @@ const offeringItem = (offering: PublicOffering, locale: Locale): ListItem => {
         { locale }
       );
       return markdownBlockListItem(
-        markdownParagraph(markdownStrong(offering.name)),
+        markdownParagraph(
+          markdownStrong(offering.name),
+          `: ${getOfferingStartingPriceCopy(offering, locale)}`
+        ),
         markdownList([
-          markdownListItem(`${oneDay}: ${formatMoney(offering.price, locale)}`),
+          markdownListItem(
+            m.pricingOfficeBasePrice(
+              { price: formatMoney(offering.price, locale) },
+              { locale }
+            )
+          ),
           markdownListItem(
             `${m.publicOfferingOfficeSeatPrice({}, { locale })}: ${formatMoney(offering.seatPrice, locale)}`
           ),

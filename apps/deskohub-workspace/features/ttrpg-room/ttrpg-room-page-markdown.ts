@@ -32,6 +32,15 @@ export const ttrpgRoomPageMarkdown = (
     markdownParagraph(room.eyebrow),
     markdownParagraph(room.seats),
     markdownParagraph(room.description),
+    markdownParagraph(
+      ...markdownInterpolate(m.ttrpgRoomPricingNote({}, { locale }), {
+        pricing: (content) =>
+          markdownLink(
+            getWorkspacePageUrl(getUnprefixedPagePath("/[locale]/pricing")),
+            ...content
+          ),
+      })
+    ),
     markdownParagraph(markdownLink(getWorkspacePageUrl(room.href), room.cta)),
     markdownHeading(2, m.ttrpgRoomGalleryTitle({}, { locale })),
     markdownParagraph(m.ttrpgRoomGalleryText({}, { locale })),

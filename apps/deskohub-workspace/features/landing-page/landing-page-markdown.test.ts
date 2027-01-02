@@ -1,13 +1,23 @@
 import { describe, expect, test } from "bun:test";
+import type { PublicOffering } from "@deskohub/workspace-domain/features/checkout/public-offerings";
 import { Effect, Schema } from "effect";
 import {
   getWorkspaceMeetingRoomProductTitle,
+  getWorkspaceOfficeProductTitle,
   getWorkspaceProductTierTitle,
 } from "@/features/checkout/product-catalog.i18n";
+import { advertisedCatalogOfferings } from "@/features/checkout/public-offerings.test-utils";
 import { discountIdSchema } from "@/features/discounts/contracts";
 import { workspaceReservationProductFamilies } from "@/features/discounts/product-target";
-import { getFaqQuestions } from "@/features/faq";
+import { getFaqAnswerId, getFaqQuestions } from "@/features/faq";
 import { locales, m } from "@/features/i18n";
+import {
+  getFamilyStartingPrice,
+  getStartingPriceLines,
+  getTeamTableStartingPrice,
+  type StartingPrice,
+} from "@/features/pricing/starting-price";
+import type { TeamTablePrice } from "@/features/pricing/team-table-price";
 import type { PublicPageMarkdownSources } from "@/features/public-pages/public-page-markdown";
 import { serializeMarkdown } from "@/shared/markdown/markdown";
 import {
@@ -15,6 +25,7 @@ import {
   markdownPlainText,
   messagePlainText,
 } from "@/shared/markdown/markdown.test-utils";
+import { currencyCZK } from "@/shared/money/currencies";
 import { workspaceSiteConstants } from "@/shared/utils/site-constants";
 import {
   workspaceFormattedAddress,
@@ -30,7 +41,9 @@ const sources = (
   saleBanner?: LandingPageSaleBannerContent,
   officePublished = true,
   teamTablePublished = false,
-  passes?: PublicPageMarkdownSources["passes"]
+  passes?: PublicPageMarkdownSources["passes"],
+  offerings: ReadonlyArray<PublicOffering> = [],
+  teamTablePrices: ReadonlyArray<TeamTablePrice> = []
 ): PublicPageMarkdownSources => ({
   isPublished: (pathname) =>
     !(
@@ -38,8 +51,8 @@ const sources = (
       (pathname === "/reservation/office" && !officePublished) ||
       (pathname === "/reservation/table" && !teamTablePublished)
     ),
-  offerings: Effect.succeed([]),
-  teamTablePrices: Effect.succeed([]),
+  offerings: Effect.succeed(offerings),
+  teamTablePrices: Effect.succeed(teamTablePrices),
   saleBanner: Effect.succeed(saleBanner),
   passes,
 });
@@ -141,6 +154,9 @@ describe.each(locales)("landingPageMarkdown in %s", (locale) => {
         m.landingOfferingMeetingRoomText({}, { locale }),
         m.meetingRoomReservationLink({}, { locale }),
         m.landingOfferingMeetingRoomPageLink({}, { locale }),
+        getWorkspaceOfficeProductTitle(locale),
+        m.publicOfferingOfficeDescription({}, { locale }),
+        m.landingOfferingOfficeBookingLink({}, { locale }),
         m.landingOfferingTtrpgTitle({}, { locale }),
         m.landingOfferingTtrpgText({}, { locale }),
         m.landingOfferingTtrpgLink({}, { locale }),
@@ -150,7 +166,7 @@ describe.each(locales)("landingPageMarkdown in %s", (locale) => {
           ({ title, text }) => `${title}: ${text}`
         ),
         m.landingFaqTeaserTitle({}, { locale }),
-        ...getFaqQuestions(locale),
+        ...getFaqQuestions(locale).map(({ question }) => question),
         m.landingFaqTeaserLink({}, { locale }),
         m.landingFooterContactTitle({}, { locale }),
         m.landingFooterContactLead({}, { locale }),
@@ -174,12 +190,56 @@ describe.each(locales)("landingPageMarkdown in %s", (locale) => {
       `${origin}/coworking`,
       `${origin}/reservation/meeting-room`,
       `${origin}/meeting-room`,
+      `${origin}/reservation/office`,
       `${origin}/ttrpg-room`,
       `${origin}/contact`,
+      ...getFaqQuestions(locale).map(
+        ({ value }) => `${origin}/faq#${getFaqAnswerId(value)}`
+      ),
       `${origin}/faq`,
       `mailto:${infoEmail}`,
       `${origin}/contact`,
     ]);
+  });
+
+  test("starts each offer with its price and sale from the price list", async () => {
+    const offerings = advertisedCatalogOfferings({
+      discountValue: 5_000,
+      locale,
+      office: {},
+    });
+    const tables = [{ seats: 4, base: currencyCZK(40_000) }];
+    const lines = markdownPlainText(
+      serializeMarkdown(
+        await Effect.runPromise(
+          landingPageMarkdown(
+            locale,
+            sources(true, undefined, true, true, undefined, offerings, tables)
+          )
+        )
+      )
+    ).split("\n");
+    const expectPrice = (title: string, price: StartingPrice | undefined) => {
+      const expected = getStartingPriceLines(price).map((line) =>
+        line.replace(/\s/g, " ")
+      );
+      expect(expected.length).toBeGreaterThan(0);
+      const start = lines.indexOf(title) + 1;
+      expect(lines.slice(start, start + expected.length)).toEqual(expected);
+    };
+    const family = (kind: PublicOffering["kind"]) =>
+      getFamilyStartingPrice(offerings, kind, locale);
+
+    expectPrice(m.landingOfferingCoworkTitle({}, { locale }), family("cowork"));
+    expectPrice(
+      m.reservationTableProductTitle({}, { locale }),
+      getTeamTableStartingPrice(tables, locale)
+    );
+    expectPrice(
+      getWorkspaceMeetingRoomProductTitle(locale),
+      family("meeting-room")
+    );
+    expectPrice(getWorkspaceOfficeProductTitle(locale), family("office"));
   });
 
   test("adds a link to the pass prices only while passes are released", async () => {
@@ -228,12 +288,15 @@ describe.each(locales)("landingPageMarkdown in %s", (locale) => {
     );
   });
 
-  test("notes that private offices are not offered while office booking is unpublished", async () => {
+  test("offers private offices, or notes that they are not offered while office booking is unpublished", async () => {
     const offered = await renderLandingPage(locale, true);
     const unpublished = await renderLandingPage(locale, true, undefined, false);
 
     expect(markdownPlainText(offered)).not.toContain(
       m.landingOfferingOffices({}, { locale })
+    );
+    expect(markdownLinkUrls(unpublished)).not.toContain(
+      `${origin}/reservation/office`
     );
     expect(markdownPlainText(unpublished)).toContain(
       `${messagePlainText(m.landingOfferingEvents({}, { locale }))} ${m.landingOfferingOffices({}, { locale })}`

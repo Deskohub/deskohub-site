@@ -15,7 +15,7 @@ export const passTiers = [
 const passTierSchema = Schema.Literals(passTiers);
 export type PassTier = typeof passTierSchema.Type;
 
-const entryPackSizes = [5, 10] as const;
+export const entryPackSizes = [5, 10] as const;
 const entryPackSizeSchema = Schema.Literals(entryPackSizes);
 export type EntryPackSize = typeof entryPackSizeSchema.Type;
 

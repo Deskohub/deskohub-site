@@ -48,6 +48,7 @@ export interface PublicPageMarkdownReleases {
   readonly discountReleaseGates: DiscountReleaseGates;
   readonly passes?: PublicPageMarkdownSources["passes"];
   readonly unlimitedAutoRenewalEnabled?: boolean;
+  readonly overnightStays?: boolean;
 }
 
 export const decidePublicPageMarkdownReleases = Effect.all({
@@ -106,14 +107,8 @@ const withCatalogAdvertisedPrice = (
   if (offering.advertisedPrice) {
     return { ...offering, advertisedPrice: offering.advertisedPrice };
   }
-  // The office advertises one day with one seat.
   const price =
-    offering.kind === "office"
-      ? moneyWithValue(
-          offering.price.value + offering.seatPrice.value,
-          offering.price
-        )
-      : offering.price;
+    offering.kind === "office" ? offering.startingPrice : offering.price;
   return {
     ...offering,
     advertisedPrice: { price, discount: moneyWithValue(0, price) },
@@ -221,6 +216,7 @@ export const renderFromMarkdownSources = <A>(
       saleBanner: yield* read(loadMarkdownSaleBanner(locale, releases)),
       passes: releases.passes,
       unlimitedAutoRenewalEnabled: releases.unlimitedAutoRenewalEnabled,
+      overnightStays: releases.overnightStays,
     });
     return { value, complete: yield* Ref.get(complete) };
   });

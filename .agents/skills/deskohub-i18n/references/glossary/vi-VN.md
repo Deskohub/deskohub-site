@@ -249,7 +249,7 @@ Customer catalog (`packages/i18n/messages/workspace/cs-CZ.json`) unless an area 
 | `reservationAvailabilityUnavailable` | `{tier}` is a product name | *Gói {tier} với cấu hình đã chọn không còn chỗ vào {date}…* |
 | `accountReservationBookedBy`, `accountReservationBookedFor` | Label form (R20) | *Người đặt: {name}*; *Dành cho {name}*. |
 | Plural messages (customer, admin and any `maxPlural`, `hoursPlural`, `dayCountPlural`) | Czech one/few/other collapse to `other` | Single `other` variant with the placeholder; never write a literal *1* where Czech `one` did. |
-| `publicOfferingOfficeUsage` | Plain string with a count | *{hours} giờ*: Vietnamese needs no plural, nothing to flag. |
+| `publicOfferingOfficeUsage` | Plain string with two counts | *{days} ngày*, *{clockChangeDays} ngày*: Vietnamese needs no plural, nothing to flag. |
 | `accountBillingCurrency`, `pricingIntro` | Czech prints *Kč* | *Tiền tệ: CZK*; *Giá bằng CZK cho mọi thứ bạn có thể đặt trực tuyến.* |
 | `footerVatStatus`, `invoiceNonVatPayerStatement` | VAT fact (K19) | *không đăng ký nộp thuế VAT*. |
 | `landingOfferingEvents`, `discounts:discountsSalesTitle`, `administration:administrationTableActions` | Three meanings of *akce* | *Sự kiện*; *Khuyến mãi*; *Thao tác*. |

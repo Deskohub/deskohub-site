@@ -195,18 +195,16 @@ export const getOfficePageOfferings = ({
     advertisedPrices
   ).priceOf(request)?.quote.items[0];
   // The form shows the selection's whole-range amounts; the offer is per day.
-  const perDay = quoteItem
-    ? {
-        price: moneyWithValue(
-          quoteItem.accessAmount.value / quoteItem.dayCount,
-          quoteItem.accessAmount
-        ),
-        seatPrice: moneyWithValue(
-          quoteItem.seatAmount.value / quoteItem.dayCount,
-          quoteItem.seatAmount
-        ),
-      }
-    : {};
+  const perDay = quoteItem && {
+    price: moneyWithValue(
+      quoteItem.accessAmount.value / quoteItem.dayCount,
+      quoteItem.accessAmount
+    ),
+    seatPrice: moneyWithValue(
+      quoteItem.seatAmount.value / quoteItem.dayCount,
+      quoteItem.seatAmount
+    ),
+  };
 
   return getPublicCatalogOfferings({
     locale,
@@ -214,6 +212,16 @@ export const getOfficePageOfferings = ({
   })
     .filter((offering) => offering.kind === "office")
     .map(
-      (offering) => ({ ...offering, ...perDay }) satisfies PublicCatalogOffering
+      (offering) =>
+        ({
+          ...offering,
+          ...(perDay && {
+            ...perDay,
+            startingPrice: moneyWithValue(
+              perDay.price.value + perDay.seatPrice.value,
+              perDay.price
+            ),
+          }),
+        }) satisfies PublicCatalogOffering
     );
 };

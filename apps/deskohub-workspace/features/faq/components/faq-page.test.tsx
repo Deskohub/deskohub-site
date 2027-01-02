@@ -9,6 +9,7 @@ import {
   registerWorkspaceComponentTestEnv,
   unregisterWorkspaceComponentTestEnv,
 } from "@/shared/testing/workspace-component-test-env";
+import { getFaqAnswerId, getFaqQuestions } from "../faq-entries";
 import { FaqPage } from "./faq-page";
 
 beforeAll(() => {
@@ -29,6 +30,8 @@ test("FAQ focus indicator has at least 3:1 contrast against its navy offset", as
       locale="en-US"
       occupancy={{ averageReservationsPerDay: 1.2, coworkSeatCapacity: 28 }}
       officesOffered={false}
+      overnightStaysOffered
+      passesOffered
     />
   );
   const summary = view.container.querySelector("summary");
@@ -88,6 +91,8 @@ test("localizes Czech copy and formats the average with one decimal", () => {
       locale="cs-CZ"
       occupancy={{ averageReservationsPerDay: 1, coworkSeatCapacity: 28 }}
       officesOffered={false}
+      overnightStaysOffered
+      passesOffered
     />
   );
 
@@ -124,6 +129,8 @@ test("puts each topic's questions under its heading and links answers in the vis
       locale="cs-CZ"
       occupancy={{ averageReservationsPerDay: 1, coworkSeatCapacity: 28 }}
       officesOffered={false}
+      overnightStaysOffered
+      passesOffered
     />
   );
 
@@ -137,6 +144,26 @@ test("puts each topic's questions under its heading and links answers in the vis
   expect(links.length).toBeGreaterThan(0);
   for (const link of links) {
     expect(link.getAttribute("href")).toStartWith("/cs-CZ/");
+  }
+});
+
+test("gives every question the home page links a target inside its closed answer", () => {
+  const view = render(
+    <FaqPage
+      locale="en-US"
+      occupancy={undefined}
+      officesOffered={false}
+      overnightStaysOffered
+      passesOffered
+    />
+  );
+
+  for (const { value, question } of getFaqQuestions("en-US")) {
+    const target = view.container.querySelector(`#${getFaqAnswerId(value)}`);
+    expect(target?.closest("summary")).toBeNull();
+    expect(
+      target?.closest("details")?.querySelector("summary")?.textContent
+    ).toBe(question);
   }
 });
 

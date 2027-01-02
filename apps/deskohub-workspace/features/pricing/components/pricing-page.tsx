@@ -20,6 +20,7 @@ import {
 } from "../backend/price-list.server";
 import { getOfferingSale } from "../offering-sale";
 import { getPriceFamilies } from "../price-family";
+import { getOfferingStartingPriceCopy } from "../starting-price";
 import { EntryPackPrices } from "./entry-pack-prices";
 import { PassPricesStructuredData } from "./pass-prices-structured-data";
 import { priceSections } from "./public-prices";
@@ -184,7 +185,7 @@ function PriceList({
                     )}
                   </div>
                   <div className="flex flex-col items-start gap-3 sm:items-end sm:text-right">
-                    <p className="text-2xl font-semibold text-sunset-yellow">
+                    <p className="text-2xl font-semibold text-balance text-sunset-yellow sm:max-w-64">
                       {row.price}
                     </p>
                     {row.sale && (
@@ -277,8 +278,9 @@ const getPriceRow = (
       office: (office): PriceRow => ({
         key: "office",
         name: office.name,
-        price: perDay(office.price),
+        price: getOfferingStartingPriceCopy(office, locale),
         extras: [
+          m.pricingOfficeBasePrice({ price: format(office.price) }, { locale }),
           m.pricingOfficeSeatPrice(
             { price: format(office.seatPrice) },
             { locale }

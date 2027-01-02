@@ -9,6 +9,7 @@ import { textLink } from "@/shared/components/ui/text-link";
 import {
   type FaqFacts,
   faqAnswerLinkPaths,
+  getFaqAnswerId,
   getFaqGroups,
 } from "../faq-entries";
 
@@ -33,8 +34,8 @@ export function FaqPage({ locale, ...facts }: FaqPageProps) {
   );
 
   return (
-    <main className="min-h-dvh overflow-x-clip bg-[linear-gradient(180deg,#05083f_0%,#0d1258_45%,#15123e_100%)] pb-20 pt-[calc(var(--site-header-height)+4rem)] text-white sm:pb-24 sm:pt-[calc(var(--site-header-height)+5rem)]">
-      <Container className="max-w-4xl">
+    <main className="@container min-h-dvh overflow-x-clip bg-[linear-gradient(180deg,#05083f_0%,#0d1258_45%,#15123e_100%)] pb-20 pt-[calc(var(--site-header-height)+4rem)] text-white sm:pb-24 sm:pt-[calc(var(--site-header-height)+5rem)]">
+      <Container className="max-w-4xl @max-[18rem]:hyphens-auto @max-[18rem]:wrap-break-word">
         <h1 className="text-4xl leading-tight text-balance sm:text-5xl">
           {m.faqPageTitle({}, { locale })}
         </h1>
@@ -53,9 +54,9 @@ export function FaqPage({ locale, ...facts }: FaqPageProps) {
             </h2>
             <div className="mt-4 divide-y divide-white/14 border-y border-white/14">
               {group.entries.map((item) => (
-                <details key={item.value} className="group py-1">
+                <details key={item.value} className="group relative py-1">
                   <summary className="flex cursor-pointer list-none items-center justify-between gap-4 rounded-md py-4 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-chilean-fire focus-visible:ring-offset-2 focus-visible:ring-offset-night-blue">
-                    <h3 className="text-base font-semibold text-white sm:text-lg">
+                    <h3 className="min-w-0 text-base font-semibold text-white sm:text-lg">
                       {item.question}
                     </h3>
                     <ChevronDown
@@ -64,6 +65,13 @@ export function FaqPage({ locale, ...facts }: FaqPageProps) {
                     />
                   </summary>
                   <div className="pb-5 text-base leading-8 text-white/76">
+                    {/* Browsers open closed details to show a link's target
+                        inside them, and the target's place at the top keeps
+                        the question in view. */}
+                    <span
+                      className="absolute top-0 scroll-mt-[var(--anchor-scroll-offset)]"
+                      id={getFaqAnswerId(item.value)}
+                    />
                     {item.answerKind === "address" ? (
                       <address className="not-italic leading-8 text-white/76">
                         {item.answer}

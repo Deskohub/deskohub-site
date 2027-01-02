@@ -26,7 +26,14 @@ const answerLinks = Object.fromEntries(
  */
 export const faqPageMarkdown = (
   locale: Locale,
-  { isPublished }: Pick<PublicPageMarkdownSources, "isPublished">
+  {
+    isPublished,
+    overnightStays,
+    passes,
+  }: Pick<
+    PublicPageMarkdownSources,
+    "isPublished" | "overnightStays" | "passes"
+  >
 ): Effect.Effect<MarkdownBlocks> =>
   Effect.promise(loadFaqOccupancyStats).pipe(
     Effect.map((occupancy) => [
@@ -34,6 +41,8 @@ export const faqPageMarkdown = (
       ...getFaqGroups(locale, {
         occupancy,
         officesOffered: isPublished("/reservation/office"),
+        overnightStaysOffered: overnightStays === true,
+        passesOffered: passes !== undefined,
       }).flatMap((group) => [
         markdownHeading(2, group.title),
         ...group.entries.flatMap((entry) => [

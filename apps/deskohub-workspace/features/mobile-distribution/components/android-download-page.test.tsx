@@ -1,6 +1,13 @@
 import { afterAll, afterEach, expect, mock, test } from "bun:test";
 import { nativeApp } from "@deskohub/workspace-domain/features/account/native-app";
-import { cleanup, render, within } from "@testing-library/react";
+import {
+  cleanup,
+  fireEvent,
+  render,
+  waitFor,
+  within,
+} from "@testing-library/react";
+import { m } from "@/features/i18n";
 import type { AndroidRelease } from "@/features/mobile-releases/backend/latest-android-release.server";
 import { elementOf } from "@/shared/testing/dom-element.test-utils";
 import {
@@ -115,4 +122,37 @@ test("falls back to the releases list when the lookup fails", () => {
   expect(page.container.querySelector("time")).toBeNull();
   expect(page.container.querySelector("data")).toBeNull();
   expectCertificateAndSteps(page);
+});
+
+test.each([
+  {
+    outcome: "a copied fingerprint",
+    failure: false,
+    message: m.androidPageCertificateCopied,
+  },
+  {
+    outcome: "a failed copy",
+    failure: true,
+    message: m.agentBookingCopyFailed,
+  },
+])("announces $outcome", async ({ failure, message }) => {
+  const writeText = mock(async (_text: string) => {
+    if (failure) throw new Error("Clipboard permission denied");
+  });
+  Object.defineProperty(navigator, "clipboard", {
+    configurable: true,
+    value: { writeText },
+  });
+  const page = renderPage({ kind: "none" });
+  const statuses = page.getAllByRole("status");
+  expect(statuses.every((status) => status.textContent === "")).toBe(true);
+
+  fireEvent.click(page.getByRole("button"));
+
+  expect(writeText).toHaveBeenCalledWith(nativeApp.androidReleaseCertificate);
+  await waitFor(() =>
+    expect(statuses.map((status) => status.textContent)).toContain(
+      message({}, { locale: "cs-CZ" })
+    )
+  );
 });

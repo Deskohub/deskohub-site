@@ -44,12 +44,7 @@ export const advertisedCatalogOfferings = ({
   getPublicCatalogOfferings({ locale, ...(office && { office }) }).map(
     (offering) => {
       const regular =
-        offering.kind === "office"
-          ? moneyWithValue(
-              offering.price.value + offering.seatPrice.value,
-              offering.price
-            )
-          : offering.price;
+        offering.kind === "office" ? offering.startingPrice : offering.price;
       return {
         ...offering,
         advertisedPrice: {
@@ -126,8 +121,24 @@ export const catalogPriceLines = (
       ];
     }),
     office: [
-      getWorkspaceOfficeProductTitle(locale),
-      `${officeDay}: ${money(officeAccess)}`,
+      `${getWorkspaceOfficeProductTitle(locale)}: ${m.pricingFromScoped(
+        {
+          price: m.pricingPerDay(
+            {
+              price: money(
+                moneyWithValue(
+                  officeAccess.value + officeSeat.value,
+                  officeAccess
+                )
+              ),
+            },
+            { locale }
+          ),
+          scope: m.reservationOfficeSeatCountOption({ count: 1 }, { locale }),
+        },
+        { locale }
+      )}`,
+      m.pricingOfficeBasePrice({ price: money(officeAccess) }, { locale }),
       `${m.publicOfferingOfficeSeatPrice({}, { locale })}: ${money(officeSeat)}`,
       ...sale(
         moneyWithValue(officeAccess.value + officeSeat.value, officeAccess),

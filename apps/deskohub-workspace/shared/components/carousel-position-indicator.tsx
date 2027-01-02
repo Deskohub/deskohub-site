@@ -12,15 +12,28 @@ const indicatorDotVariants = cva("h-2.5 rounded-full", {
       false: "",
     },
     variant: {
-      light: "border border-white/50 bg-white/45 shadow-sm",
-      navy: "bg-navy-blue/24",
+      light: "border shadow-sm",
+      navy: "",
     },
   },
   compoundVariants: [
-    { active: true, class: "bg-white", variant: "light" },
-    { active: false, class: "hover:bg-white/75", variant: "light" },
+    // The light dots lie on orange, so a white edge sets the current one apart.
+    {
+      active: true,
+      class: "border-2 border-white bg-burned-orange",
+      variant: "light",
+    },
+    {
+      active: false,
+      class: "border-white/50 bg-white/45 hover:bg-white/75",
+      variant: "light",
+    },
     { active: true, class: "bg-burned-orange", variant: "navy" },
-    { active: false, class: "hover:bg-navy-blue/42", variant: "navy" },
+    {
+      active: false,
+      class: "bg-navy-blue/24 hover:bg-navy-blue/42",
+      variant: "navy",
+    },
   ],
   defaultVariants: {
     active: false,

@@ -1,3 +1,4 @@
+import type { PostHogFeatureFlagKey } from "@deskohub/workspace-domain/features/feature-flags/generated/contract";
 import { Effect } from "effect";
 import { NextResponse } from "next/server";
 import { loadGlobalRelease } from "@/features/feature-flags/backend/global-release.server";
@@ -82,17 +83,18 @@ export const GET = defineWorkspaceRoute(
       }
 
       const markdown = yield* Effect.tryPromise(async () => {
-        const [passesOpen, unlimitedAutoRenewalEnabled] = await Promise.all([
-          loadGlobalRelease(CoworkPassesReleaseGate.flag).then(
-            (release) => release === "on"
-          ),
-          loadGlobalRelease(CoworkUnlimitedAutoRenewalReleaseGate.flag).then(
-            (release) => release === "on"
-          ),
-        ]);
+        const isReleased = async (flag: PostHogFeatureFlagKey) =>
+          (await loadGlobalRelease(flag)) === "on";
+        const [passesOpen, unlimitedAutoRenewalEnabled, overnightStays] =
+          await Promise.all([
+            isReleased(CoworkPassesReleaseGate.flag),
+            isReleased(CoworkUnlimitedAutoRenewalReleaseGate.flag),
+            isReleased("overnight_stays"),
+          ]);
         return renderPublicPageMarkdown(page.locale, page.pathname, {
           ...releases,
           unlimitedAutoRenewalEnabled,
+          overnightStays,
           ...(passesOpen && {
             passes: {
               offersAutoRenewal: offersUnlimitedAutoRenewal(
