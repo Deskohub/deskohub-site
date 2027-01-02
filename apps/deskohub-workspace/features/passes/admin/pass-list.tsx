@@ -1,5 +1,6 @@
 "use client";
 
+import { PageForm } from "@deskohub/page-form";
 import { Option, Schema } from "effect";
 import { Search } from "lucide-react";
 import { type FormEvent, type ReactNode, useState } from "react";
@@ -127,7 +128,7 @@ export function AdminPassFilters({
 
   return (
     <>
-      <form action={endpoint} method="post" onSubmit={submit}>
+      <PageForm onSubmit={submit}>
         <fieldset disabled={pending}>
           <AdministrationTableToolbar
             actions={actions}
@@ -248,7 +249,7 @@ export function AdminPassFilters({
             }
           />
         </fieldset>
-      </form>
+      </PageForm>
       <p className="sr-only" role="status">
         {pending
           ? m.passesSearchPending({}, { locale })

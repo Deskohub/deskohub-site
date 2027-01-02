@@ -72,6 +72,7 @@
     "@deskohub/igloohome": "workspace:*",
     "@deskohub/nexi": "workspace:*",
     "@deskohub/next-effect": "workspace:*",
+    "@deskohub/page-form": "workspace:*",
     "@deskohub/phone-number": "workspace:*",
     "@deskohub/analytics-posthog": "workspace:*",
     "@deskohub/brand-motion": "workspace:*",

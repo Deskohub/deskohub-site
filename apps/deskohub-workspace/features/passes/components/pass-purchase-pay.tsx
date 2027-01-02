@@ -1,3 +1,4 @@
+import { PageForm } from "@deskohub/page-form";
 import type { ListedPaymentSubmitDocument } from "@deskohub/workspace-backend/features/checkout/backend/checkout/payment-submit-documents";
 import type { ReservationBillingSelection } from "@deskohub/workspace-domain/features/accounting/reservation-billing-selection.i18n";
 import Interpolate from "@doist/react-interpolate";
@@ -404,7 +405,7 @@ export function PassPurchasePay({
             </Button>
           </div>
         ) : (
-          <form
+          <PageForm
             className="space-y-2"
             onSubmit={(event) => {
               event.preventDefault();
@@ -433,7 +434,7 @@ export function PassPurchasePay({
                 {m.checkoutDiscountCodeApply({}, { locale })}
               </Button>
             </div>
-          </form>
+          </PageForm>
         ))}
       {price.total.value > 0 && <CheckoutPayProviderHandoff locale={locale} />}
       <div className="space-y-6">

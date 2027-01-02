@@ -1,6 +1,7 @@
 "use client";
 
 import { effectSchemaResolver } from "@deskohub/effect-schema-resolver";
+import { PageForm } from "@deskohub/page-form";
 import { Schema } from "effect";
 import { useRouter } from "next/navigation";
 import { useId, useState, useTransition } from "react";
@@ -99,7 +100,7 @@ export function CheckoutStatusAddInviteeForm({
   return (
     <>
       {canAdd && (
-        <form
+        <PageForm
           aria-label={m.checkoutStatusTableInviteeAdd({}, { locale })}
           className="mt-4 space-y-2 border-t border-navy-blue/10 pt-4"
           noValidate
@@ -142,7 +143,7 @@ export function CheckoutStatusAddInviteeForm({
           >
             {emailError ?? errors.root?.invitation?.message}
           </div>
-        </form>
+        </PageForm>
       )}
       <div
         className="text-sm font-normal text-aquamarine-ink not-empty:mt-2"

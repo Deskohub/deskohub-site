@@ -1,6 +1,7 @@
 "use client";
 
 import { effectSchemaResolver } from "@deskohub/effect-schema-resolver";
+import { PageForm } from "@deskohub/page-form";
 import { useRouter } from "next/navigation";
 import {
   type FormEvent,
@@ -370,7 +371,7 @@ export function ProfileForm({
 
   return (
     <Form {...form}>
-      <form
+      <PageForm
         aria-busy={isRefreshPending}
         aria-describedby="account-profile-feedback"
         id="account-profile-form"
@@ -405,7 +406,7 @@ export function ProfileForm({
             />
           )}
         </fieldset>
-      </form>
+      </PageForm>
     </Form>
   );
 }

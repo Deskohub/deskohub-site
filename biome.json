@@ -58,6 +58,7 @@
     "./lint/no-provider-status-branching.grit",
     "./lint/no-promise-matchers-in-browser-tests.grit",
     "./lint/no-raw-environment-in-e2e-launcher.grit",
+    "./lint/no-raw-page-forms.grit",
     "./lint/no-repeated-computed-conditional-operand.grit",
     "./lint/no-runtime-typeof.grit",
     "./lint/no-server-env-in-client-modules.grit",

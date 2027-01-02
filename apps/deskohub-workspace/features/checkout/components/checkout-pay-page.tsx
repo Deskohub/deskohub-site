@@ -1,5 +1,6 @@
 "use client";
 
+import { PageForm } from "@deskohub/page-form";
 import Link from "next/link";
 import { type ReactNode, useState } from "react";
 import type { SavedCardView } from "@/features/account/contracts";
@@ -169,9 +170,8 @@ export function CheckoutPayPage({
           locale={locale}
         />
       ) : (
-        <form
+        <PageForm
           className="space-y-6"
-          method="post"
           onSubmit={(event) => {
             event.preventDefault();
             const method =
@@ -226,7 +226,7 @@ export function CheckoutPayPage({
               )}
             </>
           )}
-        </form>
+        </PageForm>
       )}
 
       {!!errorMessage && (

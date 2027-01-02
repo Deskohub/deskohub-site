@@ -1,0 +1,30 @@
+engine biome(1.0)
+language js(typescript, jsx)
+
+// A visitor can submit a form in the server HTML before the page's scripts run.
+// A raw `<form>` then reloads the page with every field in its address.
+// `PageForm` from `@deskohub/page-form` can't, and it keeps what was entered.
+//
+// The files below may use a raw `<form>`, because their forms exist only after
+// scripts run: each renders inside a dialog that opens on a click. Don't add a
+// file here; `PageForm` works in a dialog too. Two files are exceptions:
+// - customer-search and reservation-lookup: changing in separate work. Remove
+//   them here when they use `PageForm`.
+file($name, $body) where {
+  $name <: r".*apps/[^/]+/.*\.[jt]sx$",
+  not $name <: r".*\.(?:test|test-fixture|browser-harness)\.[jt]sx$",
+  not $name <: r".*/features/(?:account/components/passkeys/passkey-rename-dialog|accounting/admin/invoice-(?:cancellation|payment)-dialog|admin-cli/(?:rename|revoke)-cli-session|administration/reservation-(?:cancellation|restoration)|email-campaigns/admin/(?:editor/(?:cta-button|pass-offer)|sending/campaign-(?:confirm|test)-send)-dialog|passes/admin/pass-action-dialogs|withdrawal/components/withdrawal-confirm-dialog)\.tsx$",
+  not $name <: r".*/features/administration/(?:customer-search|reservation-lookup)\.tsx$",
+  $body <: r"(?s).*(?:<form|[\"']form[\"']).*",
+  $body <: contains bubble or {
+    JsxOpeningElement(name = $tag) where { $tag <: r"^form$" },
+    JsxSelfClosingElement(name = $tag) where { $tag <: r"^form$" },
+    `createElement($tag, $...)` where { $tag <: r"^[\"']form[\"']$" }
+  } as $form where {
+    register_diagnostic(
+      span = $form,
+      message = "Use PageForm from @deskohub/page-form: a raw form submitted before the page's scripts run puts every field in the address.",
+      severity = "error"
+    )
+  }
+}

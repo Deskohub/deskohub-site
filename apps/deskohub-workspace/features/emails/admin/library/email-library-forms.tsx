@@ -1,6 +1,7 @@
 "use client";
 
 import { effectSchemaResolver } from "@deskohub/effect-schema-resolver";
+import { PageForm } from "@deskohub/page-form";
 import {
   administrationInputParseOptions,
   EmailDraft,
@@ -49,7 +50,7 @@ export function CreateReusableEmailForm() {
       ),
   });
   return (
-    <form
+    <PageForm
       className="flex max-w-lg flex-wrap items-end gap-3"
       onSubmit={form.handleSubmit(({ title }) => {
         setError(undefined);
@@ -76,7 +77,7 @@ export function CreateReusableEmailForm() {
       >
         {error}
       </p>
-    </form>
+    </PageForm>
   );
 }
 
@@ -136,7 +137,7 @@ export function ReusableEmailForm({
   };
   return (
     <FormProvider {...form}>
-      <form
+      <PageForm
         className="space-y-6"
         noValidate
         onSubmit={(event) => write(false, event)}
@@ -174,7 +175,7 @@ export function ReusableEmailForm({
             {...(imageCloudName && { imageCloudName })}
           />
         </div>
-      </form>
+      </PageForm>
     </FormProvider>
   );
 }

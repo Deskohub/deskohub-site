@@ -1,6 +1,7 @@
 "use client";
 
 import { effectSchemaResolver } from "@deskohub/effect-schema-resolver";
+import { PageForm } from "@deskohub/page-form";
 import type {
   InvoiceBuyerAddress,
   InvoiceBuyerAddressInput,
@@ -223,7 +224,7 @@ function PostOrderInvoiceAddressForm({
 
   return (
     <Form {...form}>
-      <form
+      <PageForm
         className="mt-8 space-y-6"
         noValidate
         onSubmit={form.handleSubmit(({ address }) => onSubmit(address))}
@@ -240,7 +241,7 @@ function PostOrderInvoiceAddressForm({
             ? m.postOrderInvoiceCreatingButton({}, { locale })
             : m.postOrderInvoiceCreateButton({}, { locale })}
         </Button>
-      </form>
+      </PageForm>
     </Form>
   );
 }

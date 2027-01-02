@@ -1,6 +1,7 @@
 "use client";
 
 import { effectSchemaResolver } from "@deskohub/effect-schema-resolver";
+import { PageForm } from "@deskohub/page-form";
 import { Option } from "effect";
 import { Plus } from "lucide-react";
 import { useRouter } from "next/navigation";
@@ -134,7 +135,7 @@ export function DiscountCodeCreationForm({
 
   return (
     <Form {...form}>
-      <form
+      <PageForm
         aria-label={m.discountsCodeCreateSubmit({}, { locale })}
         noValidate
         onSubmit={form.handleSubmit(submit)}
@@ -177,7 +178,7 @@ export function DiscountCodeCreationForm({
           onCancel={close}
           showCancel={Boolean(customerId)}
         />
-      </form>
+      </PageForm>
     </Form>
   );
 }

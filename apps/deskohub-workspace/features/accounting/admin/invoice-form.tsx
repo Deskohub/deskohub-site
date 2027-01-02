@@ -6,6 +6,7 @@ import {
   isSupportedLocale,
   supportedLocales,
 } from "@deskohub/i18n/locale-registry";
+import { PageForm } from "@deskohub/page-form";
 import { findMoneyEntryProblem } from "@deskohub/workspace-domain/features/administration/money-entry-message";
 import { readMoneyEntry } from "@deskohub/workspace-domain/shared/money/money-entry";
 import { BigDecimal, Option, Result, Schema } from "effect";
@@ -352,7 +353,7 @@ export function InvoiceCreationForm({
   return (
     <>
       <Form {...form}>
-        <form
+        <PageForm
           className="space-y-6"
           noValidate
           onSubmit={(event) => {
@@ -395,7 +396,7 @@ export function InvoiceCreationForm({
               {m.accountingInvoiceFormReview({}, { locale })}
             </Button>
           </div>
-        </form>
+        </PageForm>
       </Form>
 
       <InvoiceReviewDialog

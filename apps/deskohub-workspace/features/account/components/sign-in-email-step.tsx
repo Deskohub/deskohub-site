@@ -1,6 +1,7 @@
 "use client";
 
 import { effectSchemaResolver } from "@deskohub/effect-schema-resolver";
+import { PageForm } from "@deskohub/page-form";
 import { Schema } from "effect";
 import { Loader2 } from "lucide-react";
 import type { FormEvent } from "react";
@@ -145,10 +146,9 @@ export function SignInEmailStep({
         )}
       </div>
       <Form {...form}>
-        <form
+        <PageForm
           id="account-sign-in-form"
           className="mt-8 space-y-5"
-          method="post"
           noValidate
           onSubmit={onSubmit}
         >
@@ -206,7 +206,7 @@ export function SignInEmailStep({
               </FormItem>
             )}
           />
-        </form>
+        </PageForm>
       </Form>
       <div
         aria-live="polite"

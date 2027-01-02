@@ -1,6 +1,7 @@
 "use client";
 
 import { effectSchemaResolver } from "@deskohub/effect-schema-resolver";
+import { PageForm } from "@deskohub/page-form";
 import { Archive, ArchiveRestore, Trash2 } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
@@ -171,7 +172,7 @@ function AudienceForm({
 
   return (
     <Form {...form}>
-      <form
+      <PageForm
         noValidate
         className="space-y-6"
         onSubmit={form.handleSubmit((values) => {
@@ -254,7 +255,7 @@ function AudienceForm({
               : submitLabel}
           </Button>
         </div>
-      </form>
+      </PageForm>
     </Form>
   );
 }

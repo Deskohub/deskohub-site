@@ -1,6 +1,7 @@
 "use client";
 
 import { effectSchemaResolver } from "@deskohub/effect-schema-resolver";
+import { PageForm } from "@deskohub/page-form";
 import { CliAuthenticationCode } from "@deskohub/workspace-admin-api";
 import { Option, Schema } from "effect";
 import { useRef, useTransition } from "react";
@@ -128,7 +129,7 @@ export function ApproveCliAuthenticationForm({
 
   return (
     <Form {...form}>
-      <form
+      <PageForm
         noValidate
         onSubmit={(event) => {
           void form.handleSubmit((values) => {
@@ -232,7 +233,7 @@ export function ApproveCliAuthenticationForm({
         <Button aria-busy={isPending} disabled={isPending} type="submit">
           {m.adminCliApprovalFormSubmit({}, { locale })}
         </Button>
-      </form>
+      </PageForm>
     </Form>
   );
 }

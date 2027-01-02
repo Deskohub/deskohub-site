@@ -1,5 +1,6 @@
 "use client";
 
+import { PageForm } from "@deskohub/page-form";
 import type { ComponentProps, ReactNode } from "react";
 import {
   DateInput,
@@ -87,10 +88,9 @@ export function AdministrationFilterForm({
   action,
   children,
   className,
-  method = "get",
   variant = "toolbar",
   ...props
-}: Omit<ComponentProps<"form">, "action"> & {
+}: Omit<ComponentProps<"form">, "action" | "method"> & {
   readonly action?: AdministrationHref;
   readonly variant?: "standalone" | "toolbar";
 }) {
@@ -101,7 +101,7 @@ export function AdministrationFilterForm({
       : localizeAdministrationHref(action, locale);
 
   return (
-    <form
+    <PageForm
       className={cn(
         {
           standalone: "flex flex-wrap items-end gap-3",
@@ -110,10 +110,10 @@ export function AdministrationFilterForm({
         className
       )}
       action={localizedAction}
-      method={method}
+      method="get"
       {...props}
     >
       {children}
-    </form>
+    </PageForm>
   );
 }

@@ -123,6 +123,7 @@ const nextConfig = {
     "@deskohub/cloudinary",
     "@deskohub/cloudinary-image",
     "@deskohub/google-oidc",
+    "@deskohub/page-form",
     "@deskohub/tooltip",
     "@deskohub/workspace-admin-api",
     "@deskohub/workspace-backend",

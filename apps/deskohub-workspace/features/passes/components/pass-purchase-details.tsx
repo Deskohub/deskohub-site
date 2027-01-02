@@ -1,4 +1,5 @@
 import { effectSchemaResolver } from "@deskohub/effect-schema-resolver";
+import { PageForm } from "@deskohub/page-form";
 import { defaultReservationBillingSelection } from "@deskohub/workspace-domain/features/accounting/reservation-billing-selection.i18n";
 import { Gift } from "lucide-react";
 import Link from "next/link";
@@ -135,9 +136,9 @@ export function PassPurchaseDetails({
         )}
         {(buyer.kind === "linked" || buyer.kind === "profile-required") && (
           <Form {...form}>
-            <form
+            <PageForm
               className="space-y-7"
-              method={product.kind === "unlimited" ? "post" : undefined}
+              id="pass-purchase-details-form"
               onSubmit={form.handleSubmit(onSubmit)}
             >
               <fieldset disabled={pending} className="space-y-3">
@@ -302,7 +303,7 @@ export function PassPurchaseDetails({
                 {error}
               </p>
               <PassCheckoutContinue locale={locale} pending={pending} />
-            </form>
+            </PageForm>
           </Form>
         )}
       </div>

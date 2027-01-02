@@ -1,6 +1,7 @@
 "use client";
 
 import { effectSchemaResolver } from "@deskohub/effect-schema-resolver";
+import { PageForm } from "@deskohub/page-form";
 import {
   ADMINISTRATION_STANDALONE_ACCESS_CODE_MAXIMUM_DURATION_HOURS,
   ADMINISTRATION_STANDALONE_ACCESS_CODE_MINIMUM_DURATION_HOURS,
@@ -451,7 +452,7 @@ function StandaloneAccessCodeWindowForm({
 
   return (
     <Form {...form}>
-      <form
+      <PageForm
         aria-label={m.accessCodesFormName({}, { locale })}
         data-standalone-access-code-creation="editing"
         noValidate
@@ -556,7 +557,7 @@ function StandaloneAccessCodeWindowForm({
               : m.accessCodesSubmit({}, { locale })}
           </Button>
         </div>
-      </form>
+      </PageForm>
     </Form>
   );
 }
@@ -613,7 +614,7 @@ function CleanupConfirmationForm({
 
   return (
     <Form {...cleanupForm}>
-      <form
+      <PageForm
         aria-label={m.accessCodesCleanupFormName({}, { locale })}
         className="mt-5"
         onSubmit={cleanupForm.handleSubmit(onConfirmed)}
@@ -649,7 +650,7 @@ function CleanupConfirmationForm({
             {m.accessCodesStartOver({}, { locale })}
           </Button>
         </div>
-      </form>
+      </PageForm>
     </Form>
   );
 }

@@ -1,6 +1,7 @@
 "use client";
 
 import { effectSchemaResolver } from "@deskohub/effect-schema-resolver";
+import { PageForm } from "@deskohub/page-form";
 import { Option, type Schema } from "effect";
 import { Trash2 } from "lucide-react";
 import { useRouter } from "next/navigation";
@@ -143,7 +144,7 @@ export function MutationForm<Input extends FieldValues, Values = Input>({
 
   return (
     <Form {...form}>
-      <form
+      <PageForm
         className={cn(compact && "grid gap-3")}
         noValidate
         onSubmit={(event) => {
@@ -189,7 +190,7 @@ export function MutationForm<Input extends FieldValues, Values = Input>({
             {isExecuting ? m.discountsSaving({}, { locale }) : submitLabel}
           </Button>
         </div>
-      </form>
+      </PageForm>
     </Form>
   );
 }

@@ -1,12 +1,18 @@
 "use client";
 
+import { PageForm } from "@deskohub/page-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { track } from "@vercel/analytics";
 import { Send } from "lucide-react";
 import { useAction } from "next-safe-action/hooks";
+import { useActionState } from "react";
 import { useForm } from "react-hook-form";
 import { toast } from "sonner";
-import { submitContactForm } from "@/features/contact/actions/contact";
+import {
+  type NativeContactState,
+  submitContactForm,
+  submitContactFormNatively,
+} from "@/features/contact/actions/contact";
 import {
   type ContactData,
   type ContactFormData,
@@ -14,6 +20,7 @@ import {
   getContactSchema,
 } from "@/features/contact/schemas/contact";
 import { m } from "@/features/i18n";
+import { useLocale } from "@/features/i18n/utils/use-locale";
 import { PhoneInput } from "@/shared/components/phone-input";
 import { Button } from "@/shared/components/ui/button";
 import {
@@ -32,6 +39,7 @@ import {
 } from "@/shared/components/ui/form";
 import { Input } from "@/shared/components/ui/input";
 import { Textarea } from "@/shared/components/ui/textarea";
+import { cn } from "@/shared/utils";
 import { describeContactFormFailure } from "./contact-form-failure";
 
 type ContactFormProps = {
@@ -41,13 +49,24 @@ type ContactFormProps = {
 export type ContactFormInitialValues = Partial<ContactFormData>;
 
 export function ContactForm({ initialValues }: ContactFormProps) {
+  const locale = useLocale();
+  const [nativeState, submitNatively] = useActionState(
+    submitContactFormNatively,
+    { status: "idle" }
+  );
+  const returned = "values" in nativeState ? nativeState : undefined;
   const form = useForm<ContactFormData, unknown, ContactData>({
     resolver: zodResolver(getContactSchema()),
-    defaultValues: { ...contactDefaultValues, ...initialValues },
+    defaultValues: {
+      ...contactDefaultValues,
+      ...(nativeState.status === "sent" ? undefined : initialValues),
+      ...returned?.values,
+    },
+    errors: returned?.errors,
     mode: "onChange",
   });
 
-  const { execute, isExecuting } = useAction(submitContactForm, {
+  const { execute, isExecuting, isIdle } = useAction(submitContactForm, {
     onSuccess: () => {
       track("Contact Form Success");
       toast.success(m["contact.successMessage"]());
@@ -76,8 +95,14 @@ export function ContactForm({ initialValues }: ContactFormProps) {
         <p className="text-gray-300">{m["contact.formDescription"]()}</p>
       </CardHeader>
       <CardContent>
+        {isIdle && <NativeContactOutcome status={nativeState.status} />}
         <Form {...form}>
-          <form onSubmit={handleSubmit} className="space-y-6">
+          <PageForm
+            action={submitNatively}
+            onSubmit={handleSubmit}
+            className="space-y-6"
+          >
+            <input type="hidden" name="locale" value={locale} />
             <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
               <FormField
                 control={form.control}
@@ -186,9 +211,40 @@ export function ContactForm({ initialValues }: ContactFormProps) {
                 </>
               )}
             </Button>
-          </form>
+          </PageForm>
         </Form>
       </CardContent>
     </Card>
+  );
+}
+
+/**
+ * The outcome of a form the browser sent itself. The page has just reloaded at
+ * its top, so the message takes the focus, which also scrolls to it.
+ */
+function NativeContactOutcome({
+  status,
+}: {
+  status: NativeContactState["status"];
+}) {
+  if (status === "idle" || status === "invalid") return null;
+
+  return (
+    <p
+      // biome-ignore lint/a11y/noAutofocus: the visitor asked for this answer, and no script can move the focus to it.
+      autoFocus
+      className={cn(
+        "mb-6 rounded-md border px-4 py-3 text-white",
+        status === "sent"
+          ? "border-green-400 bg-green-900/40"
+          : "border-red-400 bg-red-900/40"
+      )}
+      role={status === "sent" ? "status" : "alert"}
+      tabIndex={-1}
+    >
+      {status === "sent"
+        ? m["contact.successMessage"]()
+        : m["contact.submitFailed"]()}
+    </p>
   );
 }

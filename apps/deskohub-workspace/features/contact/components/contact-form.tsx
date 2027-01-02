@@ -1,6 +1,7 @@
 "use client";
 
 import { effectSchemaResolver } from "@deskohub/effect-schema-resolver";
+import { PageForm } from "@deskohub/page-form";
 import { Send } from "lucide-react";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
@@ -235,7 +236,7 @@ function ContactFormBody({
     : state.message;
 
   return (
-    <form
+    <PageForm
       action={nativeFormAction}
       className="space-y-5"
       noValidate
@@ -273,7 +274,7 @@ function ContactFormBody({
           message={pending ? undefined : resultMessage}
         />
       </div>
-    </form>
+    </PageForm>
   );
 }
 

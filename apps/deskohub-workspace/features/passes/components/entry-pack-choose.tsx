@@ -1,3 +1,4 @@
+import { PageForm } from "@deskohub/page-form";
 import { ChevronDown } from "lucide-react";
 import Image from "next/image";
 import { useId } from "react";
@@ -292,7 +293,7 @@ export function EntryPackChoose({
 }) {
   return (
     <ReservationFormCard flushBottom>
-      <form
+      <PageForm
         className="@container space-y-6"
         onSubmit={(event) => {
           event.preventDefault();
@@ -320,7 +321,7 @@ export function EntryPackChoose({
           />
           <PassCheckoutContinue locale={locale} />
         </footer>
-      </form>
+      </PageForm>
     </ReservationFormCard>
   );
 }

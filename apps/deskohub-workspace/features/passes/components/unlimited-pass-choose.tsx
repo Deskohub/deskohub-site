@@ -1,3 +1,4 @@
+import { PageForm } from "@deskohub/page-form";
 import { Coffee } from "lucide-react";
 import { useId } from "react";
 import { workspaceProductMonitorOptions } from "@/features/checkout/product-catalog";
@@ -108,7 +109,7 @@ export function UnlimitedPassChoose({
 
   return (
     <ReservationFormCard>
-      <form
+      <PageForm
         className="space-y-7"
         onSubmit={(event) => {
           event.preventDefault();
@@ -361,7 +362,7 @@ export function UnlimitedPassChoose({
           disabled={selected === undefined}
           locale={locale}
         />
-      </form>
+      </PageForm>
     </ReservationFormCard>
   );
 }

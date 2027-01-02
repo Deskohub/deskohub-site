@@ -1,5 +1,6 @@
 "use client";
 
+import { PageForm } from "@deskohub/page-form";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
 import type { Locale } from "@/features/i18n";
@@ -31,7 +32,7 @@ export function FioRefundForm({
   });
 
   return (
-    <form
+    <PageForm
       className="mt-4 space-y-2 border-t border-navy-blue/10 pt-3"
       onSubmit={(event) => {
         event.preventDefault();
@@ -51,6 +52,6 @@ export function FioRefundForm({
       <p aria-live="polite" className="text-sm text-burned-orange-ink">
         {error}
       </p>
-    </form>
+    </PageForm>
   );
 }

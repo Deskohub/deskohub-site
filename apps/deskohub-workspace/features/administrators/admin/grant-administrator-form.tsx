@@ -1,6 +1,7 @@
 "use client";
 
 import { effectSchemaResolver } from "@deskohub/effect-schema-resolver";
+import { PageForm } from "@deskohub/page-form";
 import { useForm } from "react-hook-form";
 import { m } from "@/features/administration/i18n";
 import { Button } from "@/shared/components/ui/button";
@@ -71,7 +72,7 @@ export function GrantAdministratorForm({
 
   return (
     <Form {...form}>
-      <form
+      <PageForm
         className="flex flex-col gap-3 sm:flex-row sm:items-start"
         noValidate
         onSubmit={form.handleSubmit(async (values) => {
@@ -103,7 +104,7 @@ export function GrantAdministratorForm({
             ? m.administratorsGrantSubmitting({}, { locale })
             : m.administratorsGrantSubmit({}, { locale })}
         </Button>
-      </form>
+      </PageForm>
     </Form>
   );
 }

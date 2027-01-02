@@ -1,6 +1,7 @@
 "use client";
 
 import { effectSchemaResolver } from "@deskohub/effect-schema-resolver";
+import { PageForm } from "@deskohub/page-form";
 import { Schema } from "effect";
 import { AlertTriangle } from "lucide-react";
 import { type FormEvent, useEffect, useRef } from "react";
@@ -92,12 +93,12 @@ export function CheckoutDiscountCodeForm({
             { locale }
           )}
         </output>
-        <form
+        <PageForm
           action={clearDiscountCodeForm.bind(null, locale, payStateToken)}
           data-checkout-discount-code-remove
         >
           <CheckoutDiscountCodeRemoveButton locale={locale} />
-        </form>
+        </PageForm>
         {rejection && (
           <div className="basis-full">
             <DiscountCodeRejectionMessage
@@ -123,7 +124,7 @@ export function CheckoutDiscountCodeForm({
   return (
     <>
       {referralAppliedFeedback}
-      <form
+      <PageForm
         action={action}
         className="space-y-3"
         id="checkout-discount-code-form"
@@ -160,7 +161,7 @@ export function CheckoutDiscountCodeForm({
             rejectionId={rejectionId}
           />
         )}
-      </form>
+      </PageForm>
     </>
   );
 }

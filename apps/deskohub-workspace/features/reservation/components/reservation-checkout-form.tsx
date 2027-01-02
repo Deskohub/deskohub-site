@@ -1,5 +1,6 @@
 "use client";
 
+import { PageForm } from "@deskohub/page-form";
 import type { ReservationCheckoutCustomerForm } from "@deskohub/workspace-domain/features/reservation/reservation-existing-customer";
 import type {
   ReservationOrderData,
@@ -530,7 +531,7 @@ export function ReservationCheckoutForm<
   return (
     <ReservationFormCard sale={getSaleBanner(displayedPrice.sale, locale)}>
       <Form {...form}>
-        <form
+        <PageForm
           className="space-y-7"
           noValidate
           onSubmit={(event) => {
@@ -592,7 +593,7 @@ export function ReservationCheckoutForm<
               checkout.submissionError ?? emailVerification.error
             }
           />
-        </form>
+        </PageForm>
       </Form>
     </ReservationFormCard>
   );

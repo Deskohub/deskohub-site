@@ -1,6 +1,7 @@
 "use client";
 
 import { effectSchemaResolver } from "@deskohub/effect-schema-resolver";
+import { PageForm } from "@deskohub/page-form";
 import type {
   AdministrationCampaignDetail,
   AutomationDetailType as AutomationDetail,
@@ -155,7 +156,7 @@ export function AutomationFlowBuilder({
   );
 
   return (
-    <form
+    <PageForm
       noValidate
       className="@container"
       onSubmit={form.handleSubmit(({ trigger: chosen, steps: flowSteps }) => {
@@ -271,7 +272,7 @@ export function AutomationFlowBuilder({
           })}
         </ol>
       </fieldset>
-    </form>
+    </PageForm>
   );
 }
 

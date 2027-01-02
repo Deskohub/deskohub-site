@@ -1,6 +1,7 @@
 "use client";
 
 import { effectSchemaResolver } from "@deskohub/effect-schema-resolver";
+import { PageForm } from "@deskohub/page-form";
 import { Schema } from "effect";
 import { CheckCircle2, Loader2 } from "lucide-react";
 import { useState } from "react";
@@ -93,10 +94,9 @@ export function SignInPasswordForm({
   return (
     <div className="mt-8">
       <Form {...form}>
-        <form
+        <PageForm
           id="account-sign-in-password-form"
           className="space-y-5"
-          method="post"
           noValidate
           onSubmit={form.handleSubmit(submit)}
         >
@@ -155,7 +155,7 @@ export function SignInPasswordForm({
               ? m.accountSignInPasswordSubmitting({}, { locale })
               : m.accountSignInPasswordSubmit({}, { locale })}
           </Button>
-        </form>
+        </PageForm>
       </Form>
       <div
         id="account-sign-in-password-status"

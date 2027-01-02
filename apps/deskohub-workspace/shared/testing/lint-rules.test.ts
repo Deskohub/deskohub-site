@@ -605,6 +605,20 @@ const rules: { name: string; diagnostic: string; module: string; cases: Row[] }[
     ],
   },
   {
+    name: "no-raw-page-forms", diagnostic: "Use PageForm from @deskohub/page-form",
+    module: "apps/deskohub-boardgame-bar/features/contact/components/contact-form.tsx",
+    cases: [
+      ["rejects a script-only form", "export const Contact = () => <form onSubmit={send}><input name=\"email\" /></form>;\n", true],
+      ["rejects a form in the Workspace", "export const Profile = () => <form noValidate onSubmit={save} />;\n", true, "apps/deskohub-workspace/features/account/components/profile-form.tsx"],
+      ["rejects a raw form whose method looks safe", "export const Contact = () => <form method=\"post\" />;\n", true],
+      ["rejects a created form element", "export const contact = createElement(\"form\", { onSubmit: send });\n", true],
+      ["permits PageForm", "export const Contact = () => <PageForm onSubmit={send} />;\n", false],
+      ["permits the form provider", "export const Contact = () => <Form {...form}><PageForm /></Form>;\n", false],
+      ["permits a listed dialog form", "export const Rename = () => <form onSubmit={save} />;\n", false, "apps/deskohub-workspace/features/account/components/passkeys/passkey-rename-dialog.tsx"],
+      ["permits a test page", "export const page = <form />;\n", false, "apps/deskohub-workspace/features/contact/components/contact-page.test.tsx"],
+    ],
+  },
+  {
     name: "no-heavy-breadcrumb-imports", diagnostic: "Breadcrumb loaders read narrow entity labels",
     module: breadcrumbLoader,
     cases: [

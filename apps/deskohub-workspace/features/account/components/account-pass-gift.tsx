@@ -1,5 +1,6 @@
 "use client";
 
+import { PageForm } from "@deskohub/page-form";
 import { Mail } from "lucide-react";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { type ReactNode, useActionState, useEffect, useRef } from "react";
@@ -74,7 +75,7 @@ export function GiftInvitationResend({
   }, undefined);
 
   return (
-    <form action={resend} className="contents">
+    <PageForm action={resend} className="contents">
       {(canResend || pending || result !== undefined) && (
         <Button
           disabled={!canResend || pending}
@@ -104,6 +105,6 @@ export function GiftInvitationResend({
             unavailable: m.accountPassGiftResendUnavailable,
           }[result]({}, { locale })}
       </p>
-    </form>
+    </PageForm>
   );
 }
