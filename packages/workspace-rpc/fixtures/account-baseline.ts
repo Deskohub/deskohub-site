@@ -50,6 +50,89 @@ const company = Schema.Struct({
   ...address,
 });
 
+const visit = Schema.Struct({
+  id: Schema.String,
+  product: Schema.Union([
+    Schema.Struct({
+      kind: Schema.Literal("cowork"),
+      tier: Schema.Literals([
+        "basic",
+        "plus",
+        "profi",
+        "open-space",
+        "reserved-desk",
+      ]),
+    }),
+    Schema.Struct({ kind: Schema.Literal("meeting-room") }),
+    Schema.Struct({ kind: Schema.Literal("office") }),
+    Schema.Struct({ kind: Schema.Literal("table") }),
+    Schema.Struct({ kind: Schema.Literal("other") }),
+  ]),
+  status: Schema.Literals([
+    "cancelled",
+    "confirmed",
+    "pending",
+    "requires-attention",
+  ]),
+  startsAt: Schema.NullOr(Schema.String),
+  endsAt: Schema.NullOr(Schema.String),
+  seats: Schema.NullOr(Schema.Int),
+  settlement: Schema.optionalKey(
+    Schema.Literals(["paid", "free", "entry-pack"])
+  ),
+  withdrawal: Schema.optionalKey(
+    Schema.Struct({
+      eligible: Schema.Boolean,
+      periodEndsAt: Schema.String,
+    })
+  ),
+});
+const page = Schema.Union([
+  Schema.Struct({ kind: Schema.Literal("unauthenticated") }),
+  Schema.Struct({ kind: Schema.Literal("unavailable") }),
+  Schema.Struct({
+    kind: Schema.Literal("linked"),
+    email: Schema.String,
+    profile: Schema.Struct({
+      firstName: Schema.String,
+      lastName: Schema.NullOr(Schema.String),
+      phone: Schema.NullOr(Schema.String),
+      billing: Schema.NullOr(Schema.Struct({ kind: Schema.String })),
+    }),
+    avatar: Schema.Union([
+      Schema.Struct({ kind: Schema.Literal("hidden") }),
+      Schema.Struct({ kind: Schema.Literal("available") }),
+    ]),
+    deletion: Schema.Literals(["offered", "pending", "withheld"]),
+    referralsEnabled: Schema.Boolean,
+    localePreference: Schema.optionalKey(
+      Schema.Literals([
+        "en-US",
+        "cs-CZ",
+        "de-DE",
+        "uk-UA",
+        "sk-SK",
+        "vi-VN",
+        "hi-IN",
+      ])
+    ),
+    history: Schema.Union([
+      Schema.Struct({
+        kind: Schema.Literal("available"),
+        groups: Schema.Struct({
+          current: Schema.Array(visit),
+          past: Schema.Array(visit),
+          unavailable: Schema.Array(visit),
+        }),
+      }),
+      Schema.Struct({
+        kind: Schema.Literal("unavailable"),
+        reason: Schema.String,
+      }),
+    ]),
+  }),
+]);
+
 const schemasFor = (tag: string) => {
   switch (tag) {
     case "Account.updateProfile":
@@ -111,6 +194,15 @@ const schemasFor = (tag: string) => {
           dotyposCustomerId: Schema.NullOr(Schema.String),
         }),
       };
+    case "Account.page":
+      return {
+        request: Schema.Struct({
+          referralCode: Schema.optionalKey(Schema.String),
+        }),
+        success: mutation(page),
+      };
+    case "Account.isSignedIn":
+      return { request: Schema.Void, success: Schema.Boolean };
     case "Account.savedLocalePreference":
       return {
         request: Schema.Void,

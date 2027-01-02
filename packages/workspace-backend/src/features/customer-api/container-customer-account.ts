@@ -3,6 +3,7 @@ import { ContainerDotypos } from "../../shared/container-dotypos";
 import { CurrentCustomerAccount } from "../account/backend/current-customer-account";
 import { CustomerAccountContactService } from "../account/backend/customer-account-contact.service";
 import { CustomerAccountLinkRepository } from "../account/backend/customer-account-link.repository";
+import { CustomerAccountReservationOwnership } from "../account/backend/customer-account-reservation-ownership";
 import { CustomerAccountSections } from "../account/backend/customer-account-sections";
 import { CustomerDotyposAdapter } from "../account/backend/customer-dotypos-adapter.service";
 import { CustomerProfileService } from "../account/backend/customer-profile.service";
@@ -32,4 +33,9 @@ export const ContainerAccountContact =
     Layer.provide(
       Layer.merge(ContainerCurrentAccount, ContainerCustomerProfile)
     )
+  );
+
+export const ContainerReservationOwnership =
+  CustomerAccountReservationOwnership.Default.pipe(
+    Layer.provide(Layer.merge(ContainerCurrentAccount, links))
   );

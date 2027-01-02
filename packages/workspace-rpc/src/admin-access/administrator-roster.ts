@@ -17,6 +17,11 @@ export const AdministratorRosterEntry = Schema.Struct({
     Schema.Struct({ accountId: AdministrationAccountId, email: Schema.String })
   ),
   grantedAt: Instant,
+  /**
+   * Whether this grant belongs to the acting administrator. Absent from a
+   * backend that predates this field.
+   */
+  isCurrentAccount: Schema.optionalKey(Schema.Boolean),
 });
 
 export const GrantAdministratorRequest = Schema.Struct({

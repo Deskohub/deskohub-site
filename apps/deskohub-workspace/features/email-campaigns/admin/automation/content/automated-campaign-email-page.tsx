@@ -2,6 +2,7 @@ import { loadCampaignEditorContent } from "../../campaign-page-data.server";
 import { CampaignComposer } from "../../composer/campaign-composer";
 import { loadCampaignComposerOptions } from "../../composer/campaign-composer-data.server";
 import { campaignComposerFieldsFromCampaign } from "../../composer/campaign-composer-fields";
+import { areCampaignExecutionControlsAvailable } from "../../installed-campaign-controls.server";
 import type { AutomatedCampaign } from "../automated-campaign.server";
 
 /**
@@ -18,9 +19,12 @@ export async function AutomatedCampaignEmailPage({
     loadCampaignEditorContent(automated.campaign.id, "automated"),
     loadCampaignComposerOptions(),
   ]);
+  const allowSending = areCampaignExecutionControlsAvailable();
   return (
     <CampaignComposer
       {...options}
+      allowSending={allowSending}
+      adminInbox={allowSending ? options.adminInbox : null}
       campaign={{
         id: campaign.id,
         contentLocales: campaign.locales,

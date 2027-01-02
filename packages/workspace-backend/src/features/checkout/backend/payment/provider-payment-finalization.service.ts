@@ -121,11 +121,21 @@ export class ProviderPaymentFinalizationService extends Context.Service<
   ProviderPaymentFinalizationService,
   IProviderPaymentFinalizationService
 >()("ProviderPaymentFinalizationService") {
-  static Default = makeProviderPaymentFinalizationServiceLayer(this);
+  static Default = makeProviderPaymentFinalizationServiceLayer(
+    this,
+    "schedule"
+  );
+
+  /** A queue delivery can retry a failed handoff. Do not acknowledge it on failure. */
+  static ForRedelivery = makeProviderPaymentFinalizationServiceLayer(
+    this,
+    "require"
+  );
 }
 
 function makeProviderPaymentFinalizationServiceLayer(
-  service: typeof ProviderPaymentFinalizationService
+  service: typeof ProviderPaymentFinalizationService,
+  fulfillment: "schedule" | "require"
 ) {
   return Layer.effect(
     service,
@@ -134,6 +144,25 @@ function makeProviderPaymentFinalizationServiceLayer(
       const paymentAttempts = yield* PaymentAttemptRepository;
       const providers = yield* PaymentProviders;
       const checkoutAnalytics = yield* CheckoutAnalytics;
+
+      const requestFulfillment = (
+        handler: OrderPaymentHandler,
+        input: Parameters<OrderPaymentHandler["scheduleFulfillment"]>[0]
+      ) =>
+        fulfillment === "schedule"
+          ? handler.scheduleFulfillment(input)
+          : handler
+              .fulfill(input.orderId)
+              .pipe(
+                Effect.mapError((cause) =>
+                  lifecycleStateError(
+                    "fulfill",
+                    { type: "orderId", id: input.orderId },
+                    "Paid fulfillment could not be handed off.",
+                    cause
+                  )
+                )
+              );
 
       /**
        * Ends an attempt whose hosted payment page creation failed ambiguously
@@ -263,7 +292,7 @@ function makeProviderPaymentFinalizationServiceLayer(
           yield* Effect.logWarning(
             "Payment finalization enqueueing fulfillment for already-paid order"
           );
-          yield* handler.scheduleFulfillment({ orderId: order.id });
+          yield* requestFulfillment(handler, { orderId: order.id });
           return "paid" as const;
         }
         if (progress === "fulfilled") {
@@ -400,7 +429,7 @@ function makeProviderPaymentFinalizationServiceLayer(
         }
         yield* Effect.logDebug("Payment finalization mark paid completed");
 
-        yield* handler.scheduleFulfillment({
+        yield* requestFulfillment(handler, {
           orderId: order.id,
           paymentAttemptId: attempt.id,
         });

@@ -205,6 +205,28 @@ describe("revokeAdministrator action", () => {
     expect(revalidatedPaths).toEqual(["/admin/administrators"]);
   });
 
+  test("reports an already-revoked grant as unchanged data", async () => {
+    revokeResult = Effect.succeed({ changed: false });
+
+    const result = await revokeAdministrator({ accountId: otherAccountId });
+
+    expect(result).toEqual({ data: { changed: false } });
+    expect(revalidatedPaths).toEqual(["/admin/administrators"]);
+  });
+
+  test("answers self-revocation in the locale of the page that called it", async () => {
+    request.setReferer("https://deskohub.test/cs-CZ/admin/administrators");
+    revokeResult = Effect.fail(
+      new StubAdministratorSelfRevocationError({ message: "self" })
+    );
+
+    const result = await revokeAdministrator({ accountId: actor.accountId });
+
+    expect(result.serverError).toBe(
+      m.administratorsRevokeSelf({}, { locale: "cs-CZ" })
+    );
+  });
+
   test("explains that administrators can't revoke their own grant", async () => {
     revokeResult = Effect.fail(
       new StubAdministratorSelfRevocationError({ message: "self" })

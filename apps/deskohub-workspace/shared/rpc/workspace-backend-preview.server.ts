@@ -21,6 +21,15 @@ import {
   Schema,
 } from "effect";
 import { selectDeploymentStageSetting } from "@/shared/deployment/deployment-stage-setting";
+import { currentPreviewFrontendRequest } from "./preview-frontend-request-scope.server";
+
+export interface WorkspacePreviewBinding {
+  /** An installed revision must never be treated as a manual pilot target. */
+  readonly installed?: true;
+  readonly commitSha: string;
+  readonly branchTag: string;
+  readonly generation: string;
+}
 
 export class PreviewBackendUnavailable extends Data.TaggedError(
   "PreviewBackendUnavailable"
@@ -72,10 +81,20 @@ const selectPreviewTransport = Effect.fnUntraced(function* (
     : ("unclassified-rpc" as const);
 });
 
-export const previewTransport = Effect.flatMap(
-  runtimeSettings,
-  selectPreviewTransport
-);
+export const activeScopedPreviewRequest = Effect.fnUntraced(function* () {
+  const scoped = currentPreviewFrontendRequest();
+  if (scoped === undefined) return undefined;
+  if (!scoped.isActive()) {
+    return yield* failPreviewBackend({ reason: "authorization" });
+  }
+  return scoped.record;
+});
+
+export const previewTransport = Effect.gen(function* () {
+  const scoped = yield* activeScopedPreviewRequest();
+  if (scoped !== undefined) return "preview-rpc" as const;
+  return yield* selectPreviewTransport(yield* runtimeSettings);
+});
 
 const resolveTransport = Effect.fnUntraced(function* (name: string) {
   const settings = yield* runtimeSettings;
@@ -104,7 +123,14 @@ const previewBindingConfig = Config.all({
   databaseUrl: Config.Redacted("DATABASE_URL"),
 });
 
-export const workspacePreviewBinding = Effect.gen(function* () {
+export const workspacePreviewBinding: Effect.Effect<
+  WorkspacePreviewBinding,
+  PreviewBackendUnavailable
+> = Effect.gen(function* () {
+  const scoped = yield* activeScopedPreviewRequest();
+  if (scoped !== undefined) {
+    return scoped.binding;
+  }
   const { commitSha, deploymentId, branch, databaseUrl } =
     yield* previewBindingConfig.pipe(
       Effect.catch(() =>
@@ -135,13 +161,16 @@ export const workspacePreviewBinding = Effect.gen(function* () {
   };
 });
 
-export type WorkspacePreviewBinding = Effect.Success<
-  typeof workspacePreviewBinding
->;
-
 const resolveBackend = Effect.fnUntraced(function* (
   setting: ReturnType<typeof resolveTransport>
 ) {
+  const scoped = yield* activeScopedPreviewRequest();
+  if (scoped !== undefined) {
+    return {
+      transport: "preview-rpc" as const,
+      preview: scoped.binding,
+    };
+  }
   const transport = yield* setting;
   if (transport === "unclassified-rpc") {
     return yield* failPreviewBackend({ reason: "configuration" });
@@ -222,6 +251,14 @@ const previewAuthHost = Config.schema(
 );
 
 export const authBackend = Effect.gen(function* () {
+  const scoped = yield* activeScopedPreviewRequest();
+  if (scoped !== undefined) {
+    return {
+      transport: "preview-rpc" as const,
+      preview: scoped.binding,
+      publicOrigin: scoped.publicOrigin,
+    };
+  }
   const backend = yield* resolveBackend(
     resolveTransport("WORKSPACE_AUTH_TRANSPORT")
   );

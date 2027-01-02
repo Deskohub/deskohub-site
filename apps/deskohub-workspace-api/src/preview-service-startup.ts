@@ -4,6 +4,11 @@ import {
   previewTaskPublication,
 } from "@deskohub/workspace-backend/shared/backend/queue/preview-task-publication";
 import {
+  type PreviewExternalLayers,
+  previewExternalLayers,
+  previewExternalProviders,
+} from "@deskohub/workspace-backend/shared/preview-external-providers";
+import {
   decodePreviewApplicationSettings,
   isPreviewApplicationSetting,
   previewApplicationSettingsVariable,
@@ -41,6 +46,7 @@ export type PreviewServiceStartupInput<
   (
     | {
         readonly role: "api";
+        readonly external?: PreviewExternalLayers;
         readonly apiRoutes: (
           path: typeof previewRpcPath
         ) => Layer.Layer<never, E, R>;
@@ -48,6 +54,7 @@ export type PreviewServiceStartupInput<
       }
     | {
         readonly role: "tasks-worker";
+        readonly external?: PreviewExternalLayers;
         readonly transport: PreviewCacheTaskTransport;
         readonly consumers: PreviewTaskConsumers;
         readonly featureFlags?: PreviewFeatureFlagsInput;
@@ -73,6 +80,10 @@ const previewFixtureDeviceId = "fixture-ek1";
  * nothing from the process, a request or the network. The decoded binding
  * names the only target and deployment this runtime may serve; env and the
  * database URL can only disqualify it.
+ *
+ * The API and tasks worker accept optional per-host Dotypos and Calendar
+ * layers. Only the API may opt into mock checkout. Each provider is checked
+ * against this runtime on first use.
  *
  * - `api` serves `previewEnvironmentRoutes` with `apiRoutes`, requiring valid
  *   per-PR `WORKSPACE_PREVIEW_APPLICATION_SETTINGS` and accepting an optional
@@ -109,11 +120,21 @@ export const previewServiceStartup = <E = never, R = never>(
     if (typeof role !== "string" || !Object.hasOwn(roleDependencies, role))
       return previewHealthRoutes(false);
     const declared = roleDependencies[role];
+    const external = Object.getOwnPropertyDescriptor(input, "external");
+    const providers =
+      role !== "scheduler-worker" &&
+      external?.enumerable &&
+      Object.hasOwn(external, "value")
+        ? previewExternalLayers(external.value, role)
+        : undefined;
+    if (external && !providers) {
+      return previewHealthRoutes(false);
+    }
     const hasFeatureFlags =
       role !== "scheduler-worker" && Object.hasOwn(input, "featureFlags");
     if (
       Reflect.ownKeys(input).length !==
-        4 + declared.length + (hasFeatureFlags ? 1 : 0) ||
+        4 + declared.length + (external ? 1 : 0) + (hasFeatureFlags ? 1 : 0) ||
       !declared.every((key) => Object.hasOwn(input, key)) ||
       (!hasFeatureFlags && "featureFlags" in input)
     )
@@ -216,7 +237,14 @@ export const previewServiceStartup = <E = never, R = never>(
             }
           : undefined
       );
-      const context = Layer.merge(local, publishing);
+      // An omitted provider stays disabled, including inside the nested
+      // HTTP handlers. Only the verified record selects the target.
+      const externalProviders = previewExternalProviders({
+        ...providers,
+        binding,
+        role,
+      });
+      const context = Layer.mergeAll(local, publishing, externalProviders);
       return routes.pipe(
         Layer.provide(context),
         HttpRouter.provideRequest(context)

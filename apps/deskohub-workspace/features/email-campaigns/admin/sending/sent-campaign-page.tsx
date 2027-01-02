@@ -23,6 +23,7 @@ import {
   CampaignStatusBadge,
 } from "../campaign-list/campaign-badges";
 import type { OnceCampaignDetail } from "../campaign-page-data.server";
+import { areCampaignExecutionControlsAvailable } from "../installed-campaign-controls.server";
 import { loadSentCampaign } from "./sent-campaign.server";
 import { SentCampaignActions } from "./sent-campaign-actions";
 import { loadSentCampaignEmails } from "./sent-campaign-email.server";
@@ -41,13 +42,14 @@ export async function SentCampaignPage({
     loadSentCampaignEmails(campaign),
     getRequestLocale(),
   ]);
+  const allowRetry = areCampaignExecutionControlsAvailable();
   return (
     <AdministrationPage>
       <AdministrationPageHeader
         actions={
           <SentCampaignActions
             campaignId={campaign.id}
-            retryable={campaign.status === "failed"}
+            retryable={allowRetry && campaign.status === "failed"}
             unconfirmedCount={send?.counts.unconfirmed ?? 0}
           />
         }
@@ -55,7 +57,9 @@ export async function SentCampaignPage({
         title={campaign.title}
       />
       <div className="space-y-6">
-        <SentCampaignStatusNotice locale={locale} status={campaign.status} />
+        {(campaign.status !== "failed" || allowRetry) && (
+          <SentCampaignStatusNotice locale={locale} status={campaign.status} />
+        )}
         <SentCampaignFacts campaign={campaign} locale={locale} send={send} />
         <SentCampaignAudience
           audienceTitle={audienceTitle}
@@ -68,7 +72,13 @@ export async function SentCampaignPage({
         >
           <SentCampaignEmailPreview emails={emails} />
         </AdministrationDetailSection>
-        {send && <SentCampaignDelivery locale={locale} send={send} />}
+        {send && (
+          <SentCampaignDelivery
+            allowRetry={allowRetry}
+            locale={locale}
+            send={send}
+          />
+        )}
       </div>
     </AdministrationPage>
   );
@@ -214,9 +224,11 @@ function SentCampaignAudience({
 
 /** How many recipients the send reached per status, and each recipient. */
 function SentCampaignDelivery({
+  allowRetry,
   locale,
   send,
 }: {
+  readonly allowRetry: boolean;
   readonly locale: Locale;
   readonly send: NonNullable<SentCampaignSend>;
 }) {
@@ -241,7 +253,7 @@ function SentCampaignDelivery({
             </li>
           ))}
         </ul>
-        {send.counts.unconfirmed > 0 && (
+        {allowRetry && send.counts.unconfirmed > 0 && (
           <p className="mt-4 max-w-prose text-sm text-navy-blue/65">
             {m.emailCampaignsSentDeliveryUnconfirmedNote({}, { locale })}
           </p>

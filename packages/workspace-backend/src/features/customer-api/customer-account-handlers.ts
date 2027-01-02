@@ -61,6 +61,11 @@ import {
   linkedAccountFailure,
   peekLinkedCustomerAccount,
 } from "../account/backend/linked-customer-account";
+import {
+  isInstalledPreviewSavedCardHost,
+  isInstalledPreviewSavedCardRuntime,
+  previewSavedCardsUnavailable,
+} from "../account/backend/saved-card/preview-saved-card";
 import { SavedCardService } from "../account/backend/saved-card/saved-card.service";
 import { acknowledgeCurrentSignupReferral } from "../account/backend/signup-referral";
 import { AccountRoleGrants } from "../administrators/backend/account-role-grants.service";
@@ -100,6 +105,15 @@ export const CustomerAccountApiHandlers = HttpApiBuilder.group(
   Effect.fn(function* (handlers) {
     const { services, releases, host, savedPaymentMethodsRelease } =
       yield* CustomerAccountLayers;
+    const installedPreviewAtBuild = isInstalledPreviewSavedCardHost(
+      yield* Effect.context<never>()
+    );
+    const savedCardsSupported = installedPreviewAtBuild
+      ? Effect.succeed(false)
+      : Effect.gen(function* () {
+          if (yield* isInstalledPreviewSavedCardRuntime) return false;
+          return yield* host.savedCardsSupported;
+        });
     // The referral overview, its links at this deployment's origin.
     const referralOverview = (summary: ReferralAccountSummary) =>
       Effect.map(host.callbackOrigin, (origin) =>
@@ -128,9 +142,6 @@ export const CustomerAccountApiHandlers = HttpApiBuilder.group(
     const savedCardReleaseServices = Layer.merge(
       savedCardSessionServices,
       savedPaymentMethodsRelease
-    );
-    const savedCardOperationServices = services.savedCards.pipe(
-      Layer.provideMerge(savedCardReleaseServices)
     );
 
     /**
@@ -175,6 +186,9 @@ export const CustomerAccountApiHandlers = HttpApiBuilder.group(
     );
 
     const getSavedCards = Effect.fn("customerApi.getSavedCards")(function* () {
+      if (!(yield* savedCardsSupported)) {
+        return { enabled: false, cards: [] };
+      }
       const enabled = yield* SavedPaymentMethodsReleaseGate.isOpen;
       if (!enabled) return { enabled: false, cards: [] };
       const current = yield* CurrentCustomerAccount;
@@ -204,7 +218,10 @@ export const CustomerAccountApiHandlers = HttpApiBuilder.group(
     const startSavedCardEnrollment = Effect.fn(
       "customerApi.startSavedCardEnrollment"
     )(function* (payload: StartSavedCardEnrollmentInput) {
-      if (!(yield* SavedPaymentMethodsReleaseGate.isOpen)) {
+      if (
+        !(yield* savedCardsSupported) ||
+        !(yield* SavedPaymentMethodsReleaseGate.isOpen)
+      ) {
         return yield* Effect.fail(new CustomerSavedPaymentMethodsUnavailable());
       }
       const linked = yield* peekLinkedCustomerAccount;
@@ -215,33 +232,41 @@ export const CustomerAccountApiHandlers = HttpApiBuilder.group(
           undefined,
           payload.returnTarget
         )
-      );
+      ).pipe(Effect.provide(services.savedCards));
     });
 
     const verifySavedCardEnrollment = Effect.fn(
       "customerApi.verifySavedCardEnrollment"
     )(function* (payload: VerifySavedCardEnrollmentInput) {
       const linked = yield* peekLinkedCustomerAccount;
-      const saved = yield* SavedCardService;
+      if (!(yield* savedCardsSupported)) {
+        return yield* previewSavedCardsUnavailable();
+      }
       const orderId = NexiOrderIdSchema.make(payload.orderId);
-      const status = yield* payload.cancelled
-        ? saved.cancelEnrollment(linked.accountId, orderId)
-        : saved.verifyEnrollment(linked.accountId, orderId);
+      const status = yield* Effect.flatMap(SavedCardService, (saved) =>
+        payload.cancelled
+          ? saved.cancelEnrollment(linked.accountId, orderId)
+          : saved.verifyEnrollment(linked.accountId, orderId)
+      ).pipe(Effect.provide(services.savedCards));
       return { status };
     });
 
     const removeSavedCard = Effect.fn("customerApi.removeSavedCard")(function* (
       payload: RemoveSavedCardInput
     ) {
-      if (!(yield* SavedPaymentMethodsReleaseGate.isOpen)) {
+      if (
+        !(yield* savedCardsSupported) ||
+        !(yield* SavedPaymentMethodsReleaseGate.isOpen)
+      ) {
         return yield* Effect.fail(new CustomerSavedPaymentMethodsUnavailable());
       }
       const linked = yield* peekLinkedCustomerAccount;
-      const saved = yield* SavedCardService;
-      yield* saved.removeCard(
-        linked.accountId,
-        NexiContractIdSchema.make(payload.contractId)
-      );
+      yield* Effect.flatMap(SavedCardService, (saved) =>
+        saved.removeCard(
+          linked.accountId,
+          NexiContractIdSchema.make(payload.contractId)
+        )
+      ).pipe(Effect.provide(services.savedCards));
       return { status: "removed" as const };
     });
 
@@ -268,23 +293,19 @@ export const CustomerAccountApiHandlers = HttpApiBuilder.group(
         )
         .handle("startSavedCardEnrollment", ({ payload }) =>
           startSavedCardEnrollment(payload).pipe(
-            Effect.provide(savedCardOperationServices),
+            Effect.provide(savedCardReleaseServices),
             answerCustomerApiFailure("customerApi.startSavedCardEnrollment")
           )
         )
         .handle("verifySavedCardEnrollment", ({ payload }) =>
           verifySavedCardEnrollment(payload).pipe(
-            Effect.provide(
-              services.savedCards.pipe(
-                Layer.provideMerge(savedCardSessionServices)
-              )
-            ),
+            Effect.provide(savedCardSessionServices),
             answerCustomerApiFailure("customerApi.verifySavedCardEnrollment")
           )
         )
         .handle("removeSavedCard", ({ payload }) =>
           removeSavedCard(payload).pipe(
-            Effect.provide(savedCardOperationServices),
+            Effect.provide(savedCardReleaseServices),
             answerCustomerApiFailure("customerApi.removeSavedCard")
           )
         )

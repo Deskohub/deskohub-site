@@ -20,6 +20,8 @@ import { ConfiguredCloudTasksPublisher } from "../../shared/backend/queue/config
 import type { QueuePublication } from "../../shared/backend/queue/queue-publisher";
 import { collectCacheInvalidation } from "../../shared/cache-invalidation";
 import { ContainerDotypos } from "../../shared/container-dotypos";
+import { configurationSourceError } from "../../shared/env/inherited-configuration";
+import { makePassPurchaseOrderPaymentHandler } from "../../workers/pass-purchase-order-payment-handler";
 import { decideReleaseForCaller } from "../account/auth/caller-release";
 import { CustomerAccountLinkRepository } from "../account/backend/customer-account-link.repository";
 import { CustomerAccountSections } from "../account/backend/customer-account-sections";
@@ -29,13 +31,20 @@ import {
   type RecordedPaymentAnalytics,
   sendPaymentAnalytics,
 } from "../checkout/backend/analytics/captured-payment-analytics";
-import type { PaymentProviderMode } from "../checkout/backend/payment/payment-provider";
 import {
   checkoutAccountAuthentication,
   checkoutDiscountService,
   checkoutReferralService,
 } from "../checkout/checkout-discount-runtime";
-import { websitePaymentChannel } from "../checkout/checkout-payment-runtime";
+import {
+  type CheckoutPaymentSource,
+  hostPaymentProvider,
+  onPaymentHost,
+} from "../checkout/checkout-payment-lookup";
+import {
+  websiteHostPaymentChannel,
+  websitePaymentChannel,
+} from "../checkout/checkout-payment-runtime";
 import {
   isCheckoutRefusal,
   logCheckoutRefusal,
@@ -47,6 +56,7 @@ import {
 import { suppliedPaymentDocuments } from "../legal/supplied-payment-documents";
 import { ReferralRelease } from "../referrals/referral.service";
 import { ReviewAccounts } from "../review-accounts/backend/review-accounts.repository";
+import { WithdrawalRepository } from "../withdrawal/backend/withdrawal.repository";
 import { CoworkPassesReleaseGate } from "./backend/cowork-passes-release-gate";
 import { makeEntryPackOrderPaymentHandler } from "./backend/entry-pack-order-payment-handler";
 import {
@@ -60,6 +70,21 @@ import {
   repricePassCheckout,
 } from "./backend/pass-checkout";
 import { passCheckoutServices } from "./pass-checkout-services";
+import { readPassPage } from "./pass-page-read";
+import { readPassStatusRecordedRefund } from "./pass-status-withdrawal";
+
+/**
+ * What a read of the buyer's own orders runs with. It starts no purchase, and
+ * it reads only the order's own documents.
+ */
+const orderReadRelease: PassCheckoutRelease = {
+  coworkPasses: true,
+  calendarSales: false,
+  customerDiscounts: false,
+  discountCodes: false,
+  referrals: false,
+  unlimitedAutoRenewal: false,
+};
 
 type CheckoutRequest = typeof PassCheckoutRequests.reprice.Type;
 
@@ -92,28 +117,35 @@ const accountDependencies = Layer.mergeAll(
 /**
  * What a pass checkout step runs with: the signed-in buyer, the pass and
  * reservation payment handlers, the providers, the release decisions and the
- * documents the website showed. Paid passes come back as fulfillments for the
- * website to deliver, since their receipts and invoices render there.
+ * documents the website showed. Only ordinary hosts return paid passes for
+ * website delivery. An installed preview delivers on its own database.
  */
 const passCheckoutRuntime = (
   input: Pick<CheckoutRequest, "terms"> & {
     readonly release: PassCheckoutRelease;
-    readonly provider: PaymentProviderMode;
+    readonly provider: CheckoutPaymentSource;
   },
   effects: PassPaymentEffects
-) =>
-  passCheckoutServices({
+) => {
+  const step = {
+    analytics: paymentAnalytics(effects.analytics),
+    publications: effects.publications,
+  };
+  const channel =
+    input.provider === hostPaymentProvider
+      ? websiteHostPaymentChannel(step)
+      : websitePaymentChannel({ ...step, provider: input.provider });
+  return passCheckoutServices({
     channel: {
-      ...websitePaymentChannel({
-        provider: input.provider,
-        analytics: paymentAnalytics(effects.analytics),
-        publications: effects.publications,
-      }),
-      passPurchase: makeEntryPackOrderPaymentHandler((orderId) =>
-        Effect.sync(() => {
-          effects.fulfillments.push(orderId);
-        })
-      ),
+      ...channel,
+      passPurchase: ({ installed }) =>
+        installed
+          ? makePassPurchaseOrderPaymentHandler
+          : makeEntryPackOrderPaymentHandler((orderId) =>
+              Effect.sync(() => {
+                effects.fulfillments.push(orderId);
+              })
+            ),
     },
     buyer: accountDependencies,
     offer: Layer.mergeAll(
@@ -130,6 +162,7 @@ const passCheckoutRuntime = (
     ),
     pricing: checkoutDiscountService(input.release),
   });
+};
 
 /**
  * What the website delivers after a payment step. Its queue messages and
@@ -189,8 +222,6 @@ const decodeBuyerProfile = (
         (profile) => ({ buyerProfile: profile })
       )
     : Effect.succeed({});
-
-const checkoutProvider = "nexi" as const;
 
 /** A paid pass in its wire form: the instant as text, a gift's details nested. */
 const toWireStatus = (status: EntryPackStatus) => {
@@ -253,7 +284,7 @@ export const PassesCheckoutRpcHandlers = PassesCheckoutRpcs.toLayer(
           }).pipe(
             Effect.provide(
               passCheckoutRuntime(
-                { release, terms, provider: checkoutProvider },
+                { release, terms, provider: hostPaymentProvider },
                 effects
               )
             ),
@@ -309,7 +340,7 @@ export const PassesCheckoutRpcHandlers = PassesCheckoutRpcs.toLayer(
           }).pipe(
             Effect.provide(
               passCheckoutRuntime(
-                { release, terms, provider: checkoutProvider },
+                { release, terms, provider: hostPaymentProvider },
                 effects
               )
             ),
@@ -339,7 +370,7 @@ export const PassesCheckoutRpcHandlers = PassesCheckoutRpcs.toLayer(
           ).pipe(
             Effect.provide(
               passCheckoutRuntime(
-                { release, terms, provider: checkoutProvider },
+                { release, terms, provider: hostPaymentProvider },
                 effects
               )
             ),
@@ -400,38 +431,78 @@ export const PassesCheckoutRpcHandlers = PassesCheckoutRpcs.toLayer(
         )
       ).pipe(sendPaymentAnalytics(effects.analytics));
     }),
+    "PassesCheckout.readPage": Effect.fnUntraced(function* (request) {
+      const effects = makeEffects();
+      return yield* refused(
+        // Prove the installation before the session or an order is read.
+        onPaymentHost(
+          Effect.fnUntraced(function* (host) {
+            if (host !== "installed") {
+              return yield* Effect.fail(
+                configurationSourceError(
+                  "Pass pages are read only on an installed preview."
+                )
+              );
+            }
+            // Only a continued Unlimited purchase discloses a renewal, which
+            // needs its release and the documents the website shows.
+            const offer =
+              request.kind === "unlimited-continuation"
+                ? {
+                    release: yield* decideReleaseForCaller(
+                      decidePassCheckoutRelease
+                    ),
+                    terms: request.terms,
+                  }
+                : { release: orderReadRelease, terms: [] };
+            return yield* collectCacheInvalidation(
+              readPassPage(request).pipe(
+                Effect.provide(
+                  passCheckoutRuntime(
+                    { ...offer, provider: hostPaymentProvider },
+                    effects
+                  )
+                ),
+                Effect.tap(() => publishStepMessages(effects))
+              )
+            );
+          })
+        )
+      ).pipe(sendPaymentAnalytics(effects.analytics));
+    }),
     "PassesCheckout.refreshPurchaseStatus": Effect.fnUntraced(function* ({
       orderId: id,
       viewer,
       provider,
+      includeRecordedWithdrawal,
     }) {
       const effects = makeEffects();
       return yield* refused(
         collectCacheInvalidation(
           Effect.gen(function* () {
             const status = yield* loadEntryPackStatus(orderId(id), viewer);
+            const recordedRefund = yield* readPassStatusRecordedRefund({
+              status,
+              viewer,
+              includeRecordedWithdrawal,
+            });
             return {
               status: toWireStatus(status),
+              ...(recordedRefund !== undefined && { recordedRefund }),
               ...websiteEffects(effects),
             };
           }).pipe(
             Effect.provide(
-              passCheckoutRuntime(
-                {
-                  provider,
-                  // A status read starts no purchase, and it reads only the
-                  // order's own documents.
-                  release: {
-                    coworkPasses: true,
-                    calendarSales: false,
-                    customerDiscounts: false,
-                    discountCodes: false,
-                    referrals: false,
-                    unlimitedAutoRenewal: false,
+              Layer.merge(
+                passCheckoutRuntime(
+                  {
+                    provider,
+                    release: orderReadRelease,
+                    terms: [],
                   },
-                  terms: [],
-                },
-                effects
+                  effects
+                ),
+                WithdrawalRepository.Default
               )
             ),
             Effect.tap(() => publishStepMessages(effects))

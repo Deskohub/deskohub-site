@@ -17,6 +17,10 @@ import {
 } from "./backend/saved-card.service";
 import type { CustomerAccountId } from "./customer-account";
 import {
+  hasInstalledPreviewWithoutSavedCards,
+  installedPreviewSavedCardUnavailableResponse,
+} from "./preview-saved-cards.server";
+import {
   getSavedCardFlowPath,
   getSessionExpiredSignInPath,
   getUnlimitedRenewalCardReplacementPath,
@@ -160,10 +164,7 @@ const savedCardDestination = Effect.fn("account.savedCardReturn.destination")(
 
 const makeSavedCardRouteGet = (
   exit: HostedVerificationExit,
-  {
-    savedCards = SavedCardService.Live,
-    currentAccount = CurrentCustomerAccount.Live,
-  }: SavedCardRouteLayers
+  layers: SavedCardRouteLayers
 ) =>
   defineWorkspaceRoute(
     {
@@ -203,9 +204,15 @@ const makeSavedCardRouteGet = (
                   markPrivateResponse(NextResponse.redirect(destination))
                 );
               }
+              if (hasInstalledPreviewWithoutSavedCards()) {
+                return Effect.succeed(
+                  installedPreviewSavedCardUnavailableResponse()
+                );
+              }
               return savedCardDestination(exit, route, {
-                savedCards,
-                currentAccount,
+                savedCards: layers.savedCards ?? SavedCardService.Live,
+                currentAccount:
+                  layers.currentAccount ?? CurrentCustomerAccount.Live,
               }).pipe(
                 Effect.map((path) =>
                   markPrivateResponse(

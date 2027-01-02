@@ -20,14 +20,18 @@ import { WorkspaceDatabase } from "@/db/database.service";
 import { AdministratorUnauthorizedError } from "@/features/administrators/server/administrator-authorization.server";
 import { updateInvalidatedTags } from "@/shared/backend/cache-invalidation";
 import { withAdministrationTransport } from "@/shared/rpc/administration-transport.server";
-
-const library = EmailLibrary.Default.pipe(
-  Layer.provide(WorkspaceDatabase.Default)
-);
+import type { WorkspaceRpcClient } from "@/shared/rpc/workspace-rpc-client.server";
 
 const local = <A, E>(
   use: (library: EmailLibrary["Service"]) => Effect.Effect<A, E>
-) => Effect.flatMap(EmailLibrary, use).pipe(Effect.provide(library));
+) =>
+  Effect.suspend(() =>
+    Effect.flatMap(EmailLibrary, use).pipe(
+      Effect.provide(
+        EmailLibrary.Default.pipe(Layer.provide(WorkspaceDatabase.Default))
+      )
+    )
+  );
 
 const refusedAdministrator = () =>
   Effect.fail(
@@ -41,21 +45,58 @@ const refusals = {
   CallerForbidden: refusedAdministrator,
 };
 
+/** The reusable emails that aren't archived, read from a connected backend client. */
+export const listReusableEmailsFromBackend = (
+  client: Pick<WorkspaceRpcClient, "listReusableEmails">
+) =>
+  client.listReusableEmails().pipe(
+    Effect.map((entries) =>
+      entries.map(({ emailId, title, publishedVersion }) => ({
+        emailId: EmailId.make(emailId),
+        title,
+        publishedVersion,
+      }))
+    )
+  );
+
 /** The reusable emails that aren't archived, by title. */
 export const listReusableEmails = (locale: SupportedLocale) =>
   withAdministrationTransport(
     locale,
     local((emails) => emails.list()),
     (client) =>
-      client.listReusableEmails().pipe(
-        Effect.map((entries) =>
-          entries.map((entry) => ({
-            ...entry,
-            emailId: EmailId.make(entry.emailId),
-          }))
-        ),
-        Effect.catchTags(refusals)
+      listReusableEmailsFromBackend(client).pipe(Effect.catchTags(refusals))
+  );
+
+/** One reusable email as its editor opens it, read from a connected backend client. */
+export const readReusableEmailFromBackend = (
+  client: Pick<WorkspaceRpcClient, "getReusableEmail">,
+  locale: SupportedLocale,
+  emailId: EmailId
+) =>
+  client.getReusableEmail({ emailId, locale }).pipe(
+    Effect.flatMap((answer) =>
+      Match.value(answer).pipe(
+        Match.discriminatorsExhaustive("kind")({
+          missing: () => Effect.succeedNone,
+          found: (lookup) =>
+            Effect.map(emailDraftFromJson(lookup.email.draft), (draft) =>
+              Option.some({
+                emailId: EmailId.make(lookup.email.emailId),
+                title: lookup.email.title,
+                draft,
+                publishedVersion: lookup.email.publishedVersion,
+                publishedImageSources: [...lookup.email.publishedImageSources],
+                discounts: lookup.email.discounts.map(({ id, label }) => ({
+                  id,
+                  label,
+                })),
+                imageCloudName: lookup.email.imageCloudName,
+              })
+            ),
+        })
       )
+    )
   );
 
 /** One reusable email as its editor opens it; none when missing or archived. */
@@ -64,29 +105,19 @@ export const readReusableEmail = (locale: SupportedLocale, emailId: EmailId) =>
     locale,
     local((emails) => emails.read(emailId, locale)),
     (client) =>
-      client.getReusableEmail({ emailId, locale }).pipe(
-        Effect.flatMap((answer) =>
-          Match.value(answer).pipe(
-            Match.discriminatorsExhaustive("kind")({
-              missing: () => Effect.succeedNone,
-              found: (lookup) =>
-                Effect.map(emailDraftFromJson(lookup.email.draft), (draft) =>
-                  Option.some({
-                    ...lookup.email,
-                    emailId: EmailId.make(lookup.email.emailId),
-                    draft,
-                    publishedImageSources: [
-                      ...lookup.email.publishedImageSources,
-                    ],
-                    discounts: [...lookup.email.discounts],
-                    imageCloudName: lookup.email.imageCloudName,
-                  })
-                ),
-            })
-          )
-        ),
+      readReusableEmailFromBackend(client, locale, emailId).pipe(
         Effect.catchTags(refusals)
       )
+  );
+
+/** Starts a reusable marketing email through a connected backend client. */
+export const createReusableEmailFromBackend = (
+  client: Pick<WorkspaceRpcClient, "createReusableEmail">,
+  title: string
+) =>
+  client.createReusableEmail({ title }).pipe(
+    Effect.flatMap(updateInvalidatedTags),
+    Effect.map(({ emailId }) => ({ emailId: EmailId.make(emailId) }))
   );
 
 /** Starts a reusable marketing email with an empty draft. */
@@ -95,11 +126,33 @@ export const createReusableEmail = (locale: SupportedLocale, title: string) =>
     locale,
     local((emails) => emails.create(title)),
     (client) =>
-      client.createReusableEmail({ title }).pipe(
-        Effect.flatMap(updateInvalidatedTags),
-        Effect.map(({ emailId }) => ({ emailId: EmailId.make(emailId) })),
+      createReusableEmailFromBackend(client, title).pipe(
         Effect.catchTags(refusals)
       )
+  );
+
+/**
+ * Saves a reusable email's draft through a connected backend client,
+ * publishing it when asked. Remote refusals come back as the local failures,
+ * so the action's copy reads both alike.
+ */
+export const writeReusableEmailFromBackend = (
+  client: Pick<WorkspaceRpcClient, "writeReusableEmail">,
+  input: {
+    readonly emailId: EmailId;
+    readonly draft: EmailDraft;
+    readonly publish: boolean;
+  }
+) =>
+  emailDraftToJson(input.draft).pipe(
+    Effect.flatMap((draft) => client.writeReusableEmail({ ...input, draft })),
+    Effect.flatMap(updateInvalidatedTags),
+    Effect.catchTags({
+      AdminEmailNotFound: () =>
+        Effect.fail(new EmailNotFound({ emailId: input.emailId })),
+      AdminEmailPublicationInvalid: () =>
+        Effect.fail(new EmailPublicationInvalid({ emailId: input.emailId })),
+    })
   );
 
 /**
@@ -118,21 +171,32 @@ export const writeReusableEmail = (
     locale,
     local((emails) => emails.write(input)),
     (client) =>
-      emailDraftToJson(input.draft).pipe(
-        Effect.flatMap((draft) =>
-          client.writeReusableEmail({ ...input, draft })
-        ),
-        Effect.flatMap(updateInvalidatedTags),
-        Effect.catchTags({
-          ...refusals,
-          AdminEmailNotFound: () =>
-            Effect.fail(new EmailNotFound({ emailId: input.emailId })),
-          AdminEmailPublicationInvalid: () =>
-            Effect.fail(
-              new EmailPublicationInvalid({ emailId: input.emailId })
-            ),
-        })
+      writeReusableEmailFromBackend(client, input).pipe(
+        Effect.catchTags(refusals)
       )
+  );
+
+/** Renders one language of a draft through a connected backend client. */
+export const previewEmailDraftFromBackend = (
+  client: Pick<WorkspaceRpcClient, "previewEmailDraft">,
+  input: {
+    readonly draft: EmailDraft;
+    readonly locale: SupportedLocale;
+    readonly values?: Readonly<Record<string, EmailValueSnapshot>>;
+    readonly omittedFields?: ReadonlyArray<string>;
+  }
+) =>
+  emailDraftToJson(input.draft).pipe(
+    Effect.flatMap((draft) =>
+      client.previewEmailDraft({
+        draft,
+        locale: input.locale,
+        ...(input.values !== undefined && { values: input.values }),
+        ...(input.omittedFields !== undefined && {
+          omittedFields: input.omittedFields,
+        }),
+      })
+    )
   );
 
 /** Renders one language of a draft as its recipients would see it. */
@@ -149,10 +213,7 @@ export const previewEmailDraft = (
     locale,
     local((emails) => emails.preview(input)),
     (client) =>
-      emailDraftToJson(input.draft).pipe(
-        Effect.flatMap((draft) =>
-          client.previewEmailDraft({ ...input, draft })
-        ),
+      previewEmailDraftFromBackend(client, input).pipe(
         Effect.catchTags(refusals)
       )
   );

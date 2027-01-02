@@ -2,22 +2,17 @@ import "server-only";
 
 import { Effect } from "effect";
 import { cache } from "react";
-import { runAdministrationPage } from "@/features/administrators/server/administration-request.server";
 import type {
   AudienceCampaignOption,
   AudienceValueLookups,
 } from "../audience-filter-summary";
-import {
-  campaignOperationCapabilities,
-  invokeCampaignOperation,
-} from "../campaign-operation-query.server";
+import { runCampaignPage } from "../installed-campaigns.server";
 import { loadDiscountGroupOptions } from "./discount-group-options.server";
 
 /** Every campaign an audience can count emails of, newest first, by title. */
 const loadCampaignOptions = (): Promise<readonly AudienceCampaignOption[]> =>
-  runAdministrationPage(
-    "email-campaigns.admin.load-campaign-options",
-    invokeCampaignOperation("listCampaigns", {}).pipe(
+  runCampaignPage("email-campaigns.admin.load-campaign-options", (invoke) =>
+    invoke("listCampaigns", {}).pipe(
       Effect.map((campaigns) =>
         campaigns.map(({ id, title, delivery, status }) => ({
           id,
@@ -26,8 +21,7 @@ const loadCampaignOptions = (): Promise<readonly AudienceCampaignOption[]> =>
           status,
         }))
       )
-    ),
-    campaignOperationCapabilities
+    )
   );
 
 /**

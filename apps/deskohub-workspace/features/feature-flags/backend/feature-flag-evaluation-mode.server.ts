@@ -9,11 +9,12 @@ import {
   type WorkspaceFeatureFlagSettings,
 } from "@deskohub/workspace-backend/features/feature-flags/backend/feature-flag-evaluation-mode";
 import type { PostHogFeatureFlagKey } from "@deskohub/workspace-domain/features/feature-flags/generated/contract";
-import { Option } from "effect";
+import { Effect, Option } from "effect";
 import { cacheLife } from "next/cache";
 import { env } from "@/env";
 import { postHogRuntimeConfig } from "@/shared/backend/config/posthog.config";
 import { readSharedSnapshot } from "@/shared/backend/shared-snapshot";
+import { installedReleaseChoices } from "./installed-release.server";
 
 export type { WorkspaceFeatureFlagConstancy } from "./workspace-feature-flag.service";
 
@@ -51,6 +52,12 @@ const nextClassificationCache: WorkspaceFeatureFlagClassificationCache = {
 };
 
 export async function classifyNextWorkspaceFeatureFlags(): Promise<WorkspaceFeatureFlagClassification> {
+  const values = installedReleaseChoices();
+  if (values) return { classified: true, values };
+  return await classifySharedWebsiteFlags();
+}
+
+async function classifySharedWebsiteFlags(): Promise<WorkspaceFeatureFlagClassification> {
   "use cache";
 
   return await classifyWorkspaceFeatureFlags(
@@ -78,4 +85,9 @@ export const getWorkspaceFeatureFlagConstancy = (key: PostHogFeatureFlagKey) =>
 /** A live constant for an unattended side effect, without snapshot fallback. */
 export const readLiveWorkspaceFeatureFlagConstantValue = (
   key: PostHogFeatureFlagKey
-) => readLiveConstantValue(key, nextServerFeatureFlagSettings());
+) =>
+  Effect.suspend(() => {
+    const installed = installedReleaseChoices();
+    if (installed) return Effect.succeed(Option.some(installed[key] === true));
+    return readLiveConstantValue(key, nextServerFeatureFlagSettings());
+  });

@@ -2,6 +2,7 @@ import { agentTrafficProperties } from "@deskohub/workspace-domain/shared/agent-
 import { Effect, Layer } from "effect";
 import { PostHog } from "posthog-node";
 import { keepRuntimeAliveUntil } from "../../deployment/runtime-lifecycle";
+import { previewHostConfiguration } from "../../preview-host-configuration";
 import {
   type PostHogRuntimeConfig,
   postHogRuntimeConfig,
@@ -46,13 +47,20 @@ const connectCaptureClient = ({
 };
 
 /**
- * Server events delivered to the deployment's PostHog project, read from
- * configuration when the layer is built; dropped without a project token.
+ * Server events delivered to the deployment's PostHog project on ordinary
+ * hosts, read from configuration when the layer is built; dropped on installed
+ * preview hosts and without a project token.
  */
 export const WorkspaceAnalyticsEventDeliveryLayer = Layer.unwrap(
-  Effect.map(postHogRuntimeConfig, (config) =>
-    AnalyticsEventDelivery.layer(() => connectCaptureClient(config))
-  )
+  Effect.gen(function* () {
+    if (
+      previewHostConfiguration(yield* Effect.context<never>()) !== undefined
+    ) {
+      return AnalyticsEventDelivery.Discarding;
+    }
+    const config = yield* postHogRuntimeConfig;
+    return AnalyticsEventDelivery.layer(() => connectCaptureClient(config));
+  })
 );
 
 /**
@@ -69,13 +77,28 @@ export const WorkspaceServerEventRequestContextLayer = Layer.succeed(
   }
 );
 
+const previewServerAnalyticsDeployment: ServerAnalyticsDeployment["Service"] = {
+  environment: "preview",
+  serviceName: "deskohub-workspace",
+  serviceNamespace: "deskohub",
+};
+
+const workspaceServerAnalyticsDeploymentLayer = Layer.effect(
+  ServerAnalyticsDeployment,
+  Effect.flatMap(Effect.context<never>(), (services) =>
+    previewHostConfiguration(services) !== undefined
+      ? Effect.succeed(previewServerAnalyticsDeployment)
+      : postHogRuntimeConfig
+  )
+);
+
 /** Server analytics over the deployment's PostHog project. */
 export const WorkspaceServerAnalyticsLayer = ServerAnalytics.Default.pipe(
   Layer.provide(
     Layer.mergeAll(
       WorkspaceAnalyticsEventDeliveryLayer,
       WorkspaceServerEventRequestContextLayer,
-      Layer.effect(ServerAnalyticsDeployment, postHogRuntimeConfig)
+      workspaceServerAnalyticsDeploymentLayer
     )
   )
 );

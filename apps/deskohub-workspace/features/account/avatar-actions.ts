@@ -89,23 +89,36 @@ const mapAvatarActionError =
   };
 
 /**
- * The capabilities that admit an avatar mutation. The media service is
- * provided only once a mutation is admitted, so a media configuration failure
- * never hides a session, release or account refusal.
+ * The capabilities that admit a local avatar mutation. Built only once an
+ * explicitly local backend is confirmed, and the media service is provided
+ * only once a mutation is admitted, so a media configuration failure never
+ * hides a session, release or account refusal.
  */
-const avatarAdmissionLayer = Layer.mergeAll(
-  AccountAvatarReleaseGate.Live,
-  CurrentCustomerAccount.ForProvidedAuthentication
-).pipe(Layer.provideMerge(CustomerAuthentication.Default));
+const avatarAdmissionLayer = () =>
+  Layer.mergeAll(
+    AccountAvatarReleaseGate.Live,
+    CurrentCustomerAccount.ForProvidedAuthentication
+  ).pipe(Layer.provideMerge(CustomerAuthentication.Default));
 
 /**
  * Uploads the submitted file as the signed-in customer's avatar and
- * revalidates the account pages once it is stored. The file is read only
- * once the mutation is admitted.
+ * revalidates the account pages once it is stored. Only an explicitly local
+ * avatar backend accepts raw uploads; RPC and preview deployments use the
+ * direct upload protocol. Local admission providers, the file, and the media
+ * service are touched only once the local backend is confirmed.
  */
 const uploadAvatarMutation = Effect.fn(
   function* (file: File, locale: Locale) {
-    const account = yield* admitCurrentAvatarMutation;
+    const { transport, preview } = yield* avatarBackend.pipe(
+      Effect.mapError(() => unavailableError(locale))
+    );
+    if (transport !== "local" || preview !== undefined) {
+      return yield* unavailableError(locale);
+    }
+
+    const account = yield* admitCurrentAvatarMutation.pipe(
+      Effect.provide(avatarAdmissionLayer())
+    );
 
     const buffer = yield* Effect.tryPromise({
       try: () => file.arrayBuffer(),
@@ -128,10 +141,7 @@ const uploadAvatarMutation = Effect.fn(
     return outcome;
   },
   (effect, _file, locale) =>
-    effect.pipe(
-      Effect.provide(avatarAdmissionLayer),
-      Effect.mapError(mapAvatarActionError(locale))
-    )
+    effect.pipe(Effect.mapError(mapAvatarActionError(locale)))
 );
 
 /**
@@ -140,14 +150,17 @@ const uploadAvatarMutation = Effect.fn(
  */
 const removeAvatarMutation = Effect.fn(
   function* (locale: Locale) {
-    const { transport } = yield* avatarBackend.pipe(
+    const { transport, preview } = yield* avatarBackend.pipe(
       Effect.mapError(() => unavailableError(locale))
     );
     const outcome =
-      transport === "local"
-        ? yield* Effect.flatMap(admitCurrentAvatarMutation, (account) =>
-            removeAccountAvatar(account).pipe(
-              Effect.provide(CustomerAvatarService.Live)
+      transport === "local" && preview === undefined
+        ? yield* admitCurrentAvatarMutation.pipe(
+            Effect.provide(avatarAdmissionLayer()),
+            Effect.flatMap((account) =>
+              removeAccountAvatar(account).pipe(
+                Effect.provide(CustomerAvatarService.Live)
+              )
             )
           )
         : yield* removeAvatarOverRpc(locale);
@@ -156,11 +169,7 @@ const removeAvatarMutation = Effect.fn(
     }
     return outcome;
   },
-  (effect, locale) =>
-    effect.pipe(
-      Effect.provide(avatarAdmissionLayer),
-      Effect.mapError(mapAvatarActionError(locale))
-    )
+  (effect, locale) => effect.pipe(Effect.mapError(mapAvatarActionError(locale)))
 );
 
 /**

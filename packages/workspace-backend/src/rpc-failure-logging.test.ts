@@ -664,24 +664,30 @@ test("the door code page logs a read that fails after the call's first one", asy
   expect(lines.join("\n")).not.toContain(orderAccess);
 });
 
-test("the status page logs the failure it answers beside its steps' own lines", async () => {
-  const { result, lines } = await run((client) =>
-    client("Checkout.refreshReservationStatus", {
-      orderId,
-      returnOutcome: "unknown",
-      provider: "nexi",
-    })
-  );
-  expect(result).toMatchObject({
-    _tag: "Failure",
-    failure: { _tag: "CheckoutStatusUnavailable" },
-  });
-  expectDatabaseFailureLogged(
-    "Checkout.refreshReservationStatus",
-    lines.filter((line) => line.includes("CheckoutStatusUnavailable"))
-  );
-  expectNothingPersonal(lines);
-});
+test.each([
+  "Checkout.refreshReservationStatus",
+  "Checkout.statusPage",
+] as const)(
+  "%s reports a failed status lookup without customer details",
+  async (method) => {
+    const { result, lines } = await run((client) =>
+      client(method, {
+        orderId,
+        returnOutcome: "unknown",
+        provider: "nexi",
+      })
+    );
+    expect(result).toMatchObject({
+      _tag: "Failure",
+      failure: { _tag: "CheckoutStatusUnavailable" },
+    });
+    expectDatabaseFailureLogged(
+      method,
+      lines.filter((line) => line.includes("CheckoutStatusUnavailable"))
+    );
+    expectNothingPersonal(lines);
+  }
+);
 
 describe("a call that reads a sealed token without its signing setting", () => {
   // Every query answers, so that only the setting can fail.

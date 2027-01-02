@@ -10,6 +10,8 @@ import { currentInstant } from "@deskohub/workspace-domain/shared/utils/temporal
 import type { CampaignPurpose } from "@deskohub/workspace-email-body/features/email-campaigns/body/campaign-content";
 import { resolveRecipientLocale } from "@deskohub/workspace-email-body/features/email-campaigns/recipient-locale";
 import { Context, Effect, Layer, Option, Order, Result } from "effect";
+import { WorkspaceDatabase } from "../../../db/database.service";
+import { hostDotypos } from "../campaign-operation-providers";
 import { evaluateAudienceFilter } from "./audience-evaluation";
 import {
   type AudienceEvaluationContext,
@@ -260,6 +262,46 @@ export class CampaignRecipientService extends Context.Service<
       )
     )
   );
+
+  /**
+   * Connects to the host's Dotypos for each resolution, so a host without it
+   * fails only the resolutions, as an unavailable source.
+   */
+  static OnDemand = Layer.effect(
+    this,
+    Effect.gen(function* () {
+      const database = Layer.succeed(
+        WorkspaceDatabase,
+        yield* WorkspaceDatabase
+      );
+      const dotypos = yield* hostDotypos;
+      const recipients = CampaignRecipientService.Default.pipe(
+        Layer.provide(AudienceFactsService.Default),
+        Layer.provide(
+          Layer.merge(CampaignCandidateRepository.Default, dotypos)
+        ),
+        Layer.provide(database)
+      );
+      const withRecipients = <A>(
+        read: (
+          service: ICampaignRecipientService
+        ) => Effect.Effect<A, CampaignRecipientResolutionError>
+      ) =>
+        CampaignRecipientService.use(read).pipe(
+          Effect.provide(recipients),
+          Effect.mapError((cause) =>
+            cause instanceof CampaignRecipientResolutionError
+              ? cause
+              : CampaignRecipientResolutionError.dotypos(cause)
+          )
+        );
+      return {
+        resolve: (input) => withRecipients((service) => service.resolve(input)),
+        countByPurpose: (input) =>
+          withRecipients((service) => service.countByPurpose(input)),
+      } satisfies ICampaignRecipientService;
+    })
+  ).pipe(Layer.provide(WorkspaceDatabase.Default));
 }
 
 const toCandidate = (facts: CampaignCandidateFacts): Candidate => ({

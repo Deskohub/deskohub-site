@@ -12,7 +12,10 @@ import { capturePreviewAuthDelivery } from "./preview-auth-delivery";
 const discoveryMethods = new Set<HttpExchangeMethod>(["GET", "HEAD"]);
 
 const routes: readonly ExchangeRoute[] = [
-  { pathPrefix: "/api/auth/", methods: new Set(["GET", "POST"]) },
+  {
+    pathPrefix: "/api/auth/",
+    methods: new Set<HttpExchangeMethod>(["GET", "POST"]),
+  },
   ...[
     "/.well-known/oauth-authorization-server/api/auth",
     "/.well-known/oauth-protected-resource",

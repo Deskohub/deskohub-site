@@ -1,8 +1,5 @@
 import { Context, Effect, Layer, Logger, References, Tracer } from "effect";
-import { PreviewTaskPublication } from "./backend/queue/preview-task-publication";
-import { inheritedConfiguration } from "./env/inherited-configuration";
-import { PreviewExternalProviders } from "./preview-external-providers";
-import { previewHostConfiguration } from "./preview-host-configuration";
+import { inheritedProviderHost } from "./preview-host-configuration";
 import type { WebHandlerHost } from "./web-handler";
 
 /**
@@ -12,17 +9,15 @@ import type { WebHandlerHost } from "./web-handler";
  */
 export const containerWebHandlerHost = Effect.gen(function* () {
   const services = yield* Effect.context<never>();
-  const configuration =
-    previewHostConfiguration(services) ?? (yield* inheritedConfiguration);
+  const { configuration, providers } = yield* inheritedProviderHost;
   const layer = Layer.succeedContext(
     services.pipe(
       Context.pick(
         Logger.CurrentLoggers,
         References.MinimumLogLevel,
-        Tracer.Tracer,
-        PreviewTaskPublication,
-        PreviewExternalProviders
-      )
+        Tracer.Tracer
+      ),
+      Context.merge(providers)
     )
   );
   return { configuration, layer } satisfies Pick<

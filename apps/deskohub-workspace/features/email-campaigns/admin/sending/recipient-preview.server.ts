@@ -4,23 +4,21 @@ import type {
   AdministrationCampaignAudienceType,
   AdministrationCampaignDetailType,
   AdministrationCampaignRecipientPreviewType,
-  AdministrationOperationError,
 } from "@deskohub/workspace-admin-api";
 import { Effect, Match, Option } from "effect";
 import { redirect } from "next/navigation";
-import {
-  AdministrationRecordNotFound,
-  runAdministrationPage,
-} from "@/features/administrators/server/administration-request.server";
+import { AdministrationRecordNotFound } from "@/features/administrators/server/administration-request.server";
 import { getLocalizedPagePath } from "@/features/i18n/page-path";
 import { getRequestLocale } from "@/features/i18n/server/request-locale";
 import type { CampaignId } from "../../campaign-identifiers";
 import { describeAudienceFilter } from "../audience-filter-summary";
 import { loadAudienceValueLookups } from "../audiences/audience-value-lookups.server";
 import {
-  campaignOperationCapabilities,
-  invokeCampaignOperation,
-} from "../campaign-operation-query.server";
+  type CampaignPageError,
+  type CampaignPageInvoker,
+  isInstalledOperationNotFound,
+  runCampaignPage,
+} from "../installed-campaigns.server";
 
 type Campaign = AdministrationCampaignDetailType;
 
@@ -60,17 +58,20 @@ type RecipientPreviewQuery =
  * The Draft lost its audience after it was read: someone cleared it, or the
  * audience was deleted.
  */
-const isAudienceGone = (error: AdministrationOperationError) =>
+const isAudienceGone = (error: CampaignPageError) =>
   error._tag === "OperationConflict" ||
   (error._tag === "OperationNotFound" && error.code === "audience-not-found");
 
-const isResolutionUnavailable = (error: AdministrationOperationError) =>
+const isResolutionUnavailable = (error: CampaignPageError) =>
   error._tag === "OperationUnavailable" &&
   error.code === "recipient-resolution-unavailable";
 
-const queryRecipientPreview = Effect.fn("loadRecipientPreview")(
-  function* (campaignId: CampaignId) {
-    const campaign = yield* invokeCampaignOperation("getCampaign", {
+const queryRecipientPreview = <R>(
+  invoke: CampaignPageInvoker<R>,
+  campaignId: CampaignId
+) =>
+  Effect.gen(function* () {
+    const campaign = yield* invoke("getCampaign", {
       campaignId,
     });
     // Automated campaigns have no admin pages yet.
@@ -81,15 +82,15 @@ const queryRecipientPreview = Effect.fn("loadRecipientPreview")(
     if (campaign.audienceId === null) {
       return { kind: "no-audience", campaign } as const;
     }
-    const found = yield* invokeCampaignOperation("getCampaignAudience", {
+    const found = yield* invoke("getCampaignAudience", {
       audienceId: campaign.audienceId,
     }).pipe(
       Effect.map(Option.some),
-      Effect.catchTag("OperationNotFound", () => Effect.succeedNone)
+      Effect.catchIf(isInstalledOperationNotFound, () => Effect.succeedNone)
     );
     if (Option.isNone(found)) return { kind: "no-audience", campaign } as const;
     const audience = found.value;
-    return yield* invokeCampaignOperation("previewCampaignRecipients", {
+    return yield* invoke("previewCampaignRecipients", {
       campaignId,
     }).pipe(
       Effect.map(
@@ -111,11 +112,12 @@ const queryRecipientPreview = Effect.fn("loadRecipientPreview")(
         Effect.succeed<RecipientPreviewQuery>({ kind: "no-audience", campaign })
       )
     );
-  },
-  Effect.catchTag("OperationNotFound", () =>
-    Effect.fail(new AdministrationRecordNotFound())
-  )
-);
+  }).pipe(
+    Effect.catchIf(isInstalledOperationNotFound, () =>
+      Effect.fail(new AdministrationRecordNotFound())
+    ),
+    Effect.withSpan("loadRecipientPreview")
+  );
 
 /**
  * Resolves a Draft's audience as the real send would right now. A campaign
@@ -125,10 +127,8 @@ export const loadRecipientPreview = async (
   campaignId: CampaignId
 ): Promise<RecipientPreview> => {
   const [query, lookups, locale] = await Promise.all([
-    runAdministrationPage(
-      "email-campaigns.admin.preview-recipients",
-      queryRecipientPreview(campaignId),
-      campaignOperationCapabilities
+    runCampaignPage("email-campaigns.admin.preview-recipients", (invoke) =>
+      queryRecipientPreview(invoke, campaignId)
     ),
     loadAudienceValueLookups(),
     getRequestLocale(),

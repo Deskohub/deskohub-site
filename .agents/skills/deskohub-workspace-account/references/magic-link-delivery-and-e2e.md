@@ -35,6 +35,24 @@
 - Keep open and link tracking off for auth email, and put no profile,
   reservation, billing, or Dotypos identifiers in the subject, body, or tags.
 
+## Installed preview sign-in
+
+Better Auth finishes email delivery and mirrors the signing-in device’s
+analytics choice outside the initiating request. `makeContainerSignIn`
+binds both callbacks to the container’s database, configuration, logging,
+tracer and preview services. It leaves out the request, caller and parent
+span. A preview marker requires a verified API binding on the preview
+stage before either callback can read account data. Never substitute the
+machine’s mail settings or feature flags for a missing binding.
+
+The email follows the login release on that API. The consent ledger uses
+the banner language and the privacy notice for that installation’s
+automatic renewal release. The website follows the verification redirect.
+Native and PWA sign-in use the app callback on the initiating origin and
+verify the link at the same API. The paired PostgreSQL test exercises both
+routes with synthetic addresses in process. Keep the delivery proof out
+of test output.
+
 ## The two authorized bearer-link log lines
 
 These are the only exceptions to the no-bearer-material logging rule.

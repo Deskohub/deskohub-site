@@ -36,6 +36,7 @@ import {
   decideCheckoutRelease,
   decideDiscountRelease,
 } from "./checkout-release-decision";
+import { checkoutStatusPageRpc } from "./checkout-status-page-rpc";
 import {
   authorizeMockPaymentRpc,
   decideMockPaymentRpc,
@@ -105,6 +106,7 @@ export const CheckoutRpcHandlers = CheckoutRpcs.toLayer(
     "Checkout.continueReservationPayment": continueReservationPaymentRpc,
     "Checkout.preparePaymentRetry": preparePaymentRetryRpc,
     "Checkout.reopenPaymentPage": reopenPaymentPageRpc,
+    "Checkout.statusPage": checkoutStatusPageRpc,
     "Checkout.refreshReservationStatus": refreshReservationStatusRpc,
     "Checkout.authorizeMockPayment": authorizeMockPaymentRpc,
     "Checkout.decideMockPayment": decideMockPaymentRpc,

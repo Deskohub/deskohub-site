@@ -15,6 +15,7 @@ import {
 import { m } from "@/features/administration/i18n";
 import { CurrentAdministrator } from "@/features/administrators/backend/current-administrator";
 import { defineAdministrationAction } from "@/features/administrators/server/administration-request.server";
+import type { Locale } from "@/features/i18n";
 import { resolveActionLocale } from "@/features/i18n/server/action-locale";
 import type { WorkspaceActionFailureCopy } from "@/shared/backend/workspace-action";
 import { withAdministrationTransport } from "@/shared/rpc/administration-transport.server";
@@ -34,6 +35,15 @@ const failureCopy: WorkspaceActionFailureCopy = {
 };
 
 const sessionsPath = () => [administrationHref("/[locale]/admin/cli/sessions")];
+
+const finishRenameCliSession = (renamed: boolean, locale: Locale) =>
+  renamed
+    ? Effect.succeed({ notice: m.adminCliRenameSaved({}, { locale }) })
+    : Effect.fail(
+        new PublicSafeActionError({
+          message: m.adminCliRenameSessionMissing({}, { locale }),
+        })
+      );
 
 const { Duration, Never } = cliSessionLifetimeSchema.cases;
 
@@ -78,6 +88,11 @@ const approveCliAuthenticationAction = defineAdministrationAction(
     // The code authenticates the waiting CLI.
     logInput: false,
     capabilities: Layer.empty,
+    // The code travels to the backend only in the request body.
+    installed: (input, _context, client) =>
+      client
+        .approveCliAuthentication(input)
+        .pipe(Effect.map(({ result }) => result)),
   },
   // The code travels to the backend only in the request body.
   Effect.fn(function* (input, { locale }) {
@@ -129,6 +144,8 @@ const revokeCliSessionAction = defineAdministrationAction(
     failureCopy,
     schema: revocationSchema,
     capabilities: Layer.empty,
+    installed: (input, _context, client) =>
+      client.revokeCliSession(input).pipe(Effect.map(({ result }) => result)),
     revalidates: sessionsPath,
   },
   Effect.fn(function* (input, { locale }) {
@@ -175,6 +192,14 @@ const renameCliSessionAction = defineAdministrationAction(
     failureCopy,
     fallback: m.adminCliRenameFailed,
     capabilities: Layer.empty,
+    installed: (input, { locale }, client) =>
+      client
+        .renameCliSession(input)
+        .pipe(
+          Effect.flatMap(({ result }) =>
+            finishRenameCliSession(result.renamed, locale)
+          )
+        ),
     revalidates: sessionsPath,
   },
   Effect.fn(function* (input, { locale }) {
@@ -194,12 +219,7 @@ const renameCliSessionAction = defineAdministrationAction(
           .renameCliSession(input)
           .pipe(Effect.map(({ result }) => result.renamed))
     );
-    if (!renamed) {
-      return yield* new PublicSafeActionError({
-        message: m.adminCliRenameSessionMissing({}, { locale }),
-      });
-    }
-    return { notice: m.adminCliRenameSaved({}, { locale }) };
+    return yield* finishRenameCliSession(renamed, locale);
   })
 );
 

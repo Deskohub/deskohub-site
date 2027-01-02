@@ -1,18 +1,20 @@
 import "@/shared/testing/workspace-test-env";
 
-import { describe, expect, test } from "bun:test";
+import { afterAll, describe, expect, test } from "bun:test";
 import { AuthCleanupService } from "@deskohub/workspace-backend/features/account/backend/auth/auth-cleanup.service";
 import { Effect, Layer } from "effect";
 import { customerAccountIdSchema } from "@/features/account/customer-account";
 import { requireValue } from "@/shared/testing/require-value.test-utils";
 import { workspaceFixtures } from "@/shared/testing/workspace-fixtures.test-utils";
 import {
-  connectWorkspacePostgresTestDatabase,
+  createWorkspacePostgresSuiteDatabase,
   requireTestDatabase,
 } from "@/shared/testing/workspace-postgres-test-database.test-utils";
 import { makeRecordingWorkspaceDatabase } from "@/shared/testing/workspace-recording-database.test-utils";
 
-const testDatabase = await connectWorkspacePostgresTestDatabase();
+// On the shared database, the far-future sweep would tombstone the reservation author.
+const testDatabase = await createWorkspacePostgresSuiteDatabase("auth_cleanup");
+afterAll(() => testDatabase?.close());
 
 const insertUser = (id: string, createdAt?: string) =>
   Effect.runPromise(
@@ -171,13 +173,16 @@ const noAgentRows = {
   agentClientAssertions: 0,
 };
 
-const runSweep = (now: Date) =>
-  Effect.runPromise(
-    Effect.gen(function* () {
-      const cleanup = yield* AuthCleanupService;
-      return yield* cleanup.deleteExpiredRows({ now });
-    }).pipe(Effect.provide(AuthCleanupService.Live))
+const runSweep = (now: Date) => {
+  const service = AuthCleanupService.Default.pipe(
+    Layer.provide(requireTestDatabase(testDatabase).layer)
   );
+  return Effect.runPromise(
+    Effect.flatMap(AuthCleanupService, (cleanup) =>
+      cleanup.deleteExpiredRows({ now })
+    ).pipe(Effect.provide(service))
+  );
+};
 
 /**
  * A now so far in the future that the pre-sweep deletes every ordinary

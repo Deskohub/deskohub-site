@@ -17,6 +17,7 @@ import {
   orWhenUnsupported,
   withAdministrationTransport,
 } from "@/shared/rpc/administration-transport.server";
+import type { WorkspaceRpcClient } from "@/shared/rpc/workspace-rpc-client.server";
 import { CoworkPassesReleaseGateForRun } from "../backend/cowork-passes-release-gate";
 import type { passActionInputSchema } from "./pass-action-input";
 import { PassChangeRefused } from "./pass-change-records";
@@ -43,6 +44,23 @@ const passChangeServices = () =>
   ).pipe(Layer.provide(VercelQueuePublisher));
 
 /**
+ * Changes a pass on the Workspace backend. A change it refuses keeps its
+ * reason.
+ */
+export const changeAdministrationPassFromBackend = (
+  client: Pick<WorkspaceRpcClient, "changeAdministrationPass">,
+  locale: SupportedLocale,
+  input: typeof passActionInputSchema.Type
+) =>
+  client
+    .changeAdministrationPass({ ...input, locale })
+    .pipe(
+      Effect.catchTag("AdminPassChangeRefused", ({ reason }) =>
+        Effect.fail(new PassChangeRefused({ reason }))
+      )
+    );
+
+/**
  * Changes a pass here or on the Workspace backend, as the current
  * administrator. A change the backend refuses keeps its reason, so both
  * places word it the same.
@@ -54,22 +72,25 @@ export const changeAdministrationPass = (
   withAdministrationTransport(
     locale,
     changePass(input, locale).pipe(Effect.provide(passChangeServices())),
-    (client) =>
-      client
-        .changeAdministrationPass({ ...input, locale })
-        .pipe(
-          Effect.catchTag("AdminPassChangeRefused", ({ reason }) =>
-            Effect.fail(new PassChangeRefused({ reason }))
-          )
-        )
+    (client) => changeAdministrationPassFromBackend(client, locale, input)
   );
+
+/** Reads held-up pass changes from the Workspace backend. */
+export const listAdministrationHeldPassChangesFromBackend = (
+  client: WorkspaceRpcClient
+) => client.listAdministrationHeldPassChanges();
+
+/** Reads ended passes with remaining bookings from the Workspace backend. */
+export const listAdministrationUnreleasedPassesFromBackend = (
+  client: WorkspaceRpcClient
+) => client.listAdministrationUnreleasedPasses();
 
 /** The pass changes held up now. Never waits for Dotypos. */
 export const listAdministrationHeldPassChanges = (locale: SupportedLocale) =>
   withAdministrationTransport(
     locale,
     listHeldPassChanges().pipe(Effect.provide(WorkspaceDatabase.Default)),
-    (client) => client.listAdministrationHeldPassChanges()
+    listAdministrationHeldPassChangesFromBackend
   ).pipe(orWhenUnsupported({ total: 0, changes: [] }));
 
 /** The ended passes that still have bookings, with their dates in Dotypos. */
@@ -77,5 +98,5 @@ export const listAdministrationUnreleasedPasses = (locale: SupportedLocale) =>
   withAdministrationTransport(
     locale,
     listUnreleasedPasses().pipe(Effect.provide(heldPassChangeServices)),
-    (client) => client.listAdministrationUnreleasedPasses()
+    listAdministrationUnreleasedPassesFromBackend
   ).pipe(orWhenUnsupported({ total: 0, passes: [] }));

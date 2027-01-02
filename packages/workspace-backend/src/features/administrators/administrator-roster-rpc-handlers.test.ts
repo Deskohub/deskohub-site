@@ -37,6 +37,7 @@ import {
 const actionLog = inMemoryAdministrationActionLog();
 
 const actorEmail = testEmailAddress("roster-rpc-actor");
+const otherEmail = testEmailAddress("roster-rpc-other");
 const grantedEmail = testEmailAddress("roster-rpc-granted");
 const actorId = customerAccountIdSchema.make("synthetic-actor");
 const otherId = customerAccountIdSchema.make("synthetic-other");
@@ -51,10 +52,22 @@ const rosterList = (rpc: string) => {
       grantedBy: null,
       grantedAt: Temporal.Instant.from("2026-11-01T10:00:00Z"),
     },
+    {
+      accountId: otherId,
+      email: otherEmail,
+      grantedBy: { accountId: actorId, email: actorEmail },
+      grantedAt: Temporal.Instant.from("2026-11-02T12:30:00Z"),
+    },
   ]);
 };
 
-type Calls = { grantActor?: string; revokeActor?: string };
+type Calls = {
+  grantActor?: string;
+  revokeActor?: string;
+  listCount: number;
+  sessionReads: number;
+  grantHasCount: number;
+};
 
 const runRoster = (
   rpc:
@@ -66,12 +79,23 @@ const runRoster = (
     | "revokeSelf"
     | "listFailing"
     | "listDefect",
-  granted = true
+  granted = true,
+  sessionUser: { readonly id: string; readonly email: string } = {
+    id: actorId,
+    email: actorEmail,
+  }
 ) => {
-  const calls: Calls = {};
+  const calls: Calls = {
+    listCount: 0,
+    sessionReads: 0,
+    grantHasCount: 0,
+  };
   const log = capturedCloudLog();
   const roster = Layer.mock(AdministratorRoster)({
-    list: rosterList(rpc),
+    list: Effect.suspend(() => {
+      calls.listCount += 1;
+      return rosterList(rpc);
+    }),
     grant: ({ email, actor }) => {
       calls.grantActor = actor.accountId;
       if (rpc === "grantFailing") return Effect.fail(databaseFailure());
@@ -93,23 +117,29 @@ const runRoster = (
     },
   });
   const session = Layer.succeed(WorkspaceSessionAuthority, {
-    getSession: async () => ({
-      user: {
-        id: actorId,
-        email: actorEmail,
-        emailVerified: true,
-        name: "Synthetic administrator",
-        createdAt: new Date(0),
-        updatedAt: new Date(0),
-        deletionRequestedAt: null,
-      },
-    }),
+    getSession: async () => {
+      calls.sessionReads += 1;
+      return {
+        user: {
+          id: sessionUser.id,
+          email: sessionUser.email,
+          emailVerified: true,
+          name: "Synthetic administrator",
+          createdAt: new Date(0),
+          updatedAt: new Date(0),
+          deletionRequestedAt: null,
+        },
+      };
+    },
   });
   const reviewers = Layer.mock(ReviewAccounts)({
     isReviewAccount: () => Effect.succeed(false),
   });
   const grants = Layer.mock(AccountRoleGrants)({
-    has: () => Effect.succeed(granted),
+    has: () => {
+      calls.grantHasCount += 1;
+      return Effect.succeed(granted);
+    },
   });
   const caller = layerCallerContextClient({
     correlationId: crypto.randomUUID(),
@@ -165,18 +195,106 @@ const runRoster = (
 };
 
 test("lists the roster with instants on the wire", async () => {
-  const { result } = await runRoster("list");
-  expect(result).toMatchObject({
-    _tag: "Success",
-    success: [
+  const { result, calls, lines } = await runRoster("list");
+  expect(result).toMatchObject({ _tag: "Success" });
+  if (result._tag === "Success") {
+    expect(result.success).toEqual([
       {
         accountId: actorId,
         email: actorEmail,
         grantedBy: null,
         grantedAt: "2026-11-01T10:00:00Z",
+        isCurrentAccount: true,
       },
-    ],
+      {
+        accountId: otherId,
+        email: otherEmail,
+        grantedBy: { accountId: actorId, email: actorEmail },
+        grantedAt: "2026-11-02T12:30:00Z",
+        isCurrentAccount: false,
+      },
+    ]);
+  }
+  expect(calls.listCount).toBe(1);
+  expect(calls.sessionReads).toBe(1);
+  expect(calls.grantHasCount).toBe(1);
+  expect(lines).toEqual([]);
+});
+
+test("marks only the authenticated acting account by account id without changing roster order", async () => {
+  const asOther = await runRoster("list", true, {
+    id: otherId,
+    email: otherEmail,
   });
+  expect(asOther.result).toMatchObject({ _tag: "Success" });
+  if (asOther.result._tag === "Success") {
+    expect(asOther.result.success).toEqual([
+      {
+        accountId: actorId,
+        email: actorEmail,
+        grantedBy: null,
+        grantedAt: "2026-11-01T10:00:00Z",
+        isCurrentAccount: false,
+      },
+      {
+        accountId: otherId,
+        email: otherEmail,
+        grantedBy: { accountId: actorId, email: actorEmail },
+        grantedAt: "2026-11-02T12:30:00Z",
+        isCurrentAccount: true,
+      },
+    ]);
+  }
+
+  // Even when the session's email matches another row, only actor.accountId decides.
+  const collidingEmail = await runRoster("list", true, {
+    id: otherId,
+    email: actorEmail,
+  });
+  expect(collidingEmail.result).toMatchObject({ _tag: "Success" });
+  if (collidingEmail.result._tag === "Success") {
+    expect(collidingEmail.result.success).toEqual([
+      {
+        accountId: actorId,
+        email: actorEmail,
+        grantedBy: null,
+        grantedAt: "2026-11-01T10:00:00Z",
+        isCurrentAccount: false,
+      },
+      {
+        accountId: otherId,
+        email: otherEmail,
+        grantedBy: { accountId: actorId, email: actorEmail },
+        grantedAt: "2026-11-02T12:30:00Z",
+        isCurrentAccount: true,
+      },
+    ]);
+  }
+
+  // If the acting account isn't present in the roster snapshot, every row is explicitly false.
+  const unlistedActor = await runRoster("list", true, {
+    id: customerAccountIdSchema.make("synthetic-third"),
+    email: actorEmail,
+  });
+  expect(unlistedActor.result).toMatchObject({ _tag: "Success" });
+  if (unlistedActor.result._tag === "Success") {
+    expect(unlistedActor.result.success).toEqual([
+      {
+        accountId: actorId,
+        email: actorEmail,
+        grantedBy: null,
+        grantedAt: "2026-11-01T10:00:00Z",
+        isCurrentAccount: false,
+      },
+      {
+        accountId: otherId,
+        email: otherEmail,
+        grantedBy: { accountId: actorId, email: actorEmail },
+        grantedAt: "2026-11-02T12:30:00Z",
+        isCurrentAccount: false,
+      },
+    ]);
+  }
 });
 
 test("grants and revokes as the administrator the gate admitted", async () => {
@@ -255,4 +373,11 @@ test("refuses a caller without an administrator grant", async () => {
     failure: { _tag: "CallerForbidden" },
   });
   expect(calls.grantActor).toBeUndefined();
+
+  const listed = await runRoster("list", false);
+  expect(listed.result).toMatchObject({
+    _tag: "Failure",
+    failure: { _tag: "CallerForbidden" },
+  });
+  expect(listed.calls.listCount).toBe(0);
 });

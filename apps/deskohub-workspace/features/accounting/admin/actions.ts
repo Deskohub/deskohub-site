@@ -17,14 +17,23 @@ import { defineAdministrationAction } from "@/features/administrators/server/adm
 import type { WorkspaceActionFailureCopy } from "@/shared/backend/workspace-action";
 import type { InvoiceAdministrationCancelResult } from "./invoice-administration.service";
 import {
+  archiveAdministrationInvoiceFromBackend,
   archiveAdministrationInvoice as archiveInvoice,
+  cancelAdministrationInvoiceFromBackend,
   cancelAdministrationInvoice as cancelInvoice,
+  createAdministrationInvoiceFromBackend,
   createAdministrationInvoice as createInvoice,
+  creditAdministrationInvoiceFromBackend,
   creditAdministrationInvoice as creditInvoice,
+  markAdministrationInvoicePaidFromBackend,
   markAdministrationInvoicePaid as markInvoicePaid,
+  previewAdministrationInvoiceCancellationFromBackend,
+  previewAdministrationInvoiceFromBackend,
   previewAdministrationInvoice as previewInvoice,
   previewAdministrationInvoiceCancellation as previewInvoiceCancellation,
+  retryAdministrationInvoiceFromBackend,
   retryAdministrationInvoice as retryInvoice,
+  searchAdministrationInvoiceCustomersFromBackend,
   searchAdministrationInvoiceCustomers as searchInvoiceCustomers,
 } from "./invoice-administration-transport.server";
 import {
@@ -74,6 +83,10 @@ const reservationPaths = (reservationId: string | null) =>
       ]
     : [];
 
+const toPdfDataUrl = (pdf: Uint8Array) => ({
+  dataUrl: `data:application/pdf;base64,${Buffer.from(pdf).toString("base64")}`,
+});
+
 const createInvoiceAction = defineAdministrationAction(
   {
     operation: "invoice-administration.create",
@@ -84,6 +97,8 @@ const createInvoiceAction = defineAdministrationAction(
     logInput: false,
     fallback: m.accountingInvoiceCreateFailed,
     capabilities: Layer.empty,
+    installed: (input, _context, client) =>
+      createAdministrationInvoiceFromBackend(client, input),
     // The service messages stay English: the administration API forwards
     // them to `dhw`.
     publicFailure: (cause, locale) =>
@@ -96,8 +111,10 @@ const createInvoiceAction = defineAdministrationAction(
         ),
         Match.orElse(() => undefined)
       ),
-    revalidates: (_input, { invoiceId }: { readonly invoiceId: string }) =>
-      invoicePaths(invoiceId),
+    revalidates: (
+      _input,
+      { invoiceId }: Effect.Success<ReturnType<typeof createInvoice>>
+    ) => invoicePaths(invoiceId),
   },
   (input, { locale }) => createInvoice(locale, input)
 );
@@ -112,13 +129,13 @@ const previewInvoiceAction = defineAdministrationAction(
     logInput: false,
     fallback: m.accountingInvoiceFormPreviewError,
     capabilities: Layer.empty,
+    installed: (input, _context, client) =>
+      previewAdministrationInvoiceFromBackend(client, input).pipe(
+        Effect.map(toPdfDataUrl)
+      ),
   },
-  Effect.fn(function* (input, { locale }) {
-    const pdf = yield* previewInvoice(locale, input);
-    return {
-      dataUrl: `data:application/pdf;base64,${Buffer.from(pdf).toString("base64")}`,
-    };
-  })
+  (input, { locale }) =>
+    previewInvoice(locale, input).pipe(Effect.map(toPdfDataUrl))
 );
 
 const searchCustomersAction = defineAdministrationAction(
@@ -131,6 +148,8 @@ const searchCustomersAction = defineAdministrationAction(
     logInput: false,
     fallback: m.accountingInvoiceCustomerSearchUnavailable,
     capabilities: Layer.empty,
+    installed: (input, _context, client) =>
+      searchAdministrationInvoiceCustomersFromBackend(client, input.query),
   },
   (input, { locale }) => searchInvoiceCustomers(locale, input.query)
 );
@@ -144,6 +163,8 @@ const retryInvoiceAction = defineAdministrationAction(
     schema: invoiceIdInputSchema,
     fallback: m.accountingInvoiceRetryDeliveryError,
     capabilities: Layer.empty,
+    installed: ({ invoiceId }, _context, client) =>
+      retryAdministrationInvoiceFromBackend(client, invoiceId),
     publicFailure: (cause, locale) =>
       Match.value(cause).pipe(
         Match.tag("InvoiceEmailAlreadyAcceptedError", () =>
@@ -153,7 +174,7 @@ const retryInvoiceAction = defineAdministrationAction(
       ),
     revalidates: (
       { invoiceId },
-      { reservationId }: { readonly reservationId: string | null }
+      { reservationId }: Effect.Success<ReturnType<typeof retryInvoice>>
     ) => [...invoicePaths(invoiceId), ...reservationPaths(reservationId)],
   },
   (input, { locale }) => retryInvoice(locale, input.invoiceId)
@@ -179,6 +200,12 @@ const previewInvoiceCancellationAction = defineAdministrationAction(
     schema: invoiceIdInputSchema,
     fallback: m.accountingInvoiceCancelPreviewFailed,
     capabilities: Layer.empty,
+    installed: ({ invoiceId }, { locale }, client) =>
+      previewAdministrationInvoiceCancellationFromBackend(
+        client,
+        locale,
+        invoiceId
+      ),
     publicFailure: (cause, locale) =>
       Match.value(cause).pipe(
         Match.tag("InvoiceAdministrationNotFoundError", () =>
@@ -206,6 +233,15 @@ type InvoiceCancellationActionResult = {
   readonly reservationEmail: CancelledReservation["email"] | null;
 };
 
+const toCancellationActionResult = (
+  result: InvoiceAdministrationCancelResult
+): InvoiceCancellationActionResult => ({
+  outcome: result.outcome,
+  correctiveDocumentNumber: result.cancellation.correctiveDocumentNumber,
+  reservationId: result.reservation?.reservationId ?? null,
+  reservationEmail: result.reservation?.email ?? null,
+});
+
 const cancelInvoiceAction = defineAdministrationAction(
   {
     operation: "invoice-administration.cancel",
@@ -215,6 +251,10 @@ const cancelInvoiceAction = defineAdministrationAction(
     schema: invoiceCancellationInputSchema,
     fallback: m.accountingInvoiceCancelFailed,
     capabilities: Layer.empty,
+    installed: (input, _context, client) =>
+      cancelAdministrationInvoiceFromBackend(client, input).pipe(
+        Effect.map(toCancellationActionResult)
+      ),
     // The service messages stay English: the administration API forwards
     // them to `dhw`.
     publicFailure: (cause, locale) =>
@@ -235,16 +275,8 @@ const cancelInvoiceAction = defineAdministrationAction(
       { reservationId }: InvoiceCancellationActionResult
     ) => [...invoicePaths(invoiceId), ...reservationPaths(reservationId)],
   },
-  Effect.fn(function* (input, { locale }) {
-    const result = yield* cancelInvoice(locale, input);
-    const outcome: InvoiceCancellationActionResult = {
-      outcome: result.outcome,
-      correctiveDocumentNumber: result.cancellation.correctiveDocumentNumber,
-      reservationId: result.reservation?.reservationId ?? null,
-      reservationEmail: result.reservation?.email ?? null,
-    };
-    return outcome;
-  })
+  (input, { locale }) =>
+    cancelInvoice(locale, input).pipe(Effect.map(toCancellationActionResult))
 );
 
 const invoicePartialCreditInputSchema = Schema.toStandardSchemaV1(
@@ -255,6 +287,14 @@ const invoicePartialCreditInputSchema = Schema.toStandardSchemaV1(
   { parseOptions: strict }
 );
 
+const toPartialCreditActionResult = (
+  result: Effect.Success<ReturnType<typeof creditInvoice>>
+) => ({
+  outcome: result.outcome,
+  correctiveDocumentNumber: result.partialCredit.documentNumber,
+  creditNoteId: result.partialCredit.id,
+});
+
 const creditInvoiceAction = defineAdministrationAction(
   {
     operation: "invoice-administration.credit",
@@ -264,6 +304,10 @@ const creditInvoiceAction = defineAdministrationAction(
     schema: invoicePartialCreditInputSchema,
     fallback: m.accountingInvoiceCreditFailed,
     capabilities: Layer.empty,
+    installed: (input, _context, client) =>
+      creditAdministrationInvoiceFromBackend(client, input).pipe(
+        Effect.map(toPartialCreditActionResult)
+      ),
     publicFailure: (cause, locale) =>
       Match.value(cause).pipe(
         Match.tag("InvoiceAdministrationNotFoundError", () =>
@@ -276,14 +320,8 @@ const creditInvoiceAction = defineAdministrationAction(
       ),
     revalidates: ({ invoiceId }) => invoicePaths(invoiceId),
   },
-  Effect.fn(function* (input, { locale }) {
-    const result = yield* creditInvoice(locale, input);
-    return {
-      outcome: result.outcome,
-      correctiveDocumentNumber: result.partialCredit.documentNumber,
-      creditNoteId: result.partialCredit.id,
-    };
-  })
+  (input, { locale }) =>
+    creditInvoice(locale, input).pipe(Effect.map(toPartialCreditActionResult))
 );
 
 const archiveInvoiceAction = defineAdministrationAction(
@@ -295,6 +333,8 @@ const archiveInvoiceAction = defineAdministrationAction(
     schema: invoiceIdInputSchema,
     fallback: m.accountingInvoiceHideFailed,
     capabilities: Layer.empty,
+    installed: ({ invoiceId }, _context, client) =>
+      archiveAdministrationInvoiceFromBackend(client, invoiceId),
     publicFailure: (cause, locale) =>
       Match.value(cause).pipe(
         Match.tag("InvoiceAdministrationNotFoundError", () =>
@@ -319,6 +359,8 @@ const markInvoicePaidAction = defineAdministrationAction(
     schema: invoicePaymentInputSchema,
     fallback: m.accountingInvoiceMarkPaidFailed,
     capabilities: Layer.empty,
+    installed: (input, _context, client) =>
+      markAdministrationInvoicePaidFromBackend(client, input),
     publicFailure: (cause, locale) =>
       Match.value(cause).pipe(
         Match.tag("InvoiceAdministrationNotFoundError", () =>

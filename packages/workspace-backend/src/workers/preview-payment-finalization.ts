@@ -1,0 +1,92 @@
+import { Config, Effect, Layer } from "effect";
+import type { WorkspaceDatabase } from "../db/database.service";
+import { CheckoutError } from "../features/checkout/backend/checkout/checkout-error";
+import { PaidFulfillmentQueueService } from "../features/checkout/backend/fulfillment/paid-fulfillment-queue-publication";
+import { LatePaymentRecoveryQueueService } from "../features/checkout/backend/payment/late-payment-recovery-queue.service";
+import {
+  type PaymentProviderAdapter,
+  PaymentProviders,
+} from "../features/checkout/backend/payment/payment-provider";
+import { ProviderPaymentFinalizationService } from "../features/checkout/backend/payment/provider-payment-finalization.service";
+import { installedMockPaymentProvider } from "../features/checkout/checkout-payment-lookup";
+import {
+  orderPaymentHandlers,
+  unavailablePreviewNexi,
+} from "../features/checkout/checkout-payment-runtime";
+import { configurationSourceError } from "../shared/env/inherited-configuration";
+import {
+  type PreviewExternalProviders,
+  previewPaymentFinalizationProvider,
+} from "../shared/preview-external-providers";
+
+const refuseWorkerCheckout = () =>
+  Effect.fail(
+    new CheckoutError({
+      code: "checkout_failed",
+      message:
+        "Worker payment finalization cannot create checkout payment sessions.",
+    })
+  );
+
+const workerPaymentFinalizationProviders = Effect.gen(function* () {
+  yield* previewPaymentFinalizationProvider;
+  const stage = yield* Config.String("WORKSPACE_DEPLOYMENT_STAGE").pipe(
+    Config.withDefault("")
+  );
+  if (stage !== "preview") {
+    return yield* Effect.fail(
+      configurationSourceError(
+        "Worker payment finalization is only available on preview."
+      )
+    );
+  }
+  const mock = yield* installedMockPaymentProvider;
+  const verificationOnlyMock: PaymentProviderAdapter = {
+    unconfirmedSessionFailureCode: mock.unconfirmedSessionFailureCode,
+    prepareSession: refuseWorkerCheckout,
+    lookup: mock.lookup,
+    verify: mock.verify,
+  };
+  return PaymentProviders.of({
+    activeProviders: ["mock"],
+    selectForCustomer: refuseWorkerCheckout,
+    forAttempt: (provider) =>
+      provider === "mock" ? verificationOnlyMock : unavailablePreviewNexi,
+  });
+});
+
+/**
+ * Verification-only mock payment providers for an installed `tasks-worker`.
+ * Requires a verified `PreviewExternalProviders` opt-in
+ * (`paymentFinalization: "mock"`) bound to the active preview runtime,
+ * refuses checkout selection and session creation, and leaves Nexi unavailable
+ * with no ambient fallback.
+ */
+export const PreviewPaymentFinalizationProviders: Layer.Layer<
+  PaymentProviders,
+  Config.ConfigError,
+  PreviewExternalProviders | WorkspaceDatabase
+> = Layer.fresh(
+  Layer.effect(PaymentProviders, workerPaymentFinalizationProviders)
+);
+
+const workerPaymentFollowUpQueues = Layer.merge(
+  PaidFulfillmentQueueService.Default,
+  LatePaymentRecoveryQueueService.Default
+);
+
+/**
+ * No scheduler sweeps the installed worker's paid orders. Its only fulfillment
+ * handoff is a queued one, so return publication failures to the delivery.
+ */
+export const previewPaymentFinalizationCore =
+  ProviderPaymentFinalizationService.ForRedelivery.pipe(
+    Layer.provide(
+      Layer.mergeAll(
+        orderPaymentHandlers({ fulfillReservation: "queued" }).pipe(
+          Layer.provide(workerPaymentFollowUpQueues)
+        ),
+        PreviewPaymentFinalizationProviders
+      )
+    )
+  );

@@ -14,6 +14,7 @@ import {
   WorkspaceGoogleCalendarLayer,
 } from "../../../shared/backend/config/google-calendar.config";
 import { ContainerDotypos } from "../../../shared/container-dotypos";
+import { withPreviewExternalProvider } from "../../../shared/preview-external-providers";
 import { RequireAdministratorDefault } from "../../account/auth/rpc-session";
 import {
   type AdminDiscount,
@@ -220,8 +221,11 @@ export const AdminDiscountsRpcHandlers = Layer.mergeAll(
       Layer.provide(
         Layer.mergeAll(
           ContainerDotypos,
-          WorkspaceGoogleCalendarLayer,
-          CalendarResourceConfigLive
+          withPreviewExternalProvider("calendar", WorkspaceGoogleCalendarLayer),
+          withPreviewExternalProvider(
+            "calendarResources",
+            CalendarResourceConfigLive
+          )
         )
       )
     )

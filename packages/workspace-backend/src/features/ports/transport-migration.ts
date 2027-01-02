@@ -71,12 +71,15 @@ type Migrated = Bind<
         | "passes.updatePassPurchasePrice";
       "customer.passes.pay": "PassesCheckout.pay" | "passes.submitPassPurchase";
       "customer.passes.status":
+        | "PassesCheckout.readPage"
         | "PassesCheckout.refreshPurchaseStatus"
         | "passes.getPassPurchaseStatus";
       "customer.passes.holdings":
         | "Passes.accountEntryPacks"
         | "passes.listPasses";
-      "customer.passes.redeem": "passes.getPassBookingOptions";
+      "customer.passes.redeem":
+        | "passes.getPassBookingOptions"
+        | "Passes.coworkBookingPasses";
       "customer.passes.funding": "passes.getReservationPassFunding";
       "customer.passes.access":
         | "ReservationAccess.unlimitedState"

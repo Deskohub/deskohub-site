@@ -5,16 +5,15 @@ import {
   AutomationPreviewId,
 } from "@deskohub/workspace-admin-api";
 import { Effect, Option, Schema } from "effect";
-import { runAdministrationPage } from "@/features/administrators/server/administration-request.server";
 import {
   getSearchParam,
   type SearchParamsRecord,
 } from "@/shared/utils/search-params";
 import type { AutomationDryRunWithLifecycle } from "../../../automation/backend/automation-dry-run.service";
 import {
-  campaignOperationCapabilities,
-  invokeCampaignOperation,
-} from "../../campaign-operation-query.server";
+  isInstalledOperationNotFound,
+  runCampaignPage,
+} from "../../installed-campaigns.server";
 
 const decodePreviewId = Schema.decodeUnknownOption(AutomationPreviewId);
 
@@ -35,16 +34,16 @@ export const loadAutomationDryRun = async (
       : decodePreviewId(getSearchParam(searchParams, "preview"));
   if (Option.isNone(previewId)) return undefined;
   const cursor = getSearchParam(searchParams, "cursor");
-  const dryRun = await runAdministrationPage(
+  const dryRun = await runCampaignPage(
     "email-campaigns.admin.load-automation-dry-run",
-    invokeCampaignOperation("getAutomationDryRun", {
-      previewId: previewId.value,
-      ...(cursor && { cursor }),
-    }).pipe(
-      Effect.map(Option.some),
-      Effect.catchTag("OperationNotFound", () => Effect.succeedNone)
-    ),
-    campaignOperationCapabilities
+    (invoke) =>
+      invoke("getAutomationDryRun", {
+        previewId: previewId.value,
+        ...(cursor && { cursor }),
+      }).pipe(
+        Effect.map(Option.some),
+        Effect.catchIf(isInstalledOperationNotFound, () => Effect.succeedNone)
+      )
   );
   return Option.getOrUndefined(
     Option.filter(

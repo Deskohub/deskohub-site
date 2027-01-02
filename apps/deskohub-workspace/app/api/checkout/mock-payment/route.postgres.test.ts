@@ -31,6 +31,7 @@ import {
   type PreviewExternalProviders,
   previewExternalProviders,
 } from "@deskohub/workspace-backend/shared/preview-external-providers";
+import { makePreviewHarness } from "@deskohub/workspace-backend/shared/preview-external-providers.test-utils";
 import {
   bindingFor,
   configured,
@@ -63,6 +64,7 @@ import type { PaymentSessionInput } from "@/features/checkout/backend/payment/pa
 import {
   resetDeploymentConfig,
   setDeploymentConfig,
+  withTestDeploymentConfig,
 } from "@/shared/testing/deployment-config.test-utils";
 import { workspaceFixtures } from "@/shared/testing/workspace-fixtures.test-utils";
 import { createWorkspacePostgresSuiteDatabase } from "@/shared/testing/workspace-postgres-test-database.test-utils";
@@ -155,7 +157,9 @@ describe.skipIf(!database)("Mock payments on disposable Postgres", () => {
   afterAll(() => database.close());
 
   const run = <A, E>(effect: Effect.Effect<A, E, WorkspaceDatabase>) =>
-    Effect.runPromise(effect.pipe(Effect.provide(database.layer)));
+    Effect.runPromise(
+      effect.pipe(Effect.provide(database.layer), withTestDeploymentConfig)
+    );
 
   const createSession = async () => {
     const adapter = await run(makeMockPaymentProvider);
@@ -291,7 +295,39 @@ describe.skipIf(!database)("Mock payments on disposable Postgres", () => {
         )
       )
     );
-    return { exit, publications };
+    const failures = Exit.isFailure(exit)
+      ? exit.cause.reasons.flatMap((reason) =>
+          reason._tag === "Fail" ? [reason.error] : []
+        )
+      : [];
+    return { exit, publications, failures };
+  };
+
+  const expectUnsettled = async (
+    settled: Awaited<ReturnType<typeof seedWebhookOrder>>,
+    eventId: string
+  ) => {
+    const storedEvents = await run(
+      database.db
+        .select()
+        .from(webhookEvents)
+        .where(eq(webhookEvents.eventId, eventId))
+    );
+    expect(storedEvents).toEqual([]);
+    const [storedAttempt] = await run(
+      database.db
+        .select({ state: paymentAttempts.state })
+        .from(paymentAttempts)
+        .where(eq(paymentAttempts.id, settled.attemptId))
+    );
+    expect(storedAttempt).toEqual({ state: "pending" });
+    const [storedReservation] = await run(
+      database.db
+        .select({ paymentState: workspaceReservations.paymentState })
+        .from(workspaceReservations)
+        .where(eq(workspaceReservations.id, settled.reservationId))
+    );
+    expect(storedReservation).toEqual({ paymentState: "pending" });
   };
 
   test("authorizes a hosted page and persists its decision through the RPC handlers", async () => {
@@ -333,7 +369,7 @@ describe.skipIf(!database)("Mock payments on disposable Postgres", () => {
       ]);
 
       const eventId = `refused-preview-event-${index}-${crypto.randomUUID()}`;
-      const { exit, publications } = await runWebhookRpc(
+      const { exit, publications, failures } = await runWebhookRpc(
         {
           eventId,
           paymentId: settled.session.providerOrderId,
@@ -343,11 +379,6 @@ describe.skipIf(!database)("Mock payments on disposable Postgres", () => {
         providers
       );
       expect(Exit.isFailure(exit)).toBe(true);
-      const failures = Exit.isFailure(exit)
-        ? exit.cause.reasons.flatMap((reason) =>
-            reason._tag === "Fail" ? [reason.error] : []
-          )
-        : [];
       expect(failures).toHaveLength(1);
       expect(failures[0]).toBeInstanceOf(MockPaymentWebhookRefused);
       expect(failures[0]).toMatchObject({
@@ -357,37 +388,21 @@ describe.skipIf(!database)("Mock payments on disposable Postgres", () => {
       });
       expect(publications).toEqual([]);
 
-      const storedEvents = await run(
-        database.db
-          .select()
-          .from(webhookEvents)
-          .where(eq(webhookEvents.eventId, eventId))
-      );
-      expect(storedEvents).toEqual([]);
-      const [storedAttempt] = await run(
-        database.db
-          .select({ state: paymentAttempts.state })
-          .from(paymentAttempts)
-          .where(eq(paymentAttempts.id, settled.attemptId))
-      );
-      expect(storedAttempt).toEqual({ state: "pending" });
-      const [storedReservation] = await run(
-        database.db
-          .select({ paymentState: workspaceReservations.paymentState })
-          .from(workspaceReservations)
-          .where(eq(workspaceReservations.id, settled.reservationId))
-      );
-      expect(storedReservation).toEqual({ paymentState: "pending" });
+      await expectUnsettled(settled, eventId);
     }
   });
 
   test("explicit verified installed mock preview and ordinary sandbox settle hosted RPCs and webhooks on Postgres", async () => {
     setDeploymentConfig({ WORKSPACE_PAYMENT_PROVIDER: "mock" });
     const runtime = runtimeFor(1878, "api");
-    const installedProviders = previewExternalProviders({
+    const installed = {
       binding: bindingFor(runtime),
       role: "api",
       checkoutPayment: "mock",
+    } as const;
+    const installedProviders = previewExternalProviders({
+      ...installed,
+      dotypos: makePreviewHarness("webhook").dotypos,
     });
     const installedSettings = runtimeSettingsFor(runtime);
 
@@ -423,13 +438,7 @@ describe.skipIf(!database)("Mock payments on disposable Postgres", () => {
         host.settings,
         host.providers
       );
-      expect(
-        Exit.isFailure(mismatch.exit)
-          ? mismatch.exit.cause.reasons.flatMap((reason) =>
-              reason._tag === "Fail" ? [reason.error] : []
-            )
-          : []
-      ).toMatchObject([
+      expect(mismatch.failures).toMatchObject([
         {
           _tag: "MockPaymentWebhookRefused",
           failure: "verification_mismatch",
@@ -439,12 +448,29 @@ describe.skipIf(!database)("Mock payments on disposable Postgres", () => {
       expect(mismatch.publications).toEqual([]);
 
       const eventId = `accepted-${crypto.randomUUID()}`;
+      const notification = {
+        eventId,
+        paymentId: order.session.providerOrderId,
+        token: order.session.securityToken,
+      };
+      if (host.providers) {
+        const incomplete = await runWebhookRpc(
+          notification,
+          host.settings,
+          previewExternalProviders(installed)
+        );
+        expect(incomplete.failures).toMatchObject([
+          {
+            _tag: "MockPaymentWebhookRefused",
+            failure: "transition_failed",
+            analytics: [],
+          },
+        ]);
+        expect(incomplete.publications).toEqual([]);
+        await expectUnsettled(order, eventId);
+      }
       const accepted = await runWebhookRpc(
-        {
-          eventId,
-          paymentId: order.session.providerOrderId,
-          token: order.session.securityToken,
-        },
+        notification,
         host.settings,
         host.providers
       );
@@ -494,6 +520,7 @@ describe.skipIf(!database)("Mock payments on disposable Postgres", () => {
       role: "api",
       binding: bindingFor(runtime),
       checkoutPayment: "mock",
+      dotypos: makePreviewHarness("refund").dotypos,
     });
     const order = await seedWebhookOrder();
     const paymentId = order.session.providerOrderId;
