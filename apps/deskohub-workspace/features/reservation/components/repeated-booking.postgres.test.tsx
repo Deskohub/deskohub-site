@@ -19,7 +19,10 @@ import { WorkspaceDatabaseAdvisoryLock } from "@/db/postgres-advisory-lock";
 import { workspaceReservations } from "@/db/schema";
 import { WorkspaceLockSections } from "@/db/workspace-locks";
 import { mockBrowserAccountSession } from "@/features/account/account-session.test-utils";
-import type { CustomerAccountId } from "@/features/account/customer-account";
+import {
+  type CustomerAccountId,
+  customerAccountIdSchema,
+} from "@/features/account/customer-account";
 import { recordCheckoutAnalytics } from "@/features/checkout/backend/analytics/checkout-analytics.service.mock";
 import { ReservationHoldCleanupScheduleService } from "@/features/checkout/backend/holds";
 import { holdReleaseDotypos } from "@/features/checkout/backend/holds/hold-release-dotypos.test-utils";
@@ -185,6 +188,7 @@ describe.skipIf(!postgresDatabase)(
 
     afterEach(async () => {
       cleanup();
+      browserSession.releaseChecks();
       preparePayState.mockReset();
       await payments.forget(authors);
       for (const author of authors) {
@@ -457,6 +461,52 @@ describe.skipIf(!postgresDatabase)(
       await act(async () => browserSession.changeInAnotherTab(undefined));
       await form.show("visible");
       expect(form.opens()).toBeUndefined();
+    });
+
+    describe("while a session check is still running", () => {
+      const openBooking = async () => {
+        await signIn();
+        const first = openForm();
+        await first.submit();
+        first.close();
+        const form = openForm();
+        await form.submit();
+        const booking = form.opens();
+        expect(booking).toBeTruthy();
+        browserSession.holdChecks();
+        return { booking, form };
+      };
+      const refocus = () => window.dispatchEvent(new Event("focus"));
+      const signOut = () => browserSession.changeInAnotherTab(undefined);
+      const switchAccount = () =>
+        browserSession.changeInAnotherTab(
+          customerAccountIdSchema.make("account-b")
+        );
+
+      test.each([
+        ["a sign-out after it began", [refocus, signOut]],
+        ["a sign-out before it began", [signOut, refocus]],
+        ["a switch after it began", [refocus, switchAccount]],
+        ["a switch before it began", [switchAccount, refocus]],
+      ])("drops the booking's link at once on %s", async (_label, events) => {
+        const { form } = await openBooking();
+
+        for (const event of events) await act(async () => void event());
+        expect(form.opens()).toBeUndefined();
+
+        await act(async () => browserSession.releaseChecks());
+        expect(form.opens()).toBeUndefined();
+      });
+
+      test("keeps the link for the same customer", async () => {
+        const { booking, form } = await openBooking();
+
+        await act(async () => void refocus());
+        expect(form.opens()).toBe(booking);
+
+        await act(async () => browserSession.releaseChecks());
+        expect(form.opens()).toBe(booking);
+      });
     });
 
     test("asks on a reloaded page, and books another one when told to", async () => {

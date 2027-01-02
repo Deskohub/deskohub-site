@@ -2,9 +2,9 @@
 
 import { useLayoutEffect, useState } from "react";
 import {
-  countAnalyticsAccountChanges,
   getAnalyticsAccountIdentity,
   refreshAnalyticsAccountIdentity,
+  subscribeAnalyticsAccountChanges,
   subscribeAnalyticsAccountIdentity,
 } from "./analytics-identity";
 import type { CustomerAccountId } from "./customer-account";
@@ -21,7 +21,8 @@ export type FollowedAccount = {
 };
 
 let followed: FollowedAccount = { id: undefined, period: 0 };
-let changes = 0;
+// Whether a session check has finished since the period began.
+let isChecked = false;
 let stopFollowing: (() => void) | undefined;
 const listeners = new Set<() => void>();
 
@@ -33,28 +34,24 @@ const update = (next: FollowedAccount) => {
 
 const follow = () => {
   const identity = getAnalyticsAccountIdentity();
-  const latest = countAnalyticsAccountChanges();
-  // The page's first settled check counts too, but only tells who it is.
-  const isFirstCheck =
-    changes === 0 &&
-    latest === 1 &&
-    (identity.status === "authenticated" || identity.status === "anonymous");
-  const isSamePeriod = latest === changes || isFirstCheck;
-  changes = latest;
-  const period = isSamePeriod ? followed.period : followed.period + 1;
-  if (identity.status === "authenticated") {
-    update({ id: identity.accountId, period });
-  } else if (identity.status !== "pending" || !isSamePeriod) {
-    update({ id: undefined, period });
-  }
+  if (identity.status === "pending") return;
+  isChecked = true;
+  update({
+    id: identity.status === "authenticated" ? identity.accountId : undefined,
+    period: followed.period,
+  });
 };
 
-// From here on a change can go unnoticed, so the account is verified again.
-const endPeriod = () => update({ id: undefined, period: followed.period + 1 });
+// The account changed or may have, so the next check tells who it is.
+const endPeriod = () => {
+  isChecked = false;
+  update({ id: undefined, period: followed.period + 1 });
+};
 
 const subscribe = (listener: () => void) => {
   if (listeners.size === 0) {
-    changes = countAnalyticsAccountChanges();
+    // Takes in what changed earlier, so it doesn't count as a change from now.
+    getAnalyticsAccountIdentity();
     // A document restored by the browser heard nothing from other tabs.
     const handlePageShow = (event: PageTransitionEvent) => {
       if (!event.persisted) return;
@@ -62,10 +59,12 @@ const subscribe = (listener: () => void) => {
       void refreshAnalyticsAccountIdentity();
     };
     window.addEventListener("pageshow", handlePageShow);
-    const unsubscribe = subscribeAnalyticsAccountIdentity(follow);
+    const stopChanges = subscribeAnalyticsAccountChanges(endPeriod);
+    const stopIdentity = subscribeAnalyticsAccountIdentity(follow);
     stopFollowing = () => {
       window.removeEventListener("pageshow", handlePageShow);
-      unsubscribe();
+      stopChanges();
+      stopIdentity();
     };
     follow();
   }
@@ -125,10 +124,7 @@ export const afterAccountCheck = (
   sender: FollowedAccount,
   run: (isUnchanged: boolean) => void
 ) => {
-  const isKnown = () =>
-    isUnchangedSince(sender) ||
-    followed.id !== undefined ||
-    (listeners.size > 0 && getAnalyticsAccountIdentity().status !== "pending");
+  const isKnown = () => isUnchangedSince(sender) || isChecked;
   if (isKnown()) {
     run(isUnchangedSince(sender));
     return;

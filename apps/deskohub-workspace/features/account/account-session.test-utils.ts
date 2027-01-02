@@ -28,12 +28,14 @@ export const mockBrowserAccountSession = () => {
         }
       : null;
   let account: CustomerAccountId | undefined;
+  let held: PromiseWithResolvers<void> | undefined;
   const snapshot = (): SessionSnapshot => ({
     data: signedIn(account),
     error: null,
     isPending: false,
     isRefetching: false,
     refetch: async () => {
+      await held?.promise;
       for (const listener of listeners) listener(snapshot());
     },
   });
@@ -53,6 +55,14 @@ export const mockBrowserAccountSession = () => {
     /** Who the session belongs to from the next check on. */
     signIn: (next: CustomerAccountId | undefined) => {
       account = next;
+    },
+    /** Keeps every session check running until `releaseChecks`. */
+    holdChecks: () => {
+      held ??= Promise.withResolvers<void>();
+    },
+    releaseChecks: () => {
+      held?.resolve();
+      held = undefined;
     },
     /** Another tab signs in or out, and tells this one. */
     changeInAnotherTab: (next: CustomerAccountId | undefined) => {

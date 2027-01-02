@@ -618,6 +618,40 @@ describe("analytics account identity", () => {
     expect(countAnalyticsAccountChanges()).toBeGreaterThan(leaving);
   });
 
+  test("announces an account change while a check keeps the identity pending", async () => {
+    const heard: string[] = [];
+    const stopChanges = analyticsIdentity.subscribeAnalyticsAccountChanges(() =>
+      heard.push("change")
+    );
+    unsubscribe = analyticsIdentity.subscribeAnalyticsAccountIdentity(() =>
+      heard.push(analyticsIdentity.getAnalyticsAccountIdentity().status)
+    );
+    const heardFrom = (run: () => void) => {
+      heard.length = 0;
+      run();
+      return [...heard];
+    };
+    const changeInAnotherTab = () =>
+      window.dispatchEvent(
+        new StorageEvent("storage", {
+          key: "deskohub.account-session-change",
+          newValue: "synthetic-storage-signal",
+        })
+      );
+    await resolveNextRefetch(authenticatedSession("synthetic-account-a"));
+
+    expect(heardFrom(() => window.dispatchEvent(new Event("focus")))).toEqual([
+      "pending",
+    ]);
+    expect(heardFrom(changeInAnotherTab)).toEqual(["change"]);
+    expect(
+      heardFrom(analyticsIdentity.beginAnalyticsAccountTransition)
+    ).toEqual(["change"]);
+
+    stopChanges();
+    expect(heardFrom(changeInAnotherTab)).toEqual([]);
+  });
+
   test("notifies exactly once for confirmed sign-out", async () => {
     unsubscribe = analyticsIdentity.subscribeAnalyticsAccountIdentity(
       () => undefined

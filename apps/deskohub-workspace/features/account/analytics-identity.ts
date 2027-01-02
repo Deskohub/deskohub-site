@@ -96,6 +96,7 @@ const unavailableIdentity: AnalyticsAccountIdentity = {
 const anonymousIdentity: AnalyticsAccountIdentity = { status: "anonymous" };
 
 const listeners: Array<() => void> = [];
+const accountChangeListeners = new Set<() => void>();
 
 let publishedIdentity: AnalyticsAccountIdentity = pendingIdentity;
 let lastSettledIdentity: SettledIdentity | undefined;
@@ -266,17 +267,27 @@ const notifyAccountSessionChange = () => {
   writeAccountSessionChangeMarker(browserWindow);
 };
 
+/** The listeners hear of a change even while a check keeps it pending. */
+const countAccountChange = () => {
+  accountChanges += 1;
+  for (const listener of [...accountChangeListeners]) listener();
+};
+
 /** Records a settled identity and reports whether it changed. */
 const recordSettledIdentity = (identity: AnalyticsAccountIdentity): boolean => {
   const settledIdentity = settledIdentityOf(identity);
   if (settledIdentity === undefined) return false;
 
-  const changed =
-    lastSettledIdentity === undefined ||
-    !sameIdentity(lastSettledIdentity, settledIdentity);
+  const previousIdentity = lastSettledIdentity;
   lastSettledIdentity = settledIdentity;
-  if (changed) accountChanges += 1;
-  return changed;
+  if (previousIdentity === undefined) {
+    // The page's first check counts, but only tells who was there all along.
+    accountChanges += 1;
+    return true;
+  }
+  if (sameIdentity(previousIdentity, settledIdentity)) return false;
+  countAccountChange();
+  return true;
 };
 
 const publish = (
@@ -461,7 +472,7 @@ const requestExternalRefresh = () => {
 
 const beginRemoteAccountTransition = () => {
   refreshEpoch += 1;
-  accountChanges += 1;
+  countAccountChange();
   if (!accountTransitionPending) {
     lifecycleOverride = "pending";
   }
@@ -539,6 +550,20 @@ export function countAnalyticsAccountChanges(): number {
   return accountChanges;
 }
 
+/**
+ * Calls `listener` at the moment the account changes or begins to, also while
+ * a running check keeps the published identity the same. The identity isn't
+ * updated yet then, so don't read it in the listener.
+ */
+export function subscribeAnalyticsAccountChanges(
+  listener: () => void
+): () => void {
+  accountChangeListeners.add(listener);
+  return () => {
+    accountChangeListeners.delete(listener);
+  };
+}
+
 export function subscribeAnalyticsAccountIdentity(
   listener: () => void
 ): () => void {
@@ -582,7 +607,7 @@ export function refreshAnalyticsAccountIdentity(options?: {
 
 export function beginAnalyticsAccountTransition(): void {
   refreshEpoch += 1;
-  accountChanges += 1;
+  countAccountChange();
   accountTransitionPending = true;
   lifecycleOverride = "pending";
   completedRefreshEpoch = undefined;
@@ -592,7 +617,7 @@ export function beginAnalyticsAccountTransition(): void {
 
 export function completeAnalyticsAccountSignOut(): void {
   refreshEpoch += 1;
-  accountChanges += 1;
+  countAccountChange();
   accountTransitionPending = false;
   lifecycleOverride = "anonymous";
   completedRefreshEpoch = undefined;
