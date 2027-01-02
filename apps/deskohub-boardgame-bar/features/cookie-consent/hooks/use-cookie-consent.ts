@@ -60,7 +60,11 @@ export function useCookieConsent(): UseCookieConsentReturn {
   }, []);
 
   const acceptCategory = useCallback((category: ConsentCategory) => {
-    CookieConsent.acceptCategory(category);
+    const current = acceptedConsentCategories(
+      CookieConsent.getUserPreferences()
+    );
+    const next = current.includes(category) ? current : [...current, category];
+    CookieConsent.acceptCategory(next);
   }, []);
 
   const rejectCategory = useCallback((category: ConsentCategory) => {

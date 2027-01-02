@@ -91,14 +91,16 @@ export type EmailBatchResult = EmailSendResult | EmailSendFailure;
 export type EmailMetadataValue = string | number | boolean | null | undefined;
 
 /**
- * Email delivery configuration. The email service reads only `defaultFrom`;
- * `provider`, `apiKey`, and `testMode` are inputs an app reads when it
- * composes its `EmailProviders` chains.
+ * Email delivery configuration. The email service reads only `defaultFrom`
+ * and `defaultReplyTo`; `provider`, `apiKey`, and `testMode` are inputs an app
+ * reads when it composes its `EmailProviders` chains.
  */
 export interface EmailConfig {
   provider?: "resend" | "console";
   apiKey?: string;
   defaultFrom: EmailRecipient;
+  /** Applied whenever a message omits `replyTo`, so replies reach a real mailbox. */
+  defaultReplyTo?: EmailRecipient;
   testMode?: boolean;
 }
 

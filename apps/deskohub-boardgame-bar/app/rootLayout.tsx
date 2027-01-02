@@ -3,7 +3,7 @@ import "@/shared/polyfills/temporal";
 
 import { GoogleTagManager } from "@next/third-parties/google";
 import { Analytics } from "@vercel/analytics/next";
-import type { Metadata, Viewport } from "next";
+import type { Viewport } from "next";
 import type { PropsWithChildren } from "react";
 import { env } from "@/env";
 import { CookieConsentProvider } from "@/features/cookie-consent";
@@ -17,10 +17,6 @@ export const viewport: Viewport = {
   width: "device-width",
   initialScale: 1,
   viewportFit: "cover",
-};
-
-export const metadata: Metadata = {
-  metadataBase: env.NEXT_PUBLIC_DOMAIN,
 };
 
 export default async function RootLayout({
