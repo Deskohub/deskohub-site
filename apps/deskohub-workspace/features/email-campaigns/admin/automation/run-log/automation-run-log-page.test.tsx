@@ -7,6 +7,7 @@ import {
   mock,
   test,
 } from "bun:test";
+import { testEmailAddress } from "@deskohub/test-email";
 import { automationRunSkipReasons } from "@deskohub/workspace-admin-api";
 import { cleanup, render } from "@testing-library/react";
 import { Result } from "effect";
@@ -158,6 +159,21 @@ describe("AutomationRunLogPage", () => {
     expect(parseAutomationRunFilters(submitted)).toEqual(
       parseAutomationRunFilters(searchParams)
     );
+  });
+
+  // The browser makes this check itself, before the page's scripts run.
+  test("the customer filter takes only a Dotypos ID", async () => {
+    const view = await renderPage({});
+    const customer = view.container.querySelector<HTMLInputElement>(
+      'input[name="customer"]'
+    );
+    const accepts = (value: string) =>
+      new RegExp(`^(?:${customer?.pattern})$`, "v").test(value);
+
+    expect(customer?.form?.noValidate).toBe(false);
+    expect(accepts("9000000000000001")).toBe(true);
+    expect(accepts("Test Person")).toBe(false);
+    expect(accepts(testEmailAddress("visitor"))).toBe(false);
   });
 
   test("filters by every skip reason the port knows, and by the flow's steps", async () => {

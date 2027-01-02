@@ -22,6 +22,7 @@ const adaEmail = testEmailAddress("ada");
 const graceEmail = testEmailAddress("grace");
 
 type TestingLibrary = typeof import("@testing-library/react/pure");
+let act: TestingLibrary["act"];
 let cleanup: TestingLibrary["cleanup"];
 let fireEvent: TestingLibrary["fireEvent"];
 let render: TestingLibrary["render"];
@@ -64,7 +65,7 @@ mock.module("next/navigation", () => ({
 describe("ContactForm", () => {
   beforeAll(async () => {
     registerWorkspaceComponentTestEnv();
-    ({ cleanup, fireEvent, render, waitFor } = await import(
+    ({ act, cleanup, fireEvent, render, waitFor } = await import(
       "@testing-library/react/pure"
     ));
   });
@@ -155,6 +156,30 @@ describe("ContactForm", () => {
         elementOf(view.getByLabelText("Name"), HTMLInputElement).value
       ).toBe("X")
     );
+  });
+
+  test("a late prefill fills only fields nobody has touched", async () => {
+    const { ContactForm } = await import("./contact-form");
+    const view = render(<ContactForm locale="en-US" />);
+    const fieldOf = (label: string) =>
+      elementOf(view.getByLabelText(label), HTMLInputElement);
+    const message = elementOf(
+      view.container.querySelector('[name="message"]'),
+      HTMLTextAreaElement
+    );
+    fireEvent.change(fieldOf("Name"), { target: { value: "My name" } });
+    act(() => message.focus());
+
+    contactSearchParams = `name=Query&email=${adaEmail}&message=Query`;
+    view.rerender(<ContactForm locale="en-US" />);
+
+    await waitFor(() =>
+      expect(
+        view.container.querySelector<HTMLInputElement>('[name="email"]')?.value
+      ).toBe(adaEmail)
+    );
+    expect(fieldOf("Name").value).toBe("My name");
+    expect(message.value).toBe("");
   });
 
   test("shows localized errors and retains invalid values", async () => {

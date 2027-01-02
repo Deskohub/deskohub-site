@@ -1,11 +1,12 @@
 "use client";
 
-import { PageForm } from "@deskohub/page-form";
 import type { ComponentProps, ReactNode } from "react";
+import type { FieldValues } from "react-hook-form";
 import {
   DateInput,
   type DateInputProps,
 } from "@/shared/components/date-time/date-input";
+import { type EarlyEntryForm, PageForm } from "@/shared/components/page-form";
 import {
   FilterInput,
   filterControlClassName,
@@ -45,7 +46,8 @@ export function AdministrationFilterField({
  * A filter's date on the shared date control. The label sits above the
  * control instead of around it, as the control holds its own calendar
  * button. The control takes the width of its cell, so a standalone filter
- * form gives it one.
+ * form gives it one. Only scripts turn typed text into the submitted date, so
+ * the form's submit button stays disabled until they run.
  */
 export function AdministrationFilterDateField({
   className,
@@ -84,14 +86,25 @@ export function AdministrationFilterSelect({
   );
 }
 
-export function AdministrationFilterForm({
+/**
+ * A list's filters, which the address keeps. The browser can submit it before
+ * the scripts run, so every field that can't wait for them takes a choice or a
+ * checked ID, never free text. A form with a date field disables its
+ * submit button until then.
+ */
+export function AdministrationFilterForm<
+  Input extends FieldValues,
+  Output = Input,
+>({
   action,
   children,
   className,
+  form,
   variant = "toolbar",
   ...props
 }: Omit<ComponentProps<"form">, "action" | "method"> & {
   readonly action?: AdministrationHref;
+  readonly form?: EarlyEntryForm<Input, Output>;
   readonly variant?: "standalone" | "toolbar";
 }) {
   const locale = useRouteLocale();
@@ -110,6 +123,7 @@ export function AdministrationFilterForm({
         className
       )}
       action={localizedAction}
+      form={form}
       method="get"
       {...props}
     >

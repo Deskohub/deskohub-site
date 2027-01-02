@@ -1,7 +1,6 @@
 "use client";
 
-import { PageForm } from "@deskohub/page-form";
-import { Option, Schema } from "effect";
+import { Option, Predicate, Schema } from "effect";
 import { Search } from "lucide-react";
 import { type FormEvent, type ReactNode, useState } from "react";
 import { AdministrationLink } from "@/features/administration/admin-link";
@@ -21,6 +20,8 @@ import {
   AdministrationTableToolbar,
 } from "@/features/administration/table-toolbar";
 import type { Locale } from "@/features/i18n";
+import { useClientReady } from "@/shared/browser/use-client-ready";
+import { PageForm } from "@/shared/components/page-form";
 import { Button } from "@/shared/components/ui/button";
 import { StatusBadge } from "@/shared/components/ui/status-badge";
 import { formatCount } from "@/shared/utils/number";
@@ -59,6 +60,7 @@ export function AdminPassFilters({
   readonly locale: Locale;
   readonly actions?: ReactNode;
 }) {
+  const isReady = useClientReady();
   const [product, setProduct] = useState("");
   const [tier, setTier] = useState("");
   const [status, setStatus] = useState("");
@@ -128,7 +130,20 @@ export function AdminPassFilters({
 
   return (
     <>
-      <PageForm onSubmit={submit}>
+      <PageForm
+        onEarlyEntries={(entries) => {
+          for (const [name, setFilter] of [
+            ["product", setProduct],
+            ["tier", setTier],
+            ["status", setStatus],
+            ["source", setSource],
+          ] as const) {
+            const choice = entries.get(name);
+            if (Predicate.isString(choice)) setFilter(choice);
+          }
+        }}
+        onSubmit={submit}
+      >
         <fieldset disabled={pending}>
           <AdministrationTableToolbar
             actions={actions}
@@ -170,6 +185,7 @@ export function AdminPassFilters({
                 >
                   <AdministrationFilterSelect
                     id="pass-product"
+                    name="product"
                     value={product}
                     onChange={(event) => setProduct(event.currentTarget.value)}
                   >
@@ -189,6 +205,7 @@ export function AdminPassFilters({
                 >
                   <AdministrationFilterSelect
                     id="pass-tier"
+                    name="tier"
                     value={tier}
                     onChange={(event) => setTier(event.currentTarget.value)}
                   >
@@ -206,6 +223,7 @@ export function AdminPassFilters({
                 >
                   <AdministrationFilterSelect
                     id="pass-status"
+                    name="status"
                     value={status}
                     onChange={(event) => setStatus(event.currentTarget.value)}
                   >
@@ -225,6 +243,7 @@ export function AdminPassFilters({
                 >
                   <AdministrationFilterSelect
                     id="pass-source"
+                    name="source"
                     value={source}
                     onChange={(event) => setSource(event.currentTarget.value)}
                   >
@@ -240,6 +259,7 @@ export function AdminPassFilters({
                 </AdministrationFilterField>
                 <Button
                   className="col-span-full 2xl:col-span-1"
+                  disabled={!isReady}
                   type="submit"
                   variant="secondary"
                 >

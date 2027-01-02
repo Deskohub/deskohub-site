@@ -1,7 +1,6 @@
 "use client";
 
 import { effectSchemaResolver } from "@deskohub/effect-schema-resolver";
-import { PageForm } from "@deskohub/page-form";
 import { Option } from "effect";
 import { Plus } from "lucide-react";
 import { useRouter } from "next/navigation";
@@ -15,6 +14,8 @@ import { m } from "@/features/administration/i18n";
 import { AdministrationAlert } from "@/features/administration/notice";
 import { discountLabelFor } from "@/features/discounts/discount-label";
 import type { DotyposCustomerId } from "@/features/reservation/dotypos-customer";
+import { useClientReady } from "@/shared/browser/use-client-ready";
+import { PageForm } from "@/shared/components/page-form";
 import { Button } from "@/shared/components/ui/button";
 import { ChoiceCard } from "@/shared/components/ui/choice-card";
 import {
@@ -136,6 +137,7 @@ export function DiscountCodeCreationForm({
   return (
     <Form {...form}>
       <PageForm
+        form={form}
         aria-label={m.discountsCodeCreateSubmit({}, { locale })}
         noValidate
         onSubmit={form.handleSubmit(submit)}
@@ -317,6 +319,7 @@ function DiscountCodeCreationActions({
   readonly onCancel: () => void;
   readonly showCancel: boolean;
 }) {
+  const isReady = useClientReady();
   const locale = useRouteLocale();
   return (
     <div className="mt-6 flex flex-wrap justify-end gap-3 border-t border-navy-blue/10 pt-5">
@@ -325,7 +328,7 @@ function DiscountCodeCreationActions({
           {m.discountsCancel({}, { locale })}
         </Button>
       )}
-      <Button disabled={isExecuting} type="submit">
+      <Button disabled={!isReady || isExecuting} type="submit">
         <Plus aria-hidden className="size-4" />
         {isExecuting
           ? m.discountsCreating({}, { locale })

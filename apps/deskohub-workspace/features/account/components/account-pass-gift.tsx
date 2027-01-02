@@ -1,6 +1,5 @@
 "use client";
 
-import { PageForm } from "@deskohub/page-form";
 import { Mail } from "lucide-react";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { type ReactNode, useActionState, useEffect, useRef } from "react";
@@ -8,6 +7,7 @@ import { getAccountSectionPath } from "@/features/account/routes";
 import { type Locale, m } from "@/features/i18n";
 import type { OrderId } from "@/features/order";
 import { resendEntryPackInvitation } from "@/features/passes/entry-pack-gift-actions";
+import { PageForm } from "@/shared/components/page-form";
 import { Button } from "@/shared/components/ui/button";
 import { cn } from "@/shared/utils";
 

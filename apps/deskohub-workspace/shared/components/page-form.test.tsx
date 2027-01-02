@@ -5,6 +5,7 @@ import { act, type ReactNode, useState } from "react";
 import { renderToStaticMarkup, renderToString } from "react-dom/server";
 import { Controller, useForm } from "react-hook-form";
 import { PageForm } from "./page-form";
+import { Input } from "./ui/input";
 
 // The DOM must exist before React DOM loads so its event system binds to it.
 GlobalRegistrator.register();
@@ -58,7 +59,12 @@ test("a filter keeps its GET address", () => {
   expect(html).toContain('method="get"');
 });
 
-type Values = { readonly name: string; readonly email: string };
+type Values = {
+  readonly name: string;
+  readonly email: string;
+  readonly kind: string;
+  readonly seats: number;
+};
 
 function ContactForm({
   onValues,
@@ -66,82 +72,90 @@ function ContactForm({
   readonly onValues: (values: Values) => void;
 }) {
   const form = useForm<Values>({
-    defaultValues: { name: "", email: "" },
-    values: { name: "", email: "" },
+    defaultValues: { name: "", email: "", kind: "old", seats: 1 },
   });
   return (
-    <PageForm onSubmit={form.handleSubmit(onValues)}>
-      <input {...form.register("name")} />
+    <PageForm form={form} onSubmit={form.handleSubmit(onValues)}>
+      <Input {...form.register("name")} />
       <Controller
         control={form.control}
         name="email"
-        render={({ field }) => <input {...field} />}
+        render={({ field }) => <Input {...field} type="email" />}
       />
+      <input type="radio" value="old" {...form.register("kind")} />
+      <input type="radio" value="new" {...form.register("kind")} />
+      <Controller
+        control={form.control}
+        name="seats"
+        render={({ field }) => (
+          <Input
+            {...field}
+            onChange={(event) => field.onChange(Number(event.target.value))}
+            type="number"
+          />
+        )}
+      />
+      <output>{form.watch("name")}</output>
     </PageForm>
   );
 }
 
 test("registered and controlled fields keep and submit what was typed early", async () => {
   const onValues = mock((_values: Values) => {});
+  const onEvent = mock(() => {});
   const form = await hydrateAfter(
     <ContactForm onValues={(values) => onValues(values)} />,
     (early) => {
       field(early, "name").value = "Test Person";
       field(early, "email").value = EMAIL;
+      field(early, "seats").value = "3";
+      const choice = early.querySelector<HTMLInputElement>('[value="new"]');
+      if (choice) choice.checked = true;
+      for (const type of ["input", "change", "click", "focusout"]) {
+        early.addEventListener(type, onEvent);
+      }
     }
   );
 
+  expect(onEvent).not.toHaveBeenCalled();
   expect(field(form, "name").value).toBe("Test Person");
   expect(field(form, "email").value).toBe(EMAIL);
+  expect(form.querySelector("output")?.textContent).toBe("Test Person");
   await act(async () => form.requestSubmit());
-  expect(onValues.mock.calls).toEqual([
-    [{ name: "Test Person", email: EMAIL }],
-  ]);
+  // A value the form derives from the text stays the form's own.
+  expect(onValues.mock.calls[0]?.[0]).toEqual({
+    name: "Test Person",
+    email: EMAIL,
+    kind: "new",
+    seats: 1,
+  });
 });
 
 function Choices() {
-  const [choice, setChoice] = useState({
-    consent: false,
-    months: "1",
-    size: "5",
-    tier: "open",
-  });
+  const [size, setSize] = useState("5");
+  const [months, setMonths] = useState("1");
   return (
-    <PageForm data-choice={JSON.stringify(choice)}>
-      {["5", "10", "20"].map((size) => (
+    <PageForm
+      data-choice={`${size} ${months}`}
+      onEarlyEntries={(entries) => {
+        setSize(String(entries.get("size") ?? size));
+        setMonths(String(entries.get("months") ?? months));
+      }}
+    >
+      {["5", "10"].map((option) => (
         <input
-          checked={choice.size === size}
-          key={size}
+          checked={size === option}
+          key={option}
           name="size"
-          onChange={() => setChoice({ ...choice, size })}
+          onChange={() => setSize(option)}
           type="radio"
-          value={size}
+          value={option}
         />
       ))}
-      {["open", "private"].map((tier) => (
-        <input
-          checked={choice.tier === tier}
-          key={tier}
-          name="tier"
-          onChange={() => setChoice({ ...choice, tier })}
-          type="radio"
-          value={tier}
-        />
-      ))}
-      <input
-        checked={choice.consent}
-        name="consent"
-        onChange={(event) =>
-          setChoice({ ...choice, consent: event.target.checked })
-        }
-        type="checkbox"
-      />
       <select
         name="months"
-        onChange={(event) =>
-          setChoice({ ...choice, months: event.target.value })
-        }
-        value={choice.months}
+        onChange={(event) => setMonths(event.target.value)}
+        value={months}
       >
         <option value="1">1</option>
         <option value="3">3</option>
@@ -150,46 +164,22 @@ function Choices() {
   );
 }
 
-const choiceOf = (form: HTMLFormElement) =>
-  JSON.parse(form.dataset.choice ?? "null");
-
-test("every choice made early reaches the form's state", async () => {
+test("a form with its own state takes over the choices made early", async () => {
   const form = await hydrateAfter(<Choices />, (early) => {
-    const check = (selector: string) => {
-      const input = early.querySelector<HTMLInputElement>(selector);
-      if (input) input.checked = true;
-    };
-    check('[name="size"][value="20"]');
-    check('[name="tier"][value="private"]');
-    check('[name="consent"]');
+    const choice = early.querySelector<HTMLInputElement>('[value="10"]');
+    if (choice) choice.checked = true;
     field(early, "months").value = "3";
   });
 
-  expect(choiceOf(form)).toEqual({
-    consent: true,
-    months: "3",
-    size: "20",
-    tier: "private",
-  });
-  expect(
-    Array.from(
-      form.querySelectorAll<HTMLInputElement>(":checked"),
-      (input) => input.value
-    )
-  ).toContain("20");
-
-  // The replay leaves the group working: the first choice can be taken back.
-  await act(async () =>
-    form.querySelector<HTMLInputElement>('[name="size"][value="5"]')?.click()
-  );
-  expect(choiceOf(form).size).toBe("5");
+  expect(form.dataset.choice).toBe("10 3");
+  expect(form.querySelector<HTMLInputElement>(":checked")?.value).toBe("10");
 });
 
-test("an untouched form fires no change", async () => {
-  const onInput = mock(() => {});
+test("an untouched form reports nothing", async () => {
+  const onEarlyEntries = mock(() => {});
   await hydrateAfter(
-    <PageForm onBlur={onInput} onChange={onInput}>
-      <input defaultValue="kept" name="name" />
+    <PageForm onEarlyEntries={onEarlyEntries}>
+      <Input defaultValue="kept" name="name" />
       <input defaultChecked name="size" type="radio" value="5" />
       <input name="size" type="radio" value="10" />
       <select defaultValue="3" name="months">
@@ -200,5 +190,5 @@ test("an untouched form fires no change", async () => {
     () => {}
   );
 
-  expect(onInput).not.toHaveBeenCalled();
+  expect(onEarlyEntries).not.toHaveBeenCalled();
 });

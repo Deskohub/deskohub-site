@@ -1,7 +1,6 @@
 "use client";
 
 import { effectSchemaResolver } from "@deskohub/effect-schema-resolver";
-import { PageForm } from "@deskohub/page-form";
 import { Archive, ArchiveRestore, Trash2 } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
@@ -19,6 +18,8 @@ import { ConfirmDialog } from "@/features/administration/confirm-dialog";
 import { m } from "@/features/administration/i18n";
 import { AdministrationAlert } from "@/features/administration/notice";
 import type { Locale } from "@/features/i18n";
+import { useClientReady } from "@/shared/browser/use-client-ready";
+import { PageForm } from "@/shared/components/page-form";
 import { Button } from "@/shared/components/ui/button";
 import {
   Form,
@@ -131,6 +132,7 @@ function AudienceForm({
   readonly audience: AudienceEditorData | undefined;
   readonly lookups: AudienceValueLookups;
 }) {
+  const isReady = useClientReady();
   const router = useRouter();
   const locale = useRouteLocale();
   const [feedback, setFeedback] = useState<Feedback | null>(null);
@@ -173,6 +175,7 @@ function AudienceForm({
   return (
     <Form {...form}>
       <PageForm
+        form={form}
         noValidate
         className="space-y-6"
         onSubmit={form.handleSubmit((values) => {
@@ -247,7 +250,9 @@ function AudienceForm({
           <Button
             type="submit"
             disabled={
-              isExecuting || (audience !== undefined && !form.formState.isDirty)
+              !isReady ||
+              isExecuting ||
+              (audience !== undefined && !form.formState.isDirty)
             }
           >
             {isExecuting

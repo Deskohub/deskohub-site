@@ -1,7 +1,6 @@
 "use client";
 
 import { effectSchemaResolver } from "@deskohub/effect-schema-resolver";
-import { PageForm } from "@deskohub/page-form";
 import { Option, type Schema } from "effect";
 import { Trash2 } from "lucide-react";
 import { useRouter } from "next/navigation";
@@ -14,6 +13,8 @@ import {
 } from "react-hook-form";
 import { m } from "@/features/administration/i18n";
 import { AdministrationAlert } from "@/features/administration/notice";
+import { useClientReady } from "@/shared/browser/use-client-ready";
+import { PageForm } from "@/shared/components/page-form";
 import { Button } from "@/shared/components/ui/button";
 import { Form } from "@/shared/components/ui/form";
 import { useRouteLocale } from "@/shared/i18n/route-locale";
@@ -140,11 +141,13 @@ export function MutationForm<Input extends FieldValues, Values = Input>({
     },
   });
 
+  const isReady = useClientReady();
   const disabled = isExecuting || (requireDirty && !isDirty);
 
   return (
     <Form {...form}>
       <PageForm
+        form={form}
         className={cn(compact && "grid gap-3")}
         noValidate
         onSubmit={(event) => {
@@ -182,7 +185,7 @@ export function MutationForm<Input extends FieldValues, Values = Input>({
         >
           {!compact && <div>{deleteControl}</div>}
           <Button
-            disabled={disabled}
+            disabled={!isReady || disabled}
             tone={isDirty ? "burned-orange-ink" : "burned-orange"}
             type="submit"
           >

@@ -1,4 +1,3 @@
-import { PageForm } from "@deskohub/page-form";
 import { Coffee } from "lucide-react";
 import { useId } from "react";
 import { workspaceProductMonitorOptions } from "@/features/checkout/product-catalog";
@@ -13,6 +12,7 @@ import {
   fromCalendarDate,
   toCalendarDate,
 } from "@/shared/components/date-time/canonical-value";
+import { PageForm } from "@/shared/components/page-form";
 import { Button } from "@/shared/components/ui/button";
 import { Calendar, getCalendarLocale } from "@/shared/components/ui/calendar";
 import { ChoiceCard } from "@/shared/components/ui/choice-card";
@@ -23,6 +23,7 @@ import { formatCount } from "@/shared/utils/number";
 import { type PlainDate, plainDateStringSchema } from "@/shared/utils/temporal";
 import {
   getUnlimitedPassPrice,
+  passTiers,
   unlimitedPassCoffeePrice,
   unlimitedPassDays,
 } from "../pass-offer";
@@ -72,7 +73,8 @@ export function UnlimitedPassChoose({
   readonly onAutoRenewChange?: (autoRenew: boolean) => void;
   readonly onOptionsChange: (
     options: UnlimitedPassOptions,
-    date?: PlainDate
+    date?: PlainDate,
+    autoRenew?: boolean
   ) => void;
   readonly onMonthChange: (month: PlainDate) => void;
   readonly onStartDateChange: (date: PlainDate | undefined) => void;
@@ -97,20 +99,30 @@ export function UnlimitedPassChoose({
   const selected =
     startDate !== undefined && enabled.has(startDate) ? startDate : undefined;
   const calendarSelection = fixedStartDate ?? selected;
-  const changeOptions = (next: UnlimitedPassOptions) => {
+  const changeOptions = (next: UnlimitedPassOptions, renew?: boolean) => {
     const date =
       startDate !== undefined &&
       starts !== undefined &&
       !availableUnlimitedPassStarts(starts, next).includes(startDate)
         ? undefined
         : startDate;
-    onOptionsChange(next, date);
+    onOptionsChange(next, date, renew);
   };
 
   return (
     <ReservationFormCard>
       <PageForm
         className="space-y-7"
+        onEarlyEntries={(entries) => {
+          const tier = passTiers.find(
+            (option) => option === entries.get("tier")
+          );
+          const mode = entries.get("purchaseMode");
+          changeOptions(
+            tier ? unlimitedPassOptionsForTier(tier) : options,
+            mode === undefined ? undefined : mode === "auto-renew"
+          );
+        }}
         onSubmit={(event) => {
           event.preventDefault();
           if (selected) onContinue({ ...options, startDate: selected });
@@ -146,6 +158,7 @@ export function UnlimitedPassChoose({
                   className="size-4 accent-burned-orange"
                   checked={!autoRenew}
                   onChange={() => onAutoRenewChange(false)}
+                  value="one-time"
                 />
                 {m.unlimitedPassCheckoutOneTime({}, { locale })}
               </ChoiceCard>
@@ -156,6 +169,7 @@ export function UnlimitedPassChoose({
                   className="size-4 accent-burned-orange"
                   checked={autoRenew === true}
                   onChange={() => onAutoRenewChange(true)}
+                  value="auto-renew"
                 />
                 {m.unlimitedPassCheckoutAutoRenew({}, { locale })}
               </ChoiceCard>

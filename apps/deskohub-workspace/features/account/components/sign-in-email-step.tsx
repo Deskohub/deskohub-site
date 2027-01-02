@@ -1,7 +1,6 @@
 "use client";
 
 import { effectSchemaResolver } from "@deskohub/effect-schema-resolver";
-import { PageForm } from "@deskohub/page-form";
 import { Schema } from "effect";
 import { Loader2 } from "lucide-react";
 import type { FormEvent } from "react";
@@ -14,6 +13,7 @@ import { signInEmailFailureMessage } from "@/features/account/components/sign-in
 import type { GoogleSignInFailure } from "@/features/account/google-sign-in";
 import type { SignInNotice, SignInPurpose } from "@/features/account/routes";
 import { type Locale, m } from "@/features/i18n";
+import { PageForm } from "@/shared/components/page-form";
 import { Button } from "@/shared/components/ui/button";
 import { DangerFormMessage } from "@/shared/components/ui/danger-form-message";
 import {

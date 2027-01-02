@@ -6,7 +6,6 @@ import {
   isSupportedLocale,
   supportedLocales,
 } from "@deskohub/i18n/locale-registry";
-import { PageForm } from "@deskohub/page-form";
 import { findMoneyEntryProblem } from "@deskohub/workspace-domain/features/administration/money-entry-message";
 import { readMoneyEntry } from "@deskohub/workspace-domain/shared/money/money-entry";
 import { BigDecimal, Option, Result, Schema } from "effect";
@@ -25,7 +24,9 @@ import { m } from "@/features/administration/i18n";
 import { MoneyInput } from "@/features/administration/money-input";
 import type { Locale } from "@/features/i18n";
 import { getLocalizedPagePath } from "@/features/i18n/routing";
+import { useClientReady } from "@/shared/browser/use-client-ready";
 import { FormDateInput } from "@/shared/components/date-time/form-fields";
+import { PageForm } from "@/shared/components/page-form";
 import { Button } from "@/shared/components/ui/button";
 import { Checkbox } from "@/shared/components/ui/checkbox";
 import { ChoiceCard } from "@/shared/components/ui/choice-card";
@@ -200,6 +201,7 @@ export function InvoiceCreationForm({
   readonly defaultServiceDate: string;
   readonly suggestedVariableSymbol: string;
 }) {
+  const isReady = useClientReady();
   const router = useRouter();
   const locale = useRouteLocale();
   // A currency outside the offered list accepts whole units only.
@@ -354,6 +356,7 @@ export function InvoiceCreationForm({
     <>
       <Form {...form}>
         <PageForm
+          form={form}
           className="space-y-6"
           noValidate
           onSubmit={(event) => {
@@ -389,7 +392,9 @@ export function InvoiceCreationForm({
           <div className="flex justify-end">
             <Button
               disabled={
-                isCreating || (customerMode === "existing" && !customer)
+                !isReady ||
+                isCreating ||
+                (customerMode === "existing" && !customer)
               }
               type="submit"
             >

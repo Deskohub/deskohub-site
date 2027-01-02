@@ -1,7 +1,7 @@
-import { PageForm } from "@deskohub/page-form";
 import type { ListedPaymentSubmitDocument } from "@deskohub/workspace-backend/features/checkout/backend/checkout/payment-submit-documents";
 import type { ReservationBillingSelection } from "@deskohub/workspace-domain/features/accounting/reservation-billing-selection.i18n";
 import Interpolate from "@doist/react-interpolate";
+import { Predicate } from "effect";
 import Link from "next/link";
 import { type Ref, useId, useState } from "react";
 import { getAccountSectionPath } from "@/features/account/routes";
@@ -21,6 +21,8 @@ import {
 import { type Locale, m } from "@/features/i18n";
 import type { OrderId } from "@/features/order";
 import { reservationStatusPath } from "@/features/reservation/routes";
+import { useClientReady } from "@/shared/browser/use-client-ready";
+import { PageForm } from "@/shared/components/page-form";
 import { Button } from "@/shared/components/ui/button";
 import { Checkbox } from "@/shared/components/ui/checkbox";
 import { ChoiceCard } from "@/shared/components/ui/choice-card";
@@ -101,6 +103,7 @@ export function PassPurchasePay({
     readonly returnExpiredQuoteToStatus?: boolean;
     readonly onSwitchToOneTime?: () => Promise<string | undefined>;
   }) {
+  const isReady = useClientReady();
   const [price, setPrice] = useState(state.price);
   const [disclosure, setDisclosure] = useState(state.disclosure);
   const [checked, setChecked] = useState(false);
@@ -407,6 +410,10 @@ export function PassPurchasePay({
         ) : (
           <PageForm
             className="space-y-2"
+            onEarlyEntries={(entries) => {
+              const code = entries.get("discountCode");
+              if (Predicate.isString(code)) setDraft(code);
+            }}
             onSubmit={(event) => {
               event.preventDefault();
               if (draft.trim() && !busy && !quoteUnavailable) updateCode(draft);
@@ -427,7 +434,7 @@ export function PassPurchasePay({
                 onChange={(event) => setDraft(event.currentTarget.value)}
               />
               <Button
-                disabled={!draft.trim() || busy || quoteUnavailable}
+                disabled={!isReady || !draft.trim() || busy || quoteUnavailable}
                 variant="secondary"
                 type="submit"
               >

@@ -370,7 +370,7 @@ describe("CheckoutPayPage payment navigation", () => {
       expect(newCard).toHaveProperty("checked", true);
       expect(savedCard).toHaveProperty("checked", false);
       expect(savedCard.getAttribute("data-slot")).toBe("checkout-saved-card");
-      expect(savedCard.getAttribute("value")).toBeNull();
+      expect(savedCard.getAttribute("value")).toBe("0");
       expect(view.container.innerHTML).not.toContain(card.contractId);
 
       fireEvent.click(savedCard);

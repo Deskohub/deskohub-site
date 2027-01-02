@@ -1,9 +1,10 @@
 "use client";
 
 import { effectSchemaResolver } from "@deskohub/effect-schema-resolver";
-import { PageForm } from "@deskohub/page-form";
 import { useForm } from "react-hook-form";
 import { m } from "@/features/administration/i18n";
+import { useClientReady } from "@/shared/browser/use-client-ready";
+import { PageForm } from "@/shared/components/page-form";
 import { Button } from "@/shared/components/ui/button";
 import {
   Form,
@@ -35,6 +36,7 @@ export function GrantAdministratorForm({
       | { readonly kind: "failed"; readonly message: string }
   ) => void;
 }) {
+  const isReady = useClientReady();
   const locale = useRouteLocale();
   const form = useForm<
     GrantAdministratorSchema["Encoded"],
@@ -73,6 +75,7 @@ export function GrantAdministratorForm({
   return (
     <Form {...form}>
       <PageForm
+        form={form}
         className="flex flex-col gap-3 sm:flex-row sm:items-start"
         noValidate
         onSubmit={form.handleSubmit(async (values) => {
@@ -99,7 +102,7 @@ export function GrantAdministratorForm({
             </FormItem>
           )}
         />
-        <Button disabled={isExecuting} type="submit">
+        <Button disabled={!isReady || isExecuting} type="submit">
           {isExecuting
             ? m.administratorsGrantSubmitting({}, { locale })
             : m.administratorsGrantSubmit({}, { locale })}

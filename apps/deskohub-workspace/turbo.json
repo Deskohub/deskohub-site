@@ -187,7 +187,6 @@
         "@deskohub/igloohome#test",
         "@deskohub/nexi#test",
         "@deskohub/next-effect#test",
-        "@deskohub/page-form#test",
         "@deskohub/phone-number#test",
         "@deskohub/qr-code#test",
         "@deskohub/reservation#test",

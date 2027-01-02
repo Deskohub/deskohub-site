@@ -1,7 +1,6 @@
 "use client";
 
 import { effectSchemaResolver } from "@deskohub/effect-schema-resolver";
-import { PageForm } from "@deskohub/page-form";
 import type {
   AdministrationCampaignDetail,
   AutomationDetailType as AutomationDetail,
@@ -13,6 +12,7 @@ import { get, useController, useForm } from "react-hook-form";
 import { AdministrationLink } from "@/features/administration/admin-link";
 import { administrationHref } from "@/features/administration/administration-href";
 import { m } from "@/features/administration/i18n";
+import { PageForm } from "@/shared/components/page-form";
 import { Button } from "@/shared/components/ui/button";
 import { useRouteLocale } from "@/shared/i18n/route-locale";
 import { cn } from "@/shared/utils";

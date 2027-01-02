@@ -116,6 +116,9 @@ export function CheckoutPayConsent({
   );
 }
 
+/** The saved card radios' name; each card's value is its position. */
+export const savedCardChoiceName = "checkout-saved-card-choice";
+
 /** Card choices for an authenticated reservation owner on the Pay page. */
 export function CheckoutPaySavedCardChoices({
   cards,
@@ -146,7 +149,7 @@ export function CheckoutPaySavedCardChoices({
           className="mt-0.5 size-4 shrink-0 accent-burned-orange"
           disabled={disabled}
           id={newCardId}
-          name="checkout-saved-card-choice"
+          name={savedCardChoiceName}
           onChange={() => onChange(undefined)}
           type="radio"
           value="new-card"
@@ -170,9 +173,10 @@ export function CheckoutPaySavedCardChoices({
               data-slot="checkout-saved-card"
               disabled={disabled}
               id={id}
-              name="checkout-saved-card-choice"
+              name={savedCardChoiceName}
               onChange={() => onChange(card.contractId)}
               type="radio"
+              value={index}
             />
             <SavedCardBrandBadge circuit={card.circuit} />
             <span className="min-w-0 text-sm font-medium leading-6 text-navy-blue">

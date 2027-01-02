@@ -1,7 +1,6 @@
 "use client";
 
 import { effectSchemaResolver } from "@deskohub/effect-schema-resolver";
-import { PageForm } from "@deskohub/page-form";
 import {
   administrationInputParseOptions,
   EmailDraft,
@@ -13,6 +12,8 @@ import { FormProvider, useForm } from "react-hook-form";
 import { m } from "@/features/administration/i18n";
 import { locales } from "@/features/i18n";
 import { getLocalizedPagePath } from "@/features/i18n/routing";
+import { useClientReady } from "@/shared/browser/use-client-ready";
+import { PageForm } from "@/shared/components/page-form";
 import { Button } from "@/shared/components/ui/button";
 import { Input } from "@/shared/components/ui/input";
 import { Label } from "@/shared/components/ui/label";
@@ -28,6 +29,7 @@ import {
 } from "./email-library-actions";
 
 export function CreateReusableEmailForm() {
+  const isReady = useClientReady();
   const locale = useRouteLocale();
   const titleId = useId();
   const router = useRouter();
@@ -51,6 +53,7 @@ export function CreateReusableEmailForm() {
   });
   return (
     <PageForm
+      form={form}
       className="flex max-w-lg flex-wrap items-end gap-3"
       onSubmit={form.handleSubmit(({ title }) => {
         setError(undefined);
@@ -68,7 +71,7 @@ export function CreateReusableEmailForm() {
           {...form.register("title")}
         />
       </div>
-      <Button type="submit" disabled={create.isExecuting}>
+      <Button type="submit" disabled={!isReady || create.isExecuting}>
         {m.emailsLibraryCreate({}, { locale })}
       </Button>
       <p
@@ -96,6 +99,7 @@ export function ReusableEmailForm({
   readonly publishedImageSources: readonly string[];
   readonly publishedVersion: number | null;
 }) {
+  const isReady = useClientReady();
   const locale = useRouteLocale();
   const router = useRouter();
   const form = useForm<EmailDraftFormValues, unknown, EmailDraft>({
@@ -138,12 +142,17 @@ export function ReusableEmailForm({
   return (
     <FormProvider {...form}>
       <PageForm
+        form={form}
         className="space-y-6"
         noValidate
         onSubmit={(event) => write(false, event)}
       >
         <div className="flex flex-wrap items-center gap-3">
-          <Button type="submit" disabled={save.isExecuting} variant="secondary">
+          <Button
+            type="submit"
+            disabled={!isReady || save.isExecuting}
+            variant="secondary"
+          >
             {m.emailsLibrarySaveDraft({}, { locale })}
           </Button>
           <Button

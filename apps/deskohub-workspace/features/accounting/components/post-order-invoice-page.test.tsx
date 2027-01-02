@@ -7,6 +7,7 @@ import {
   mock,
   test,
 } from "bun:test";
+import { renderToString } from "react-dom/server";
 import { m } from "@/features/i18n";
 import { workspaceReservationIdSchema } from "@/features/reservation/persistence-contracts";
 import { elementOf } from "@/shared/testing/dom-element.test-utils";
@@ -175,6 +176,44 @@ describe("PostOrderInvoicePage", () => {
     });
     // Starting a request clears the previous notice.
     expect(view.container.querySelector("output")).toBeNull();
+  });
+
+  test("sends an address entered before the page was ready, with its optional line", async () => {
+    const { execute } = captureAction();
+    const page = (
+      <PostOrderInvoicePage
+        initialState="create"
+        locale={locale}
+        orderId={orderId}
+      />
+    );
+    const container = document.createElement("div");
+    document.body.append(container);
+    container.innerHTML = renderToString(page);
+    const early = {
+      "address.line1": "Test street 1",
+      "address.line2": "Floor 2",
+      "address.city": "Prague",
+      "address.postalCode": "110 00",
+    };
+    for (const [name, value] of Object.entries(early)) {
+      elementOf(
+        container.querySelector(`[name="${name}"]`),
+        HTMLInputElement
+      ).value = value;
+    }
+
+    const view = render(page, { container, hydrate: true });
+    await submitAddress(view);
+
+    expect(execute.mock.calls[0]?.[0]).toMatchObject({
+      address: {
+        line1: "Test street 1",
+        line2: "Floor 2",
+        city: "Prague",
+        postalCode: "110 00",
+      },
+    });
   });
 
   test.each([false, true])(

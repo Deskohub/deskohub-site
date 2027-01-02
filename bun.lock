@@ -216,7 +216,6 @@
         "@deskohub/igloohome": "workspace:*",
         "@deskohub/nexi": "workspace:*",
         "@deskohub/next-effect": "workspace:*",
-        "@deskohub/page-form": "workspace:*",
         "@deskohub/phone-number": "workspace:*",
         "@deskohub/qr-code": "workspace:*",
         "@deskohub/reservation": "workspace:*",
@@ -670,24 +669,6 @@
       },
       "devDependencies": {
         "typescript": "npm:@typescript/typescript6@6.0.2",
-      },
-    },
-    "packages/page-form": {
-      "name": "@deskohub/page-form",
-      "version": "0.1.0",
-      "devDependencies": {
-        "@deskohub/test-email": "workspace:*",
-        "@happy-dom/global-registrator": "^20.10.1",
-        "@types/react": "^19.3.0",
-        "@types/react-dom": "^19.2.3",
-        "react": "19.3.0",
-        "react-dom": "19.3.0",
-        "react-hook-form": "^7.74.0",
-        "typescript": "npm:@typescript/typescript6@6.0.2",
-      },
-      "peerDependencies": {
-        "react": "^19.2.7",
-        "react-dom": "^19.2.7",
       },
     },
     "packages/phone-number": {
@@ -1386,8 +1367,6 @@
     "@deskohub/nexi": ["@deskohub/nexi@workspace:packages/nexi"],
 
     "@deskohub/next-effect": ["@deskohub/next-effect@workspace:packages/next-effect"],
-
-    "@deskohub/page-form": ["@deskohub/page-form@workspace:packages/page-form"],
 
     "@deskohub/phone-number": ["@deskohub/phone-number@workspace:packages/phone-number"],
 

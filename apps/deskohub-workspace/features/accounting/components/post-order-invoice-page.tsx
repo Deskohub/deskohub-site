@@ -1,12 +1,12 @@
 "use client";
 
 import { effectSchemaResolver } from "@deskohub/effect-schema-resolver";
-import { PageForm } from "@deskohub/page-form";
 import type {
   InvoiceBuyerAddress,
   InvoiceBuyerAddressInput,
 } from "@deskohub/workspace-domain/features/accounting/billing-identity";
 import { postOrderInvoiceAddressFormSchema } from "@deskohub/workspace-domain/features/accounting/post-order-invoice";
+import { Predicate } from "effect";
 import { CircleCheck, FileText } from "lucide-react";
 import { useState } from "react";
 import { useForm } from "react-hook-form";
@@ -16,6 +16,8 @@ import { CheckoutFlowLayout } from "@/features/checkout/components/checkout-flow
 import { type Locale, m } from "@/features/i18n";
 import { ReservationBillingAddressFields } from "@/features/reservation/components/reservation-billing-fields";
 import type { WorkspaceReservationId } from "@/features/reservation/persistence-contracts";
+import { useClientReady } from "@/shared/browser/use-client-ready";
+import { PageForm } from "@/shared/components/page-form";
 import { Button } from "@/shared/components/ui/button";
 import { Form } from "@/shared/components/ui/form";
 import { useWorkspaceAction } from "@/shared/utils/use-workspace-action";
@@ -209,6 +211,7 @@ function PostOrderInvoiceAddressForm({
   readonly locale: Locale;
   readonly onSubmit: (address: InvoiceBuyerAddress) => void;
 }) {
+  const isReady = useClientReady();
   const form = useForm<
     { address: InvoiceBuyerAddressInput },
     unknown,
@@ -225,8 +228,14 @@ function PostOrderInvoiceAddressForm({
   return (
     <Form {...form}>
       <PageForm
+        form={form}
         className="mt-8 space-y-6"
         noValidate
+        onEarlyEntries={(entries) => {
+          // Optional, so the form has no value for it to take over.
+          const line2 = entries.get("address.line2");
+          if (Predicate.isString(line2)) form.setValue("address.line2", line2);
+        }}
         onSubmit={form.handleSubmit(({ address }) => onSubmit(address))}
       >
         <ReservationBillingAddressFields address="address" locale={locale} />
@@ -234,7 +243,7 @@ function PostOrderInvoiceAddressForm({
           className="sm:w-auto"
           fullWidth
           size="lg"
-          disabled={isExecuting}
+          disabled={!isReady || isExecuting}
           type="submit"
         >
           {isExecuting

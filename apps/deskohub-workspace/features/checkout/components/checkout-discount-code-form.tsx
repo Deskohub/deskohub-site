@@ -1,7 +1,6 @@
 "use client";
 
 import { effectSchemaResolver } from "@deskohub/effect-schema-resolver";
-import { PageForm } from "@deskohub/page-form";
 import { Schema } from "effect";
 import { AlertTriangle } from "lucide-react";
 import { type FormEvent, useEffect, useRef } from "react";
@@ -16,6 +15,7 @@ import { formatDiscountAdjustment } from "@/features/checkout/format-discount-ad
 import type { DiscountAdjustment } from "@/features/discounts/contracts";
 import { type Locale, m } from "@/features/i18n";
 import { formatReferralInvitationDiscount } from "@/features/referrals/client";
+import { PageForm } from "@/shared/components/page-form";
 import { Label } from "@/shared/components/ui/label";
 import { ShapedInput } from "@/shared/components/ui/shaped-input";
 import { CheckoutDiscountCodeRemoveButton } from "./checkout-discount-code-remove-button";
@@ -127,6 +127,7 @@ export function CheckoutDiscountCodeForm({
       <PageForm
         action={action}
         className="space-y-3"
+        form={form}
         id="checkout-discount-code-form"
         noValidate
         onSubmit={submit}

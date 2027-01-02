@@ -197,7 +197,11 @@ function AutomationRunFilterForm({
           autoComplete="off"
           defaultValue={Option.getOrElse(filters.customerId, () => "")}
           id="automation-run-customer"
+          inputMode="numeric"
           name="customer"
+          // The browser checks it before scripts run, so a name or an email
+          // address never reaches the page's address.
+          pattern="[0-9]+"
           placeholder={m.emailAutomationRunsFilterCustomerPlaceholder(
             {},
             { locale }

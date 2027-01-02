@@ -1,7 +1,6 @@
 "use client";
 
 import { effectSchemaResolver } from "@deskohub/effect-schema-resolver";
-import { PageForm } from "@deskohub/page-form";
 import { Schema } from "effect";
 import { useRouter } from "next/navigation";
 import { useId, useState, useTransition } from "react";
@@ -10,6 +9,8 @@ import { type Locale, m } from "@/features/i18n";
 import type { addReservationInvitees } from "@/features/reservation/actions/add-reservation-invitees";
 import type { WorkspaceReservationId } from "@/features/reservation/persistence-contracts";
 import { reservationCustomerEmailSchema } from "@/features/reservation/reservation-contact";
+import { useClientReady } from "@/shared/browser/use-client-ready";
+import { PageForm } from "@/shared/components/page-form";
 import { Button } from "@/shared/components/ui/button";
 import { Input } from "@/shared/components/ui/input";
 import { Label } from "@/shared/components/ui/label";
@@ -32,6 +33,7 @@ export function CheckoutStatusAddInviteeForm({
   readonly locale: Locale;
   readonly orderId: WorkspaceReservationId;
 }) {
+  const isReady = useClientReady();
   const router = useRouter();
   const emailId = useId();
   const errorId = useId();
@@ -40,10 +42,12 @@ export function CheckoutStatusAddInviteeForm({
   const {
     clearErrors,
     formState: { errors, isSubmitting },
+    getValues,
     handleSubmit,
     register,
     reset,
     setError,
+    setValue,
   } = useForm<
     typeof inviteeFormSchema.Encoded,
     unknown,
@@ -103,6 +107,7 @@ export function CheckoutStatusAddInviteeForm({
         <PageForm
           aria-label={m.checkoutStatusTableInviteeAdd({}, { locale })}
           className="mt-4 space-y-2 border-t border-navy-blue/10 pt-4"
+          form={{ getValues, setValue }}
           noValidate
           onSubmit={submit}
         >
@@ -128,7 +133,7 @@ export function CheckoutStatusAddInviteeForm({
               type="email"
             />
             <Button
-              disabled={pending}
+              disabled={!isReady || pending}
               pending={pending}
               type="submit"
               variant="secondary"

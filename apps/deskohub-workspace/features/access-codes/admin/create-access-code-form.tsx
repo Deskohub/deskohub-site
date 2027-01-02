@@ -1,7 +1,6 @@
 "use client";
 
 import { effectSchemaResolver } from "@deskohub/effect-schema-resolver";
-import { PageForm } from "@deskohub/page-form";
 import {
   ADMINISTRATION_STANDALONE_ACCESS_CODE_MAXIMUM_DURATION_HOURS,
   ADMINISTRATION_STANDALONE_ACCESS_CODE_MINIMUM_DURATION_HOURS,
@@ -17,7 +16,9 @@ import { type UseFormReturn, useForm, useWatch } from "react-hook-form";
 import { m } from "@/features/administration/i18n";
 import { AdministrationAlert } from "@/features/administration/notice";
 import type { Locale } from "@/features/i18n";
+import { useClientReady } from "@/shared/browser/use-client-ready";
 import { FormDateTimeInput } from "@/shared/components/date-time/form-fields";
+import { PageForm } from "@/shared/components/page-form";
 import { Button } from "@/shared/components/ui/button";
 import { Checkbox } from "@/shared/components/ui/checkbox";
 import {
@@ -434,6 +435,7 @@ function StandaloneAccessCodeWindowForm({
   readonly notice: string | null;
   readonly onSubmit: (values: CreateStandaloneAccessCodeFormValues) => void;
 }) {
+  const isReady = useClientReady();
   const [watchedStartsAt, watchedEndsAt] = useWatch({
     control: form.control,
     name: ["startsAt", "endsAt"],
@@ -453,6 +455,7 @@ function StandaloneAccessCodeWindowForm({
   return (
     <Form {...form}>
       <PageForm
+        form={form}
         aria-label={m.accessCodesFormName({}, { locale })}
         data-standalone-access-code-creation="editing"
         noValidate
@@ -551,7 +554,7 @@ function StandaloneAccessCodeWindowForm({
         )}
 
         <div className="mt-6 flex justify-end border-t border-navy-blue/10 pt-5">
-          <Button disabled={isExecuting} type="submit">
+          <Button disabled={!isReady || isExecuting} type="submit">
             {isExecuting
               ? m.accessCodesSubmitting({}, { locale })
               : m.accessCodesSubmit({}, { locale })}
@@ -597,6 +600,7 @@ function CleanupConfirmationForm({
   readonly onConfirmed: () => void;
   readonly onStartOver: () => void;
 }) {
+  const isReady = useClientReady();
   const cleanupForm = useForm<
     CleanupConfirmationFormInput,
     unknown,
@@ -642,7 +646,7 @@ function CleanupConfirmationForm({
           )}
         />
         <div className="mt-6 flex flex-wrap gap-3 border-t border-navy-blue/10 pt-5">
-          <Button disabled={!cleanupConfirmed} type="submit">
+          <Button disabled={!isReady || !cleanupConfirmed} type="submit">
             <Plus aria-hidden className="size-4" />
             {m.accessCodesCreateAnother({}, { locale })}
           </Button>

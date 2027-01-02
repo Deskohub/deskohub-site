@@ -2,6 +2,7 @@
 
 import type { ProfileFormSection } from "@/features/account/components/profile-form-model";
 import { type Locale, m } from "@/features/i18n";
+import { useClientReady } from "@/shared/browser/use-client-ready";
 import { Button } from "@/shared/components/ui/button";
 
 /** The latest profile save's result, as `useWorkspaceAction` reports it. */
@@ -109,6 +110,7 @@ function ProfileFormSubmitButton({
 }: Omit<ProfileFormFooterProps, "result"> & {
   readonly loading?: boolean;
 }) {
+  const isReady = useClientReady();
   const { shape, size, label } = isComplete
     ? ({
         shape: "pill",
@@ -120,7 +122,7 @@ function ProfileFormSubmitButton({
     <Button
       loading={loading}
       caps={!isComplete}
-      disabled={isExecuting || isRefreshPending}
+      disabled={!isReady || isExecuting || isRefreshPending}
       id="account-profile-submit"
       shape={shape}
       size={size}

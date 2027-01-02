@@ -1,6 +1,5 @@
 "use client";
 
-import { PageForm } from "@deskohub/page-form";
 import type { ReservationCheckoutCustomerForm } from "@deskohub/workspace-domain/features/reservation/reservation-existing-customer";
 import type {
   ReservationOrderData,
@@ -14,6 +13,7 @@ import type { CheckoutStatusSummaryPresentation } from "@/features/checkout/chec
 import type { CheckoutSummaryDiscount } from "@/features/checkout/checkout-summary";
 import { CheckoutPayPageSkeleton } from "@/features/checkout/components/checkout-pay-page-skeleton";
 import { type Locale, m } from "@/features/i18n";
+import { PageForm } from "@/shared/components/page-form";
 import { Form } from "@/shared/components/ui/form";
 import type { Money } from "@/shared/money/money";
 import { ReservationBillingFields } from "./reservation-billing-fields";

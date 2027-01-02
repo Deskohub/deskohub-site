@@ -1,7 +1,6 @@
 "use client";
 
 import { effectSchemaResolver } from "@deskohub/effect-schema-resolver";
-import { PageForm } from "@deskohub/page-form";
 import type {
   AutomationTriggerKind,
   EmailId,
@@ -11,6 +10,7 @@ import { useState } from "react";
 import { useForm, useWatch } from "react-hook-form";
 import { m } from "@/features/administration/i18n";
 import type { Locale } from "@/features/i18n";
+import { PageForm } from "@/shared/components/page-form";
 import { Form } from "@/shared/components/ui/form";
 import { useRouteLocale } from "@/shared/i18n/route-locale";
 import type {
@@ -224,12 +224,19 @@ export function CampaignComposer({
       <div className="@container">
         <div className="grid items-start gap-6 @5xl:grid-cols-[minmax(0,7fr)_minmax(0,5fr)]">
           <PageForm
+            form={form}
             className="min-w-0 space-y-6"
             id="campaign-composer"
             // Creating opens the new campaign's page, which would drop edits
             // made meanwhile, so the form waits for it.
             inert={campaign?.readOnly || creating || created}
             noValidate
+            onEarlyEntries={(entries) => {
+              const choice = entries.get("delivery");
+              if (choice === "once" || choice === "automated") {
+                setNewDelivery(choice);
+              }
+            }}
             onSubmit={save}
           >
             <ComposerSection
