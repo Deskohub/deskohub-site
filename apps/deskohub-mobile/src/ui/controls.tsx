@@ -38,6 +38,7 @@ import { Icon, type IconComponent, iconHiddenProps } from "./icon";
 import { useLiveRegionAnnouncement } from "./live-announcement";
 import { LoadingIndicator } from "./loading-indicator";
 import { idleLiveRegionLayout } from "./notice-presentation";
+import { ScreenShown } from "./screen-shown";
 import { Text, TextInput } from "./text";
 import { textFieldSubmit } from "./text-field-submit";
 import { color, radius, shadow, space, touchTarget } from "./tokens";
@@ -57,6 +58,7 @@ export function Screen({
 }) {
   return (
     <SafeAreaView style={styles.screen}>
+      <ScreenShown />
       <View
         style={[styles.content, align === "center" && styles.centeredContent]}
       >

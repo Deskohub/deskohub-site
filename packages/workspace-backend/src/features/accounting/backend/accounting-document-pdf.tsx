@@ -7,7 +7,7 @@ import {
   Text,
   View,
 } from "@react-pdf/renderer";
-import { Effect } from "effect";
+import { Effect, Schema } from "effect";
 import type { ReactElement } from "react";
 import type { InvoicePresentationParty } from "../invoice-presentation";
 
@@ -20,14 +20,58 @@ const accountingDocumentFontPath = join(
   "regular.ttf"
 );
 
+// Both regular and bold text use the same single TTF face. Registering one
+// source avoids loading duplicate fontkit instances that pdfkit later merges
+// onto one EmbeddedFont during subsetting.
 Font.register({
   family: accountingDocumentFontFamily,
-  fonts: [
-    { src: accountingDocumentFontPath, fontWeight: 400 },
-    { src: accountingDocumentFontPath, fontWeight: 700 },
-  ],
+  src: accountingDocumentFontPath,
 });
 Font.registerHyphenationCallback((word) => [word]);
+
+type LoadedAccountingFont = NonNullable<
+  ReturnType<typeof Font.getFont>["data"]
+>;
+
+const hasGlyphCache = Schema.is(
+  Schema.Struct({
+    _glyphs: Schema.Record(
+      Schema.String,
+      Schema.Struct({ codePoints: Schema.Array(Schema.Finite) })
+    ),
+  })
+);
+
+const preparedFonts = new WeakSet<LoadedAccountingFont>();
+
+// fontkit 2.0.4 caches glyphs by id, including the first lookup's Unicode
+// sequence. Embedding a composite can cache its base letter with no sequence.
+// A ligature can also represent either one character or several. Drop just the
+// stale entry before layout so fontkit builds the right mapping for this PDF.
+// Keep glyphs already handed to concurrent renders intact.
+const prepareAccountingFont = async () => {
+  const source = Font.getFont({ fontFamily: accountingDocumentFontFamily });
+  await source.load();
+  const font = source.data;
+  if (!font || preparedFonts.has(font) || !hasGlyphCache(font)) {
+    return;
+  }
+  const glyphs = font._glyphs;
+  const getGlyph = font.getGlyph.bind(font);
+  font.getGlyph = (id: number, characters: number[] = []) => {
+    const cached = glyphs[id]?.codePoints;
+    if (
+      cached &&
+      characters.length > 0 &&
+      (cached.length !== characters.length ||
+        characters.some((point, index) => point !== cached[index]))
+    ) {
+      Reflect.deleteProperty(glyphs, id);
+    }
+    return getGlyph(id, characters);
+  };
+  preparedFonts.add(font);
+};
 
 /**
  * Renders an accounting document's PDF without tracing, so no document
@@ -38,21 +82,26 @@ export const renderAccountingDocumentPdf = <E,>(
   onFailure: () => E
 ): Effect.Effect<Buffer, E> =>
   Effect.tryPromise({
-    try: () => renderToBuffer(document),
+    try: async () => {
+      await prepareAccountingFont();
+      return renderToBuffer(document);
+    },
     catch: onFailure,
   }).pipe(Effect.withTracerEnabled(false));
 
 /** The brand eyebrow, title, number and status chip that open the page. */
 export const AccountingDocumentHeader = ({
+  compact = false,
   title,
   number,
   status,
 }: {
+  readonly compact?: boolean;
   readonly title: string;
   readonly number: string;
   readonly status: string;
 }): ReactElement => (
-  <View style={styles.header}>
+  <View style={compact ? [styles.header, styles.compactHeader] : styles.header}>
     <View>
       <Text style={styles.eyebrow}>DESKOHUB WORKSPACE</Text>
       <Text style={styles.title}>{title}</Text>
@@ -64,13 +113,20 @@ export const AccountingDocumentHeader = ({
 
 /** The supplier and buyer blocks, side by side. */
 export const AccountingDocumentParties = ({
+  compact = false,
   supplier,
   buyer,
 }: {
+  readonly compact?: boolean;
   readonly supplier: InvoicePresentationParty;
   readonly buyer: InvoicePresentationParty;
 }): ReactElement => (
-  <View style={styles.partyGrid} wrap={false}>
+  <View
+    style={
+      compact ? [styles.partyGrid, styles.compactPartyGrid] : styles.partyGrid
+    }
+    wrap={false}
+  >
     <Party party={supplier} />
     <Party party={buyer} />
   </View>
@@ -135,8 +191,24 @@ const styles = StyleSheet.create({
   },
   manualPage: {
     fontSize: 9,
-    paddingBottom: 44,
-    paddingTop: 24,
+    paddingBottom: 40,
+    paddingTop: 22,
+  },
+  compactHeader: {
+    marginBottom: 14,
+    paddingBottom: 12,
+  },
+  compactFactColumns: {
+    marginBottom: 16,
+  },
+  compactPartyGrid: {
+    marginBottom: 16,
+  },
+  compactLinesSection: {
+    marginBottom: 12,
+  },
+  compactTotalLine: {
+    paddingTop: 8,
   },
   header: {
     alignItems: "flex-start",
@@ -257,6 +329,34 @@ const styles = StyleSheet.create({
   lineAmount: {
     textAlign: "right",
     width: "26%",
+  },
+  creditSummarySection: {
+    borderBottomColor: "#dce3e7",
+    borderBottomWidth: 1,
+    gap: 4,
+    paddingBottom: 8,
+    paddingTop: 10,
+  },
+  creditSummaryRow: {
+    alignItems: "center",
+    flexDirection: "row",
+    justifyContent: "flex-end",
+  },
+  creditSummaryDeduction: {
+    alignItems: "center",
+    color: "#176b50",
+    flexDirection: "row",
+    justifyContent: "flex-end",
+  },
+  creditSummaryLabel: {
+    fontSize: 9,
+    marginRight: 16,
+    textAlign: "right",
+  },
+  creditSummaryAmount: {
+    fontSize: 9,
+    textAlign: "right",
+    width: 120,
   },
   totalLine: {
     alignItems: "center",

@@ -1,4 +1,6 @@
 import type { AdministrationWorkspaceReservationIdType } from "@deskohub/workspace-admin-api";
+import { invoiceIssuedPlainDate } from "@deskohub/workspace-domain/features/accounting/partial-refund-credit-note-policy";
+import { workspaceSiteConstants } from "@deskohub/workspace-domain/shared/utils/site-constants";
 import { Effect } from "effect";
 import { InvoiceCancellationError } from "@/features/accounting/invoice-cancellation";
 import { AdministrationService } from "@/features/administration/administration.service";
@@ -32,6 +34,13 @@ export type InvoiceCancellationPreview =
       readonly reservation: InvoiceCancellationReservation | null;
       /** Set when the invoice bills an active pass, which stays active. */
       readonly passStaysActive: InvoiceAdministrationCancellationPlan["passStaysActive"];
+      readonly total?: string;
+      readonly currency?: string;
+      readonly creditedAmount?: string;
+      readonly remainingAmount?: string;
+      readonly partialCreditAllowed?: boolean;
+      readonly suggestedCreditAmount?: string | null;
+      readonly invoiceIssuedOn?: string;
     };
 
 /**
@@ -56,6 +65,17 @@ export const readInvoiceCancellationPreview = Effect.fn(
     customerNotice: plan.customerNotice,
     reservation,
     passStaysActive: plan.passStaysActive,
+    total: invoice.total,
+    currency: invoice.currency,
+    creditedAmount: plan.creditedAmount ?? invoice.creditedAmount ?? "0.00",
+    remainingAmount:
+      plan.remainingAmount ?? invoice.remainingAmount ?? invoice.total,
+    partialCreditAllowed: plan.partialCreditAllowed,
+    suggestedCreditAmount: plan.suggestedCreditAmount,
+    invoiceIssuedOn: invoiceIssuedPlainDate(
+      Temporal.Instant.from(invoice.issuedAt),
+      workspaceSiteConstants.location.timeZone
+    ),
   } satisfies InvoiceCancellationPreview;
 });
 

@@ -27,6 +27,11 @@ export const MobileManifestRequest = Schema.Struct({
   runtimeVersion: Schema.NullOr(Schema.String),
 });
 
+/** The request headers a manifest request forwards, by lowercase name. */
+export const mobileManifestHeaders: readonly string[] = Object.keys(
+  MobileManifestRequest.fields.headers.fields
+);
+
 export const MobilePublishRequest = Schema.Struct({
   authorization: Schema.NullOr(Schema.String),
   body: Schema.String,

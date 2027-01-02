@@ -3,6 +3,7 @@ import "@/shared/testing/workspace-test-env";
 
 import { describe, expect, test } from "bun:test";
 import { createHmac } from "node:crypto";
+import { issueReservationAccessCookie } from "@deskohub/workspace-backend/features/reservation/backend/reservation-access-cookie";
 import { openReservationAccessToken } from "@deskohub/workspace-backend/features/reservation/backend/reservation-access-token";
 import { Effect, Schema } from "effect";
 import { workspaceReservationIdSchema } from "@/features/reservation/persistence-contracts";
@@ -17,7 +18,6 @@ import {
   reservationAccessCookieMaxAgeMilliseconds,
   reservationAccessCookieMaxAgeSeconds,
   sealReservationAccessCookie,
-  writeReservationAccessCookie,
 } from "./reservation-access-cookie";
 
 const secret = Buffer.alloc(32, 13);
@@ -92,31 +92,23 @@ describe("reservation access cookie", () => {
 
   test("writes a signed secure bounded cookie", async () => {
     const value = await seal();
-    const writes: unknown[] = [];
-
-    await Effect.runPromise(
-      writeReservationAccessCookie(
-        {
-          set: (...args) => writes.push(args),
-        },
+    const cookie = await Effect.runPromise(
+      issueReservationAccessCookie(
         { orderId, capability },
         { now: () => now, secret }
       )
     );
 
-    expect(writes).toHaveLength(1);
-    expect(writes[0]).toEqual([
-      getReservationAccessCookieName(orderId),
+    expect(cookie).toEqual({
+      name: getReservationAccessCookieName(orderId),
       value,
-      {
-        expires: new Date(now + reservationAccessCookieMaxAgeMilliseconds),
-        httpOnly: true,
-        maxAge: reservationAccessCookieMaxAgeSeconds,
-        path: "/",
-        sameSite: "lax",
-        secure: true,
-      },
-    ]);
+      expires: new Date(now + reservationAccessCookieMaxAgeMilliseconds),
+      httpOnly: true,
+      maxAge: reservationAccessCookieMaxAgeSeconds,
+      path: "/",
+      sameSite: "lax",
+      secure: true,
+    });
   });
 
   test("keeps the sealed cookie format", async () => {
@@ -233,30 +225,23 @@ describe("reservation access cookie", () => {
   });
 
   test("does not renew the browser lifetime when existing details are rewritten", async () => {
-    const writes: unknown[] = [];
-
-    await Effect.runPromise(
-      writeReservationAccessCookie(
-        {
-          set: (...args) => writes.push(args),
-        },
+    const cookie = await Effect.runPromise(
+      issueReservationAccessCookie(
         { orderId, capability },
         { now: () => now + 1_000, secret }
       )
     );
 
-    expect(writes[0]).toEqual([
-      getReservationAccessCookieName(orderId),
-      await seal(),
-      {
-        expires: new Date(now + reservationAccessCookieMaxAgeMilliseconds),
-        httpOnly: true,
-        maxAge: reservationAccessCookieMaxAgeSeconds - 1,
-        path: "/",
-        sameSite: "lax",
-        secure: true,
-      },
-    ]);
+    expect(cookie).toEqual({
+      name: getReservationAccessCookieName(orderId),
+      value: await seal(),
+      expires: new Date(now + reservationAccessCookieMaxAgeMilliseconds),
+      httpOnly: true,
+      maxAge: reservationAccessCookieMaxAgeSeconds - 1,
+      path: "/",
+      sameSite: "lax",
+      secure: true,
+    });
   });
 
   test("parses only a fixed localized status URL", () => {

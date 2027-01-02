@@ -30,10 +30,11 @@ Load [the checkout skill's pricing reference](../../deskohub-workspace-checkout/
 
 ## Caching
 
-- `loadCalendarDiscountSource` (`features/discounts/calendar-discount-source.server.ts`) shares only complete occurrence and definition snapshots across requests through `use cache: remote`, keyed by the booking's Prague date, through `readSharedSnapshot`. Partial or failed loads expire at once (`expire: 0`), so the next request retries them.
+- Website discovery uses nested `use cache: remote` snapshots in `features/discounts/calendar-discount-source.server.ts`. The resolved source is keyed by Prague booking date and revalidates after 60 seconds (`advertisedPricingSources`). Inside it, only the referenced definitions are shared for six hours, keyed by sorted unique discount IDs. No sales means no definition read. Both use `readSharedSnapshot` and the `calendarDiscounts` tag. Incomplete or failed reads expire immediately.
+- The website reads locally or calls `ReservationPricing.calendarSales` followed by `ReservationPricing.calendarDefinitions` on a definition cache miss. If either method is unsupported during rollout, request the complete source through `ReservationPricing.calendarDiscounts` and use only the short lifetime. Never retry a provider or transport failure this way.
 - Don't put a process-memory cache in front of the remote cache. It hides invalidation and can't share entries across Vercel instances.
 - Keep the source cache locale-independent. Run feature-flag evaluation, booking-time eligibility, locale and product filtering, label resolution, checkout revalidation, and advertised-price token sealing outside it.
-- Definition mutations call `refreshCalendarDiscountSourceAfterMutation` (`features/discounts/admin/calendar-discount-source-maintenance.server.ts`), which expires the cache tag and primes it best-effort. Calendar edits rely on time-based revalidation, because Workspace doesn't own that mutation.
+- `discountMutationChangesCalendarSource` covers definition creation, edits and deletion, including new definitions created with ordinary and customer codes. The Admin UI and local administration API call `startCalendarDiscountSourceRefresh` to expire the tag and prime today and tomorrow. The container administration API queues the tag through `DiscountCacheInvalidationSettlement`. Both paths are best effort. Calendar edits rely on time-based revalidation.
 
 ## Administration sale list
 

@@ -41,8 +41,8 @@ import {
   beginEntryPackPurchase,
   displayPassPurchasePrice,
   EntryPackPurchaseError,
-  getEntryPackPaymentDisclosure,
   payForEntryPack,
+  readEntryPackPaymentDisclosure,
   repriceEntryPackPurchase,
   requirePassPurchasesEnabled,
 } from "./entry-pack-purchase";
@@ -53,7 +53,7 @@ import {
 } from "./pass-checkout-handoff";
 import {
   beginUnlimitedPassPurchase,
-  getUnlimitedPassPaymentDisclosure,
+  readUnlimitedPassPaymentDisclosure,
 } from "./unlimited-pass-purchase";
 import { readUnlimitedPassStartDates } from "./unlimited-pass-start-dates";
 
@@ -68,6 +68,8 @@ export type BeginPassPurchaseInput = {
   readonly buyerProfile?: CustomerProfileSave;
   readonly referralCode?: CanonicalPromotionCode;
   readonly supersedeOrderId?: OrderId;
+  /** The buyer's order this one replaces, whose discount code it takes over. */
+  readonly discountCodeOrderId?: OrderId;
 };
 
 const readPaymentDisclosure = Effect.fn("passes.readPaymentDisclosure")(
@@ -78,9 +80,12 @@ const readPaymentDisclosure = Effect.fn("passes.readPaymentDisclosure")(
     purpose: ReservationBillingSelection["purpose"] = "personal"
   ) {
     if (product === "entry-pack") {
-      return getEntryPackPaymentDisclosure(locale, purpose === "personal");
+      return yield* readEntryPackPaymentDisclosure(
+        locale,
+        purpose === "personal"
+      );
     }
-    return getUnlimitedPassPaymentDisclosure(
+    return yield* readUnlimitedPassPaymentDisclosure(
       locale,
       unlimitedPassRequiresEarlyStart(
         validFrom,
@@ -357,19 +362,18 @@ export const payPurchase = Effect.fn("passes.payPurchase")(
       ),
       Effect.catchTag("EntryPackPurchaseError", (error) =>
         error.reason === "terms-changed" && error.locale
-          ? Effect.succeed({
-              status: "terms_changed" as const,
-              disclosure:
-                input.productKind === "entry-pack"
-                  ? getEntryPackPaymentDisclosure(
-                      error.locale,
-                      error.earlyStartRequired ?? false
-                    )
-                  : getUnlimitedPassPaymentDisclosure(
-                      error.locale,
-                      error.earlyStartRequired ?? false
-                    ),
-            })
+          ? Effect.map(
+              (input.productKind === "entry-pack"
+                ? readEntryPackPaymentDisclosure
+                : readUnlimitedPassPaymentDisclosure)(
+                error.locale,
+                error.earlyStartRequired ?? false
+              ),
+              (disclosure) => ({
+                status: "terms_changed" as const,
+                disclosure,
+              })
+            )
           : Effect.fail(error)
       )
     )

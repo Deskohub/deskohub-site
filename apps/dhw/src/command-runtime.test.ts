@@ -118,10 +118,6 @@ const confirmedCommands: ReadonlyArray<ConfirmedCommand> = [
     operation: "administration.retryPassWithdrawal",
   },
   {
-    args: ["reservations", "backfill-product-details"],
-    operation: "administration.backfillReservationProductDetails",
-  },
-  {
     args: ["reservations", "refresh-access", reservationId],
     operation: "administration.mutateReservationAccess.reissue",
   },
@@ -166,8 +162,48 @@ const confirmedCommands: ReadonlyArray<ConfirmedCommand> = [
     },
   },
   {
+    args: [
+      "invoices",
+      "credit",
+      "01980000-0000-7000-8000-000000000003",
+      "--amount",
+      "250.00",
+    ],
+    operation: "administration.creditInvoice",
+    reads: {
+      getInvoice: () =>
+        Effect.succeed({
+          invoiceNumber: "WS-FV-2026-000003",
+          currency: "CZK",
+          reservationId: null,
+          cancellation: null,
+          cancellationPlan: {
+            customerNotice: "owed",
+            reservation: "none",
+            passStaysActive: null,
+            partialCreditAllowed: true,
+            remainingAmount: "1000.00",
+          },
+        } as never),
+    },
+  },
+  {
     args: ["invoices", "archive", "01980000-0000-7000-8000-000000000003"],
     operation: "administration.archiveInvoice",
+    reads: {
+      getInvoice: () =>
+        Effect.succeed({ invoiceNumber: "WS-FV-2026-000003" } as never),
+    },
+  },
+  {
+    args: [
+      "invoices",
+      "mark-paid",
+      "01980000-0000-7000-8000-000000000003",
+      "--paid-on",
+      "2026-11-15",
+    ],
+    operation: "administration.markInvoicePaid",
     reads: {
       getInvoice: () =>
         Effect.succeed({ invoiceNumber: "WS-FV-2026-000003" } as never),
@@ -204,17 +240,6 @@ const confirmedCommands: ReadonlyArray<ConfirmedCommand> = [
     reads: {
       listAdministrators: () => Effect.succeed({ administrators: [] }),
     },
-  },
-  {
-    args: [
-      "administrators",
-      "backfill-legacy",
-      "--legacy-username",
-      "legacy-confirmation-test",
-      "--email",
-      testEmailAddress("confirmation-test-administrator"),
-    ],
-    operation: "administrators.backfillLegacyAdministrator",
   },
   {
     args: ["campaigns", "audiences", "archive", campaignAudienceId],

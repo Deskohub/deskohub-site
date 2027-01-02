@@ -38,6 +38,7 @@ export type InvoiceAdministrationTableRow =
   | (InvoiceAdministrationTableItem & {
       readonly issuedAtLabel: string;
       readonly totalLabel: string;
+      readonly remainingTotalLabel?: string;
     })
   | (InvoiceAdministrationUnreadableListItem & {
       readonly issuedAtLabel: string;
@@ -137,9 +138,17 @@ const getInvoiceColumns = (
       isUnreadableInvoiceListEntry(invoice) ? null : invoice.total,
     header: m.accountingInvoiceColumnTotal({}, { locale }),
     cell: ({ row }) =>
-      isUnreadableInvoiceListEntry(row.original)
-        ? null
-        : row.original.totalLabel,
+      isUnreadableInvoiceListEntry(row.original) ? null : (
+        <div>
+          <p>{row.original.totalLabel}</p>
+          {row.original.remainingTotalLabel && (
+            <p className="text-xs text-navy-blue/60">
+              {m.accountingInvoicePartialCreditRemaining({}, { locale })}:{" "}
+              {row.original.remainingTotalLabel}
+            </p>
+          )}
+        </div>
+      ),
     meta: { cellClassName: "font-mono tabular-nums" },
   },
   {
@@ -253,9 +262,18 @@ export function InvoiceAdministrationTable({
                 <InvoiceRowStatus invoice={invoice} />
               </div>
               {!isUnreadableInvoiceListEntry(invoice) && (
-                <p className="mt-3 font-mono text-sm font-semibold tabular-nums">
-                  {invoice.totalLabel}
-                </p>
+                <div className="mt-3 font-mono text-sm tabular-nums">
+                  <p className="font-semibold">{invoice.totalLabel}</p>
+                  {invoice.remainingTotalLabel && (
+                    <p className="text-xs text-navy-blue/60">
+                      {m.accountingInvoicePartialCreditRemaining(
+                        {},
+                        { locale }
+                      )}
+                      : {invoice.remainingTotalLabel}
+                    </p>
+                  )}
+                </div>
               )}
               <p className="mt-1 text-xs text-navy-blue/60">
                 {m.accountingInvoiceIssuedOn(

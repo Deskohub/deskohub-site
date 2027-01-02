@@ -9,19 +9,25 @@ import {
   type EmailProviderConfig,
   type EmailSendResult,
 } from "@deskohub/email";
+import { NetworkError } from "@deskohub/email/backend/network-error";
 import {
   EmailConfigTag,
   type EmailService,
   EmailServiceError,
   EmailServiceTag,
 } from "@deskohub/email/backend/service";
+import { resendIdempotencyMismatchCode } from "@deskohub/email-resend";
 import { testEmailAddress } from "@deskohub/test-email";
+import { correctiveDocumentIdSchema } from "@deskohub/workspace-domain/features/accounting/corrective-document";
 import { Effect, Layer, Schema } from "effect";
 import {
   type AccountingDocumentSnapshot,
   accountingDocumentSnapshotSchema,
 } from "@/features/accounting/accounting-document-snapshot";
-import { formatCorrectiveDocumentNumber } from "@/features/accounting/corrective-document";
+import {
+  correctiveDocumentNumberSchema,
+  formatCorrectiveDocumentNumber,
+} from "@/features/accounting/corrective-document";
 import { isLineItemInvoiceDocument } from "@/features/accounting/invoice";
 import {
   makeCoworkInvoiceDocument,
@@ -32,6 +38,7 @@ import { invoiceIdSchema } from "@/features/accounting/manual-invoice";
 import { workspaceDefaultFromAddress } from "@/shared/backend/config/email.config";
 import * as emailRendering from "@/shared/backend/email/render-react-email";
 import { requireElement } from "@/shared/testing/route-element.test-utils";
+import { plainDateStringSchema } from "@/shared/utils/temporal";
 import { AccountingDocumentSnapshots } from "./accounting-document-snapshots";
 import {
   type IInvoiceRepository,
@@ -101,7 +108,9 @@ const invoice = {
   invoiceNumber: document.invoiceNumber,
   issuedAt: Temporal.Instant.from(document.issuedAt),
   document,
+  recordedPayment: null,
   cancellation: null,
+  partialCredits: [],
   archivedAt: null,
   replacesInvoiceId: null,
   replacedByInvoiceId: null,
@@ -381,6 +390,50 @@ describe("invoice email delivery", () => {
     );
   });
 
+  test("tells apart a retry the provider refused because it accepted the email before with other content", async () => {
+    const failWith = (code: string) =>
+      runDelivery(
+        makeHarness({
+          sentMessages: [],
+          send: () =>
+            Effect.fail(
+              new NetworkError({
+                message: "synthetic unknown outcome",
+                code,
+                failureKind: "unknown-outcome",
+              })
+            ),
+        })
+      );
+
+    await expect(failWith(resendIdempotencyMismatchCode)).rejects.toMatchObject(
+      { code: "email_already_accepted" }
+    );
+    await expect(failWith("timeout")).rejects.toMatchObject({
+      code: "email_delivery_failed",
+    });
+  });
+
+  test("never records a refused repeat as sent", async () => {
+    const harness = makeHarness({
+      sentMessages: [],
+      send: () =>
+        Effect.fail(
+          new NetworkError({
+            message: "synthetic refusal",
+            code: resendIdempotencyMismatchCode,
+            failureKind: "unknown-outcome",
+          })
+        ),
+    });
+
+    await expect(runDelivery(harness)).rejects.toMatchObject({
+      code: "email_already_accepted",
+    });
+    expect(harness.markAccepted).not.toHaveBeenCalled();
+    expect(harness.markFailed).toHaveBeenCalledTimes(2);
+  });
+
   test("explicitly resends only the customer copy with a new idempotency key", async () => {
     const sentMessages: EmailMessage[] = [];
     const harness = makeHarness({ sentMessages });
@@ -439,6 +492,7 @@ describe("invoice email delivery", () => {
       invoiceNumber: manualDocument.invoiceNumber,
       issuedAt: Temporal.Instant.from(manualDocument.issuedAt),
       document: manualDocument,
+      recordedPayment: null,
       cancellation: null,
       archivedAt: null,
       replacesInvoiceId: null,
@@ -458,7 +512,15 @@ describe("invoice email delivery", () => {
     expect(renderedInvoiceEmails()).toEqual([
       {
         invoiceNumber: manualInvoice.invoiceNumber,
-        invoice: { source: "manual", requestsPayment: true },
+        invoice: {
+          source: "manual",
+          requestsPayment: true,
+          paymentDetails: {
+            amountDue: "CZK\u00a0450",
+            dueDate: "Sep 1, 2026",
+            variableSymbol: "2026000042",
+          },
+        },
         recipient: { audience: "customer", locale: "en-US" },
       },
       {
@@ -484,6 +546,7 @@ describe("invoice email delivery", () => {
       invoiceNumber: manualDocument.invoiceNumber,
       issuedAt: Temporal.Instant.from(manualDocument.issuedAt),
       document: manualDocument,
+      recordedPayment: null,
       cancellation: null,
       archivedAt: null,
       replacesInvoiceId: null,
@@ -512,6 +575,7 @@ describe("invoice email delivery", () => {
       invoiceNumber: manualDocument.invoiceNumber,
       issuedAt: Temporal.Instant.from(manualDocument.issuedAt),
       document: manualDocument,
+      recordedPayment: null,
       cancellation: null,
       archivedAt: null,
       replacesInvoiceId: null,
@@ -526,6 +590,126 @@ describe("invoice email delivery", () => {
     expect(renderedInvoiceEmails()[0]).toMatchObject({
       invoice: { source: "manual", requestsPayment: false },
       recipient: { audience: "customer", locale: "en-US" },
+    });
+  });
+
+  test("does not request payment when resending a manual invoice marked paid by staff", async () => {
+    const sentMessages: EmailMessage[] = [];
+    const manualDocument = makeTestManualInvoiceDocument("en-US", "450");
+    const manualInvoice: Invoice = {
+      id: manualDocument.invoiceId,
+      workspaceReservationId: null,
+      paymentAttemptId: null,
+      dotyposCustomerId: manualDocument.dotyposCustomerId,
+      invoiceNumber: manualDocument.invoiceNumber,
+      issuedAt: Temporal.Instant.from(manualDocument.issuedAt),
+      document: manualDocument,
+      recordedPayment: { paidOn: plainDateStringSchema.make("2026-08-22") },
+      cancellation: null,
+      partialCredits: [],
+      archivedAt: null,
+      replacesInvoiceId: null,
+      replacedByInvoiceId: null,
+    };
+
+    await runDeliveryByInvoiceId(
+      makeHarness({ invoice: manualInvoice, sentMessages }),
+      manualInvoice.id
+    );
+
+    expect(renderedInvoiceEmails()[0]).toMatchObject({
+      invoice: { source: "manual", requestsPayment: false },
+      recipient: { audience: "customer", locale: "en-US" },
+    });
+  });
+
+  test("includes credited and remaining amounts when resending a partially credited manual invoice", async () => {
+    const creditNote = {
+      id: correctiveDocumentIdSchema.make(
+        "01980000-0000-7000-8000-0000000000bb"
+      ),
+      documentNumber: correctiveDocumentNumberSchema.make("WS-OD-2026-000021"),
+      issuedAt: Temporal.Instant.from("2026-08-21T10:00:00Z"),
+      creditedAmount: "150.00",
+      currency: "CZK",
+      cause: "partial_credit" as const,
+    };
+    const unpaidDoc = makeTestManualInvoiceDocument("en-US", "450.00");
+    const unpaidInvoice: Invoice = {
+      id: unpaidDoc.invoiceId,
+      workspaceReservationId: null,
+      paymentAttemptId: null,
+      dotyposCustomerId: unpaidDoc.dotyposCustomerId,
+      invoiceNumber: unpaidDoc.invoiceNumber,
+      issuedAt: Temporal.Instant.from(unpaidDoc.issuedAt),
+      document: unpaidDoc,
+      recordedPayment: null,
+      cancellation: null,
+      partialCredits: [creditNote],
+      archivedAt: null,
+      replacesInvoiceId: null,
+      replacedByInvoiceId: null,
+    };
+
+    await runDeliveryByInvoiceId(
+      makeHarness({ invoice: unpaidInvoice, sentMessages: [] }),
+      unpaidInvoice.id
+    );
+    expect(renderedInvoiceEmails()[0]).toMatchObject({
+      invoice: { source: "manual", requestsPayment: true },
+      creditSummary: {
+        creditNoteNumbers: ["WS-OD-2026-000021"],
+        paid: false,
+      },
+      recipient: { audience: "customer", locale: "en-US" },
+    });
+    expect(renderedInvoiceEmails()[0]?.creditSummary?.creditedAmount).toContain(
+      "150"
+    );
+    expect(
+      renderedInvoiceEmails()[0]?.creditSummary?.remainingAmount
+    ).toContain("300");
+    expect(renderInvoicePdf).toHaveBeenCalledWith(unpaidDoc, null, [
+      creditNote,
+    ]);
+
+    renderWorkspaceEmail.mockClear();
+    renderInvoicePdf.mockClear();
+
+    const paidInvoice: Invoice = {
+      ...unpaidInvoice,
+      recordedPayment: { paidOn: plainDateStringSchema.make("2026-08-22") },
+    };
+    await runDeliveryByInvoiceId(
+      makeHarness({ invoice: paidInvoice, sentMessages: [] }),
+      paidInvoice.id
+    );
+    expect(renderedInvoiceEmails()[0]).toMatchObject({
+      invoice: { source: "manual", requestsPayment: false },
+      creditSummary: {
+        creditNoteNumbers: ["WS-OD-2026-000021"],
+        paid: true,
+      },
+    });
+    expect(
+      renderedInvoiceEmails()[0]?.creditSummary?.remainingAmount
+    ).toContain("300");
+
+    renderWorkspaceEmail.mockClear();
+    const fullyCoveredInvoice: Invoice = {
+      ...unpaidInvoice,
+      partialCredits: [{ ...creditNote, creditedAmount: "450.00" }],
+    };
+    await runDeliveryByInvoiceId(
+      makeHarness({ invoice: fullyCoveredInvoice, sentMessages: [] }),
+      fullyCoveredInvoice.id
+    );
+    expect(renderedInvoiceEmails()[0]).toMatchObject({
+      invoice: { source: "manual", requestsPayment: false },
+      creditSummary: {
+        creditNoteNumbers: ["WS-OD-2026-000021"],
+        paid: false,
+      },
     });
   });
 });

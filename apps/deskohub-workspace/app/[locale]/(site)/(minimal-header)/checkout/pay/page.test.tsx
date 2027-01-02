@@ -7,7 +7,10 @@ import {
 } from "@deskohub/dotypos";
 import { NexiCorrelationIdSchema } from "@deskohub/nexi";
 import { testEmailAddress } from "@deskohub/test-email";
-import { normalizedCoworkReservationOrderSchema } from "@deskohub/workspace-domain/features/reservation/cowork-reservation.i18n";
+import { listPaymentSubmitDocuments } from "@deskohub/workspace-backend/features/checkout/backend/checkout/payment-submit-documents";
+import { getPublishedPaymentDocuments } from "@deskohub/workspace-backend/features/legal/published-payment-documents";
+import { customerAgentClientIdSchema } from "@deskohub/workspace-domain/features/account/customer-agent-client";
+import { normalizedCoworkReservationOrderSchema } from "@deskohub/workspace-domain/features/reservation/normalized-reservation-order";
 import { EffectDrizzleQueryError } from "drizzle-orm/effect-core";
 import { Effect, Layer, Schema } from "effect";
 import type { ReactNode } from "react";
@@ -27,7 +30,6 @@ import {
 } from "@/features/checkout/checkout-identifiers";
 import { buildCoworkReservationQuote } from "@/features/checkout/reservation-quote-cowork";
 import type { Locale } from "@/features/i18n";
-import type { OfficeCheckoutPeople } from "@/features/office/components/office-checkout-people";
 import { withCoworkProductFields } from "@/features/reservation/cowork-reservation-product";
 import { workspaceReservationIdSchema } from "@/features/reservation/persistence-contracts";
 import { reservationCheckoutStepQueryParam } from "@/features/reservation/reservation-checkout-step";
@@ -35,6 +37,7 @@ import {
   getCoworkReservationPath,
   getReservationStartPath,
 } from "@/features/reservation/routes";
+import type { ReservationCheckoutPeople } from "@/features/reservation-invitees/components/reservation-checkout-people";
 import { SealedStateKeys } from "@/shared/backend/sealed-state-keys.service";
 import { TestSealedStateKeys } from "@/shared/testing/sealed-state-keys.test-utils";
 import type { SearchParamsRecord } from "@/shared/utils";
@@ -58,6 +61,24 @@ mock.module("@/features/account/backend/saved-card.service", () => ({
   loadCheckoutCards,
 }));
 let qrPaymentsEnabled = false;
+/** What the server answers when the page asks how the order can be paid. */
+let publicPayment: { readonly kind: string } | undefined;
+const payStateAuthorModule = await import(
+  "@/features/checkout/backend/checkout/public-pay-state-author.server"
+);
+mock.module(
+  "@/features/checkout/backend/checkout/public-pay-state-author.server",
+  () => ({
+    ...payStateAuthorModule,
+    publicPayStateAuthorServices: Layer.empty,
+    readPublicPayStatePayment: () => Effect.sync(() => publicPayment),
+  })
+);
+const syntheticAccount = {
+  accountKey: "synthetic-account",
+  accountNumber: "123",
+  bankCode: "0600",
+};
 const paymentAccountModule = await import(
   "@/features/checkout/backend/checkout/public-reservation-payment-account"
 );
@@ -71,7 +92,11 @@ mock.module(
     publicReservationPaymentAccountServices: Layer.unwrap(
       Effect.sync(() =>
         Layer.merge(
-          FioAccounts.Default,
+          Layer.succeed(FioAccounts, {
+            getReceivingAccount: () => undefined,
+            getDefaultReceivingAccount: () => syntheticAccount,
+            getReceivingAccountDisplay: () => syntheticAccount,
+          }),
           paymentAccountModule.QrPaymentsReleaseGate.fromDecision(
             qrPaymentsEnabled
           )
@@ -112,6 +137,8 @@ mock.module("next/server", () => ({
 
 /** Whether the held reservation behind the Pay state can still be paid. */
 let reservationPayable = true;
+/** Whether an AI agent booked it. */
+let bookedByAgent = false;
 /** The failure that keeps the page from reading the reservation, if any. */
 let readFailure: PayableCheckoutReadError | undefined;
 const payableCheckoutModule = await import(
@@ -142,7 +169,9 @@ const heldReservation = (id: PayableReservation["id"]): PayableReservation => {
     activeCustomerEmailDeliveryId: null,
     activeCustomerEmailDeliveryLocale: null,
     authorAccountId: customerAccountIdSchema.make("account-synthetic-author"),
-    agentClientId: null,
+    agentClientId: bookedByAgent
+      ? customerAgentClientIdSchema.make("https://agent.example/client")
+      : null,
     agentSelectionKey: null,
     reservationPurpose: null,
     reservationState: "held",
@@ -153,7 +182,7 @@ const heldReservation = (id: PayableReservation["id"]): PayableReservation => {
       entryTier: "open-space",
       coffee: false,
     },
-    officeContactAttends: null,
+    reservationContactAttends: null,
     locale: "cs-CZ",
     paymentReturnTarget: null,
     reservationHoldExpiresAt: Temporal.Instant.from("2099-06-01T10:08:00.000Z"),
@@ -169,6 +198,8 @@ const heldReservation = (id: PayableReservation["id"]): PayableReservation => {
     fulfillmentFailedAt: null,
     failureCode: null,
     fulfillmentFailureCode: null,
+    fulfillmentEmailFailed: false,
+    holdOutcome: null,
     createdAt: at,
     updatedAt: at,
   });
@@ -205,7 +236,7 @@ mock.module(
   "@/features/checkout/backend/checkout/pay-state-checkout-view",
   () => ({
     ...checkoutView,
-    checkoutOfficeSelectionForVisitorServices: officeCheckout.services,
+    checkoutPeopleSelectionForVisitorServices: officeCheckout.services,
   })
 );
 
@@ -235,6 +266,7 @@ mock.module("@/features/checkout/components/checkout-flow-layout", () => ({
 }));
 mock.module("@/features/checkout/components/checkout-pay-page", () => ({
   CheckoutPayPage: ({
+    documents,
     discountCodeForm,
     earlyPerformanceRequestRequired,
     freshPayUrl,
@@ -244,16 +276,18 @@ mock.module("@/features/checkout/components/checkout-pay-page", () => ({
     startPaymentAction,
     variant,
   }: {
+    readonly documents: readonly { readonly hash: string }[];
     readonly discountCodeForm: ReactNode;
     readonly earlyPerformanceRequestRequired: boolean;
     readonly freshPayUrl?: string;
     readonly payStateToken?: string;
     readonly paymentStatusUrl?: string;
-    readonly people?: OfficeCheckoutPeople;
+    readonly people?: ReservationCheckoutPeople;
     readonly startPaymentAction?: object;
     readonly variant: string;
   }) => (
     <article
+      data-documents={documents.map(({ hash }) => hash).join()}
       data-early-performance={String(earlyPerformanceRequestRequired)}
       data-fresh-pay-url={freshPayUrl}
       data-offers-qr={String(Boolean(startPaymentAction))}
@@ -430,6 +464,43 @@ describe("LocalizedCheckoutPayPage", () => {
     }
   );
 
+  test("offers no saved card for an agent's booking", async () => {
+    reservationPayable = true;
+    bookedByAgent = true;
+    loadCheckoutCards.mockClear();
+    areSavedPaymentMethodsEnabled.mockResolvedValue(true);
+    const token = await sealCoworkPayState({ date: distantDate });
+    await renderPayPage({ [payStateTokenQueryParam]: token }).finally(() => {
+      bookedByAgent = false;
+      areSavedPaymentMethodsEnabled.mockResolvedValue(false);
+    });
+
+    expect(loadCheckoutCards).not.toHaveBeenCalled();
+  });
+
+  test.each([
+    { released: true, payment: { kind: "account" }, offered: true },
+    { released: true, payment: { kind: "card_only" }, offered: false },
+    { released: true, payment: undefined, offered: false },
+    { released: false, payment: { kind: "account" }, offered: false },
+  ])(
+    "offers QR ($offered) as the server answers $payment while released=$released",
+    async ({ released, payment, offered }) => {
+      reservationPayable = true;
+      qrPaymentsEnabled = released;
+      publicPayment = payment;
+      const token = await sealCoworkPayState({ date: distantDate });
+      const markup = await renderPayPage({
+        [payStateTokenQueryParam]: token,
+      }).finally(() => {
+        qrPaymentsEnabled = false;
+        publicPayment = undefined;
+      });
+
+      expect(attributeOf(markup, "data-offers-qr")).toBe(String(offered));
+    }
+  );
+
   test("lets a customer pay for a held reservation", async () => {
     reservationPayable = true;
     discountCodeEntryEnabled = true;
@@ -438,6 +509,11 @@ describe("LocalizedCheckoutPayPage", () => {
     const markup = await renderPayPage({ [payStateTokenQueryParam]: token });
 
     expect(attributeOf(markup, "data-variant")).toBe("pay");
+    expect(attributeOf(markup, "data-documents")).toBe(
+      listPaymentSubmitDocuments(getPublishedPaymentDocuments("cs-CZ", false))
+        .map(({ hash }) => hash)
+        .join()
+    );
     expect(attributeOf(markup, "data-offers-qr")).toBe("false");
     expect(attributeOf(markup, "data-pay-state-token")).toBe(token);
     expect(attributeOf(markup, "data-payment-status-url")).toStartWith(

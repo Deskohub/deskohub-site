@@ -16,9 +16,12 @@ import {
 
 const paymentAttemptId = paymentAttemptIdSchema.make("attempt-id");
 
-const enqueue = (queue: Layer.Layer<QueuePublisher>) =>
+const enqueue = (
+  queue: Layer.Layer<QueuePublisher>,
+  requeuedAt?: Temporal.Instant
+) =>
   Effect.flatMap(LatePaymentRecoveryQueueService, (service) =>
-    service.enqueue({ paymentAttemptId })
+    service.enqueue({ paymentAttemptId, ...(requeuedAt && { requeuedAt }) })
   ).pipe(
     Effect.provide(
       LatePaymentRecoveryQueueService.Default.pipe(Layer.provide(queue))
@@ -58,6 +61,21 @@ describe("late-payment recovery queue", () => {
 
     expect(result._tag).toBe("Success");
     expect(queue.published()).toHaveLength(1);
+  });
+
+  test("queues a stalled recovery once an hour, past the name its first message used", async () => {
+    const queue = makeMemoryQueue();
+    const requeuedAt = Temporal.Instant.from("2099-07-01T09:30:00Z");
+    await enqueue(queue.layer);
+    for (const minutes of [0, 5, 29, 30]) {
+      await enqueue(queue.layer, requeuedAt.add({ minutes }));
+    }
+
+    expect(queue.published().map(({ message }) => message)).toEqual([
+      { paymentAttemptId },
+      { paymentAttemptId },
+      { paymentAttemptId },
+    ]);
   });
 
   test("fails with a typed error carrying the queue's cause", async () => {

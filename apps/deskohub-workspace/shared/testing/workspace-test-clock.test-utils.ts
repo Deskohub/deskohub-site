@@ -1,4 +1,5 @@
-import { Clock, Effect, Fiber } from "effect";
+import { Clock, Effect, Fiber, Latch } from "effect";
+import { FetchHttpClient } from "effect/http";
 import { TestClock } from "effect/testing";
 
 /** Runs an Effect with the clock fixed at an instant. */
@@ -20,6 +21,51 @@ export const withInstantSleeps = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
   Effect.gen(function* () {
     const fiber = yield* Effect.forkChild(effect);
     while (fiber.pollUnsafe() === undefined) {
+      yield* TestClock.adjust("10 millis");
+    }
+    return yield* Fiber.join(fiber);
+  }).pipe(Effect.provide(TestClock.layer()));
+
+/**
+ * Advances a TestClock only while no real `fetch` exchange is in flight, so
+ * retry sleeps elapse at once without letting a request's virtual-time timeout
+ * expire while a loopback socket is still working.
+ */
+export const withInstantSleepsAroundFetch = <A, E, R>(
+  effect: Effect.Effect<A, E, R>
+) =>
+  Effect.gen(function* () {
+    let inFlight = 0;
+    const idle = Latch.makeUnsafe(true);
+    const trackedFetch: typeof globalThis.fetch = Object.assign(
+      async (input: RequestInfo | URL, init?: RequestInit) => {
+        inFlight += 1;
+        idle.closeUnsafe();
+        try {
+          const response = await globalThis.fetch(input, init);
+          const body =
+            response.body === null ? null : await response.arrayBuffer();
+          return new Response(body && body.byteLength > 0 ? body : null, {
+            headers: response.headers,
+            status: response.status,
+            statusText: response.statusText,
+          });
+        } finally {
+          inFlight -= 1;
+          if (inFlight === 0) idle.openUnsafe();
+        }
+      },
+      { preconnect: globalThis.fetch.preconnect }
+    );
+
+    yield* TestClock.adjust(0);
+    const fiber = yield* Effect.forkChild(
+      effect.pipe(Effect.provideService(FetchHttpClient.Fetch, trackedFetch))
+    );
+    while (fiber.pollUnsafe() === undefined) {
+      yield* idle.await;
+      yield* Effect.yieldNow;
+      if (inFlight > 0 || fiber.pollUnsafe() !== undefined) continue;
       yield* TestClock.adjust("10 millis");
     }
     return yield* Fiber.join(fiber);

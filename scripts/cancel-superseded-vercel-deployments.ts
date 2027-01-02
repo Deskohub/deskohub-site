@@ -10,6 +10,7 @@
  * `DRY_RUN=1` reports the deployments that would be cancelled without calling
  * Vercel's cancel endpoint.
  */
+import { requireEnv } from "./require-env";
 
 const vercelApiOrigin = "https://api.vercel.com";
 
@@ -105,12 +106,6 @@ const summarize = (deployment: VercelDeployment): ActiveDeployment => {
     ref: deployment.meta?.githubCommitRef,
     sha: deployment.meta?.githubCommitSha,
   };
-};
-
-const requireEnv = (name: string) => {
-  const value = process.env[name];
-  if (!value) throw new Error(`${name} is not set`);
-  return value;
 };
 
 const report = (line: string) => process.stdout.write(`${line}\n`);

@@ -25,6 +25,12 @@ const sampleText = (
   return `[${path.at(-1) ?? name}]`;
 };
 
+/** A share samples as a whole percentage; any other number, as a small count. */
+const sampleNumber = (
+  path: readonly string[],
+  { formats }: Parameters<typeof sampleOfField>[3]
+) => (formats?.[path.join(".")] === "basis-points" ? 1_000 : 3);
+
 /** How many items a sample list shows when its selection sets no limit. */
 const sampleListLength = 2;
 
@@ -65,7 +71,7 @@ const sampleOfField = (
         scalar.choices?.[0] ??
         Match.value(scalar.type).pipe(
           Match.when("string", () => sampleText(path, samples)),
-          Match.when("number", () => 3),
+          Match.when("number", () => sampleNumber(path, samples)),
           Match.when("boolean", () => true),
           Match.exhaustive
         ),

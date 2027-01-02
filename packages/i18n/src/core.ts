@@ -1,5 +1,8 @@
 type LocaleList<Locale extends string> = readonly Locale[];
 
+const LANGUAGE_RANGE_PATTERN = /^[a-zA-Z]{1,8}(?:-[a-zA-Z0-9]{1,8})*$/;
+const QUALITY_PARAM_PATTERN = /^q\s*=\s*(.*)$/i;
+
 function normalizeLocaleSubtag(subtag: string): string {
   const trimmedSubtag = subtag.trim();
   if (/^[a-zA-Z]{4}$/.test(trimmedSubtag)) {
@@ -12,12 +15,6 @@ function normalizeLocaleSubtag(subtag: string): string {
   }
   return trimmedSubtag;
 }
-
-export type LocaleConfig<Locale extends string> = {
-  locales: LocaleList<Locale>;
-  baseLocale: Locale;
-  preferredLanguageToLocale?: Partial<Record<string, Locale>>;
-};
 
 export function normalizeLocaleTag(locale: string): string {
   const [languagePart, ...rest] = locale.trim().split("-");
@@ -61,6 +58,23 @@ type ParsedAcceptLanguageEntry = {
   order: number;
 };
 
+function parseQualityParam(params: readonly string[]): number | undefined {
+  for (const part of params) {
+    const match = QUALITY_PARAM_PATTERN.exec(part.trim());
+    if (!match) continue;
+
+    const qualityText = match[1]?.trim() ?? "";
+    if (!qualityText) return undefined;
+
+    const quality = Number(qualityText);
+    if (!Number.isFinite(quality) || quality <= 0) return undefined;
+
+    return Math.min(quality, 1);
+  }
+
+  return 1;
+}
+
 export function parseAcceptLanguage(
   headerValue: string | null | undefined
 ): ParsedAcceptLanguageEntry[] {
@@ -69,14 +83,18 @@ export function parseAcceptLanguage(
   const parsedEntries = headerValue
     .split(",")
     .map((token, index) => {
-      const [localeToken = "", ...params] = token.trim().split(";");
-      if (!localeToken || localeToken === "*") return undefined;
+      const [rawLocaleToken = "", ...params] = token.trim().split(";");
+      const localeToken = rawLocaleToken.trim();
+      if (
+        !localeToken ||
+        localeToken === "*" ||
+        !LANGUAGE_RANGE_PATTERN.test(localeToken)
+      ) {
+        return undefined;
+      }
 
-      const qValue = params.find((part) => part.trim().startsWith("q="));
-      const qualityText = qValue?.split("=")[1]?.trim();
-      const quality = Number.parseFloat(qualityText ?? "1");
-
-      if (Number.isNaN(quality) || quality <= 0) return undefined;
+      const quality = parseQualityParam(params);
+      if (quality === undefined) return undefined;
 
       const normalizedLocaleToken = normalizeLocaleTag(localeToken);
       const [baseLanguagePart] = normalizedLocaleToken.split("-");
@@ -87,7 +105,7 @@ export function parseAcceptLanguage(
         localeToken,
         normalizedLocaleToken,
         baseLanguage,
-        quality: Math.min(quality, 1),
+        quality,
         order: index,
       } satisfies ParsedAcceptLanguageEntry;
     })
@@ -110,9 +128,17 @@ export function resolvePreferredLocale<Locale extends string>({
   locales,
   preferredLanguageToLocale,
 }: ResolvePreferredLocaleOptions<Locale>): Locale | undefined {
-  const localeByNormalizedToken = new Map(
-    locales.map((locale) => [normalizeLocaleTag(locale), locale])
-  );
+  const localeByNormalizedToken = new Map<string, Locale>();
+  const localeByBaseLanguage = new Map<string, Locale>();
+
+  for (const locale of locales) {
+    const normalized = normalizeLocaleTag(locale);
+    localeByNormalizedToken.set(normalized, locale);
+    const baseLanguage = normalized.split("-")[0]?.toLowerCase();
+    if (baseLanguage && !localeByBaseLanguage.has(baseLanguage)) {
+      localeByBaseLanguage.set(baseLanguage, locale);
+    }
+  }
 
   for (const token of parseAcceptLanguage(headerValue)) {
     const directLocale = localeByNormalizedToken.get(
@@ -120,7 +146,9 @@ export function resolvePreferredLocale<Locale extends string>({
     );
     if (directLocale) return directLocale;
 
-    const mappedLocale = preferredLanguageToLocale?.[token.baseLanguage];
+    const mappedLocale =
+      preferredLanguageToLocale?.[token.baseLanguage] ??
+      localeByBaseLanguage.get(token.baseLanguage);
     if (mappedLocale) return mappedLocale;
   }
 

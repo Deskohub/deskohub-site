@@ -18,7 +18,6 @@ import {
 } from "../../shared/container-calendar";
 import { ContainerDotypos } from "../../shared/container-dotypos";
 import { ContainerIgloohome } from "../../shared/container-igloohome";
-import { WorkerPaymentProviders } from "../../workers/payment-provider";
 import { StandaloneAccessCodeAdministration } from "../access-codes/backend/standalone-access-code-administration.service";
 import { StandaloneAccessCodeAttemptLogRepository } from "../access-codes/backend/standalone-access-code-attempt-log.repository";
 import { CustomerAccountContactService } from "../account/backend/customer-account-contact.service";
@@ -42,6 +41,10 @@ import { AdministrationService } from "../administration/administration.service"
 import { AdministrationCustomerDirectory } from "../administration/customer-directory.service";
 import { PaymentAdministrationService } from "../administration/payment-administration.service";
 import {
+  HostedPaymentRefunds,
+  withPreviewLocalPaymentAdministration,
+} from "../administration/payment-administration-provider";
+import {
   PostHogHistoryRuntimeConfig,
   PostHogReservationHistory,
 } from "../administration/posthog-reservation-history";
@@ -49,7 +52,6 @@ import { ReservationAccessAdministration } from "../administration/reservation-a
 import { ReservationAdministrationService } from "../administration/reservation-administration.service";
 import { AccountRoleGrants } from "../administrators/backend/account-role-grants.service";
 import { AdministratorRoster } from "../administrators/backend/administrator-roster.service";
-import { LegacyAdministratorBackfill } from "../administrators/backend/legacy-administrator-backfill.service";
 import { WorkspaceCheckoutAccessCodeService } from "../checkout/backend/access-code.service";
 import { CheckoutAnalyticsLive } from "../checkout/backend/analytics/checkout-analytics-live";
 import { FulfillmentLedger } from "../checkout/backend/fulfillment/fulfillment-ledger.repository";
@@ -57,20 +59,17 @@ import { WorkspaceCheckoutNetworkDetailsService } from "../checkout/backend/fulf
 import { PaidFulfillmentQueueService } from "../checkout/backend/fulfillment/paid-fulfillment-queue-publication";
 import { ReservationFulfillment } from "../checkout/backend/fulfillment/reservation-fulfillment.service";
 import { WorkspaceReservationEmailService } from "../checkout/backend/fulfillment/workspace-reservation-email.service";
-import { PaymentRefundService } from "../checkout/backend/payment/payment-refund.service";
-import { PaymentRefundRepository } from "../checkout/backend/repositories/payment-refund.repository";
 import { WorkspaceTableAssignmentService } from "../checkout/backend/reservation/workspace-table-assignment.service";
 import { DiscountAdministration } from "../discounts/admin/discount-administration.service";
 import { DiscountCacheInvalidationSettlement } from "../discounts/admin/discount-cache-invalidation-settlement";
 import { CampaignOperations } from "../email-campaigns/backend/campaign-operations.service";
 import { StandaloneFeatureFlagSourcesLayer } from "../feature-flags/backend/standalone-feature-flag-sources";
 import { WorkspaceFeatureFlagService } from "../feature-flags/backend/workspace-feature-flag.service";
+import { PassChangeAdministration } from "../passes/admin/pass-change-administration.service";
 import { PassWithdrawalAdministration } from "../passes/admin/pass-withdrawal-administration.service";
 import { EntryPackWithdrawals } from "../passes/backend/entry-pack-withdrawals";
 import { UnlimitedPassWithdrawals } from "../passes/backend/unlimited-pass-withdrawals";
 import { ReservationCancellation } from "../reservation/backend/reservation-cancellation.service";
-import { ReservationProductDetailsBackfill } from "../reservation/backend/reservation-product-details-backfill.service";
-import { ReservationWithdrawalContracts } from "../reservation/backend/reservation-withdrawal-contracts";
 import { ReservationWithdrawals } from "../reservation/backend/reservation-withdrawals";
 import { SeatingMapReleaseGate } from "../reservation/backend/seating-map-release-gate";
 import { WorkspaceReservationRepository } from "../reservation/backend/workspace-reservation.repository";
@@ -83,10 +82,7 @@ import type { ReviewAccounts } from "../review-accounts/backend/review-accounts.
 import { WithdrawableContractFamilies } from "../withdrawal/backend/withdrawable-contract-families";
 import { WithdrawalRepository } from "../withdrawal/backend/withdrawal.repository";
 import { WithdrawalService } from "../withdrawal/backend/withdrawal.service";
-import {
-  withdrawalContractReaderFamilies,
-  withdrawalContractReaders,
-} from "../withdrawal/backend/withdrawal-contract-readers";
+import { withdrawalContractReaders } from "../withdrawal/backend/withdrawal-contract-readers";
 import { WithdrawalEmails } from "../withdrawal/backend/withdrawal-emails.service";
 import { WithdrawalRecording } from "../withdrawal/backend/withdrawal-recording";
 import { AdministrationActionLog } from "./administration-action-log.service";
@@ -207,11 +203,9 @@ const fulfillment = ReservationFulfillment.Default.pipe(
   )
 );
 
-/** Refunds use the deployment stage's providers: Nexi in production, and
- * the mock provider too in preview and sandbox stages. */
-const paymentRefunds = PaymentRefundService.Default.pipe(
-  Layer.provide(PaymentRefundRepository.Default),
-  Layer.provide(WorkerPaymentProviders)
+/** Show local payment records without a Nexi connection on installed previews. */
+const paymentAdministration = withPreviewLocalPaymentAdministration(
+  PaymentAdministrationService.Default.pipe(Layer.provide(WorkspaceNexiLayer))
 );
 
 const postHogHistoryConfig = Layer.effect(
@@ -242,9 +236,7 @@ const administration = AdministrationService.Default.pipe(
     Layer.mergeAll(
       ContainerDotypos,
       WorkspaceReservationRepository.Default,
-      PaymentAdministrationService.Default.pipe(
-        Layer.provide(WorkspaceNexiLayer)
-      ),
+      paymentAdministration,
       PostHogReservationHistory.Default.pipe(
         Layer.provide(postHogHistoryConfig),
         Layer.provide(FetchHttpClient.layer)
@@ -271,12 +263,12 @@ const reservationAdministration = (
         Layer.provide(ConfiguredCloudTasksPublisher)
       ),
       reservationInvoices,
-      paymentRefunds,
+      HostedPaymentRefunds,
       AccountingDocumentSnapshots.Default.pipe(
         Layer.provide(AccountingSnapshotKeyService.Default)
       ),
       doorAccessCodes,
-      WorkspaceTableAssignmentService.Default.pipe(
+      WorkspaceTableAssignmentService.WithoutPassDayMoves.pipe(
         Layer.provide(
           Layer.merge(WorkspaceReservationRepository.Default, ContainerDotypos)
         )
@@ -303,24 +295,15 @@ const withdrawals = WithdrawalService.Default.pipe(
         Layer.provide(
           Layer.mergeAll(
             ReservationWithdrawals.Default.pipe(
-              Layer.provide(
-                Layer.mergeAll(
-                  reservationCancellation,
-                  ReservationWithdrawalContracts.ForProvidedDotypos
-                )
-              ),
-              Layer.provide(ContainerDotypos)
+              Layer.provide(reservationCancellation)
             ),
             EntryPackWithdrawals.Default.pipe(
-              Layer.provide(reservationCancellation),
-              Layer.provide(reservationService),
-              Layer.provide(AccountingStorage.Live)
+              Layer.provide(reservationCancellation)
             ),
             UnlimitedPassWithdrawals.Default.pipe(
-              Layer.provide(AccountingStorage.Live),
               Layer.provide(ContainerDotypos)
             )
-          ).pipe(Layer.provide(withdrawalContractReaderFamilies))
+          ).pipe(Layer.provide(InvoiceCancellationService.LiveOverDatabase))
         )
       ),
       WithdrawalRecording.Default.pipe(
@@ -375,16 +358,11 @@ export const provideAdminApiContainerServices =
       Layer.provide(
         PassWithdrawalAdministration.Default.pipe(
           Layer.provideMerge(withdrawals),
-          Layer.provide(ContainerDotypos)
-        )
-      ),
-      Layer.provide(
-        ReservationProductDetailsBackfill.Default.pipe(
+          Layer.merge(PassChangeAdministration.Default),
           Layer.provide(ContainerDotypos)
         )
       ),
       Layer.provide(AdministratorRoster.Default),
-      Layer.provide(LegacyAdministratorBackfill.Live),
       Layer.provide(accessAdministration(process)),
       Layer.provide(
         Layer.mergeAll(

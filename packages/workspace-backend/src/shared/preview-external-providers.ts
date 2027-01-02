@@ -1,0 +1,302 @@
+import { DotyposService } from "@deskohub/dotypos";
+import { GoogleCalendarService } from "@deskohub/google-calendar";
+import { ownDataFields } from "@deskohub/workspace-cloud-run/data-fields";
+import { decodePreviewEnvironmentBinding } from "@deskohub/workspace-cloud-run/preview-environment-binding";
+import { verifyPreviewRuntime } from "@deskohub/workspace-cloud-run/preview-environment-proof";
+import type { PreviewProofTarget } from "@deskohub/workspace-cloud-run/preview-proof-target";
+import { type Config, Context, Effect, Layer, Option, Predicate } from "effect";
+import { CalendarResourceConfig } from "./calendar-resource-config";
+import { configurationSourceError } from "./env/inherited-configuration";
+import {
+  isPreviewApplicationRole,
+  type PreviewApplicationRole,
+  previewRuntimeSettings,
+} from "./preview-application-runtime";
+
+const providerKeys = {
+  dotypos: DotyposService,
+  calendarResources: CalendarResourceConfig,
+  calendar: GoogleCalendarService,
+};
+
+export type PreviewExternalProviderName = keyof typeof providerKeys;
+
+export type PreviewCheckoutPaymentProvider = "mock";
+
+type PreviewExternalCapabilityName =
+  | PreviewExternalProviderName
+  | "checkoutPayment";
+
+export type PreviewExternalLayers = {
+  readonly [Provider in PreviewExternalProviderName]?: Layer.Layer<
+    ExternalProviderServiceMap[Provider],
+    unknown
+  >;
+} & {
+  readonly checkoutPayment?: PreviewCheckoutPaymentProvider;
+};
+
+/** A trusted host derives the identity from its installed record. */
+export interface PreviewExternalProvidersInput extends PreviewExternalLayers {
+  readonly binding: Uint8Array;
+  readonly role: PreviewApplicationRole;
+}
+
+const isExternalLayerEntry = ([key, value]: readonly [string, unknown]) =>
+  key === "checkoutPayment"
+    ? value === "mock"
+    : Object.hasOwn(providerKeys, key) && Layer.isLayer(value);
+
+/** Copy the provider dependencies without calling an accessor or accepting
+ * a second source of identity alongside them. */
+export const previewExternalLayers = (
+  input: PreviewExternalLayers,
+  role: PreviewApplicationRole
+): PreviewExternalLayers | undefined => {
+  const layers = Predicate.isObject(input) && ownDataFields(input);
+  if (
+    !layers ||
+    !Object.entries(layers).every(isExternalLayerEntry) ||
+    (role !== "api" && Object.hasOwn(layers, "checkoutPayment"))
+  )
+    return;
+  return Object.freeze(layers);
+};
+
+const disabledProviderError = (
+  provider: PreviewExternalCapabilityName
+): Config.ConfigError =>
+  configurationSourceError(
+    `Preview external provider "${provider}" is disabled for this runtime.`
+  );
+
+interface ExternalProviderServiceMap {
+  readonly dotypos: DotyposService;
+  readonly calendarResources: CalendarResourceConfig;
+  readonly calendar: GoogleCalendarService;
+}
+
+interface ExternalProviderSettings {
+  readonly expected: PreviewProofTarget;
+  readonly role: PreviewApplicationRole;
+  readonly checkoutPayment: PreviewCheckoutPaymentProvider | undefined;
+  readonly providers: {
+    readonly [Provider in PreviewExternalProviderName]:
+      | Layer.Layer<ExternalProviderServiceMap[Provider], Config.ConfigError>
+      | undefined;
+  };
+}
+
+/**
+ * One PR runtime's external provider set. Only `previewExternalProviders`
+ * constructs one, and its settings stay private so no caller can forge a
+ * provider set or read the binding back.
+ */
+class PreviewExternalProviderTarget {
+  readonly #settings: ExternalProviderSettings | undefined;
+
+  constructor(settings: ExternalProviderSettings | undefined) {
+    this.#settings = settings;
+  }
+
+  static #readSettings(
+    target: PreviewExternalProviderTarget
+  ): ExternalProviderSettings | undefined {
+    return Predicate.isObject(target) && #settings in target
+      ? target.#settings
+      : undefined;
+  }
+
+  static #verifyRuntime<A>(
+    settings: ExternalProviderSettings,
+    provider: PreviewExternalCapabilityName,
+    value: A
+  ): Effect.Effect<A, Config.ConfigError> {
+    const refused = disabledProviderError(provider);
+    const { expected, role } = settings;
+    return previewRuntimeSettings.pipe(
+      Effect.mapError(() => refused),
+      Effect.flatMap(({ env, databaseUrl }) =>
+        verifyPreviewRuntime({ expected, role, env, databaseUrl })
+          ? Effect.succeed(value)
+          : Effect.fail(refused)
+      )
+    );
+  }
+
+  /**
+   * Resolve one provider layer under the active runtime's `ConfigProvider`.
+   * The runtime must match the binding, role and database endpoint exactly;
+   * omitted or unverified providers fail closed without ambient fallback.
+   */
+  static resolve<Provider extends PreviewExternalProviderName>(
+    target: PreviewExternalProviderTarget,
+    provider: Provider
+  ): Effect.Effect<
+    Layer.Layer<ExternalProviderServiceMap[Provider], Config.ConfigError>,
+    Config.ConfigError
+  > {
+    const settings = PreviewExternalProviderTarget.#readSettings(target);
+    const layer = settings?.providers[provider];
+    if (!settings || !layer)
+      return Effect.fail(disabledProviderError(provider));
+    return PreviewExternalProviderTarget.#verifyRuntime(
+      settings,
+      provider,
+      layer
+    );
+  }
+
+  /**
+   * Resolve the preview checkout payment capability under the active runtime's
+   * `ConfigProvider`. Only the installed `api` role with an explicit
+   * `checkoutPayment: "mock"` opt-in and matching runtime verification
+   * succeeds; omitted, worker, or unverified contexts fail closed.
+   */
+  static resolveCheckoutPayment(
+    target: PreviewExternalProviderTarget
+  ): Effect.Effect<PreviewCheckoutPaymentProvider, Config.ConfigError> {
+    const settings = PreviewExternalProviderTarget.#readSettings(target);
+    if (settings?.role !== "api" || settings.checkoutPayment !== "mock") {
+      return Effect.fail(disabledProviderError("checkoutPayment"));
+    }
+    return PreviewExternalProviderTarget.#verifyRuntime(
+      settings,
+      "checkoutPayment",
+      settings.checkoutPayment
+    );
+  }
+}
+
+/**
+ * Per-PR Dotypos, Calendar and mock payment dependencies. When
+ * present, the container provider layers resolve exclusively through it and
+ * refuse omitted, invalid, or unverified providers without ambient fallback.
+ */
+export class PreviewExternalProviders extends Context.Service<
+  PreviewExternalProviders,
+  PreviewExternalProviderTarget
+>()("@deskohub-workspace/PreviewExternalProviders") {}
+
+/**
+ * Wraps an ordinary container provider layer so it resolves exclusively from
+ * `PreviewExternalProviders` when that capability is installed, and falls back
+ * to `ordinary` only when the capability is absent.
+ */
+export const withPreviewExternalProvider = <
+  Provider extends PreviewExternalProviderName,
+  E,
+>(
+  provider: Provider,
+  ordinary: Layer.Layer<ExternalProviderServiceMap[Provider], E>
+): Layer.Layer<
+  ExternalProviderServiceMap[Provider],
+  E | Config.ConfigError
+> => {
+  type ResolvedLayer = Layer.Layer<
+    ExternalProviderServiceMap[Provider],
+    E | Config.ConfigError
+  >;
+  const select = Effect.serviceOption(PreviewExternalProviders).pipe(
+    Effect.flatMap(
+      (preview): Effect.Effect<ResolvedLayer, Config.ConfigError> =>
+        Option.isSome(preview)
+          ? PreviewExternalProviderTarget.resolve(preview.value, provider)
+          : Effect.succeed(ordinary)
+    )
+  );
+  return Layer.unwrap(select);
+};
+
+/**
+ * Resolves the checkout payment provider for a container runtime. When
+ * `PreviewExternalProviders` is absent, returns `Option.none()` so the caller
+ * keeps its ordinary provider default. When present, permits `"mock"` solely
+ * for a verified `api` runtime whose host explicitly supplied
+ * `checkoutPayment: "mock"`, failing closed without ambient fallback
+ * otherwise.
+ */
+export const previewCheckoutPaymentProvider: Effect.Effect<
+  Option.Option<PreviewCheckoutPaymentProvider>,
+  Config.ConfigError
+> = Effect.serviceOption(PreviewExternalProviders).pipe(
+  Effect.flatMap((preview) =>
+    Option.isSome(preview)
+      ? Effect.asSome(
+          PreviewExternalProviderTarget.resolveCheckoutPayment(preview.value)
+        )
+      : Effect.succeedNone
+  )
+);
+
+/**
+ * Provides a PR runtime's external providers. Offline: decodes and freezes the
+ * input once, here. Any omitted or malformed input still provides the service,
+ * which then refuses every provider without ambient fallback.
+ */
+export const previewExternalProviders = (
+  input: PreviewExternalProvidersInput | undefined
+): Layer.Layer<PreviewExternalProviders> =>
+  Layer.succeed(
+    PreviewExternalProviders,
+    new PreviewExternalProviderTarget(
+      input !== undefined
+        ? Option.getOrUndefined(Option.liftThrowable(snapshot)(input))
+        : undefined
+    )
+  );
+
+const narrowProviderLayer = <Identifier, Service>(
+  key: Context.Key<Identifier, Service>,
+  provider: PreviewExternalProviderName,
+  layer: Layer.Layer<Identifier, unknown>
+): Layer.Layer<Identifier, Config.ConfigError> =>
+  Layer.fromBuild((memoMap, scope) =>
+    Layer.buildWithMemoMap(layer, memoMap, scope).pipe(
+      Effect.mapError(() => disabledProviderError(provider)),
+      Effect.flatMap((built) => {
+        const found = Context.getOption(built, key);
+        return Option.isSome(found) && Predicate.isObject(found.value)
+          ? Effect.succeed(Context.make(key, found.value))
+          : Effect.fail(disabledProviderError(provider));
+      })
+    )
+  );
+
+const snapshot = (
+  input: PreviewExternalProvidersInput
+): ExternalProviderSettings | undefined => {
+  const fields = ownDataFields(input);
+  if (
+    !fields ||
+    !Object.hasOwn(fields, "binding") ||
+    !Object.hasOwn(fields, "role")
+  )
+    return;
+  const { binding, role, ...provided } = fields;
+  const record = decodePreviewEnvironmentBinding(binding);
+  if (!record || !isPreviewApplicationRole(role)) return;
+  const layers = previewExternalLayers(provided, role);
+  if (!layers) return;
+  const { dotypos, calendarResources, calendar, checkoutPayment } = layers;
+  return Object.freeze({
+    expected: record.expected,
+    role,
+    checkoutPayment,
+    providers: Object.freeze({
+      dotypos:
+        dotypos &&
+        narrowProviderLayer(providerKeys.dotypos, "dotypos", dotypos),
+      calendarResources:
+        calendarResources &&
+        narrowProviderLayer(
+          providerKeys.calendarResources,
+          "calendarResources",
+          calendarResources
+        ),
+      calendar:
+        calendar &&
+        narrowProviderLayer(providerKeys.calendar, "calendar", calendar),
+    }),
+  });
+};

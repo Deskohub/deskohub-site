@@ -26,6 +26,12 @@ cookie directly.
   `offline.html`. The site's locale layout links `/app/manifest.webmanifest`
   from every page. Keep the manifest `id` fixed: a new id is a different app to
   installed PWAs.
+- `index.html` also paints the web launch screen (`#launch-screen`) before the
+  bundle loads. It lives outside `#root`, so it stays up while the brand face,
+  the session, an opening redirect or a route's chunk loads. Its inline script
+  removes it on the first text in `#root` outside the tab bar and rail. So a
+  route that is still deciding where to go must draw no text, and a screen
+  must draw some.
 - Leave `EXPO_PUBLIC_API_ORIGIN` unset for the web export: the bundle then
   uses the origin that served it. A set value wins and would move the API off
   the session cookie's origin.

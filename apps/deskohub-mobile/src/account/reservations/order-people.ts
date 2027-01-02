@@ -49,8 +49,8 @@ export type InvitationResend = Data.TaggedEnum<{
   TooSoon: { readonly retryAt: Option.Option<string> };
   /**
    * The answer was unclear, and the order shows no newer email or can't be
-   * read. The email may have left all the same, and the server then refuses
-   * every later resend with the same answer.
+   * read. The email may have left all the same, so asking again may send a
+   * second copy.
    */
   Unconfirmed: Record<never, never>;
   /** The order isn't paid and confirmed, or the person is no longer listed. */

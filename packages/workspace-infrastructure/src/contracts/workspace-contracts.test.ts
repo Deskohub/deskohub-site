@@ -3,6 +3,7 @@ import {
   previewEnvironmentQueueTopics,
   previewQueueRetryConfigs,
 } from "@deskohub/workspace-cloud-run/preview-environment";
+import * as Cron from "effect/Cron";
 import * as Duration from "effect/Duration";
 import { sandboxConfig } from "../config/stack-config.test-utils";
 import { queueProps } from "../resources/queue-declarations";
@@ -13,6 +14,7 @@ import {
   workspaceQueueContracts,
 } from "./queue-contracts";
 import {
+  minimumScheduleInterval,
   workspaceScheduleContracts,
   workspaceScheduleTimeZone,
 } from "./schedule-contracts";
@@ -256,6 +258,62 @@ describe("schedule contracts", () => {
     ]) {
       expect(schedules.get(path)).toBe("*/15 * * * *");
     }
+  });
+
+  describe("let the production database suspend between runs", () => {
+    const interval = Duration.toMillis(minimumScheduleInterval);
+    const day = Duration.toMillis(Duration.days(1));
+    const start = Date.UTC(2026, 0, 1);
+
+    /**
+     * The runs of two consecutive days, which include the gap across midnight.
+     * Day, month and weekday are ignored: a job limited to some days must
+     * still let the database suspend on those days.
+     */
+    const runsOf = (schedule: string) => {
+      const fields = schedule.split(" ");
+      expect(fields).toHaveLength(5);
+      const [minute, hour] = fields;
+      const daily = Cron.parseUnsafe(
+        `${minute} ${hour} * * *`,
+        workspaceScheduleTimeZone
+      );
+      const runs: number[] = [];
+      for (const run of Cron.sequence(daily, new Date(start - 1))) {
+        if (run.getTime() >= start + 2 * day) break;
+        runs.push(run.getTime());
+      }
+      return runs;
+    };
+
+    const keepsDatabaseAwake = (schedule: string) => {
+      const runs = runsOf(schedule);
+      const tooClose = runs.some(
+        (run, index) => index > 0 && run - (runs[index - 1] ?? 0) < interval
+      );
+      // Two runs are one a day, which may start at any minute.
+      const offQuarterHour =
+        runs.length > 2 && runs.some((run) => run % interval !== 0);
+      return tooClose || offQuarterHour;
+    };
+
+    test.each(
+      workspaceScheduleContracts.map(({ jobId, schedule }) => [jobId, schedule])
+    )("%s runs on quarter hours or once a day (%s)", (_jobId, schedule) => {
+      expect(keepsDatabaseAwake(schedule)).toBe(false);
+    });
+
+    test.each([
+      ["every minute", "* * * * *"],
+      ["every ten minutes", "*/10 * * * *"],
+      ["every other minute on Mondays", "*/2 * * * 1"],
+      ["every minute on one day a year", "* * 31 12 *"],
+      ["every 15 minutes off the quarter hour", "7,22,37,52 * * * *"],
+      ["ten minutes apart across the hour", "0,50 * * * *"],
+      ["ten minutes apart across midnight", "0,50 0,23 * * *"],
+    ])("rejects a job that runs %s", (_name, schedule) => {
+      expect(keepsDatabaseAwake(schedule)).toBe(true);
+    });
   });
 
   test("declare OIDC jobs against the private scheduler worker", () => {

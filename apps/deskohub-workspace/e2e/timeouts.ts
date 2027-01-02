@@ -27,6 +27,13 @@ export const workspaceE2ETimeouts = {
   // and notices, the customer's billing row and credit note download, and
   // hiding the invoice from the list.
   administratorInvoiceCancellationCase: 7 * MINUTE,
+  // From a recorded payment to a delivered booking: the delivery run starting,
+  // the Dotypos confirmation, the access code and the confirmation email, at
+  // 30 seconds each on a loaded preview.
+  appDelivery: 4 * 30 * SECOND,
+  // The case step around that wait. It outlasts the wait, so a delivery that
+  // never comes is reported as the step the app missed.
+  appDeliveryStep: 4 * 30 * SECOND + 30 * SECOND,
   artifactCapture: 60 * SECOND,
   // Each wait ticks the planner and lets the queue drain the units it
   // published: a dry run over 30 days of events, or one booked run through
@@ -67,6 +74,15 @@ export const workspaceE2ETimeouts = {
   calendarSaleAdvertisement: 2 * MINUTE,
   calendarSaleAdvertisementAttempt: 10 * SECOND,
   checkoutCase: 6 * MINUTE,
+  // Extra watchdog budget per hosted payment that may use up to
+  // `nexiSandboxMaxRestarts` pre-authorization restarts (one additional
+  // fast-fail try + restart here and one on the permit holder ahead).
+  nexiSandboxRestartBudget: 2 * MINUTE,
+  // Single-payment checkout case eligible for pre-authorization Nexi restarts.
+  paidCheckoutCase: 8 * MINUTE,
+  // Two hosted payments (declined 3DS + approved retry), each eligible for
+  // pre-authorization Nexi restarts, without post-fulfillment delivery steps.
+  paymentAuthenticationFailedCase: 12 * MINUTE,
   // The pay page's consent and enabled pay button showing up, each.
   checkoutPayControl: 60 * SECOND,
   checkoutStart: 2 * MINUTE,
@@ -128,7 +144,8 @@ export const workspaceE2ESavedPaymentCardCaseTimeout = (
 // serial account lane whose cases also wait out the magic-link rate window.
 const checkoutWatchdogRequirement =
   Math.max(
-    workspaceE2ETimeouts.checkoutCase * 2,
+    workspaceE2ETimeouts.checkoutCase * 2 +
+      workspaceE2ETimeouts.nexiSandboxRestartBudget,
     workspaceE2ESavedPaymentCardCaseTimeout()
   ) +
   workspaceE2ETimeouts.artifactCapture +

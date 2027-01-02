@@ -1591,6 +1591,9 @@ const makeDotyposService: Effect.Effect<
           ...(createdReservationIds && { createdReservationIds }),
         });
       const dispatch = { waitingForToken: false, expiredBeforeDispatch: false };
+      // An empty answer may hide a stored reservation, so no later failure of
+      // this call proves that nothing was created.
+      let answeredEmpty = false;
       const post = client.createReservation(config.cloudId, {
         payload: [request],
       });
@@ -1633,15 +1636,21 @@ const makeDotyposService: Effect.Effect<
             ),
             Effect.flatMap((records) =>
               firstCreated(records, call).pipe(
-                Effect.mapError((error) =>
-                  input.singleAttempt ? incompleteCreation() : error
-                )
+                Effect.mapError((error) => {
+                  answeredEmpty = true;
+                  return input.singleAttempt ? incompleteCreation() : error;
+                })
               )
             )
           );
         }),
         Effect.withSpan("dotyposService.createReservation"),
         input.singleAttempt ? identity : retryDotyposRequest(call.request),
+        Effect.mapError((error) =>
+          answeredEmpty && error._tag !== "DotyposUncertain"
+            ? incompleteCreation()
+            : error
+        ),
         Effect.tapError((error) =>
           Effect.logError("Dotypos reservation creation failed", {
             error,

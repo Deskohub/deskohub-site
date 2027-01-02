@@ -1,14 +1,11 @@
 import {
+  createWorkspaceEnv as createHostEnv,
   type WorkspaceRuntimeEnv,
-  workspaceEnvValidationOptions,
 } from "@deskohub/workspace-backend/shared/env/workspace-env";
-import type { PostHogFeatureFlagKey } from "@deskohub/workspace-domain/features/feature-flags/generated/contract";
-import { createEnv } from "@t3-oss/env-core";
-import { workspaceClientEnvSchema } from "./client-env.schema";
 import {
-  createEnvironmentSchema,
-  workspaceServerEnvSchema,
-} from "./env.schema";
+  type PostHogFeatureFlagKey,
+  postHogFeatureFlags,
+} from "@deskohub/workspace-domain/features/feature-flags/generated/contract";
 import { selectDeploymentStageSetting } from "./shared/deployment/deployment-stage-setting.js";
 
 // Next only transforms statically named environment accesses. Key rotation is
@@ -30,15 +27,7 @@ export const vercelHostStage = process.env.VERCEL_ENV;
  */
 export const createWorkspaceEnv = (
   runtimeEnv: WorkspaceRuntimeEnv<PostHogFeatureFlagKey>
-) =>
-  createEnv({
-    server: workspaceServerEnvSchema.fields,
-    clientPrefix: "NEXT_PUBLIC_",
-    client: workspaceClientEnvSchema.fields,
-    runtimeEnv: { ...runtimeEnv },
-    createFinalSchema: createEnvironmentSchema,
-    ...workspaceEnvValidationOptions,
-  });
+) => createHostEnv({ featureFlagKeys: postHogFeatureFlags.keys, runtimeEnv });
 
 export const env = createWorkspaceEnv({
   ACCOUNTING_DOCUMENT_SNAPSHOT_ACTIVE_KEY_ID:

@@ -3,17 +3,15 @@ import {
   loadingDieBox,
   loadingDieSample,
 } from "@deskohub/brand-motion/loading-die";
+import { useEffect, useEffectEvent, useRef, useState } from "react";
 import {
-  useCallback,
-  useEffect,
-  useEffectEvent,
-  useRef,
-  useState,
-} from "react";
-import { StyleSheet, useWindowDimensions, View } from "react-native";
+  Animated,
+  Platform,
+  StyleSheet,
+  useWindowDimensions,
+} from "react-native";
 import Svg, { G, Path } from "react-native-svg";
 import { launchDieAnchor } from "./launch-motion-presentation";
-import { NativeReveal } from "./launch-reveal";
 import { clampProgress, smoothStep } from "./motion-easing";
 import { useReducedMotion } from "./reduced-motion";
 import { color } from "./tokens";
@@ -34,16 +32,19 @@ export interface LaunchMotionProps {
 interface MotionFrame {
   readonly cycleMs: number;
   readonly tint: number;
-  readonly opacity: number;
 }
 const rest: MotionFrame = {
   cycleMs: 0,
   tint: 0,
-  opacity: 1,
 };
 const cycleMs = 1600;
 const hopMs = cycleMs / 2;
-const reducedRevealMs = 180;
+/** The app takes no touches until the reveal ends, so keep it short. */
+const revealMs = 180;
+/** Hands over the app even if the fade never starts or never reports back. */
+const revealLimitMs = 230;
+/** How far the die swells towards the viewer as it fades. */
+const revealScale = 1.06;
 const dieBox = loadingDieBox("quickFlip");
 const dieCenterX = dieBox.width / 2;
 const dieCenterY = dieBox.dieCenterY;
@@ -63,7 +64,9 @@ const interpolateColor = (from: string, to: string, progress: number) => {
 /**
  * Each phase owns one clock. Preserve the current hop and tint across
  * interruptions, then stop requesting frames as soon as the die is at rest.
- * LaunchHost asks for a landing before switching to error or reveal.
+ * LaunchHost asks for a landing before switching to error or reveal. The
+ * reveal crossfades the resting die into the app on the native driver, so
+ * mounting the first screen can't make it stutter.
  */
 export function LaunchMotion({
   phase,
@@ -72,22 +75,45 @@ export function LaunchMotion({
 }: LaunchMotionProps) {
   const { width, height } = useWindowDimensions();
   const reduced = useReducedMotion();
-  const [timedOut, setTimedOut] = useState(false);
-  useEffect(() => {
-    if (reduced !== undefined) return;
-    const timeout = setTimeout(() => setTimedOut(true), 500);
-    return () => clearTimeout(timeout);
-  }, [reduced]);
   const animated = reduced === false;
-  const revealing =
-    phase === "revealing" && animated && NativeReveal !== undefined;
-  const waiting = reduced === undefined && !timedOut;
   const [frame, setFrame] = useState(rest);
   const current = useRef(rest);
   const finishLanding = useEffectEvent(() => onSettled?.());
   const finishReveal = useEffectEvent(() => onRevealed?.());
+  const [opacity] = useState(() => new Animated.Value(1));
   useEffect(() => {
-    if (phase === "revealing" && (waiting || revealing)) return;
+    if (phase !== "revealing") {
+      // A required update can cover the app again partway through a reveal.
+      opacity.setValue(1);
+      return;
+    }
+    let released = false;
+    const release = () => {
+      if (released) return;
+      released = true;
+      finishReveal();
+    };
+    const limit = setTimeout(release, revealLimitMs);
+    let fade: Animated.CompositeAnimation | undefined;
+    // LaunchHost hides the native splash in this same commit. Start a frame
+    // later, so the splash doesn't cover the beginning of the fade.
+    const request = requestAnimationFrame(() => {
+      fade = Animated.timing(opacity, {
+        toValue: 0,
+        duration: revealMs,
+        easing: smoothStep,
+        useNativeDriver: Platform.OS !== "web",
+      });
+      fade.start(release);
+    });
+    return () => {
+      released = true;
+      clearTimeout(limit);
+      cancelAnimationFrame(request);
+      fade?.stop();
+    };
+  }, [phase, opacity]);
+  useEffect(() => {
     const start = current.current;
     const publish = (next: MotionFrame) => {
       current.current = next;
@@ -101,6 +127,7 @@ export function LaunchMotion({
       const elapsed = performance.now() - started;
       switch (phase) {
         case "rest":
+        case "revealing":
           publish(rest);
           return;
         case "loading":
@@ -143,18 +170,6 @@ export function LaunchMotion({
           if (tint >= 1) return;
           break;
         }
-        case "revealing": {
-          const duration = reducedRevealMs;
-          if (elapsed >= duration) {
-            finishReveal();
-            return;
-          }
-          publish({
-            ...rest,
-            opacity: 1 - smoothStep(elapsed / duration),
-          });
-          break;
-        }
       }
       request = requestAnimationFrame(tick);
     }
@@ -162,14 +177,7 @@ export function LaunchMotion({
     return () => {
       if (request !== undefined) cancelAnimationFrame(request);
     };
-  }, [phase, animated, waiting, revealing]);
-
-  const [ready, setReady] = useState(false);
-  const markReady = useCallback(() => setReady(true), []);
-  if (!revealing && ready) setReady(false);
-  const covered = !revealing || !ready;
-  const background = covered ? color.navy : "transparent";
-  const opacity = revealing ? 1 : frame.opacity;
+  }, [phase, animated]);
 
   const anchor = launchDieAnchor(width, height);
   const anchorTransform = `translate(${anchor.centerX} ${anchor.centerY}) scale(${anchor.scale}) translate(${-dieCenterX} ${-dieCenterY})`;
@@ -180,16 +188,27 @@ export function LaunchMotion({
   const centerFill = interpolateColor(color.white, color.danger, frame.tint);
 
   return (
-    <View
+    <Animated.View
       pointerEvents="none"
       accessibilityElementsHidden
       importantForAccessibility="no-hide-descendants"
-      style={[
-        StyleSheet.absoluteFill,
-        { backgroundColor: background, opacity },
-      ]}
+      // Android would otherwise fade the die and the navy separately, and
+      // the navy would show through the die.
+      renderToHardwareTextureAndroid={phase === "revealing"}
+      style={[StyleSheet.absoluteFill, styles.overlay, { opacity }]}
     >
-      {covered && (
+      <Animated.View
+        style={{
+          transform: [
+            {
+              scale: opacity.interpolate({
+                inputRange: [0, 1],
+                outputRange: [animated ? revealScale : 1, 1],
+              }),
+            },
+          ],
+        }}
+      >
         <Svg
           width={width}
           height={height}
@@ -212,15 +231,9 @@ export function LaunchMotion({
             </G>
           </G>
         </Svg>
-      )}
-      {revealing && (
-        <NativeReveal
-          width={Math.ceil(width)}
-          height={Math.ceil(height)}
-          onReady={markReady}
-          onRevealed={onRevealed}
-        />
-      )}
-    </View>
+      </Animated.View>
+    </Animated.View>
   );
 }
+
+const styles = StyleSheet.create({ overlay: { backgroundColor: color.navy } });

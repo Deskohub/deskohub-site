@@ -30,13 +30,13 @@ import {
   AdministrationCampaignSendId,
   AdministrationCampaignTemplateKey,
 } from "./email-campaigns";
+import { AdministrationDotyposCustomerId } from "./identifiers";
 import {
   countsField,
   fieldWithDefault,
   listField,
   nullableField,
 } from "./response-fields";
-import { AdministrationDotyposCustomerId } from "./workspace-admin-api";
 
 /** Stable id of a flow step. A run's position is a step id, not an index. */
 export const AutomationStepId = Schema.String.check(

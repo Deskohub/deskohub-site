@@ -5,7 +5,7 @@ language js(typescript, jsx)
 // on the outcome tag and reason, and logs the status through the provider's
 // failure log fields (dotyposFailureLogFields).
 file($name, $body) where {
-  $name <: r".*apps/.*\.(?:ts|tsx)$",
+  $name <: r".*(?:apps|packages/workspace-backend/src)/.*\.(?:ts|tsx)$",
   not $name <: r".*\.(?:test|test-utils)\.(?:ts|tsx)$",
   $body <: r"(?s).*\bhttpStatus\b.*",
   $body <: contains bubble {

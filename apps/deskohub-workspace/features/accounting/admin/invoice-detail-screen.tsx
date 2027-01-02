@@ -21,18 +21,25 @@ import { m } from "@/features/administration/i18n";
 import { AdministrationRouteLoading } from "@/features/administration/loading";
 import type { Locale } from "@/features/i18n";
 import { getRequestLocale } from "@/features/i18n/server/request-locale";
+import { StatusBadge } from "@/shared/components/ui/status-badge";
 import type {
   InvoiceAdministrationCancellation,
   InvoiceAdministrationDetail,
+  InvoiceAdministrationPartialCredit,
 } from "./invoice-administration.service";
 import {
   InvoiceCancellationActions,
   InvoiceDeliverySummary,
   InvoiceDetailActions,
+  InvoicePartialCreditNoticesRetry,
   InvoiceStatusBadges,
 } from "./invoice-detail";
 import {
+  getInvoiceCancellationActorLabel,
+  getInvoiceCancellationCauseLabel,
+  getInvoiceCancellationChannelLabel,
   getInvoiceChannelLabel,
+  getInvoicePartialCreditCauseLabel,
   getInvoiceSourceLabel,
 } from "./invoice-display";
 import {
@@ -64,10 +71,28 @@ async function InvoiceDetailContent({
   const { invoiceId } = await params;
   const invoice = await loadInvoiceAdministrationDetail(invoiceId);
   const chain = await loadInvoiceAdministrationChainLinks(invoice);
+  const remainingAmountLabel =
+    invoice.cancellation === null &&
+    invoice.partialCredits &&
+    invoice.partialCredits.length > 0 &&
+    invoice.remainingAmount
+      ? formatInvoiceTotal(
+          {
+            amount: invoice.remainingAmount,
+            currency: invoice.currency,
+          },
+          locale
+        )
+      : undefined;
   return (
     <AdministrationPage>
       <AdministrationPageHeader
-        actions={<InvoiceDetailActions invoice={invoice} />}
+        actions={
+          <InvoiceDetailActions
+            invoice={invoice}
+            remainingAmountLabel={remainingAmountLabel}
+          />
+        }
         description={m.accountingInvoiceDetailDescription(
           {
             customerName: invoice.customerName,
@@ -83,8 +108,10 @@ async function InvoiceDetailContent({
       />
       <div className="grid gap-6 xl:grid-cols-[minmax(0,1fr)_22rem]">
         <section className="overflow-hidden rounded-2xl border border-navy-blue/10 bg-white">
+          {/* The PDF reflects recorded payment and partial credits, so reload when either changes. */}
           <iframe
             className="h-[75vh] min-h-160 w-full"
+            key={`${invoice.settlement._tag}:${invoice.partialCredits?.length ?? 0}`}
             src={localizeAdministrationHref(invoice.pdfUrl, locale)}
             title={m.accountingInvoiceDetailPdfTitle(
               { invoiceNumber: invoice.invoiceNumber },
@@ -100,6 +127,13 @@ async function InvoiceDetailContent({
               locale={locale}
             />
           )}
+          {invoice.partialCredits && invoice.partialCredits.length > 0 && (
+            <InvoicePartialCreditsSection
+              invoice={invoice}
+              locale={locale}
+              partialCredits={invoice.partialCredits}
+            />
+          )}
           <AdministrationDetailSection
             title={m.accountingInvoiceDetailPaymentSection({}, { locale })}
           >
@@ -112,6 +146,16 @@ async function InvoiceDetailContent({
                   <InvoiceStatusBadges invoice={invoice} />
                 </dd>
               </div>
+              {remainingAmountLabel && (
+                <div>
+                  <dt className="text-navy-blue/60">
+                    {m.accountingInvoicePartialCreditRemaining({}, { locale })}
+                  </dt>
+                  <dd className="font-mono font-semibold tabular-nums">
+                    {remainingAmountLabel}
+                  </dd>
+                </div>
+              )}
               {InvoiceSettlement.$is("PaymentRequested")(
                 invoice.settlement
               ) && (
@@ -238,19 +282,15 @@ function InvoiceCancellationSection({
     },
     {
       label: m.accountingInvoiceCancellationActor({}, { locale }),
-      value: cancellation.actor,
+      value: getInvoiceCancellationActorLabel(cancellation, locale),
     },
     {
       label: m.accountingInvoiceCancellationChannel({}, { locale }),
-      value: getInvoiceChannelLabel(cancellation.source, locale),
+      value: getInvoiceCancellationChannelLabel(cancellation, locale),
     },
     {
       label: m.accountingInvoiceCancellationCause({}, { locale }),
-      value: {
-        invoice_cancellation: m.accountingInvoiceCancellationCauseInvoice,
-        reservation_cancellation:
-          m.accountingInvoiceCancellationCauseReservation,
-      }[cancellation.cause]({}, { locale }),
+      value: getInvoiceCancellationCauseLabel(cancellation, locale),
     },
   ];
   return (
@@ -289,6 +329,130 @@ function InvoiceCancellationSection({
             invoiceNumber: invoice.invoiceNumber,
             cancellation,
           }}
+        />
+      </div>
+    </AdministrationDetailSection>
+  );
+}
+
+/** Partial credit notes reducing an invoice without cancelling it in full. */
+function InvoicePartialCreditsSection({
+  invoice,
+  locale,
+  partialCredits,
+}: {
+  readonly invoice: InvoiceAdministrationDetail;
+  readonly locale: Locale;
+  readonly partialCredits: readonly InvoiceAdministrationPartialCredit[];
+}) {
+  return (
+    <AdministrationDetailSection
+      title={m.accountingInvoicePartialCreditsSection({}, { locale })}
+    >
+      <div className="space-y-4">
+        <ul className="space-y-4">
+          {partialCredits.map((credit) => (
+            <li
+              className="space-y-3 rounded-xl border border-navy-blue/10 p-4 text-sm"
+              key={credit.id}
+            >
+              <div className="flex flex-wrap items-baseline justify-between gap-2">
+                <a
+                  className="font-semibold underline underline-offset-4"
+                  download
+                  href={localizeAdministrationHref(credit.pdfUrl, locale)}
+                >
+                  {credit.documentNumber}
+                </a>
+                <span className="font-mono font-semibold tabular-nums">
+                  {formatInvoiceTotal(
+                    {
+                      amount: `-${credit.creditedAmount}`,
+                      currency: credit.currency,
+                    },
+                    locale
+                  )}
+                </span>
+              </div>
+              <dl className="space-y-2">
+                <div>
+                  <dt className="text-navy-blue/60">
+                    {m.accountingInvoicePartialCreditIssuedAt({}, { locale })}
+                  </dt>
+                  <dd className="font-semibold">
+                    {formatAdministrationDateTime(credit.issuedAt, locale)}
+                  </dd>
+                </div>
+                <div>
+                  <dt className="text-navy-blue/60">
+                    {m.accountingInvoicePartialCreditActor({}, { locale })}
+                  </dt>
+                  <dd className="font-semibold">
+                    {credit.actor ??
+                      m.accountingInvoiceCancellationActorCustomerWithdrawal(
+                        {},
+                        { locale }
+                      )}
+                  </dd>
+                </div>
+                <div>
+                  <dt className="text-navy-blue/60">
+                    {m.accountingInvoiceCancellationChannel({}, { locale })}
+                  </dt>
+                  <dd className="font-semibold">
+                    {getInvoiceChannelLabel(credit.source, locale)}
+                  </dd>
+                </div>
+                <div>
+                  <dt className="text-navy-blue/60">
+                    {m.accountingInvoiceCancellationCause({}, { locale })}
+                  </dt>
+                  <dd className="font-semibold">
+                    {getInvoicePartialCreditCauseLabel(credit.cause, locale)}
+                  </dd>
+                </div>
+              </dl>
+              <dl className="grid grid-cols-2 gap-2">
+                {(["customer", "internal"] as const).map((audience) => (
+                  <div key={audience}>
+                    <dt className="text-xs text-navy-blue/60">
+                      {{
+                        customer: m.accountingInvoiceDeliveryAudienceCustomer,
+                        internal: m.accountingInvoiceDeliveryAudienceInternal,
+                      }[audience]({}, { locale })}
+                    </dt>
+                    <dd className="mt-1">
+                      <StatusBadge
+                        tone={
+                          (
+                            {
+                              accepted: "positive",
+                              failed: "attention",
+                              not_owed: "neutral",
+                              processing: "neutral",
+                            } as const
+                          )[credit.notices[audience]]
+                        }
+                      >
+                        {{
+                          accepted: m.accountingInvoiceDeliveryStatusAccepted,
+                          failed: m.accountingInvoiceDeliveryStatusFailed,
+                          not_owed:
+                            m.accountingInvoiceCancellationNoticeNotOwed,
+                          processing:
+                            m.accountingInvoiceDeliveryStatusProcessing,
+                        }[credit.notices[audience]]({}, { locale })}
+                      </StatusBadge>
+                    </dd>
+                  </div>
+                ))}
+              </dl>
+            </li>
+          ))}
+        </ul>
+        <InvoicePartialCreditNoticesRetry
+          invoiceId={invoice.id}
+          partialCredits={partialCredits}
         />
       </div>
     </AdministrationDetailSection>

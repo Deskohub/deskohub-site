@@ -5,10 +5,10 @@ import {
   DotyposReservationIdSchema,
 } from "@deskohub/dotypos";
 import { supportedLocales } from "@deskohub/i18n/locale-registry";
-import { storedMeetingRoomReservationDetailsSchema } from "@deskohub/workspace-domain/features/reservation/meeting-room-reservation.i18n";
-import { storedOfficeReservationDetailsSchema } from "@deskohub/workspace-domain/features/reservation/office-reservation.i18n";
+import { storedMeetingRoomReservationDetailsSchema } from "@deskohub/workspace-domain/features/reservation/meeting-room-reservation";
+import { storedOfficeReservationDetailsSchema } from "@deskohub/workspace-domain/features/reservation/office-reservation";
 import { workspaceReservationIdSchema } from "@deskohub/workspace-domain/features/reservation/persistence-contracts";
-import { storedTableReservationDetailsSchema } from "@deskohub/workspace-domain/features/reservation/table-reservation";
+import { storedTableReservationDetailsSchema } from "@deskohub/workspace-domain/features/reservation/table-reservation-product";
 import { Effect, Option, Schema } from "effect";
 import { storedCoworkReservationDetailsSchema } from "@/features/reservation/cowork-reservation-product";
 import { meetingRoomReservationDurationSchema } from "@/features/reservation/meeting-room-reservation-duration";

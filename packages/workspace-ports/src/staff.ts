@@ -11,20 +11,6 @@ const openWorkflow = <Path extends `/admin/${string}`>(
   instruction: string
 ) => ({ path, instruction, scope: "navigation" }) as const;
 
-/** CLI maintenance commands shared by MCP guidance and protected web handoffs. */
-export const staffBackfillCommands = {
-  reservationProductDetails: {
-    dryRun: "dhw reservations backfill-product-details --dry-run",
-    apply: "dhw reservations backfill-product-details",
-  },
-  legacyAdministrator: {
-    dryRun:
-      "dhw administrators backfill-legacy --legacy-username <username> --email <email> --dry-run",
-    apply:
-      "dhw administrators backfill-legacy --legacy-username <username> --email <email>",
-  },
-} as const;
-
 const workflows = {
   accessCodes: openWorkflow(
     "/admin/access-codes",
@@ -89,14 +75,6 @@ const workflows = {
   reservations: openWorkflow(
     "/admin/reservations",
     "Sign in to the Workspace administration site to review and manage reservations."
-  ),
-  reservationProductDetailsBackfill: openWorkflow(
-    "/admin/reservations?workflow=product-details-backfill",
-    `Review the reservation product-details backfill. Run ${staffBackfillCommands.reservationProductDetails.dryRun} first, inspect the result, then run ${staffBackfillCommands.reservationProductDetails.apply} and confirm at the CLI prompt.`
-  ),
-  legacyAdministratorBackfill: openWorkflow(
-    "/admin/administrators?workflow=legacy-administrator-backfill",
-    `Review the legacy administrator backfill. Run ${staffBackfillCommands.legacyAdministrator.dryRun} first, inspect the result, then run ${staffBackfillCommands.legacyAdministrator.apply} with the same values and confirm at the CLI prompt.`
   ),
   sales: openWorkflow(
     "/admin/sales",
@@ -219,13 +197,16 @@ export const staffHandoffs = {
     "AdminInvoices.archiveInvoice": workflows.invoices,
     "AdminInvoices.cancelInvoice": workflows.invoices,
     "AdminInvoices.createInvoice": workflows.invoices,
+    "AdminInvoices.creditInvoice": workflows.invoices,
     "AdminInvoices.getInvoice": workflows.invoices,
     "AdminInvoices.getInvoiceBreadcrumb": workflows.invoices,
     "AdminInvoices.getInvoiceCorrectiveDocumentPdf": workflows.invoices,
     "AdminInvoices.getInvoiceCreationDefaults": workflows.invoices,
+    "AdminInvoices.getInvoicePartialCreditPdf": workflows.invoices,
     "AdminInvoices.getInvoicePdf": workflows.invoices,
     "AdminInvoices.getInvoicePreviewPdf": workflows.invoices,
     "AdminInvoices.listInvoices": workflows.invoices,
+    "AdminInvoices.markInvoicePaid": workflows.invoices,
     "AdminInvoices.previewInvoice": workflows.invoices,
     "AdminInvoices.previewInvoiceCancellation": workflows.invoices,
     "AdminInvoices.resendInvoice": workflows.invoices,
@@ -234,12 +215,15 @@ export const staffHandoffs = {
     "administration.getInvoice": workflows.invoices,
     "administration.getInvoicePdf": workflows.invoices,
     "administration.getInvoiceCorrectiveDocumentPdf": workflows.invoices,
+    "administration.getInvoicePartialCreditPdf": workflows.invoices,
     "administration.getInvoiceCreationDefaults": workflows.invoices,
     "administration.previewInvoice": workflows.invoices,
     "administration.createInvoice": workflows.invoices,
+    "administration.creditInvoice": workflows.invoices,
     "administration.resendInvoice": workflows.invoices,
     "administration.cancelInvoice": workflows.invoices,
     "administration.archiveInvoice": workflows.invoices,
+    "administration.markInvoicePaid": workflows.invoices,
   },
   operations: {
     "AdminPayments.listOperations": workflows.operations,
@@ -262,10 +246,13 @@ export const staffHandoffs = {
     "AdminPasses.changePass": workflows.passes,
     "AdminPasses.getPass": workflows.passes,
     "AdminPasses.listCustomerPasses": workflows.passes,
+    "AdminPasses.listHeldChanges": workflows.passes,
     "AdminPasses.listHeldWithdrawals": workflows.passes,
+    "AdminPasses.listUnreleased": workflows.passes,
     "AdminPasses.listPasses": workflows.passes,
     "AdminPasses.listReservationPassLinks": workflows.passes,
     "AdminPasses.retryWithdrawal": workflows.passes,
+    "administration.listHeldPassChanges": workflows.passes,
     "administration.listHeldPassWithdrawals": workflows.passes,
     "administration.retryPassWithdrawal": workflows.passes,
   },
@@ -294,8 +281,6 @@ export const staffHandoffs = {
     "administration.cancelReservation": workflows.reservations,
     "administration.restoreReservation": workflows.reservations,
     "administration.retryReservationWithdrawal": workflows.reservations,
-    "administration.backfillReservationProductDetails":
-      workflows.reservationProductDetailsBackfill,
     "administration.mutateReservationAccess.retry-failed":
       workflows.reservations,
     "administration.mutateReservationAccess.reissue": workflows.reservations,
@@ -326,8 +311,6 @@ export const staffHandoffs = {
     "administrators.listAdministrators": workflows.administrators,
     "administrators.grantAdministrator": workflows.administrators,
     "administrators.revokeAdministrator": workflows.administrators,
-    "administrators.backfillLegacyAdministrator":
-      workflows.legacyAdministratorBackfill,
   },
 } as const satisfies BrowserActions;
 
@@ -361,18 +344,24 @@ const staffOperationAliases = {
   "AdminDiscounts.getCode": "administration.getDiscountCode",
   "AdminDiscounts.getVoucher": "administration.getVoucher",
   "AdminInvoices.archiveInvoice": "administration.archiveInvoice",
+  "AdminInvoices.markInvoicePaid": "administration.markInvoicePaid",
   "AdminInvoices.cancelInvoice": "administration.cancelInvoice",
   "AdminInvoices.createInvoice": "administration.createInvoice",
+  "AdminInvoices.creditInvoice": "administration.creditInvoice",
   "AdminInvoices.getInvoice": "administration.getInvoice",
   "AdminInvoices.getInvoiceCorrectiveDocumentPdf":
     "administration.getInvoiceCorrectiveDocumentPdf",
+  "AdminInvoices.getInvoicePartialCreditPdf":
+    "administration.getInvoicePartialCreditPdf",
   "AdminInvoices.getInvoiceCreationDefaults":
     "administration.getInvoiceCreationDefaults",
   "AdminInvoices.getInvoicePdf": "administration.getInvoicePdf",
   "AdminInvoices.listInvoices": "administration.listInvoices",
   "AdminInvoices.previewInvoice": "administration.previewInvoice",
   "AdminInvoices.resendInvoice": "administration.resendInvoice",
+  "AdminPasses.listHeldChanges": "administration.listHeldPassChanges",
   "AdminPasses.listHeldWithdrawals": "administration.listHeldPassWithdrawals",
+  "AdminPasses.listUnreleased": "administration.listHeldPassChanges",
   "AdminPasses.retryWithdrawal": "administration.retryPassWithdrawal",
   "AdminPayments.listOperations": "administration.listOperations",
   "AdminPayments.loadOperation": "administration.getOperation",

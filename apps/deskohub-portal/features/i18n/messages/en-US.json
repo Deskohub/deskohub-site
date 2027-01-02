@@ -3,11 +3,18 @@
   "portalMetaDescription": "Deskohub portal with links to Workspace and Boardgame Bar.",
   "portalMainAriaLabel": "Deskohub portal",
   "portalProductsAriaLabel": "Deskohub products",
+  "portalLanguageName": "English",
+  "portalLanguageSwitcherAriaLabel": "Language selection",
   "portalKicker": "Deskohub",
   "portalBarHeading": "Boardgame Bar",
   "portalBarDescription": "Games, people, and a late-night social energy with lounge momentum.",
   "portalBarLabel": "bar.deskohub.cz",
   "portalWorkspaceHeading": "Workspace",
   "portalWorkspaceDescription": "Focused desks, refined operations, and a premium place to work.",
-  "portalWorkspaceLabel": "workspace.deskohub.cz"
+  "portalWorkspaceLabel": "workspace.deskohub.cz",
+  "portalNotFoundPageTitle": "Page not found – Deskohub",
+  "portalNotFoundMetaDescription": "The page you are looking for does not exist on the Deskohub portal.",
+  "portalNotFoundHeading": "Page not found",
+  "portalNotFoundDescription": "This address does not exist on the Deskohub portal. Head back to the portal home or jump straight to the bar or Workspace.",
+  "portalNotFoundHomeLink": "Back to portal home"
 }

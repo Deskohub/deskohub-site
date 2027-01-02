@@ -1,5 +1,6 @@
 import type { AccountingSnapshotKeyId } from "@deskohub/workspace-domain/features/accounting/accounting-document-snapshot";
 import type { InvoicePreviewId } from "@deskohub/workspace-domain/features/accounting/admin/invoice-preview-id";
+import type { CorrectiveDocumentId } from "@deskohub/workspace-domain/features/accounting/corrective-document";
 import type { InvoiceId } from "@deskohub/workspace-domain/features/accounting/manual-invoice";
 import type { PaymentAttemptId } from "@deskohub/workspace-domain/features/checkout/checkout-identifiers";
 import type { WorkspaceReservationId } from "@deskohub/workspace-domain/features/reservation/persistence-contracts";
@@ -23,6 +24,7 @@ import { AccountingSnapshotKeyService } from "./accounting-snapshot-key.service"
 /** The id an accounting record was sealed or looked up by, and what it is. */
 export type AccountingRecordReference =
   | { readonly type: "invoiceId"; readonly id: InvoiceId }
+  | { readonly type: "correctiveDocumentId"; readonly id: CorrectiveDocumentId }
   | { readonly type: "invoicePreviewId"; readonly id: InvoicePreviewId }
   | { readonly type: "paymentAttemptId"; readonly id: PaymentAttemptId }
   | { readonly type: "providerOrderId"; readonly id: string }

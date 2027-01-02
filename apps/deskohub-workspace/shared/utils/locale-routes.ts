@@ -73,6 +73,7 @@ const localeRouteHandlers = {
   "/[locale]/account/billing/cards/return/[orderId]": true,
   "/[locale]/account/data-export": true,
   "/[locale]/account/invoices/[invoiceId]/corrective-document": true,
+  "/[locale]/account/invoices/[invoiceId]/credit-notes/[creditNoteId]/pdf": true,
   "/[locale]/account/invoices/[invoiceId]/pdf": true,
   "/[locale]/account/invoices/export": true,
   "/[locale]/auth/app-google-return": true,

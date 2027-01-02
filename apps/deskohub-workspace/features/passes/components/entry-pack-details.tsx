@@ -15,11 +15,13 @@ export function EntryPackDetails({
   product,
   validUntil,
   orderId,
+  discountCodeOrderId,
   ...props
 }: PassPurchaseDetailsProps & {
   readonly product: EntryPackProduct;
   readonly validUntil?: string;
   readonly orderId?: OrderId;
+  readonly discountCodeOrderId?: OrderId;
 }) {
   const { locale } = props;
   return (
@@ -28,7 +30,7 @@ export function EntryPackDetails({
       product={product}
       signInPath={getAccountSignInPath(
         locale,
-        getEntryPackDetailsPath(locale, product, orderId)
+        getEntryPackDetailsPath(locale, product, orderId, discountCodeOrderId)
       )}
       summary={
         <>

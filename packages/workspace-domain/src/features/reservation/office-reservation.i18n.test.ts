@@ -5,28 +5,27 @@ import {
   instantStringSchema,
   plainDateStringSchema,
 } from "../../shared/utils/temporal";
+import { normalizedOfficeReservationOrderSchema } from "./normalized-reservation-order";
 import {
+  getOfficeReservationIntervalInput,
   getWorkspaceOfficeProductKey,
+  storedOfficeReservationDetailsSchema,
+  workspaceOfficeProductIdentitySchema,
   workspaceOfficeProductKeySchema,
 } from "./office-reservation";
 import {
   getOfficeReservationDayCount,
   getOfficeReservationDefaultValues,
   getOfficeReservationEndsOn,
-  getOfficeReservationIntervalInput,
   getOfficeReservationMaximumDayCount,
   getOfficeReservationMaximumEndsOn,
   getOfficeReservationOrder,
   getOfficeReservationSelection,
-  getStoredOfficeReservationDetails,
-  isOfficeReservationWithinMaximumDuration,
-  normalizedOfficeReservationOrderSchema,
   officeReservationDetailsSchema,
   officeReservationOrderSchema,
   officeReservationSchema,
-  storedOfficeReservationDetailsSchema,
-  workspaceOfficeProductIdentitySchema,
 } from "./office-reservation.i18n";
+import { isOfficeReservationWithinMaximumDuration } from "./office-reservation-pricing";
 import { getCurrentWorkspaceDate } from "./reservation-date";
 
 const testEmailAddressForAda = testEmailAddress("ada");
@@ -308,15 +307,6 @@ describe("office reservation", () => {
   });
 
   test("persists office seats and days without Dotypos-owned dates", () => {
-    expect(
-      getStoredOfficeReservationDetails({
-        kind: "office",
-        startsOn: "2099-06-10",
-        endsOn: "2099-06-11",
-        seats: 3,
-      })
-    ).toEqual({ kind: "office", seats: 3, dayCount: 2 });
-
     for (const details of [
       { kind: "office", seats: 3, dayCount: 2 },
       // Written before snapshots recorded the product.

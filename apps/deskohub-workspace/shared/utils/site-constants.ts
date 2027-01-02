@@ -1,5 +1,4 @@
 export {
-  getDeskohubBarPageUrl,
   getWorkspaceCanonicalUrl,
   type VatStatus,
   type WorkspaceOpeningHours,

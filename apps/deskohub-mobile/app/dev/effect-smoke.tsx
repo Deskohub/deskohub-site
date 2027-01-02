@@ -8,6 +8,7 @@ import { m } from "../../src/i18n/messages";
 import type { SmokeReport } from "../../src/smoke/smoke-case";
 import { runSmokeCases } from "../../src/smoke/smoke-case";
 import { smokeCases } from "../../src/smoke/smoke-cases";
+import { ScreenShown } from "../../src/ui/screen-shown";
 import { Text } from "../../src/ui/text";
 import { color, space } from "../../src/ui/tokens";
 
@@ -50,6 +51,7 @@ function EffectSmokeScreen() {
 
   return (
     <SafeAreaView style={styles.screen}>
+      <ScreenShown />
       <ScrollView contentContainerStyle={styles.content}>
         <Text accessibilityRole="header" style={styles.heading}>
           {m.smoke_title({}, { locale })}

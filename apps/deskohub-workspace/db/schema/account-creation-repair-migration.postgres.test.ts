@@ -13,11 +13,7 @@ import { Effect, Layer } from "effect";
 import { TestClock } from "effect/testing";
 import type { Pool } from "pg";
 import { WorkspaceDatabase } from "@/db/database.service";
-import {
-  type DatabasePool,
-  makeDatabaseClient,
-  makeDatabasePool,
-} from "@/db/database-client";
+import { type DatabasePool, makeDatabasePool } from "@/db/database-client";
 import { WorkspaceDatabaseAdvisoryLock } from "@/db/postgres-advisory-lock";
 import { customerEvents } from "@/db/schema";
 import { CustomerAccountLinkRepository } from "@/features/account/backend/customer-account-link.repository";
@@ -29,7 +25,10 @@ import {
   createScratchPostgresDatabase,
   endPoolConnections,
 } from "@/shared/testing/postgres-scratch-database.test-utils";
-import { openDatabasePool } from "@/shared/testing/workspace-database-pool.test-utils";
+import {
+  makeDatabaseClient,
+  openDatabasePool,
+} from "@/shared/testing/workspace-database-pool.test-utils";
 import {
   holdPostgresTransaction,
   waitForPostgresLockWaiter,

@@ -13,10 +13,7 @@ import {
   type CurrentAdministrationCaller,
 } from "@deskohub/workspace-admin-api";
 import { AdministrationAgentDocuments } from "@deskohub/workspace-backend/features/administration-agent-tools/administration-agent-documents";
-import {
-  administrationOperationTools,
-  makeAdministrationAgentTools,
-} from "@deskohub/workspace-backend/features/administration-agent-tools/administration-agent-tools";
+import { administrationToolsByReference } from "@deskohub/workspace-backend/features/administration-agent-tools/administration-agent-tools";
 import {
   AdministrationApiClient,
   AdministrationApiTransport,
@@ -54,6 +51,8 @@ import {
 } from "@/features/account/customer-account";
 import { InvoiceAdministrationService } from "@/features/accounting/admin/invoice-administration.service";
 import { invoiceAdministrationDetail } from "@/features/accounting/admin/invoice-detail.test-utils";
+import { InvoicePaymentError } from "@/features/accounting/invoice-payment";
+import { invoiceIdSchema } from "@/features/accounting/manual-invoice";
 import { AdministrationActionLog } from "@/features/admin-cli/administration-action-log.service";
 import { AdministrationRequestLedger } from "@/features/admin-cli/administration-request-ledger.service";
 import {
@@ -74,17 +73,13 @@ import { UnusedAdministrationCustomerDirectory } from "@/features/administration
 import { loadFixtureReservation } from "@/features/administration/fixtures";
 import { ReservationAccessAdministration } from "@/features/administration/reservation-access-administration.service";
 import { ReservationAdministrationService } from "@/features/administration/reservation-administration.service";
-import {
-  AdministratorRoster,
-  LegacyAdministratorBackfill,
-} from "@/features/administrators";
+import { AdministratorRoster } from "@/features/administrators";
 import type { AdministratorAccountActor } from "@/features/administrators/account-role";
 import { AccountRoleGrants } from "@/features/administrators/backend/account-role-grants.service";
 import { AdministratorAgentAuthorization } from "@/features/administrators/backend/administrator-agent-authorization.service";
 import { AdministratorAssistantConnections } from "@/features/administrators/backend/administrator-assistant-connections.service";
 import { DiscountMutationSettlement } from "@/features/discounts/admin/discount-operations.service";
 import { CampaignOperations } from "@/features/email-campaigns/backend/campaign-operations.service";
-import { ReservationProductDetailsBackfill } from "@/features/reservation/backend/reservation-product-details-backfill.service";
 import { reservationCustomerEmailSchema } from "@/features/reservation/reservation-contact";
 import { makeAdministrationAssistantApiLayer } from "./administration-assistant-api.server";
 
@@ -330,9 +325,6 @@ const makeInstanceServices = ({
   readonly invoices?: Layer.Layer<InvoiceAdministrationService>;
 } = {}) => {
   const callers: Array<CurrentAdministrationCaller["Service"]> = [];
-  const backfills: Array<
-    Parameters<ReservationProductDetailsBackfill["Service"]["runBatch"]>[0]
-  > = [];
   const sessionOwners: Array<string> = [];
   const sessionAuthentications: Array<string> = [];
   const reservationReads: Array<string> = [];
@@ -393,7 +385,6 @@ const makeInstanceServices = ({
         }),
     }),
     Layer.mock(AdministratorRoster, {}),
-    Layer.mock(LegacyAdministratorBackfill, {}),
     Layer.mock(CampaignOperations, {}),
     Layer.mock(ReservationAdministrationService, {
       restore: (input) =>
@@ -407,18 +398,6 @@ const makeInstanceServices = ({
           } as const;
         }),
     }),
-    Layer.succeed(ReservationProductDetailsBackfill, {
-      runBatch: (input) =>
-        Effect.sync(() => {
-          backfills.push(input);
-          return {
-            updated: 1,
-            alreadyComplete: 0,
-            unresolved: [],
-            nextCursor: null,
-          };
-        }),
-    }),
     Layer.mock(ReservationAccessAdministration, {}),
     Layer.mock(DiscountAdministration, {}),
     GrantedAdministrator,
@@ -429,7 +408,6 @@ const makeInstanceServices = ({
     NodeHttpServer.layerHttpServices
   );
   return {
-    backfills,
     callers,
     layer,
     reservationReads,
@@ -739,9 +717,9 @@ describe("administration tools through the assistant API", () => {
     grant: grantOf({}),
   };
   test("lists the administrator's sessions when the container has no checkout keys", async () => {
-    const tool = makeAdministrationAgentTools(
-      administrationOperationTools
-    ).find(({ name }) => name === "admin_list_sessions");
+    const tool = Array.from(administrationToolsByReference.values()).find(
+      ({ name }) => name === "admin_list_sessions"
+    );
     if (tool === undefined) throw new Error("No list sessions tool.");
 
     const assistant = makeAssistantServices();
@@ -786,52 +764,35 @@ describe("administration tools through the assistant API", () => {
     ]);
   });
 
-  const backfillTool = makeAdministrationAgentTools(
-    administrationOperationTools
-  ).find(({ name }) => name === "admin_backfill_reservation_product_details");
-  if (backfillTool === undefined) throw new Error("No backfill tool.");
-
-  const callBackfill = (handler: Handler, args: Schema.Json) =>
-    backfillTool
-      .call(args, Option.some(caller))
-      .pipe(
-        Effect.provide(
-          Layer.mergeAll(
-            makeAssistantServices().layer,
-            AdministrationApiClient.Default.pipe(
-              Layer.provide(Layer.succeed(AdministrationApiTransport, handler))
-            )
-          )
-        ),
-        Effect.runPromise
-      );
+  const listSessionsTool = Array.from(
+    administrationToolsByReference.values()
+  ).find(({ name }) => name === "admin_list_sessions");
+  if (listSessionsTool === undefined) throw new Error("No session list tool.");
 
   test("reports a transport failure with safe diagnostics and no cause for the MCP logger", async () => {
     const logs: string[] = [];
     const privateDetail = "synthetic private transport detail";
-    const outcome = await backfillTool
-      .call({ dryRun: true, after: null }, Option.some(caller))
-      .pipe(
-        Effect.provide(
-          Layer.mergeAll(
-            makeAssistantServices().layer,
-            AdministrationApiClient.Default.pipe(
-              Layer.provide(
-                Layer.succeed(AdministrationApiTransport, () =>
-                  Promise.reject(new Error(privateDetail))
-                )
+    const outcome = await listSessionsTool.call({}, Option.some(caller)).pipe(
+      Effect.provide(
+        Layer.mergeAll(
+          makeAssistantServices().layer,
+          AdministrationApiClient.Default.pipe(
+            Layer.provide(
+              Layer.succeed(AdministrationApiTransport, () =>
+                Promise.reject(new Error(privateDetail))
               )
-            ),
-            Logger.layer([
-              Logger.make<unknown, void>((entry) => {
-                logs.push(JSON.stringify(entry.message));
-              }),
-            ])
-          )
-        ),
-        Effect.result,
-        Effect.runPromise
-      );
+            )
+          ),
+          Logger.layer([
+            Logger.make<unknown, void>((entry) => {
+              logs.push(JSON.stringify(entry.message));
+            }),
+          ])
+        )
+      ),
+      Effect.result,
+      Effect.runPromise
+    );
 
     expect(outcome).toMatchObject({
       _tag: "Failure",
@@ -845,39 +806,9 @@ describe("administration tools through the assistant API", () => {
     expect(logs.join("\n")).not.toContain(privateDetail);
   });
 
-  test("records a dry run, the preview's included, as no action, and the confirmed run as one", async () => {
-    const { backfills, callers, handler } = serveAssistant();
-
-    const preview = await callBackfill(handler, {
-      dryRun: false,
-      after: null,
-    });
-    const dryRun = await callBackfill(handler, { dryRun: true, after: null });
-
-    expect(preview).toMatchObject({
-      result: { outcome: "confirmation-required" },
-    });
-    expect(dryRun).toMatchObject({ result: { outcome: "dry-run" } });
-    expect(backfills).toEqual([
-      { dryRun: true, after: null },
-      { dryRun: true, after: null },
-    ]);
-    expect(callers).toEqual([]);
-
-    const applied = await callBackfill(handler, {
-      dryRun: false,
-      after: null,
-      confirm: true,
-    });
-
-    expect(applied).toMatchObject({ result: { outcome: "applied" } });
-    expect(backfills.at(-1)).toEqual({ dryRun: false, after: null });
-    expect(callers.map(({ channel }) => channel)).toEqual([assistantChannel]);
-  });
-
-  const restoreTool = makeAdministrationAgentTools(
-    administrationOperationTools
-  ).find(({ name }) => name === "admin_restore_reservation");
+  const restoreTool = Array.from(administrationToolsByReference.values()).find(
+    ({ name }) => name === "admin_restore_reservation"
+  );
   if (restoreTool === undefined) throw new Error("No restore tool.");
 
   const callRestore = (handler: Handler, args: Schema.Json) =>
@@ -976,12 +907,12 @@ describe("administration tools through the assistant API", () => {
   });
 });
 
-describe("invoice cancellation tools through the assistant API", () => {
+describe("invoice tools through the assistant API", () => {
   const caller: CustomerAgentCaller = {
     accessToken: assistantToken,
     grant: grantOf({}),
   };
-  const tools = makeAdministrationAgentTools(administrationOperationTools);
+  const tools = Array.from(administrationToolsByReference.values());
   const invoiceId = Schema.decodeUnknownSync(AdministrationInvoiceId)(
     "01980000-0000-7000-8000-0000000000f1"
   );
@@ -1040,6 +971,7 @@ describe("invoice cancellation tools through the assistant API", () => {
       passStaysActive: "unlimited",
     },
   });
+  const refusedPaymentDate = "2026-11-02";
   const serveInvoices = () => {
     const changes: Array<{
       readonly operation: string;
@@ -1066,6 +998,19 @@ describe("invoice cancellation tools through the assistant API", () => {
             changed: true,
           };
         }),
+      markPaid: (input) =>
+        input.paidOn === refusedPaymentDate
+          ? Effect.fail(
+              new InvoicePaymentError({
+                code: "already_paid",
+                invoiceId: invoiceIdSchema.make(invoiceId),
+                message: "The invoice is already paid.",
+              })
+            )
+          : Effect.sync(() => {
+              changes.push({ operation: "mark paid", input });
+              return { invoiceId, paidOn: input.paidOn, changed: true };
+            }),
       getCorrectiveDocumentPdf: (_id, scope) =>
         Effect.sync(() => {
           changes.push({ operation: "read corrective document", input: scope });
@@ -1155,6 +1100,49 @@ describe("invoice cancellation tools through the assistant API", () => {
       assistantChannel,
       assistantChannel,
     ]);
+  });
+
+  test("marks an invoice as paid only on confirm, and answers a refusal with its code", async () => {
+    const { changes, handler } = serveInvoices();
+    const markPaid = (input: { paidOn: string; confirm?: boolean }) =>
+      call(handler, "admin_mark_invoice_paid", { invoiceId, ...input });
+
+    const preview = await markPaid({ paidOn: "2026-11-03" });
+    expect(preview).toMatchObject({
+      result: {
+        outcome: "confirmation-required",
+        current: { "administration.getInvoice": { id: invoiceId } },
+      },
+    });
+    expect(changes).toEqual([]);
+
+    const applied = await markPaid({ paidOn: "2026-11-03", confirm: true });
+    expect(applied).toMatchObject({ result: { outcome: "applied" } });
+    expect(changes).toEqual([
+      {
+        operation: "mark paid",
+        input: {
+          invoiceId,
+          paidOn: "2026-11-03",
+          actor: { source: "assistant", administrator },
+        },
+      },
+    ]);
+
+    const refused = await markPaid({
+      paidOn: refusedPaymentDate,
+      confirm: true,
+    }).then(
+      () => null,
+      (cause: unknown) => cause
+    );
+    expect(refused).toMatchObject({
+      details: {
+        code: "administration_failed",
+        error: { code: "already_paid" },
+      },
+    });
+    expect(changes).toHaveLength(1);
   });
 
   test("reads an archived invoice's credit note as an attached document", async () => {

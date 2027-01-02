@@ -1,6 +1,5 @@
 export {
   getPostHogPersonDeletionAttemptTimeout,
-  getPostHogPersonDeletionWorstCaseDuration,
   getPostHogPersonPrivacyConfig,
   PostHogPersonPrivacyConfig,
   postHogPersonDeletionBudget,

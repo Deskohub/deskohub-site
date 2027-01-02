@@ -2,6 +2,7 @@ import "@/shared/polyfills/temporal";
 
 import { describe, expect, test } from "bun:test";
 import { isCompletedReservation } from "@deskohub/workspace-backend/features/administration/reservation-status";
+import { holdOutcomeColumns } from "@deskohub/workspace-backend/features/reservation/backend/hold-outcome";
 import type {
   FulfillmentState,
   PaymentState,
@@ -326,10 +327,7 @@ describe("administration reservation status", () => {
         reservationHoldExpiredAt: Temporal.Instant.from("2026-11-01T11:00:00Z"),
       },
     ],
-    [
-      "a recorded failure",
-      { failureCode: "payment_abandoned_after_provider_cutoff" },
-    ],
+    ["a recorded failure", holdOutcomeColumns("payment_abandoned")],
     ["a reservation Dotypos doesn't know", { dotyposReservationId: " " }],
   ] as const)("refuses restoring %s", (_case, change) => {
     expect(
@@ -397,10 +395,33 @@ describe("administration reservation status", () => {
     }
   });
 
+  test.each(["restorationEmailOwed", "restorationInvoiceOwed"] as const)(
+    "flags a restored booking for attention until its restore is finished: %s",
+    (owed) => {
+      const restored = {
+        fulfillmentState: "fulfilled",
+        fulfilledAt: deliveredAt,
+        paymentState: "paid",
+        reservationState: "confirmed",
+      } as const;
+
+      expect(getAdministrationReservationStatus(restored)).toMatchObject({
+        group: "complete",
+      });
+      expect(
+        getAdministrationReservationStatus({ ...restored, [owed]: true })
+      ).toMatchObject({ group: "attention", code: "confirmation_issue" });
+      // The booking itself went through.
+      expect(
+        getAdministrationReservationLifecycle({ ...restored, [owed]: true })
+      ).toEqual(getAdministrationReservationLifecycle(restored));
+    }
+  );
+
   test("labels a locally abandoned payment instead of a generic cancellation", () => {
     expect(
       getAdministrationReservationStatus({
-        failureCode: "payment_abandoned_after_provider_cutoff",
+        ...holdOutcomeColumns("payment_abandoned"),
         fulfillmentState: "not_started",
         fulfilledAt: null,
         paymentState: "expired",
@@ -412,7 +433,7 @@ describe("administration reservation status", () => {
   test("prioritizes a late payment requiring refund in the primary status", () => {
     expect(
       getAdministrationReservationStatus({
-        failureCode: "payment_abandoned_after_provider_cutoff",
+        ...holdOutcomeColumns("payment_abandoned"),
         fulfillmentState: "not_started",
         fulfilledAt: null,
         latePaymentRefundOwed: true,
@@ -429,7 +450,7 @@ describe("administration reservation status", () => {
   test("clears the refund requirement once Nexi reports the refund", () => {
     expect(
       getAdministrationReservationStatus({
-        failureCode: "payment_abandoned_after_provider_cutoff",
+        ...holdOutcomeColumns("payment_abandoned"),
         fulfillmentState: "not_started",
         fulfilledAt: null,
         latePaymentRefunded: true,
@@ -468,7 +489,7 @@ describe("administration reservation status", () => {
 
   test("flags a hold kept because its payment needs a review", () => {
     const hold = {
-      failureCode: "payment_outcome_unconfirmed_before_cleanup",
+      ...holdOutcomeColumns("payment_unconfirmed"),
       fulfillmentState: "not_started",
       fulfilledAt: null,
       paymentState: "pending",
@@ -611,7 +632,7 @@ describe("administration reservation lifecycle", () => {
   test("flags unconfirmed provider activity while keeping the hold", () => {
     expect(
       getAdministrationReservationLifecycle({
-        failureCode: "payment_outcome_unconfirmed_before_cleanup",
+        ...holdOutcomeColumns("payment_unconfirmed"),
         fulfillmentState: "not_started",
         fulfilledAt: null,
         paymentState: "pending",
@@ -629,7 +650,7 @@ describe("administration reservation lifecycle", () => {
   test("shows abandonment as a completed local release", () => {
     expect(
       getAdministrationReservationLifecycle({
-        failureCode: "payment_abandoned_after_provider_cutoff",
+        ...holdOutcomeColumns("payment_abandoned"),
         fulfillmentState: "not_started",
         fulfilledAt: null,
         paymentState: "expired",
@@ -646,7 +667,7 @@ describe("administration reservation lifecycle", () => {
   test("prioritizes a late payment requiring refund over the released hold", () => {
     expect(
       getAdministrationReservationLifecycle({
-        failureCode: "payment_abandoned_after_provider_cutoff",
+        ...holdOutcomeColumns("payment_abandoned"),
         fulfillmentState: "not_started",
         fulfilledAt: null,
         latePaymentRefundOwed: true,

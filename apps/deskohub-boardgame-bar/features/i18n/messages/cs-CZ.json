@@ -35,8 +35,8 @@
     }
   },
   "siteTitle": "Deskohub",
-  "siteDescription": "Deskoherní klub a školící místnost - nekonečno perspektiv. Místo, kde fantazie potkává realitu v odrazech nekonečných světů.",
-  "pageTitle": "Deskoherní klub a školící místnost",
+  "siteDescription": "Deskoherní bar v Praze – nekonečno perspektiv. Místo, kde fantazie potkává realitu v odrazech nekonečných světů.",
+  "pageTitle": "Deskohub – Deskoherní bar",
   "pageDescription": "Deskohub - místo pro všechny, kdo milují deskové hry, strategické, kampaňové či párty hry. Provozováno deskohráči.",
   "nav": {
     "home": "DOMŮ",
@@ -45,7 +45,8 @@
     "menu": "MENU",
     "trainingRoom": "TTRPG MÍSTNOST",
     "contact": "KONTAKT",
-    "openMenu": "Otevřít menu"
+    "openMenu": "Otevřít menu",
+    "closeMenu": "Zavřít menu"
   },
   "buttons": {
     "reservation": "Rezervace",
@@ -183,8 +184,8 @@
     "gdprLink": "Zásady zpracování osobních údajů"
   },
   "metadata": {
-    "title": "Deskohub - Deskoherní klub a školící místnost",
-    "description": "Místo, kde fantazie potkává realitu. Deskové hry, školící místnost a komunita deskohráčů v Praze."
+    "title": "Deskohub – Deskoherní bar",
+    "description": "Místo, kde fantazie potkává realitu. Deskové hry, bar a komunita deskohráčů v Praze."
   },
   "palmovcon2026": {
     "pageTitle": "Palmovcon 2026",
@@ -907,6 +908,7 @@
     },
     "downloadPDF": "Stáhnout menu (PDF)",
     "generatingPDF": "Generování PDF...",
+    "categoriesNavigation": "Kategorie menu",
     "openingHours": {
       "title": "Otevírací doba",
       "weekdays": "PO - PÁ",
@@ -1141,6 +1143,7 @@
     }
   },
   "gdpr": {
-    "pageTitle": "Zásady zpracování osobních údajů"
+    "pageTitle": "Zásady zpracování osobních údajů",
+    "pageDescription": "Zásady zpracování osobních údajů v Deskohub baru – jaké údaje zpracováváme, proč a jaká máte práva."
   }
 }

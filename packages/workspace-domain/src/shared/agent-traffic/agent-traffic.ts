@@ -130,7 +130,8 @@ const automationTokens = [
   "libwww-perl",
 ];
 
-const genericBotPattern = /bot|crawl|spider|slurp|scraper/;
+// Cubot is an Android phone brand; its phones name it in the User-Agent.
+const genericBotPattern = /(?<!\bcu)bot|crawl|spider|slurp|scraper/;
 
 // BotID verified-bot categories (bots.fyi) mapped onto ours.
 const verifiedBotCategories: ReadonlyMap<
@@ -185,7 +186,9 @@ const signatureAgentOperator = (host: string | undefined): AgentName =>
  * including automation and generic bots, to `ai_user_agent`; an operator
  * outside the allow-list is named `other`.
  */
-export const classifyAgentTraffic = (headers: Headers): AgentTraffic => {
+export const classifyAgentTraffic = (
+  headers: Pick<Headers, "get">
+): AgentTraffic => {
   const userAgent = headers.get("user-agent")?.toLowerCase() ?? "";
   const knownAgent = knownAgents.find(({ token }) => userAgent.includes(token));
   if (knownAgent) {

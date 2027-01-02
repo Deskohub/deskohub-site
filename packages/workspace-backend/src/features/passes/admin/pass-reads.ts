@@ -15,6 +15,7 @@ import {
   type AdminPassSummary,
   adminPassPageSize,
 } from "@deskohub/workspace-domain/features/passes/admin/pass-list-contract";
+import { getPassStatusOn } from "@deskohub/workspace-domain/features/passes/pass";
 import type { WorkspaceReservationId } from "@deskohub/workspace-domain/features/reservation/persistence-contracts";
 import { getWorkspaceDate } from "@deskohub/workspace-domain/features/reservation/reservation-date";
 import type { Money } from "@deskohub/workspace-domain/shared/money/money";
@@ -27,6 +28,7 @@ import {
   count,
   desc,
   eq,
+  exists,
   inArray,
   isNotNull,
   isNull,
@@ -57,6 +59,10 @@ import {
   isFindableAdministrationCustomer,
   nameAdministrationCustomer,
 } from "../../administration/customer-identity";
+import {
+  holdsUnsettledProviderMoney,
+  unsettledPaymentProblem,
+} from "../../checkout/backend/repositories/unsettled-provider-money";
 import { passDayMoveJournal } from "../backend/pass-day-move-journal";
 
 const buyerAccount = alias(customerAccounts, "pass_buyer");
@@ -73,8 +79,7 @@ const workspaceToday = currentInstant.pipe(
 
 type PassDate = typeof plainDateStringSchema.Type;
 
-/** Validity has an exclusive upper bound for both pass products. Preserve
- * explicit terminal states and derive calendar states for active rows. */
+/** `getPassStatusOn` in SQL, for filtering the list by the status it shows. */
 const statusOn = (today: PassDate) => sql<AdminPassStatus>`case
   when ${passPurchases.status} = 'active' and ${passPurchases.validUntil} <= ${today} then 'expired'
   when ${passPurchases.status} = 'active' and ${passPurchases.validFrom} > ${today} then 'scheduled'
@@ -107,7 +112,7 @@ const holderEligible = and(
 const buyerCustomerId = sql<DotyposCustomerId | null>`case when ${buyerEligible} then ${buyerAccount.dotyposCustomerId} end`;
 const holderCustomerId = sql<DotyposCustomerId | null>`case when ${holderEligible} then ${holderAccount.dotyposCustomerId} end`;
 
-const passRows = (db: WorkspaceDatabaseClient, today: PassDate) =>
+const passRows = (db: WorkspaceDatabaseClient) =>
   db
     .select({
       id: passPurchases.id,
@@ -121,7 +126,6 @@ const passRows = (db: WorkspaceDatabaseClient, today: PassDate) =>
         .where(
           and(eq(passEntryClaims.passId, passPurchases.id), activeClaims)
         )})`.mapWith(Number),
-      status: statusOn(today),
       storedStatus: passPurchases.status,
       validFrom: passPurchases.validFrom,
       validUntil: passPurchases.validUntil,
@@ -147,6 +151,17 @@ const passRows = (db: WorkspaceDatabaseClient, today: PassDate) =>
       unlimitedCoffee: passPurchases.unlimitedCoffee,
       unlimitedMonitorOption: passPurchases.unlimitedMonitorOption,
       complimentary: complimentaryOrder,
+      paymentNeedsReview: exists(
+        db
+          .select({ id: paymentAttempts.id })
+          .from(paymentAttempts)
+          .where(
+            and(
+              eq(paymentAttempts.orderId, orders.id),
+              holdsUnsettledProviderMoney
+            )
+          )
+      ).mapWith(Boolean),
       paymentState: orders.paymentState,
       fulfillmentState: orders.fulfillmentState,
       activePaymentAttemptId: orders.activePaymentAttemptId,
@@ -224,43 +239,51 @@ const toPassSummary = (
     email: string | null,
     deleted: boolean
   ) => AdminPassParty
-): AdminPassSummary => ({
-  id: row.id,
-  product: row.product,
-  tier: row.tier,
-  entryCount: row.entryCount,
-  entriesLeft:
-    row.entryCount === null
-      ? null
-      : Math.max(0, row.entryCount - Number(row.entriesInUse)),
-  status: row.status,
-  validFrom: row.validFrom,
-  validUntil: row.validUntil,
-  accessEndsOn: row.accessEndsOn,
-  day:
-    row.product === "unlimited" && row.status === "active"
-      ? Temporal.PlainDate.from(row.validFrom).until(today).days + 1
-      : null,
-  complimentary: row.complimentary,
-  claimed: isIssuedPass(row.storedStatus) ? !row.gifted || row.claimed : null,
-  holder: party(
-    row.holderCustomerId,
-    row.holderEmail,
-    row.holderDeletedAt !== null
-  ),
-  buyer:
-    row.gifted && !row.complimentary
-      ? party(row.buyerCustomerId, row.buyerEmail, row.buyerDeletedAt !== null)
-      : null,
-  paid:
-    row.winningPayment && !row.complimentary
-      ? {
-          value: row.winningPayment.value,
-          currency: row.winningPayment.currency,
-          exponent: row.winningPayment.exponent,
-        }
-      : null,
-});
+): AdminPassSummary => {
+  const status = getPassStatusOn({ ...row, status: row.storedStatus }, today);
+  return {
+    id: row.id,
+    product: row.product,
+    tier: row.tier,
+    entryCount: row.entryCount,
+    entriesLeft:
+      row.entryCount === null
+        ? null
+        : Math.max(0, row.entryCount - Number(row.entriesInUse)),
+    status,
+    validFrom: row.validFrom,
+    validUntil: row.validUntil,
+    accessEndsOn: row.accessEndsOn,
+    day:
+      row.product === "unlimited" && status === "active"
+        ? Temporal.PlainDate.from(row.validFrom).until(today).days + 1
+        : null,
+    complimentary: row.complimentary,
+    ...(row.paymentNeedsReview && { paymentNeedsReview: true }),
+    claimed: isIssuedPass(row.storedStatus) ? !row.gifted || row.claimed : null,
+    holder: party(
+      row.holderCustomerId,
+      row.holderEmail,
+      row.holderDeletedAt !== null
+    ),
+    buyer:
+      row.gifted && !row.complimentary
+        ? party(
+            row.buyerCustomerId,
+            row.buyerEmail,
+            row.buyerDeletedAt !== null
+          )
+        : null,
+    paid:
+      row.winningPayment && !row.complimentary
+        ? {
+            value: row.winningPayment.value,
+            currency: row.winningPayment.currency,
+            exponent: row.winningPayment.exponent,
+          }
+        : null,
+  };
+};
 
 const passSearch = Effect.fn("administration.passSearch")(function* (
   query: string,
@@ -375,7 +398,7 @@ export const listAdminPasses = Effect.fn("administration.listAdminPasses")(
     const search = input.query
       ? yield* passSearch(input.query, filters)
       : undefined;
-    const rows = yield* passRows(db, today)
+    const rows = yield* passRows(db)
       .where(and(filters, search?.condition))
       .orderBy(desc(passPurchases.createdAt), desc(passPurchases.id))
       .limit(adminPassPageSize + 1)
@@ -396,7 +419,7 @@ export const readAdminCustomerPasses = Effect.fn(
 )(function* (customerId: DotyposCustomerId) {
   const { db } = yield* WorkspaceDatabase;
   const today = yield* workspaceToday;
-  const rows = yield* passRows(db, today)
+  const rows = yield* passRows(db)
     .where(
       or(
         and(holderEligible, eq(holderAccount.dotyposCustomerId, customerId)),
@@ -455,9 +478,7 @@ export const readAdminPass = Effect.fn("administration.readAdminPass")(
   function* (passId: OrderId) {
     const { db } = yield* WorkspaceDatabase;
     const today = yield* workspaceToday;
-    const [row] = yield* passRows(db, today).where(
-      eq(passPurchases.id, passId)
-    );
+    const [row] = yield* passRows(db).where(eq(passPurchases.id, passId));
     if (!row) return null;
     const party = yield* passParties([row]);
     const moveJournal = passDayMoveJournal(db);
@@ -478,6 +499,7 @@ export const readAdminPass = Effect.fn("administration.readAdminPass")(
               exponent: paymentAttempts.amountExponent,
               currency: paymentAttempts.currency,
               createdAt: paymentAttempts.createdAt,
+              unsettledProblem: unsettledPaymentProblem,
             })
             .from(paymentAttempts)
             .where(eq(paymentAttempts.orderId, passId))

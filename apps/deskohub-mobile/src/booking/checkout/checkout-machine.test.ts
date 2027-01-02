@@ -1629,28 +1629,28 @@ describe("retry after a change", () => {
 });
 
 describe("advisor regressions", () => {
-  test("a create the service failed may have held the selection, so only an identical resend follows", () => {
-    const creating = run(startCheckout(startInput), continueEvent);
-    const first = commandOf(creating, "CreateCheckout");
-    const failedCreate = run(
-      creating.state,
-      failed(
-        first.operationId,
-        BookingProblem.Retryable({ kind: "service_unavailable" })
-      )
-    );
-    expect(failedCreate.state).toMatchObject({
-      _tag: "Uncertain",
-      notice: Option.some("service_unavailable"),
-    });
-    expect(step(failedCreate.state, continueEvent).commands).toEqual([]);
-    expect(
-      commandOf(
-        run(failedCreate.state, CheckoutEvent.Retry()),
-        "CreateCheckout"
-      ).request
-    ).toEqual(first.request);
-  });
+  test.each(["service_unavailable", "service_unavailable_released"] as const)(
+    "a create that failed as %s may have held the selection, so only an identical resend follows",
+    (kind) => {
+      const creating = run(startCheckout(startInput), continueEvent);
+      const first = commandOf(creating, "CreateCheckout");
+      const failedCreate = run(
+        creating.state,
+        failed(first.operationId, BookingProblem.Retryable({ kind }))
+      );
+      expect(failedCreate.state).toMatchObject({
+        _tag: "Uncertain",
+        notice: Option.some(kind),
+      });
+      expect(step(failedCreate.state, continueEvent).commands).toEqual([]);
+      expect(
+        commandOf(
+          run(failedCreate.state, CheckoutEvent.Retry()),
+          "CreateCheckout"
+        ).request
+      ).toEqual(first.request);
+    }
+  );
 
   test("a submit the service failed may have started the payment, so the hold clock shows the status", () => {
     const sent = paid(consented().state);

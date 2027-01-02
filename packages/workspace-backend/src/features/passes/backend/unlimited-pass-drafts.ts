@@ -1,23 +1,14 @@
 import type { CustomerAccountId } from "@deskohub/workspace-domain/features/account/customer-account";
 import type { PlainDate } from "@deskohub/workspace-domain/shared/utils/temporal";
-import {
-  and,
-  eq,
-  exists,
-  isNull,
-  ne,
-  notExists,
-  notInArray,
-  or,
-} from "drizzle-orm";
+import { and, eq, exists, isNull, ne, notInArray, or } from "drizzle-orm";
 import { Effect } from "effect";
 import { WorkspaceDatabase } from "../../../db/database.service";
 import {
   orders,
   passPurchases,
-  unlimitedAutoRenewalAuthorizations,
   workspaceReservations,
 } from "../../../db/schema";
+import { isCustomerCheckoutPassPurchase } from "./entry-pack-order";
 import { overlapsUnlimitedPassWindow } from "./unlimited-pass-window";
 
 /**
@@ -62,19 +53,7 @@ export const findUnfinishedUnlimitedDrafts = Effect.fn(
             )
           )
         ),
-        notExists(
-          db
-            .select({
-              id: unlimitedAutoRenewalAuthorizations.paymentAttemptId,
-            })
-            .from(unlimitedAutoRenewalAuthorizations)
-            .where(
-              eq(
-                unlimitedAutoRenewalAuthorizations.scheduledOrderId,
-                passPurchases.id
-              )
-            )
-        )
+        isCustomerCheckoutPassPurchase
       )
     )
     .orderBy(passPurchases.createdAt, passPurchases.id);

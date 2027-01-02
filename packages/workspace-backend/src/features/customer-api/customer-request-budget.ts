@@ -4,7 +4,7 @@ import {
   type CustomerSession,
   type WorkspaceCustomerApiWithTeamTable,
 } from "@deskohub/workspace-customer-api";
-import { Duration, Effect, Match } from "effect";
+import { DateTime, Duration, Effect, Match } from "effect";
 import type { HttpApi, HttpApiEndpoint, HttpApiGroup } from "effect/http-api";
 import {
   RequestBudget,
@@ -121,10 +121,11 @@ export const customerRequestBudgetClasses = {
   invoices: {
     // Authorizing any of these reads can resolve the account's Dotypos
     // customer; the app reads them when the customer opens the list or
-    // downloads an invoice or a cancelled invoice's credit note.
+    // downloads an invoice or a cancelled/credited invoice's credit note.
     listInvoices: "dotypos-read",
     getInvoicePdf: "dotypos-read",
     getCorrectiveDocumentPdf: "dotypos-read",
+    getPartialCreditPdf: "dotypos-read",
   },
   companies: {
     // One request to the public business registry (ARES), which needs no
@@ -308,13 +309,29 @@ export const spendCustomerRequestBudgets = Effect.fn(
         Match.value(spend).pipe(
           Match.tagsExhaustive({
             Granted: () => Effect.void,
-            Exhausted: () => Effect.fail(new CustomerRateLimited()),
+            Exhausted: ({ retryAt }) =>
+              Effect.flatMap(DateTime.now, (now) =>
+                Effect.fail(
+                  new CustomerRateLimited({
+                    retryAt: DateTime.formatIso(retryAt),
+                    retryAfterSeconds: secondsUntil(retryAt, now),
+                  })
+                )
+              ),
           })
         )
       )
     )
   );
 });
+
+const secondsUntil = (instant: DateTime.Utc, now: DateTime.Utc) =>
+  Math.max(
+    1,
+    Math.ceil(
+      (DateTime.toEpochMillis(instant) - DateTime.toEpochMillis(now)) / 1000
+    )
+  );
 
 /** The classification by name, for an endpoint the request names at runtime. */
 const budgetClassesByName = new Map(

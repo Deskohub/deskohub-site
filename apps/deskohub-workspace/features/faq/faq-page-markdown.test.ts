@@ -33,7 +33,7 @@ const coworkTable: DotyposTable = {
   id: coworkTableId,
   name: "Synthetic cowork table",
   seats: "4",
-  tags: ["cowork:basic"],
+  tags: ["cowork:open-space"],
 };
 
 // 17 reservations over April's 30 days average 0.6 a day.

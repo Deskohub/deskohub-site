@@ -15,11 +15,6 @@ export class AvatarUnavailable extends Schema.TaggedError<AvatarUnavailable>()(
 
 const AvatarError = Schema.Union([AccountAccessRefused, AvatarUnavailable]);
 
-/** The website's avatar release decision for this request. */
-export const AvatarReleaseRequest = Schema.Struct({
-  released: Schema.Boolean,
-});
-
 /**
  * A signed browser upload. The browser posts `fields` and the image straight
  * to `url`; no image bytes pass through `/rpc`. `token` names the upload on
@@ -32,7 +27,6 @@ const AvatarUploadTicket = Schema.Struct({
 });
 
 export const AvatarCommitRequest = Schema.Struct({
-  released: Schema.Boolean,
   token: Schema.NonEmptyString,
 });
 
@@ -65,7 +59,7 @@ const AvatarRemoveOutcome = Schema.Union([
 
 export class AvatarRpcs extends RpcGroup.make(
   Rpc.make("Avatar.prepareUpload", {
-    payload: AvatarReleaseRequest,
+    payload: {},
     success: AvatarUploadTicket,
     error: AvatarError,
   }).middleware(RequireCustomer),
@@ -75,7 +69,7 @@ export class AvatarRpcs extends RpcGroup.make(
     error: AvatarError,
   }).middleware(RequireCustomer),
   Rpc.make("Avatar.remove", {
-    payload: AvatarReleaseRequest,
+    payload: {},
     success: Mutation(AvatarRemoveOutcome),
     error: AvatarError,
   }).middleware(RequireCustomer)

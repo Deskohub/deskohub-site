@@ -174,10 +174,12 @@
     `CustomerAuthentication`, never functions of it: the reservations'
     `currentAccount` and `authorization`, the account group's
     `currentAccount`, `profile` and `localePreference`, and the booking
-    checkout's `operations` (`CustomerCheckoutOperations.Default` builds its
-    sections, standing and contact over it). The server provides
-    `CustomerAuthentication.Default`, so this is the same value as the
-    browser default.
+    checkout's `operations`. The site supplies `CustomerAuthentication.Default`.
+    In the API container, `customerContainerServices` supplies the database,
+    advisory lock and review accounts. Use the same host's account layers
+    for sections, standing, contact and ownership. `ContainerCurrentAccount`
+    can peek at a stored link without acquiring Dotypos. A lookup that
+    requires Dotypos must acquire the provider for that host.
   - Site pages, routes and Server Actions: a service's `Live` is its
     `ForProvidedAuthentication` over `CustomerAuthentication.Default`, for a
     caller that needs one service. A caller that also reads the session
@@ -269,10 +271,22 @@ glossary defines the customer account, reservation author, and tombstone.
   login's creation instant, and `dateAccountFromLogin` moves the account's
   `created_at` to it. A legacy account keeps its date. Google can't make that
   first sign-in, because Better Auth refuses to link it to an unverified login.
+- Create that login only in the transaction that records the pass or the pass
+  change, so a refused gift, grant or reassignment leaves none behind and never
+  touches a login that existed. Until then, `choosePassHolder` answers whether
+  the address has a login without creating one, and `admitPassHolder` creates
+  it. The unique login email makes a second pass for the same new address wait
+  for the first to commit or roll back. The account id chosen for an address
+  without a login is private to one run, so `readPassChangeReplay` looks the
+  holder up by address again before it compares a repeated request.
 - The daily auth cleanup removes the login of a gift that ended unpaid
   (`unused-gift-logins.ts`): never verified, no records of its own, and every
   pass it holds unpaid, past its validity and without payment activity for
-  30 days. It tombstones the account and deletes the login, oldest first and
+  30 days. It also removes the login of a staff grant or reassignment that was
+  accepted and failed in Dotypos 30 days ago or more: `failedAt` is set, the
+  granted pass is void with its days released, and the login was created with
+  the change. A pending change can still be retried, so it keeps the login. It
+  tombstones the account and deletes the login, oldest first and
   a bounded number per run. A new foreign key to a login or customer account
   joins `accountRecordColumns`; a test enforces it. A transaction that names
   an existing account as a pass holder takes `holdPassHolderAccount` or the

@@ -4,6 +4,7 @@ import type { OrderId } from "@deskohub/workspace-domain/features/order/order";
 import { formatReservationDisplayDateTime } from "@deskohub/workspace-domain/features/reservation/reservation-date";
 import { formatPlainDate } from "@deskohub/workspace-domain/shared/utils/date-time-format";
 import type { PlainDate } from "@deskohub/workspace-domain/shared/utils/temporal";
+import { WorkspaceEmailContactNote } from "./_components/workspace-email-contact-note";
 import {
   WorkspaceEmailBody,
   WorkspaceEmailHeading,
@@ -18,6 +19,8 @@ export type UnlimitedAutoRenewalCancellationEmailProps = {
   readonly cancelledAt: Temporal.Instant;
   /** The inclusive final day of paid access for the current period. */
   readonly lastPaidDay: PlainDate;
+  /** The charge for the next period had begun, so its result still counts. */
+  readonly chargeUnderWay: boolean;
 };
 
 export const unlimitedAutoRenewalCancellationEmailSubject = ({
@@ -59,19 +62,21 @@ export const unlimitedAutoRenewalCancellationDetails = ({
 export function UnlimitedAutoRenewalCancellationEmail(
   props: UnlimitedAutoRenewalCancellationEmailProps
 ) {
-  const { locale } = props;
+  const { locale, chargeUnderWay } = props;
+  const body = chargeUnderWay
+    ? m.unlimitedAutoRenewalCancelledUnderWayEmailBody
+    : m.unlimitedAutoRenewalCancelledEmailBody;
   const subject = unlimitedAutoRenewalCancellationEmailSubject(props);
 
   return (
     <WorkspaceEmailLayout locale={locale} preview={subject}>
       <WorkspaceEmailHeading>{subject}</WorkspaceEmailHeading>
-      <WorkspaceEmailBody>
-        {m.unlimitedAutoRenewalCancelledEmailBody({}, { locale })}
-      </WorkspaceEmailBody>
+      <WorkspaceEmailBody>{body({}, { locale })}</WorkspaceEmailBody>
       <WorkspaceEmailDetails
         details={unlimitedAutoRenewalCancellationDetails(props)}
         wrapWords
       />
+      <WorkspaceEmailContactNote locale={locale} />
     </WorkspaceEmailLayout>
   );
 }

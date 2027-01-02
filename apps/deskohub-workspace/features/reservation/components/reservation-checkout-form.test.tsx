@@ -48,7 +48,7 @@ let checkoutState: {
 let emailVerificationState: { error?: string; isVerifying?: boolean } = {};
 let siteTool: SiteToolReservationForm | undefined;
 
-let refuseOffer: (() => void) | undefined;
+let refuseOffer: Parameters<typeof useReservationCheckout>[0]["onOfferRefused"];
 
 mock.module("./use-reservation-checkout", () => ({
   useReservationCheckout: ({
@@ -812,9 +812,12 @@ describe("ReservationCheckoutForm", () => {
       );
       expect(querySubmitButton(view)).not.toBeNull();
 
-      act(() => refuseOffer?.());
+      act(() => refuseOffer?.({ earlierBookingReleased: true }));
 
       expect(onOfferRefused).toHaveBeenCalledTimes(1);
+      expect(onOfferRefused).toHaveBeenCalledWith({
+        earlierBookingReleased: true,
+      });
       expect(queryContinueButton(view)).not.toBeNull();
     });
 

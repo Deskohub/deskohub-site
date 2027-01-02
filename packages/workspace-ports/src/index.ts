@@ -39,7 +39,7 @@ export const subscriptionHandoffs = {
   cancelRenewal: {
     path: "/account/passes",
     instruction:
-      "Sign in, choose the membership and confirm stopping renewal. Check the resulting status.",
+      "Sign in, choose the membership and confirm stopping renewal. Check the resulting status. On the renewal day, a charge that already started may still buy one more period, or is refunded in full.",
   },
   changeCard: {
     path: "/account/passes",
@@ -63,36 +63,22 @@ export const discoveryTools = {
   quote: "get_quote",
 } as const satisfies DiscoveryAdapter<string>;
 
-export {
-  type AccountCapability,
-  type AccountOperation,
-  accountHandoffs,
-} from "./account";
+export { accountHandoffs } from "./account";
 export type {
-  AdministrationPort,
-  CustomerPort,
   InteractiveHandler,
-  PublicPort,
   SurfaceBindings,
   WorkspaceAdapter,
 } from "./audiences";
-export {
-  type BookingOperation,
-  type BookingPort,
-  bookingHandoffs,
-} from "./booking";
+export { bookingHandoffs } from "./booking";
 export {
   type BrowserAction,
-  type BrowserActions,
   bindActions,
   passHandoffs,
   publicHandoffs,
 } from "./handoffs";
 export {
   type StaffAdapter,
-  type StaffOperation,
   type StaffPort,
   staffApiReference,
-  staffBackfillCommands,
   staffHandoffs,
 } from "./staff";

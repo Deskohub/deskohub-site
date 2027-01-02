@@ -335,7 +335,7 @@ test.skipIf(!chromiumAvailable)(
         selection({ people: "1" }) + contactHtml(data),
         data,
         {
-          officePeople: "contact-only",
+          reservationPeople: "contact-only",
         }
       )
     ).toBe(true);
@@ -427,7 +427,7 @@ test.skipIf(!chromiumAvailable)(
     expect(
       await isPrefilledOn(selection({ fresh: true }), data, {
         includeContact: false,
-        officePeople: "contact-only",
+        reservationPeople: "contact-only",
       })
     ).toBe(true);
   }

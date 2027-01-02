@@ -9,6 +9,7 @@ import {
   withdrawFromContract,
 } from "@/features/account/withdrawal-actions";
 import { type Locale, m } from "@/features/i18n";
+import { canRetryQuote } from "@/features/withdrawal/withdrawal-account-error";
 import type {
   WithdrawalQuoteData,
   WithdrawalRefusal,
@@ -36,8 +37,8 @@ type StatementQuote = {
 type SettledWithdrawal =
   /** The withdrawal is recorded; its receipt was lost with the answer. */
   | { readonly status: "recorded" }
-  /** No withdrawal is recorded, and the customer can still submit one. */
-  | { readonly status: "not_received" }
+  /** No withdrawal was recorded when it was checked; one may still arrive. */
+  | { readonly status: "not_found_yet" }
   /** No withdrawal is recorded, and one can't be submitted online any more. */
   | {
       readonly status: "not_received_refused";
@@ -57,7 +58,7 @@ const settleWithdrawal = async ({
 >): Promise<SettledWithdrawal> => {
   const { data, serverError } = await quoteContractWithdrawal({ contract });
   if (!data) return { status: "unconfirmed", reason: serverError };
-  if (data.status === "available") return { status: "not_received" };
+  if (data.status === "available") return { status: "not_found_yet" };
   return data.reason === "already_withdrawn"
     ? { status: "recorded" }
     : { status: "not_received_refused", reason: data.reason };
@@ -117,6 +118,7 @@ export function WithdrawalLink({
         ? statementQuote
         : undefined,
     quoteServerError: quote.result.serverError,
+    quoteRetryable: canRetryQuote(quote.result),
     quoteSettled: !quote.isIdle && !quote.isExecuting,
     submitted: withdrawal.result.data,
     submitting: withdrawal.isExecuting,
@@ -171,6 +173,7 @@ function dialogView({
   quoted,
   statementQuote,
   quoteServerError,
+  quoteRetryable,
   quoteSettled,
   submitted,
   submitting,
@@ -178,6 +181,7 @@ function dialogView({
   readonly quoted: WithdrawalQuoteResult | undefined;
   readonly statementQuote: StatementQuote | undefined;
   readonly quoteServerError: string | undefined;
+  readonly quoteRetryable: boolean;
   readonly quoteSettled: boolean;
   readonly submitted: WithdrawalResult | SettledWithdrawal | undefined;
   readonly submitting: boolean;
@@ -208,7 +212,11 @@ function dialogView({
     if (quoted?.status === "refused") {
       return { step: "refused", reason: quoted.reason, notReceived: false };
     }
-    return { step: "failed", message: quoteServerError };
+    return {
+      step: "failed",
+      message: quoteServerError,
+      retryable: quoteRetryable,
+    };
   }
   if (submitted?.status === "withdrawn") {
     return {
@@ -220,15 +228,16 @@ function dialogView({
   if (submitted?.status === "recorded") {
     return { step: "recorded", receiptEmail: current.quote.receiptEmail };
   }
+  // The check found nothing, but the submission may still be on its way.
+  const unsettled =
+    submitted?.status === "not_found_yet"
+      ? ({ status: "unconfirmed" } as const)
+      : submitted;
   return {
     step: "statement",
     ...current,
     pending: submitting,
-    unsettled:
-      submitted?.status === "not_received" ||
-      submitted?.status === "unconfirmed"
-        ? submitted
-        : undefined,
+    unsettled: unsettled?.status === "unconfirmed" ? unsettled : undefined,
     nameRequired: current.nameRequired || submitted?.status === "name_required",
   };
 }

@@ -2,11 +2,14 @@ import { Effect, Layer, Schema } from "effect";
 import type { Metadata } from "next";
 import { notFound, redirect } from "next/navigation";
 import { connection } from "next/server";
-import { cache, Suspense } from "react";
+import { cache } from "react";
 import { WorkspaceDatabase } from "@/db/database.service";
 import { CurrentCustomerAccount } from "@/features/account/backend/current-customer-account";
 import { CustomerAccountContactService } from "@/features/account/backend/customer-account-contact.service";
-import { getAccountSignInPath } from "@/features/account/routes";
+import {
+  getAccountSectionPath,
+  getAccountSignInPath,
+} from "@/features/account/routes";
 import { getDiscountCodeEntryEnabled } from "@/features/discounts/discount-code-entry.server";
 import { type Locale, m } from "@/features/i18n";
 import { runWithRequestLocale } from "@/features/i18n/server/request-locale";
@@ -20,6 +23,7 @@ import {
   loadUnlimitedCheckoutContinuation,
   readUnlimitedCheckoutRenewal,
 } from "@/features/passes/backend/unlimited-pass-purchase";
+import { PassCheckoutBoundary } from "@/features/passes/components/pass-checkout-fallback";
 import { UnlimitedPassCheckout } from "@/features/passes/components/unlimited-pass-checkout";
 import { passCheckoutHandoffTokenSchema } from "@/features/passes/entry-pack-checkout";
 import { unlimitedPassDays } from "@/features/passes/pass-offer";
@@ -64,6 +68,7 @@ type Query = Parameters<typeof readUnlimitedPassSelection>[0] & {
   readonly predecessorOrder?: string | string[];
   readonly legacyPredecessorOrder?: string | string[];
   readonly predecessorMode?: string | string[];
+  readonly codeOrder?: string | string[];
   readonly renew?: string | string[];
   readonly autoRenew?: string | string[];
   readonly handoff?: string | string[];
@@ -227,9 +232,13 @@ export default async function UnlimitedPassPage({
   return runWithRequestLocale(async (locale) => {
     await requirePageOpen(searchParams);
     return (
-      <Suspense fallback={null}>
+      <PassCheckoutBoundary
+        kind="unlimited"
+        locale={locale}
+        searchParams={searchParams}
+      >
         <UnlimitedPassPageContent searchParams={searchParams} locale={locale} />
-      </Suspense>
+      </PassCheckoutBoundary>
     );
   });
 }
@@ -266,6 +275,9 @@ async function UnlimitedPassPageContent({
     !handoffToken;
   const requestedAutoRenew = offersAutoRenewal && query.autoRenew === "true";
   const orderId = order?.kind === "edit" ? undefined : order?.orderId;
+  const discountCodeOrderId = Schema.is(orderIdSchema)(query.codeOrder)
+    ? orderIdSchema.make(query.codeOrder.toLowerCase())
+    : undefined;
   const isPaymentStep = order?.kind === "resume" && query.step === "pay";
   const continuationMode = order?.kind === "submitted" ? "submitted" : "draft";
   const { options, startDate } = readUnlimitedPassSelection(query);
@@ -286,7 +298,8 @@ async function UnlimitedPassPageContent({
         selection,
         order,
         renewsPassId,
-        autoRenew
+        autoRenew,
+        discountCodeOrderId
       );
     }
     if (renewsPassId && !order && query.tier === undefined)
@@ -297,7 +310,8 @@ async function UnlimitedPassPageContent({
       selection?.startDate,
       order,
       renewsPassId,
-      autoRenew
+      autoRenew,
+      discountCodeOrderId
     );
   };
   const [checkout, continuation] = await Promise.all([
@@ -374,9 +388,13 @@ async function UnlimitedPassPageContent({
       ? await readRenewal(renewsPassId, !order && query.tier === undefined)
       : undefined;
   if (renewsPassId && (!resumesDraft || !draft) && !renewal) notFound();
-  if (renewal?.pendingOrderId) {
+  if (renewal?.kind === "in-progress") {
+    redirect(getAccountSectionPath(locale, "passes"));
+  }
+  const openRenewal = renewal?.kind === "open" ? renewal : undefined;
+  if (openRenewal?.pendingOrderId) {
     const pendingDraft = requestedAutoRenew
-      ? await readContinuation(renewal.pendingOrderId, "draft")
+      ? await readContinuation(openRenewal.pendingOrderId, "draft")
       : undefined;
     const replacePending =
       requestedAutoRenew &&
@@ -385,10 +403,10 @@ async function UnlimitedPassPageContent({
     redirect(
       getUnlimitedPassDetailsPath(
         locale,
-        renewal.selection,
+        openRenewal.selection,
         {
           kind: replacePending ? "replace" : "resume",
-          orderId: renewal.pendingOrderId,
+          orderId: openRenewal.pendingOrderId,
         },
         renewsPassId,
         requestedAutoRenew
@@ -396,9 +414,9 @@ async function UnlimitedPassPageContent({
     );
   }
 
-  const renewalSelection = renewal && {
-    ...(query.tier === undefined ? renewal.selection : options),
-    startDate: renewal.selection.startDate,
+  const renewalSelection = openRenewal && {
+    ...(query.tier === undefined ? openRenewal.selection : options),
+    startDate: openRenewal.selection.startDate,
   };
   const draftSelection = resumesDraft ? draft?.selection : undefined;
   const selection =
@@ -464,6 +482,7 @@ async function UnlimitedPassPageContent({
               predecessorOrderIds: handoff.predecessorOrderIds ?? [],
             },
           })}
+        initialDiscountCodeOrderId={discountCodeOrderId}
         renewsPassId={renewsPassId}
         initialBounds={{
           today,

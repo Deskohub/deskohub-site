@@ -23,6 +23,7 @@ import type { PlainDate } from "@deskohub/workspace-domain/shared/utils/temporal
 import { Link, Section, Text } from "react-email";
 import type { DiscountQuote } from "../features/discounts/contracts";
 import { EntryPackEmailCard } from "./_components/entry-pack-email-card";
+import { WorkspaceEmailContactNote } from "./_components/workspace-email-contact-note";
 import {
   WorkspaceEmailBody,
   WorkspaceEmailHeading,
@@ -48,6 +49,8 @@ export type EntryPackPurchaseEmailProps = {
   readonly locale: Locale;
   readonly statusUrl: string;
   readonly accessUrl?: string;
+  /** The desk an automatic renewal booked for the whole period. */
+  readonly renewedDeskName?: string | null;
   readonly coffeeAmountMinor?: number;
   readonly renewal?: Money & {
     readonly acceptedAt: Temporal.Instant;
@@ -150,16 +153,25 @@ const getPurchaseEmailOrderDetails = ({
   locale,
   orderId,
   holderEmail,
+  renewedDeskName,
   paidAt,
 }: Pick<
   EntryPackPurchaseEmailProps,
-  "locale" | "orderId" | "holderEmail" | "paidAt"
+  "locale" | "orderId" | "holderEmail" | "renewedDeskName" | "paidAt"
 >) => {
   const options = { locale };
   return [
     { label: m.checkoutSummarySectionOrder({}, options), value: orderId },
     ...(holderEmail
       ? [{ label: m.passEmailFor({}, options), value: holderEmail }]
+      : []),
+    ...(renewedDeskName
+      ? [
+          {
+            label: m.unlimitedAccessDesk({}, options),
+            value: renewedDeskName,
+          },
+        ]
       : []),
     {
       label: m.passEmailPaidOn({}, options),
@@ -306,6 +318,7 @@ export function EntryPackPurchaseEmail(props: EntryPackPurchaseEmailProps) {
           {m.passEmailInvoice({}, options)}
         </WorkspaceEmailNote>
       )}
+      <WorkspaceEmailContactNote locale={locale} />
     </WorkspaceEmailLayout>
   );
 }

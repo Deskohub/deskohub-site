@@ -8,6 +8,7 @@ import { standaloneTaskRuntime } from "../../auth/use-auth-task";
 import { useAppLocale } from "../../i18n/locale-context";
 import { m } from "../../i18n/messages";
 import { BodyText, Button, LiveMessage } from "../../ui/controls";
+import { ScreenShown } from "../../ui/screen-shown";
 import { Text } from "../../ui/text";
 import { color, space } from "../../ui/tokens";
 import { useViewport } from "../../ui/viewport";
@@ -59,6 +60,7 @@ export function AccountDeletedScreen() {
   }
   return (
     <SafeAreaView style={styles.page}>
+      <ScreenShown />
       <ScrollView contentContainerStyle={styles.content}>
         <Text role="heading" variant="titleLarge">
           {title}

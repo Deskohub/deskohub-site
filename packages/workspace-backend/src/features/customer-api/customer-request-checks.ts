@@ -12,7 +12,6 @@ import {
   consentBannerRevision,
   customerAnalyticsConsentHeader,
 } from "@deskohub/workspace-customer-api/consent-banner";
-import { getPostHogAccountDistinctId } from "@deskohub/workspace-domain/features/account/posthog-account-distinct-id";
 import { Effect, Layer, Option, Schema } from "effect";
 import { HttpServerRequest } from "effect/http";
 import { RequestBudget } from "../../shared/backend/request-budget/request-budget.service";
@@ -23,7 +22,8 @@ import {
   type CustomerAccountSession,
   CustomerAuthentication,
 } from "../account/backend/customer-authentication.service";
-import { AnalyticsConsentLedger } from "../legal/backend/analytics-consent-ledger";
+import type { AnalyticsConsentLedger } from "../legal/backend/analytics-consent-ledger";
+import { consentedFlagAccount } from "../legal/backend/consented-flag-account";
 import { CustomerAccountLayers } from "./customer-account-layers";
 import { accountAccessApiFailure } from "./customer-api-failure";
 import { spendCustomerRequestBudgets } from "./customer-request-budget";
@@ -89,13 +89,7 @@ const customerFlagAccount = Effect.fnUntraced(function* (
     return Effect.succeed(undefined);
   }
   return yield* cached(
-    AnalyticsConsentLedger.pipe(
-      Effect.flatMap((consent) => consent.currentDecision(accountId)),
-      Effect.map((decision) =>
-        Option.exists(decision, (current) => current.decision === "grant")
-          ? getPostHogAccountDistinctId(accountId)
-          : undefined
-      ),
+    consentedFlagAccount(accountId).pipe(
       Effect.provide(ledger),
       Effect.orElseSucceed(() => undefined)
     )

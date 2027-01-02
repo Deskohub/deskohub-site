@@ -59,5 +59,7 @@
   "reservationPaymentRetryCancelled": "Đặt chỗ này đã bị hủy nên không thể thanh toán nữa.",
   "reservationPaymentRetryEnded": "Thời gian của đặt chỗ này đã qua. Hãy chọn thời gian khác để đặt lại.",
   "reservationPaymentRetryUnavailable": "Không thể thanh toán lại đặt chỗ này. Hãy tạo đặt chỗ mới hoặc liên hệ với chúng tôi nếu bạn cần trợ giúp.",
+  "reservationEditUnavailableReleased": "Lựa chọn mới của bạn không còn trống và chúng tôi đã hủy giữ chỗ trước đó. Hãy chọn phương án khác và đặt lại.",
+  "reservationFailedReleased": "{reason} Chúng tôi đã hủy giữ chỗ trước đó của bạn.",
   "reservationErrorMessage": "Không thể bắt đầu thanh toán. Hãy kiểm tra lại thông tin và thử lại."
 }

@@ -1,9 +1,12 @@
+import type { AdministrationCustomerSearchQuery } from "@deskohub/workspace-admin-api/customers";
+import type { AdministrationInvoiceCreateInput } from "@deskohub/workspace-admin-api/invoices";
 import {
   Cause,
   Context,
   Effect,
   Layer,
   Option,
+  Predicate,
   Redacted,
   Schema,
   Stream,
@@ -39,7 +42,6 @@ import type {
   AdminCustomerListRequest,
   AdminCustomerRequest,
   AdminCustomerReservationsRequest,
-  AdminCustomerSearchQuery,
 } from "./admin-customers";
 import type {
   AdminDiscountCodeRequest,
@@ -55,8 +57,10 @@ import type {
 } from "./admin-emails";
 import type {
   AdminInvoiceCancellationRequest,
-  AdminInvoiceCreateInput,
   AdminInvoiceListRequest,
+  AdminInvoicePartialCreditPdfRequest,
+  AdminInvoicePartialCreditRequest,
+  AdminInvoicePaymentRequest,
   AdminInvoicePreviewRequest,
   AdminInvoiceRequest,
 } from "./admin-invoices";
@@ -88,7 +92,7 @@ import type {
   AdminReservationRestorationRequest,
 } from "./admin-reservations";
 import type { DotyposCustomerSourceRequest } from "./analytics-warehouse";
-import type { AvatarCommitRequest, AvatarReleaseRequest } from "./avatar";
+import type { AvatarCommitRequest } from "./avatar";
 import { InvalidCallerHeaders } from "./caller";
 import type { CapabilityExchange } from "./capabilities";
 import type {
@@ -106,7 +110,14 @@ import type {
   SubmitReservationRequest,
 } from "./checkout";
 import type { ContactSubmissionRequest } from "./contact";
-import type { CustomerInvoiceRequest } from "./customer-invoices";
+import {
+  type CustomerInvoiceRequest,
+  type CustomerPartialCreditRequest,
+  correctiveDocumentFormatHeader,
+  customerInvoiceRecordFormatHeader,
+  extendedCustomerInvoiceRecordFormat,
+  refundedAtCorrectiveDocumentFormat,
+} from "./customer-invoices";
 import type { HttpExchangeRequest } from "./edge-gateway";
 import {
   type CampaignUnsubscribeToken,
@@ -134,7 +145,7 @@ import type {
   UnlimitedStartDatesRequest,
 } from "./passes";
 import type { PassCheckoutRequests } from "./passes-checkout";
-import type { ReferralRequest, ReferralSummaryRequest } from "./referrals";
+import type { ReferralSummaryRequest } from "./referrals";
 import type {
   ReservationAvailabilityQuery,
   ReservationMeetingDates,
@@ -366,6 +377,12 @@ const mapClientError = (
   return new BackendUnavailable({ reason: "protocol" });
 };
 
+/** How Effect's RPC server answers a method it doesn't have. */
+const isUnknownMethod = (reason: Cause.Reason<unknown>) =>
+  Cause.isDieReason(reason) &&
+  Predicate.isString(reason.defect) &&
+  reason.defect.startsWith("Unknown request tag: ");
+
 const withBackendFailures = <A, E, R>(
   effect: Effect.Effect<
     A,
@@ -392,6 +409,9 @@ const withBackendFailures = <A, E, R>(
           })
         );
       }
+
+      if (cause.reasons.length > 0 && cause.reasons.every(isUnknownMethod))
+        return Effect.fail(new BackendUnavailable({ reason: "unsupported" }));
 
       // A remote defect can include tokens or other private data. Keep the
       // defect channel and retain any typed failures and interruptions.
@@ -577,7 +597,7 @@ export const makeWorkspaceRpcClient = () =>
         payload: typeof AdminCustomerListRequest.Type
       ) => withBackendFailures(client("AdminCustomers.listCustomers", payload)),
       searchAdministrationCustomers: (
-        payload: typeof AdminCustomerSearchQuery.Type
+        payload: typeof AdministrationCustomerSearchQuery.Type
       ) =>
         withBackendFailures(client("AdminCustomers.searchCustomers", payload)),
       getAdministrationCustomer: (payload: typeof AdminCustomerRequest.Type) =>
@@ -705,6 +725,10 @@ export const makeWorkspaceRpcClient = () =>
         ),
       changeAdministrationPass: (payload: typeof AdminPassChangeRequest.Type) =>
         withBackendFailures(client("AdminPasses.changePass", payload)),
+      listAdministrationHeldPassChanges: () =>
+        withBackendFailures(client("AdminPasses.listHeldChanges", undefined)),
+      listAdministrationUnreleasedPasses: () =>
+        withBackendFailures(client("AdminPasses.listUnreleased", undefined)),
       listAdministrationHeldPassWithdrawals: () =>
         withBackendFailures(
           client("AdminPasses.listHeldWithdrawals", undefined)
@@ -767,6 +791,15 @@ export const makeWorkspaceRpcClient = () =>
         withBackendFailures(
           client("AdminInvoices.getInvoiceCorrectiveDocumentPdf", payload)
         ),
+      getAdministrationInvoicePartialCreditPdf: (
+        payload: typeof AdminInvoicePartialCreditPdfRequest.Type
+      ) =>
+        withBackendFailures(
+          client("AdminInvoices.getInvoicePartialCreditPdf", payload)
+        ),
+      creditAdministrationInvoice: (
+        payload: typeof AdminInvoicePartialCreditRequest.Type
+      ) => withBackendFailures(client("AdminInvoices.creditInvoice", payload)),
       getAdministrationInvoicePreviewPdf: (
         payload: typeof AdminInvoicePreviewRequest.Type
       ) =>
@@ -774,13 +807,13 @@ export const makeWorkspaceRpcClient = () =>
           client("AdminInvoices.getInvoicePreviewPdf", payload)
         ),
       previewAdministrationInvoice: (
-        payload: typeof AdminInvoiceCreateInput.Type
+        payload: typeof AdministrationInvoiceCreateInput.Type
       ) => withBackendFailures(client("AdminInvoices.previewInvoice", payload)),
       createAdministrationInvoice: (
-        payload: typeof AdminInvoiceCreateInput.Type
+        payload: typeof AdministrationInvoiceCreateInput.Type
       ) => withBackendFailures(client("AdminInvoices.createInvoice", payload)),
       searchAdministrationInvoiceCustomers: (
-        payload: typeof AdminCustomerSearchQuery.Type
+        payload: typeof AdministrationCustomerSearchQuery.Type
       ) =>
         withBackendFailures(
           client("AdminInvoices.searchInvoiceCustomers", payload)
@@ -799,6 +832,10 @@ export const makeWorkspaceRpcClient = () =>
       archiveAdministrationInvoice: (
         payload: typeof AdminInvoiceRequest.Type
       ) => withBackendFailures(client("AdminInvoices.archiveInvoice", payload)),
+      markAdministrationInvoicePaid: (
+        payload: typeof AdminInvoicePaymentRequest.Type
+      ) =>
+        withBackendFailures(client("AdminInvoices.markInvoicePaid", payload)),
       accountCustomerLink: () =>
         withBackendFailures(client("Account.customerLink", undefined)),
       accountSavedLocalePreference: () =>
@@ -815,18 +852,15 @@ export const makeWorkspaceRpcClient = () =>
         withBackendFailures(client("AdminCli.revokeSession", payload)),
       renameCliSession: (payload: typeof RenameCliSessionRequest.Type) =>
         withBackendFailures(client("AdminCli.renameSession", payload)),
-      prepareAvatarUpload: (payload: typeof AvatarReleaseRequest.Type) =>
-        withBackendFailures(client("Avatar.prepareUpload", payload)),
+      prepareAvatarUpload: () =>
+        withBackendFailures(client("Avatar.prepareUpload", {})),
       commitAvatarUpload: (payload: typeof AvatarCommitRequest.Type) =>
         withBackendFailures(client("Avatar.commitUpload", payload)),
-      removeAvatar: (payload: typeof AvatarReleaseRequest.Type) =>
-        withBackendFailures(client("Avatar.remove", payload)),
+      removeAvatar: () => withBackendFailures(client("Avatar.remove", {})),
       referralAccountSummary: (payload: typeof ReferralSummaryRequest.Type) =>
         withBackendFailures(client("Referrals.accountSummary", payload)),
-      acknowledgeSignupReferralNotice: (payload: typeof ReferralRequest.Type) =>
-        withBackendFailures(
-          client("Referrals.acknowledgeSignupNotice", payload)
-        ),
+      acknowledgeSignupReferralNotice: () =>
+        withBackendFailures(client("Referrals.acknowledgeSignupNotice", {})),
       preparePayState: (payload: typeof PreparePayStateRequest.Type) =>
         withBackendFailures(client("Checkout.preparePayState", payload)),
       openPayState: (payload: typeof OpenPayStateRequest.Type) =>
@@ -904,14 +938,46 @@ export const makeWorkspaceRpcClient = () =>
       accountDataExport: () =>
         withBackendFailures(client("AccountDataExport.snapshot", undefined)),
       customerInvoices: () =>
-        withBackendFailures(client("CustomerInvoices.list", undefined)),
+        withBackendFailures(
+          client("CustomerInvoices.list", undefined, {
+            headers: {
+              [customerInvoiceRecordFormatHeader]:
+                extendedCustomerInvoiceRecordFormat,
+            },
+          })
+        ),
       customerInvoice: (payload: typeof CustomerInvoiceRequest.Type) =>
-        withBackendFailures(client("CustomerInvoices.invoice", payload)),
+        withBackendFailures(
+          client("CustomerInvoices.invoice", payload, {
+            headers: {
+              [customerInvoiceRecordFormatHeader]:
+                extendedCustomerInvoiceRecordFormat,
+            },
+          })
+        ),
       customerCorrectiveDocument: (
         payload: typeof CustomerInvoiceRequest.Type
       ) =>
         withBackendFailures(
-          client("CustomerInvoices.correctiveDocument", payload)
+          client("CustomerInvoices.correctiveDocument", payload, {
+            headers: {
+              [customerInvoiceRecordFormatHeader]:
+                extendedCustomerInvoiceRecordFormat,
+              [correctiveDocumentFormatHeader]:
+                refundedAtCorrectiveDocumentFormat,
+            },
+          })
+        ),
+      customerPartialCreditDocument: (
+        payload: typeof CustomerPartialCreditRequest.Type
+      ) =>
+        withBackendFailures(
+          client("CustomerInvoices.partialCreditDocument", payload, {
+            headers: {
+              [correctiveDocumentFormatHeader]:
+                refundedAtCorrectiveDocumentFormat,
+            },
+          })
         ),
       reservationInvoiceState: (
         payload: typeof ReservationInvoiceStateRequest.Type
@@ -993,6 +1059,14 @@ export const makeWorkspaceRpcClient = () =>
         ),
       previewDiscountCode: (payload: typeof ReservationPromotionPreview.Type) =>
         withBackendFailures(client("ReservationPricing.previewCode", payload)),
+      calendarSales: (payload: { readonly bookingDate: string }) =>
+        withBackendFailures(
+          client("ReservationPricing.calendarSales", payload)
+        ),
+      calendarDefinitions: (payload: { readonly ids: readonly string[] }) =>
+        withBackendFailures(
+          client("ReservationPricing.calendarDefinitions", payload)
+        ),
       calendarDiscounts: (payload: { readonly bookingDate: string }) =>
         withBackendFailures(
           client("ReservationPricing.calendarDiscounts", payload)

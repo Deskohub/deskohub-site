@@ -1,5 +1,7 @@
 import { describe, expect, test } from "bun:test";
+import * as m from "@deskohub/i18n/administration/paraglide/messages";
 import { supportedLocales } from "@deskohub/i18n/locale-registry";
+import * as customer from "@deskohub/i18n/paraglide/messages";
 import {
   type EmailCustomerField,
   emailCustomerFieldCatalogue,
@@ -63,6 +65,50 @@ describe("formattedEmailValue", () => {
         digits(250.5, 2),
         digits(12_345.67, 2),
       ]);
+    }
+  );
+
+  test.each(supportedLocales)(
+    "shows a share kept in basis points as a percentage in %s",
+    (locale) => {
+      const percentage = (share: number, digits: number) =>
+        new Intl.NumberFormat(locale, {
+          style: "percent",
+          minimumFractionDigits: digits,
+        }).format(share);
+
+      expect(
+        [1_000, 1_250, 5].map((basisPoints) =>
+          Option.getOrThrow(
+            formattedEmailValue(basisPoints, "basis-points", locale)
+          )
+        )
+      ).toEqual([
+        percentage(0.1, 0),
+        percentage(0.125, 1),
+        percentage(0.0005, 2),
+      ]);
+    }
+  );
+
+  test.each(supportedLocales)(
+    "words no code as work for staff in %s",
+    (locale) => {
+      const staffWordings = [
+        m.administrationFilterReservationStatusNeedsAttention,
+        m.administrationWithdrawalNeedsAttention,
+      ].map((message) => message({}, { locale }));
+      const shown = [
+        formattedEmailValue("attention", "reservation-status-group", locale),
+        formattedEmailValue("needs_attention", "withdrawal-settlement", locale),
+      ].map(Option.getOrThrow);
+
+      expect(shown.filter((text) => staffWordings.includes(text))).toEqual([]);
+      expect(
+        Option.getOrThrow(
+          formattedEmailValue("required", "refund-state", locale)
+        )
+      ).toBe(customer.emailRefundPending({}, { locale }));
     }
   );
 

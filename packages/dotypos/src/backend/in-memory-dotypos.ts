@@ -730,8 +730,6 @@ export const makeInMemoryDotypos = (
   };
 };
 
-export type InMemoryDotypos = ReturnType<typeof makeInMemoryDotypos>;
-
 /** How far in the past expireCustomer sets the expiry, as production does. */
 const customerExpiryLeadMilliseconds = 60_000;
 

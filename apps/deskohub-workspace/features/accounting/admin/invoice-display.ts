@@ -1,5 +1,10 @@
 import type { InvoiceArchiveError } from "@/features/accounting/invoice-archive";
-import type { InvoiceCancellationError } from "@/features/accounting/invoice-cancellation";
+import type {
+  InvoiceCancellationError,
+  InvoiceCorrectionSource,
+  InvoicePartialCreditCause,
+} from "@/features/accounting/invoice-cancellation";
+import type { InvoicePaymentError } from "@/features/accounting/invoice-payment";
 import {
   type AdministrationCustomerName,
   isInactiveAdministrationCustomer,
@@ -8,6 +13,7 @@ import { getAdministrationCustomerName } from "@/features/administration/custome
 import { m } from "@/features/administration/i18n";
 import type { Locale } from "@/features/i18n";
 import type {
+  InvoiceAdministrationCancellation,
   InvoiceAdministrationCustomerErrorReason,
   InvoiceAdministrationListItem,
 } from "./invoice-administration.service";
@@ -27,9 +33,9 @@ export const getInvoiceSourceLabel = (
       }[passProduct]({}, { locale })
     : getInvoiceChannelLabel(source, locale);
 
-/** Names the channel an invoice was issued or cancelled through. */
+/** Names the channel an invoice was issued or corrected through. */
 export const getInvoiceChannelLabel = (
-  source: InvoiceAdministrationListItem["source"],
+  source: InvoiceAdministrationListItem["source"] | InvoiceCorrectionSource,
   locale: Locale
 ) =>
   ({
@@ -39,8 +45,55 @@ export const getInvoiceChannelLabel = (
     "admin-ui": m.accountingInvoiceSourceAdminUi,
     "dhw-cli": m.accountingInvoiceSourceDhwCli,
     assistant: m.accountingInvoiceSourceAssistant,
+    "customer-withdrawal": m.accountingInvoiceSourceCustomerWithdrawal,
     legacy: m.accountingInvoiceSourceLegacy,
   })[source]({}, { locale });
+
+export const getInvoiceCancellationActorLabel = (
+  cancellation: Pick<
+    InvoiceAdministrationCancellation,
+    "actor" | "initiatedBy"
+  >,
+  locale: Locale
+) =>
+  cancellation.initiatedBy === "customer_withdrawal"
+    ? m.accountingInvoiceCancellationActorCustomerWithdrawal({}, { locale })
+    : cancellation.actor;
+
+export const getInvoiceCancellationChannelLabel = (
+  cancellation: Pick<
+    InvoiceAdministrationCancellation,
+    "source" | "initiatedBy"
+  >,
+  locale: Locale
+) =>
+  cancellation.initiatedBy === "customer_withdrawal"
+    ? m.accountingInvoiceSourceCustomerWithdrawal({}, { locale })
+    : getInvoiceChannelLabel(cancellation.source, locale);
+
+export const getInvoiceCancellationCauseLabel = (
+  cancellation: Pick<
+    InvoiceAdministrationCancellation,
+    "cause" | "initiatedBy"
+  >,
+  locale: Locale
+) =>
+  cancellation.initiatedBy === "customer_withdrawal"
+    ? m.accountingInvoiceCancellationCauseWithdrawal({}, { locale })
+    : {
+        invoice_cancellation: m.accountingInvoiceCancellationCauseInvoice,
+        reservation_cancellation:
+          m.accountingInvoiceCancellationCauseReservation,
+      }[cancellation.cause]({}, { locale });
+
+export const getInvoicePartialCreditCauseLabel = (
+  cause: InvoicePartialCreditCause,
+  locale: Locale
+) =>
+  ({
+    partial_credit: m.accountingInvoicePartialCreditCausePartial,
+    customer_withdrawal: m.accountingInvoicePartialCreditCauseWithdrawal,
+  })[cause]({}, { locale });
 
 /** The operator message for a rejected customer or billing detail. */
 export const getInvoiceCustomerErrorMessage = (
@@ -57,13 +110,18 @@ export const getInvoiceCustomerErrorMessage = (
     "invoice-id-reused": m.accountingInvoiceIdReused,
   })[reason]({}, { locale });
 
-/** The operator message for a refused or failed invoice cancellation. */
+/** The operator message for a refused or failed invoice cancellation or credit note. */
 export const getInvoiceCancellationErrorMessage = (
   code: InvoiceCancellationError["code"],
   locale: Locale
 ) =>
   ({
     not_found: m.accountingInvoiceNotFound,
+    already_cancelled: m.accountingInvoiceCancelErrorAlreadyCancelled,
+    invalid_credit_amount: m.accountingInvoiceCancelErrorInvalidCreditAmount,
+    event_date_in_future: m.accountingInvoiceCancelErrorEventDateInFuture,
+    event_date_before_invoice:
+      m.accountingInvoiceCancelErrorEventDateBeforeInvoice,
     reservation_confirmation_required:
       m.accountingInvoiceCancelErrorReservationConfirmationRequired,
     reservation_cancellation_in_progress:
@@ -81,6 +139,19 @@ export const getInvoiceArchiveErrorMessage = (
   ({
     not_found: m.accountingInvoiceNotFound,
     not_cancelled: m.accountingInvoiceHideErrorNotCancelled,
+  })[code]({}, { locale });
+
+/** The operator message for a refused payment. */
+export const getInvoicePaymentErrorMessage = (
+  code: InvoicePaymentError["code"],
+  locale: Locale
+) =>
+  ({
+    not_found: m.accountingInvoiceNotFound,
+    cancelled: m.accountingInvoiceMarkPaidErrorCancelled,
+    already_paid: m.accountingInvoiceMarkPaidErrorAlreadyPaid,
+    payment_not_requested: m.accountingInvoiceMarkPaidErrorNotRequested,
+    payment_date_in_future: m.accountingInvoiceMarkPaidErrorFutureDate,
   })[code]({}, { locale });
 
 /** Names a customer in the operator's language: the deleted or expired placeholder, the name, or "Unnamed customer". */

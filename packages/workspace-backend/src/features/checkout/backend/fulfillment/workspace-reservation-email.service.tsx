@@ -19,7 +19,10 @@ import { generateQrCodePngBuffer } from "@deskohub/qr-code";
 import type { WorkspaceReservationId } from "@deskohub/workspace-domain/features/reservation/persistence-contracts";
 import { getWorkspaceDate } from "@deskohub/workspace-domain/features/reservation/reservation-date";
 import { emailKindTags } from "@deskohub/workspace-domain/shared/email/email-kind";
+import type { Money } from "@deskohub/workspace-domain/shared/money/money";
+import { getWorkspaceCanonicalUrl } from "@deskohub/workspace-domain/shared/utils/site-constants";
 import { Context, Effect, Layer, Option } from "effect";
+import type { ReservationCancellationRefund } from "../../../../emails/reservation-cancellation";
 import type { RenderedWorkspaceEmail } from "../../../../shared/backend/email/render-react-email";
 import {
   internalWorkspaceEmailRecipientFor,
@@ -35,12 +38,12 @@ import {
 import type { ReturnedPackEntry } from "../../../passes/backend/entry-pack-redemption";
 import { createReservationAccessToken } from "../../../reservation/backend/reservation-access-token";
 import {
-  getReservationAccessPath,
-  getReservationInvoicePath,
+  resolveReservationAccessPath,
+  resolveReservationInvoicePath,
 } from "../../../reservation/backend/reservation-access-url";
 import type { WorkspaceReservationDetails } from "../../../reservation/backend/workspace-reservation.service";
 import { ReservationInvitations } from "../../../reservation-invitees/backend/reservation-invitations.service";
-import { getReservationStatusPath } from "../checkout/reservation-status-url";
+import { resolveReservationStatusPath } from "../checkout/reservation-status-url";
 import {
   customerAccessEmailKind,
   paidFulfillmentSource,
@@ -58,6 +61,10 @@ import {
   renderReservationNotificationEmail,
   renderReservationRestorationEmail,
 } from "./reservation-emails";
+import {
+  reservationRestorationEmailKind,
+  toCancelledAtMicroseconds,
+} from "./reservation-notice-email-kind";
 
 export interface IWorkspaceReservationEmailService {
   readonly sendPaidReservationEmails: (input: {
@@ -70,6 +77,8 @@ export interface IWorkspaceReservationEmailService {
      * who booked for another customer also gets a confirmation of their own.
      */
     readonly author: ReservationAuthor | null;
+    /** The paid amount shown in the staff notification email. */
+    readonly paidAmount?: Money;
   }) => Effect.Effect<EmailDeliveryId, EmailSendError>;
   readonly sendCancellationEmail: (input: {
     readonly reservation: WorkspaceReservationDetails;
@@ -77,6 +86,8 @@ export interface IWorkspaceReservationEmailService {
     readonly cancelledAt: Temporal.Instant;
     /** The entry the cancellation gave back to the customer's Entry pack. */
     readonly returnedEntry: ReturnedPackEntry | null;
+    /** What is known about the payment refund at send time. */
+    readonly refund?: ReservationCancellationRefund;
   }) => Effect.Effect<void, EmailSendError>;
   /**
    * Tells the customer that an administrator restored their cancelled
@@ -213,9 +224,10 @@ const getCustomerName = (customer: DotyposCustomer) =>
   customer.email?.trim() ||
   "Workspace customer";
 
-/** The staff notification's facts: the reservation and how to reach its customer. */
+/** The staff notification's facts: the reservation, price, admin link, and contact. */
 const createReservationNotification = (
-  reservation: WorkspaceReservationDetails
+  reservation: WorkspaceReservationDetails,
+  price?: Money
 ) => ({
   reservation,
   customer: {
@@ -223,6 +235,10 @@ const createReservationNotification = (
     email: reservation.customer.email?.trim(),
     phone: reservation.customer.phone,
   },
+  ...(price && { price }),
+  adminUrl: getWorkspaceCanonicalUrl(
+    `/admin/reservations/${encodeURIComponent(reservation.id)}`
+  ),
 });
 
 const createWorkspaceNetworkQrAttachment = (
@@ -300,22 +316,20 @@ const createPreviewNetworkQrPng = () =>
  * The author's status page link. The author's own session authorizes the
  * page, so the link carries no reservation capability.
  */
-const createAuthorStatusUrl = (input: {
+const createAuthorStatusUrl = Effect.fn(
+  "WorkspaceReservationEmailService.createAuthorStatusUrl"
+)(function* (input: {
   readonly reservation: WorkspaceReservationDetails;
   readonly locale: Locale;
-}) =>
-  workspaceCallbackOriginConfig.pipe(
-    Effect.map((origin) =>
-      new URL(
-        getReservationStatusPath({
-          locale: input.locale,
-          orderId: input.reservation.id,
-          setBypassCookie: true,
-        }),
-        origin
-      ).toString()
-    )
-  );
+}) {
+  const origin = yield* workspaceCallbackOriginConfig;
+  const path = yield* resolveReservationStatusPath({
+    locale: input.locale,
+    orderId: input.reservation.id,
+    setBypassCookie: true,
+  });
+  return new URL(path, origin).toString();
+});
 
 export const createReservationAuthorEmailPreviewHtml = Effect.fn(
   "WorkspaceReservationEmailService.renderAuthorPreview"
@@ -361,22 +375,20 @@ export class WorkspaceReservationEmailService extends Context.Service<
       )(function* (
         reservation: WorkspaceReservationDetails,
         linkLocale: Locale,
-        getPath: typeof getReservationAccessPath
+        resolvePath: typeof resolveReservationAccessPath
       ) {
         const origin = yield* workspaceCallbackOriginConfig;
         const accessToken = yield* createReservationAccessToken(
           { orderId: reservation.id, locale: linkLocale },
           { now: () => reservation.reservedFrom.epochMilliseconds }
         );
-        return new URL(
-          getPath({
-            locale: linkLocale,
-            orderId: reservation.id,
-            accessToken,
-            setBypassCookie: true,
-          }),
-          origin
-        ).toString();
+        const path = yield* resolvePath({
+          locale: linkLocale,
+          orderId: reservation.id,
+          accessToken,
+          setBypassCookie: true,
+        });
+        return new URL(path, origin).toString();
       });
 
       const createCustomerAccessUrls = Effect.fn(
@@ -389,7 +401,7 @@ export class WorkspaceReservationEmailService extends Context.Service<
           accessUrl: yield* createProtectedReservationUrl(
             reservation,
             locale,
-            getReservationAccessPath
+            resolveReservationAccessPath
           ),
           // The invoice page issues the invoice in the reservation's locale
           // and validates it against the URL, so its link keeps that locale
@@ -397,7 +409,7 @@ export class WorkspaceReservationEmailService extends Context.Service<
           invoiceUrl: yield* createProtectedReservationUrl(
             reservation,
             getReservationLocale(reservation.locale),
-            getReservationInvoicePath
+            resolveReservationInvoicePath
           ),
         };
       });
@@ -445,6 +457,9 @@ export class WorkspaceReservationEmailService extends Context.Service<
             deploymentEnvironment: yield* currentDeploymentEnvironment,
             source: "workspace-reservation-administration",
             workspaceReservationId: reservation.id,
+            cancelledAtMicroseconds: toCancelledAtMicroseconds(
+              input.cancelledAt
+            ),
             dotyposReservationId: reservation.dotyposReservationId,
           },
         };
@@ -504,18 +519,31 @@ export class WorkspaceReservationEmailService extends Context.Service<
       return {
         sendCancellationEmail: Effect.fn(
           "WorkspaceReservationEmailService.sendCancellationEmail"
-        )(({ reservation, cancelledAt, returnedEntry }) =>
+        )(({ reservation, cancelledAt, returnedEntry, refund }) =>
           sendCustomerNotice({
             reservation,
             cancelledAt,
             category: "workspace-reservation-cancellation",
-            render: (locale) =>
-              renderReservationCancellationEmail({
+            render: Effect.fn(function* (locale) {
+              const statusUrl = yield* createAuthorStatusUrl({
+                reservation,
+                locale,
+              }).pipe(
+                Effect.orElseSucceed(() =>
+                  getWorkspaceCanonicalUrl(
+                    `/${locale}/reservation/status/${encodeURIComponent(reservation.id)}`
+                  )
+                )
+              );
+              return yield* renderReservationCancellationEmail({
                 locale,
                 reservation,
+                statusUrl,
+                ...(refund && { refund }),
                 ...(returnedEntry &&
                   getEntryLastDay(returnedEntry, cancelledAt)),
-              }),
+              });
+            }),
           })
         ),
         sendRestorationEmail: Effect.fn(
@@ -524,7 +552,7 @@ export class WorkspaceReservationEmailService extends Context.Service<
           sendCustomerNotice({
             reservation,
             cancelledAt,
-            category: "workspace-reservation-restoration",
+            category: reservationRestorationEmailKind.category,
             render: Effect.fn(function* (locale) {
               // The same access link as the confirmation's, in the email
               // language; the access page shows the newly issued code.
@@ -532,7 +560,7 @@ export class WorkspaceReservationEmailService extends Context.Service<
                 ? yield* createProtectedReservationUrl(
                     reservation,
                     locale,
-                    getReservationAccessPath
+                    resolveReservationAccessPath
                   ).pipe(Effect.mapError(accessUrlError))
                 : undefined;
               return yield* renderReservationRestorationEmail({
@@ -664,9 +692,18 @@ export class WorkspaceReservationEmailService extends Context.Service<
           }
 
           yield* Effect.gen(function* () {
+            if (!input.paidAmount) {
+              yield* Effect.logWarning(
+                "Sending staff paid reservation email without a loaded paid amount",
+                {
+                  code: "fulfillment.staff-email.paid-amount-unavailable",
+                  workspaceReservationId: reservation.id,
+                }
+              );
+            }
             const renderedInternalEmail =
               yield* renderReservationNotificationEmail(
-                createReservationNotification(reservation)
+                createReservationNotification(reservation, input.paidAmount)
               );
             const internalMessage: EmailMessage = {
               from: emailConfig.defaultFrom,

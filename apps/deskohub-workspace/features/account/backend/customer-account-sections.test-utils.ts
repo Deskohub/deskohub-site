@@ -1,5 +1,5 @@
 import { testEmailAddress } from "@deskohub/test-email";
-import { Effect, Layer } from "effect";
+import { Effect, Layer, Semaphore } from "effect";
 import { SqlError } from "effect/sql";
 import { WorkspaceDatabaseAdvisoryLock } from "@/db/postgres-advisory-lock";
 import { reservationCustomerEmailSchema } from "@/features/reservation/reservation-contact";
@@ -37,7 +37,9 @@ export type CustomerAccountSectionsFixture = {
   readonly lockUnavailable?: boolean;
   /** Mutated by the fake advisory lock so tests can sample lock state mid-section. */
   readonly lockProbe?: { held: boolean };
-  /** The same for the customer-email lock, which records no event. */
+  /** Makes a second holder wait, as the real lock does. */
+  readonly exclusiveLock?: true;
+  /** `lockProbe` for the customer-email lock, which records no event. */
   readonly customerEmailLockProbe?: { held: boolean };
 };
 
@@ -99,29 +101,33 @@ export const makeCustomerAccountSections = (
     );
   })();
 
+  const exclusive = Semaphore.makeUnsafe(1);
   const holdLock = <A, E, R>(
     effect: Effect.Effect<A, E, R>
-  ): Effect.Effect<A, E | SqlError.SqlError, R> =>
-    fixture.lockUnavailable === true
-      ? Effect.fail(
-          new SqlError.SqlError({
-            reason: new SqlError.ConnectionError({
-              cause: new Error("advisory lock unavailable"),
-              message: "advisory lock unavailable",
-              operation: "connect",
-            }),
-          })
-        )
-      : Effect.acquireUseRelease(
-          Effect.sync(() => {
-            if (fixture.lockProbe) fixture.lockProbe.held = true;
-          }).pipe(Effect.andThen(record("account-lock-acquired"))),
-          () => effect,
-          () =>
-            Effect.sync(() => {
-              if (fixture.lockProbe) fixture.lockProbe.held = false;
-            }).pipe(Effect.andThen(record("account-lock-released")))
-        );
+  ): Effect.Effect<A, E | SqlError.SqlError, R> => {
+    if (fixture.lockUnavailable === true) {
+      return Effect.fail(
+        new SqlError.SqlError({
+          reason: new SqlError.ConnectionError({
+            cause: new Error("advisory lock unavailable"),
+            message: "advisory lock unavailable",
+            operation: "connect",
+          }),
+        })
+      );
+    }
+    const held = Effect.acquireUseRelease(
+      Effect.sync(() => {
+        if (fixture.lockProbe) fixture.lockProbe.held = true;
+      }).pipe(Effect.andThen(record("account-lock-acquired"))),
+      () => effect,
+      () =>
+        Effect.sync(() => {
+          if (fixture.lockProbe) fixture.lockProbe.held = false;
+        }).pipe(Effect.andThen(record("account-lock-released")))
+    );
+    return fixture.exclusiveLock ? exclusive.withPermit(held) : held;
+  };
 
   const setCustomerEmailHeld = (held: boolean) =>
     Effect.sync(() => {

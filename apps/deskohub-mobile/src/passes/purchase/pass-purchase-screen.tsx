@@ -59,6 +59,7 @@ import { AppBar } from "../../ui/app-bar";
 import { ErrorState } from "../../ui/async-states";
 import { FocusedStatusBar } from "../../ui/focused-status-bar";
 import { Notice } from "../../ui/notice";
+import { ScreenShown } from "../../ui/screen-shown";
 import { ScrollScreen } from "../../ui/scroll-screen";
 import { Text } from "../../ui/text";
 import { color, space } from "../../ui/tokens";
@@ -133,6 +134,12 @@ const purchaseRefusal = (error: unknown) =>
     ? error.reason
     : undefined;
 
+/** Another device or tab started a newer purchase, which ended this one. */
+export const isReplacedPurchase = (error: unknown) =>
+  Predicate.isTagged(error, "CustomerPassPurchaseRefused") &&
+  Predicate.hasProperty(error, "replacedByNewerPurchase") &&
+  error.replacedByNewerPurchase === true;
+
 const needsStatus = (error: unknown) =>
   Predicate.isTagged(error, "CustomerWriteUnconfirmed") ||
   purchaseRefusal(error) === "payment-in-progress" ||
@@ -152,6 +159,7 @@ function PurchaseHeader({
       <Stack.Screen options={{ headerShown: false, gestureEnabled }} />
       <SafeAreaView edges={["top", "left", "right"]}>
         <FocusedStatusBar style="dark" />
+        <ScreenShown />
         <AppBar title={title} onBack={onBack} alignToContent />
       </SafeAreaView>
     </>
@@ -527,6 +535,10 @@ function PassPurchaseFlow({
               previousOrderId !== undefined && {
                 supersedeOrderId: previousOrderId,
               }),
+            ...(purchase !== undefined &&
+              shownCode(purchase.quote) !== undefined && {
+                discountCodeOrderId: purchase.quote.orderId,
+              }),
           };
     return { input, billing: validated.billing, unconfirmed: false };
   };
@@ -541,7 +553,10 @@ function PassPurchaseFlow({
       attempt.current = { ...pending, unconfirmed: false };
       if (kind === "unlimited") setPreviousOrderId(exit.value.orderId);
       if (!ownsView()) return;
-      setPurchase({ quote: exit.value, billing });
+      setPurchase({
+        quote: keepShownCode(exit.value, purchase?.quote),
+        billing,
+      });
       setApprovedQuote(undefined);
       setStage("pay");
       return;
@@ -664,7 +679,10 @@ function PassPurchaseFlow({
         showStatus(quote.orderId);
         return;
       }
-      if (purchaseRefusal(error) === "quote-expired") {
+      if (
+        purchaseRefusal(error) === "quote-expired" ||
+        isReplacedPurchase(error)
+      ) {
         attempt.current = undefined;
         setStage("details");
       }
@@ -707,6 +725,7 @@ function PassPurchaseFlow({
   const tier = passTierTitle(choice.tier, locale);
   const unconfirmed = attempt.current?.unconfirmed === true;
   const currentQuote = step === "pay" ? purchase?.quote : undefined;
+  const unappliedCode = currentQuote?.price.unappliedDiscountCode;
   const total =
     currentQuote?.price.total ?? advertisedPassPrice(kind, choice, catalog);
   const selectedStart = currentQuote?.validFrom ?? choice.startDate;
@@ -799,6 +818,8 @@ function PassPurchaseFlow({
             tone="warning"
             message={
               notice ??
+              (unappliedCode &&
+                unappliedCodeMessage[unappliedCode.reason]({}, { locale })) ??
               (unconfirmed
                 ? m.booking_checkout_unconfirmed({}, { locale })
                 : undefined)
@@ -884,15 +905,47 @@ function PassPurchaseFlow({
   );
 }
 
+const unappliedCodeMessage = {
+  "not-checked": m.booking_checkout_code_not_checked,
+  unavailable: m.booking_checkout_code_unavailable,
+} as const;
+
+/** The code on Pay, whether the price includes it or not. */
+const shownCode = ({ price }: CustomerPassPurchase) =>
+  price.appliedDiscountCode ?? price.unappliedDiscountCode?.code;
+
+/**
+ * Keeps the code Pay showed when the new quote doesn't mention it, as from a
+ * server that can't carry it, so that the buyer can apply it again.
+ */
+const keepShownCode = (
+  quote: CustomerPassPurchase,
+  replaced: CustomerPassPurchase | undefined
+): CustomerPassPurchase => {
+  const code = replaced && shownCode(replaced);
+  if (code === undefined || shownCode(quote) !== undefined) return quote;
+  return {
+    ...quote,
+    price: {
+      ...quote.price,
+      unappliedDiscountCode: { code, reason: "not-checked" },
+    },
+  };
+};
+
 const purchaseInputContent = ({
   orderId: _orderId,
   supersedeOrderId: _supersedeOrderId,
+  discountCodeOrderId: _discountCodeOrderId,
   ...content
 }: BeginCustomerPassPurchase) => content;
 
 const purchaseErrorMessage = (error: unknown, locale: AppLocale) => {
   if (Predicate.isTagged(error, "CustomerWriteUnconfirmed")) {
     return m.booking_checkout_unconfirmed({}, { locale });
+  }
+  if (isReplacedPurchase(error)) {
+    return m.pass_purchase_replaced({}, { locale });
   }
   switch (purchaseRefusal(error)) {
     case "holder-unavailable":

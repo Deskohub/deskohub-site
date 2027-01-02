@@ -1,5 +1,6 @@
 import type { SupportedLocale as Locale } from "@deskohub/i18n/locale-registry";
 import * as m from "@deskohub/i18n/paraglide/messages";
+import type { RecordedInvoicePayment } from "@deskohub/workspace-domain/features/accounting/invoice-payment";
 import type { WorkspaceCoworkProductTier } from "@deskohub/workspace-domain/features/checkout/product-catalog";
 import { getWorkspaceProductTierTitle } from "@deskohub/workspace-domain/features/checkout/product-catalog.i18n";
 import { findWorkspaceCurrencyDefinition } from "@deskohub/workspace-domain/shared/money/currencies";
@@ -24,8 +25,11 @@ import {
   type ReservationInvoiceDocument,
 } from "./invoice-document-schema";
 import {
+  formatInvoiceTotal,
+  getInvoiceEffectiveTotal,
   getInvoiceSettlement,
   getInvoiceTotal,
+  type InvoicePartialCreditAdjustment,
   type InvoiceTotal,
 } from "./invoice-settlement";
 
@@ -46,6 +50,15 @@ interface InvoicePresentationFact {
   readonly value: string;
 }
 
+export interface InvoicePresentationCreditSummary {
+  readonly issuedTotalLabel: string;
+  readonly issuedTotal: string;
+  readonly credits: readonly {
+    readonly label: string;
+    readonly amount: string;
+  }[];
+}
+
 export interface InvoicePresentation {
   readonly locale: Locale;
   readonly title: string;
@@ -64,6 +77,8 @@ export interface InvoicePresentation {
   readonly lineDescriptionHeading: string;
   readonly lineAmountHeading: string;
   readonly lines: readonly InvoicePresentationLine[];
+  /** Present when partial credit notes reduce the issued invoice total. */
+  readonly creditSummary?: InvoicePresentationCreditSummary;
   readonly totalLabel: string;
   readonly total: string;
   /** What the supplier's VAT status at issue says; none without wording. */
@@ -93,6 +108,7 @@ type InvoiceCopy = {
   readonly total: string;
   readonly totalPaid: string;
   readonly totalDue: string;
+  readonly creditNoteDeduction: (documentNumber: string) => string;
   readonly coworkProducts: Readonly<Record<WorkspaceCoworkProductTier, string>>;
   readonly coffee: string;
   readonly workstation: string;
@@ -128,6 +144,8 @@ const getInvoiceCopy = (locale: Locale): InvoiceCopy => ({
   total: m.invoiceManualTotal({}, { locale }),
   totalPaid: m.invoiceTotalPaidLabel({}, { locale }),
   totalDue: m.invoiceManualTotalDue({}, { locale }),
+  creditNoteDeduction: (documentNumber) =>
+    m.invoicePartialCreditDeduction({ documentNumber }, { locale }),
   coworkProducts: {
     "open-space": getWorkspaceProductTierTitle("open-space", locale),
     "reserved-desk": getWorkspaceProductTierTitle("reserved-desk", locale),
@@ -150,15 +168,42 @@ const getInvoiceCopy = (locale: Locale): InvoiceCopy => ({
 });
 
 export const getInvoicePresentation = (
-  document: InvoiceDocument
+  document: InvoiceDocument,
+  recordedPayment: RecordedInvoicePayment | null,
+  partialCredits: readonly InvoicePartialCreditAdjustment[] = []
 ): InvoicePresentation => {
   if (isLineItemInvoiceDocument(document)) {
-    return getLineItemInvoicePresentation(document);
+    return getLineItemInvoicePresentation(
+      document,
+      recordedPayment,
+      partialCredits
+    );
   }
 
   const { locale } = document;
   const copy = getInvoiceCopy(locale);
-  const settlement = getSettlementPresentation(document, copy);
+  const settlement = getSettlementPresentation(
+    document,
+    recordedPayment,
+    copy,
+    partialCredits
+  );
+  const issuedTotal = formatMoney(document.quote.payment.expectedPrice, locale);
+  const effectiveTotal = getInvoiceEffectiveTotal(document, partialCredits);
+  const creditSummary: InvoicePresentationCreditSummary | undefined =
+    partialCredits.length > 0
+      ? {
+          issuedTotalLabel: copy.total,
+          issuedTotal,
+          credits: partialCredits.map((credit) => ({
+            label: copy.creditNoteDeduction(credit.documentNumber),
+            amount: `−${formatInvoiceTotal(
+              { amount: credit.creditedAmount, currency: credit.currency },
+              locale
+            )}`,
+          })),
+        }
+      : undefined;
 
   return {
     locale,
@@ -206,18 +251,45 @@ export const getInvoicePresentation = (
         })
       ),
     ],
+    ...(creditSummary && { creditSummary }),
     totalLabel: settlement.totalLabel,
-    total: formatMoney(document.quote.payment.expectedPrice, locale),
+    total:
+      partialCredits.length > 0
+        ? formatInvoiceTotal(effectiveTotal, locale)
+        : issuedTotal,
     vatStatement: getVatStatement(document),
     footer: `${document.supplier.legalName} · ${document.supplier.contactEmail}`,
   };
 };
 
 const getLineItemInvoicePresentation = (
-  document: ManualInvoiceDocument | EntryPackInvoiceDocument
+  document: ManualInvoiceDocument | EntryPackInvoiceDocument,
+  recordedPayment: RecordedInvoicePayment | null,
+  partialCredits: readonly InvoicePartialCreditAdjustment[] = []
 ): InvoicePresentation => {
   const copy = getInvoiceCopy(document.locale);
-  const settlement = getSettlementPresentation(document, copy);
+  const settlement = getSettlementPresentation(
+    document,
+    recordedPayment,
+    copy,
+    partialCredits
+  );
+  const issuedTotal = formatDecimalAmount(getInvoiceTotal(document));
+  const effectiveTotal = getInvoiceEffectiveTotal(document, partialCredits);
+  const creditSummary: InvoicePresentationCreditSummary | undefined =
+    partialCredits.length > 0
+      ? {
+          issuedTotalLabel: copy.total,
+          issuedTotal,
+          credits: partialCredits.map((credit) => ({
+            label: copy.creditNoteDeduction(credit.documentNumber),
+            amount: `−${formatDecimalAmount({
+              amount: credit.creditedAmount,
+              currency: credit.currency,
+            })}`,
+          })),
+        }
+      : undefined;
 
   return {
     locale: document.locale,
@@ -252,9 +324,10 @@ const getLineItemInvoicePresentation = (
         currency: document.currency,
       }),
     })),
+    ...(creditSummary && { creditSummary }),
     status: settlement.status,
     totalLabel: settlement.totalLabel,
-    total: formatDecimalAmount(getInvoiceTotal(document)),
+    total: formatDecimalAmount(effectiveTotal),
     vatStatement: getVatStatement(document),
     footer: `${document.supplier.legalName} · ${document.supplier.contactEmail}`,
   };
@@ -283,7 +356,9 @@ const getVatStatement = (document: InvoiceDocument) =>
 /** The status, total label, and payment facts an invoice's settlement prints. */
 const getSettlementPresentation = (
   document: InvoiceDocument,
-  copy: InvoiceCopy
+  recordedPayment: RecordedInvoicePayment | null,
+  copy: InvoiceCopy,
+  partialCredits: readonly InvoicePartialCreditAdjustment[] = []
 ): {
   readonly status: string;
   readonly totalLabel: string;
@@ -296,7 +371,9 @@ const getSettlementPresentation = (
       ? { label: copy.variableSymbol, value: variableSymbol }
       : null;
 
-  return Match.value(getInvoiceSettlement(document)).pipe(
+  return Match.value(
+    getInvoiceSettlement(document, recordedPayment, partialCredits)
+  ).pipe(
     Match.tagsExhaustive({
       Paid: ({ paidOn, variableSymbol }) => ({
         status: copy.paid,

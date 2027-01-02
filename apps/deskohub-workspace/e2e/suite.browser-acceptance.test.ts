@@ -711,16 +711,32 @@ test.skipIf(!chromiumAvailable)(
     // The Scope shares the detached close, which exports once it finishes.
     await result.closeScope();
 
-    // The stalled close fails finalization, which outranks the step timeout.
+    // The step timeout stays the case's recorded reason while the stalled close
+    // is still reported in both the combined error and the finalization phase.
     expect(annotation(result.observations)).toEqual([
       {
         caseId: result.id,
-        failureKind: "defect",
-        outcome: "failed",
+        failureKind: "timeout",
+        outcome: "timed_out",
         scope: "annotation",
         stepId: "wait-for-checkout",
       },
     ]);
+    expect(
+      result.observations.some(
+        (observation) =>
+          observation.scope === "phase" && observation.outcome === "failed"
+      )
+    ).toBe(true);
+    expect(Exit.isFailure(result.exit)).toBe(true);
+    if (Exit.isFailure(result.exit)) {
+      expect(Cause.squash(result.exit.cause)).toMatchObject({
+        cause: expect.objectContaining({ reason: "timeout" }),
+        cleanupFailure: expect.objectContaining({
+          message: `Failed to finalize ${result.id} e2e case`,
+        }),
+      });
+    }
     // The capture read the page, then waited on the stalled close until its
     // own bound; the case settled without the HAR, which the close writes
     // when it finally finishes.
@@ -819,13 +835,13 @@ test.skipIf(!chromiumAvailable)(
     await scopeClosed;
     await lateClosed.promise;
 
-    // The browser close still waits for the opening within its bound and
-    // fails finalization.
+    // Diagnostics start timed out and stays the case's recorded reason, while
+    // the browser close still fails finalization alongside it.
     expect(annotation(result.observations)).toEqual([
       {
         caseId: result.id,
-        failureKind: "defect",
-        outcome: "failed",
+        failureKind: "timeout",
+        outcome: "timed_out",
         scope: "annotation",
       },
     ]);
@@ -835,6 +851,15 @@ test.skipIf(!chromiumAvailable)(
           observation.scope === "phase" && observation.outcome === "failed"
       )
     ).toBe(true);
+    expect(Exit.isFailure(result.exit)).toBe(true);
+    if (Exit.isFailure(result.exit)) {
+      expect(Cause.squash(result.exit.cause)).toMatchObject({
+        cause: expect.objectContaining({ reason: "timeout" }),
+        cleanupFailure: expect.objectContaining({
+          message: `Failed to finalize ${result.id} e2e case`,
+        }),
+      });
+    }
     expect(await artifactFiles(result.artifactDir)).toEqual(["error.txt"]);
   },
   caseTestTimeoutMs

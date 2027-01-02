@@ -1,4 +1,6 @@
 import type { CustomerAccountId } from "@deskohub/workspace-domain/features/account/customer-account";
+import { isCardPaymentProvider } from "@deskohub/workspace-domain/features/checkout/payment-provider";
+import { getPaymentAttemptAbandonmentCutoff } from "@deskohub/workspace-domain/features/checkout/provider-order-abandonment";
 import {
   isEndedUnpaidPaymentState,
   type OrderId,
@@ -13,6 +15,7 @@ import { and, eq, isNotNull, or } from "drizzle-orm";
 import { Effect, Option } from "effect";
 import { WorkspaceDatabase } from "../../../db/database.service";
 import { orders, passPurchases, paymentAttempts } from "../../../db/schema";
+import { logAccountOutage } from "../../account/backend/account-outage";
 import { CurrentCustomerAccount } from "../../account/backend/current-customer-account";
 import { findPurchaseLoginEmail } from "../../account/backend/customer-account-by-email";
 import {
@@ -22,6 +25,7 @@ import {
 import { LatePaymentVerificationService } from "../../checkout/backend/payment/late-payment-verification.service";
 import { ProviderPaymentFinalizationService } from "../../checkout/backend/payment/provider-payment-finalization.service";
 import { readEntryPackGiftState } from "./entry-pack-gift";
+import { canCustomerContinuePassPurchase } from "./entry-pack-order";
 import { hasPassQuoteExpired } from "./entry-pack-settlement";
 import { findActiveUnlimitedAutoRenewal } from "./unlimited-auto-renewals";
 
@@ -43,6 +47,7 @@ const readOrderForViewer = Effect.fnUntraced(function* (
       accessEndsOn: passPurchases.accessEndsOn,
       purchaseStatus: passPurchases.status,
       holdsExpireAt: passPurchases.holdsExpireAt,
+      renewalAgreementId: passPurchases.renewalAgreementId,
       paidAt: orders.paidAt,
       paymentState: orders.paymentState,
       fulfillmentState: orders.fulfillmentState,
@@ -97,7 +102,10 @@ export const loadEntryPackStatus = Effect.fn("loadEntryPackStatus")(function* (
   viewer: "buyer" | "site" = "site"
 ) {
   const account = yield* CurrentCustomerAccount;
-  const session = yield* Effect.option(account.requireActive);
+  const session = yield* account.requireActive.pipe(
+    Effect.tapError((failure) => logAccountOutage("not_found", failure)),
+    Effect.option
+  );
   if (Option.isNone(session)) {
     const standing = yield* Effect.option(account.peek);
     const kind = Option.getOrUndefined(standing)?.kind;
@@ -114,7 +122,12 @@ export const loadEntryPackStatus = Effect.fn("loadEntryPackStatus")(function* (
   let observation: "no_activity" | "unknown" | undefined;
   let checkedPayment = false;
   let confirmedUnpaid = false;
-  if (paymentState === "pending" && attempt?.provider === "nexi") {
+  let declined = false;
+  if (
+    paymentState === "pending" &&
+    attempt &&
+    isCardPaymentProvider(attempt.provider)
+  ) {
     const finalization = yield* ProviderPaymentFinalizationService;
     const result = yield* finalization
       .finalizePendingProviderPayment({
@@ -123,10 +136,10 @@ export const loadEntryPackStatus = Effect.fn("loadEntryPackStatus")(function* (
         verificationDeadline,
       })
       .pipe(
-        Effect.catch(() =>
-          Effect.logWarning("Entry pack payment refresh failed").pipe(
-            Effect.as(undefined)
-          )
+        Effect.catch((cause) =>
+          Effect.logWarning("Entry pack payment refresh failed", {
+            cause,
+          }).pipe(Effect.as(undefined))
         )
       );
     checkedPayment = true;
@@ -134,7 +147,8 @@ export const loadEntryPackStatus = Effect.fn("loadEntryPackStatus")(function* (
     if (result === "provider_verification_failed") observation = "unknown";
   } else if (
     isEndedUnpaidPaymentState(paymentState) &&
-    attempt?.provider === "nexi" &&
+    attempt &&
+    isCardPaymentProvider(attempt.provider) &&
     attempt.refundState === "not_required"
   ) {
     const verification = yield* LatePaymentVerificationService;
@@ -144,6 +158,7 @@ export const loadEntryPackStatus = Effect.fn("loadEntryPackStatus")(function* (
       verificationDeadline,
     });
     confirmedUnpaid = outcome === "confirmed_unpaid";
+    declined = outcome === "declined";
     checkedPayment = true;
   }
 
@@ -259,9 +274,12 @@ export const loadEntryPackStatus = Effect.fn("loadEntryPackStatus")(function* (
     const now = yield* currentInstant;
     const ended =
       row.purchaseStatus === "void" || hasPassQuoteExpired(now, row);
-    return { ...details, status: ended ? "expired" : "not_started" } as const;
+    if (ended) return { ...details, status: "expired" } as const;
+    if (canCustomerContinuePassPurchase(row)) {
+      return { ...details, status: "not_started" } as const;
+    }
   }
-  if (row.paymentState === "pending") {
+  if (row.paymentState === "pending" || row.paymentState === "not_started") {
     const now = yield* currentInstant;
     const currentAttempt = row.attempt;
     const page =
@@ -274,14 +292,23 @@ export const loadEntryPackStatus = Effect.fn("loadEntryPackStatus")(function* (
     return {
       ...details,
       status: "pending",
-      paymentPage:
-        page && "providerRedirectUrl" in page
-          ? page.providerRedirectUrl
-          : undefined,
+      ...(page &&
+        "providerRedirectUrl" in page && {
+          paymentPage: page.providerRedirectUrl,
+        }),
     } as const;
   }
-  const priorConfirmed = confirmedUnpaid && row.attempt?.id === attempt?.id;
-  if (row.attempt?.provider === "nexi" && !priorConfirmed) {
+  const isSameAttempt = row.attempt?.id === attempt?.id;
+  // Only a closed payment page allows another payment for the order; a
+  // declined card is reason enough to say the payment failed.
+  const priorConfirmed = confirmedUnpaid && isSameAttempt;
+  const priorDeclined = declined && isSameAttempt;
+  if (
+    row.attempt &&
+    isCardPaymentProvider(row.attempt.provider) &&
+    !priorConfirmed &&
+    !priorDeclined
+  ) {
     return { ...details, status: "checking" } as const;
   }
   const now = yield* currentInstant;
@@ -292,22 +319,37 @@ export const loadEntryPackStatus = Effect.fn("loadEntryPackStatus")(function* (
         Temporal.Instant.compare(now, row.holdsExpireAt) < 0
       : !isEntryPackQuoteExpired(now, validUntil);
   let retryPath: string | undefined;
-  if (priorConfirmed && quoteAvailable) {
+  if (
+    priorConfirmed &&
+    quoteAvailable &&
+    canCustomerContinuePassPurchase(row)
+  ) {
     retryPath =
       entryCount === null
         ? `/${row.locale}/passes/unlimited?order=${orderId}&step=pay`
         : getEntryPackPayPath(row.locale, orderId);
   }
+  // Another card can still pay a declined order on its open payment page. The
+  // provider doesn't always say when that page closed, so its window decides.
+  const paymentPageOpen =
+    priorDeclined &&
+    row.attempt &&
+    Temporal.Instant.compare(
+      now,
+      getPaymentAttemptAbandonmentCutoff(row.attempt)
+    ) < 0;
   return {
     ...details,
     status:
       row.paymentState === "cancelled" || row.paymentState === "expired"
         ? row.paymentState
         : "failed",
-    retryPath,
-    ...(viewer === "buyer" &&
-      retryPath &&
-      row.attempt && { priorPaymentAttemptId: row.attempt.id }),
+    ...(paymentPageOpen && { paymentPageOpen }),
+    ...(retryPath && {
+      retryPath,
+      ...(viewer === "buyer" &&
+        row.attempt && { priorPaymentAttemptId: row.attempt.id }),
+    }),
   } as const;
 });
 

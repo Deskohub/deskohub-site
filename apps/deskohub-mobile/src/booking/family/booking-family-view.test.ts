@@ -13,7 +13,7 @@ import {
   type BookingQueryViewError,
 } from "../data/booking-query-error";
 import { toOfficeSelection } from "../selection/office-selection";
-import { officePeopleOf } from "../testing/office-people-fixtures";
+import { reservationPeopleOf } from "../testing/reservation-people-fixtures";
 import {
   type BookingRead,
   bookingReadOf,
@@ -31,7 +31,7 @@ const selection = Option.getOrThrow(
   toOfficeSelection({
     date: Option.some("2026-11-20"),
     dayCount: 2,
-    people: officePeopleOf(2),
+    people: reservationPeopleOf(2),
   })
 );
 const quote = {
@@ -248,7 +248,7 @@ describe("quoteFailureRepeats", () => {
     value: {},
     refreshing: false,
   };
-  const rateLimited = failed(CustomerViewError.RateLimited());
+  const rateLimited = failed(CustomerViewError.RateLimited({}));
   const sentence = (error: BookingQueryViewError) => error._tag;
 
   test("one rate limit failing both reads repeats the shown failure", () => {
@@ -313,7 +313,7 @@ describe("opensWithoutAccount", () => {
   test("opens the booking screens when the account's first read was rate limited", () => {
     expect(
       opensWithoutAccount(
-        AsyncResult.failure(Cause.fail(new CustomerRateLimited()))
+        AsyncResult.failure(Cause.fail(new CustomerRateLimited({})))
       )
     ).toBe(true);
   });
@@ -328,7 +328,7 @@ describe("opensWithoutAccount", () => {
     ).toBe(false);
     expect(
       opensWithoutAccount(
-        AsyncResult.failure(Cause.fail(new CustomerRateLimited()), {
+        AsyncResult.failure(Cause.fail(new CustomerRateLimited({})), {
           previousSuccess: Option.some(AsyncResult.success(linked)),
         })
       )

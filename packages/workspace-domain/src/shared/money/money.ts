@@ -1,6 +1,6 @@
 import { formatCurrencyAmount } from "@deskohub/i18n/currency";
 import type { SupportedLocale as Locale } from "@deskohub/i18n/locale-registry";
-import { BigDecimal, Data, Result, Schema } from "effect";
+import { BigDecimal, Data, Option, Result, Schema } from "effect";
 
 /**
  * An amount of money as a scaled integer: `value` minor units at a decimal
@@ -60,14 +60,6 @@ export const positiveMoneyCodec: Schema.Codec<Money, Money> = Schema.Struct({
 export class MoneyUnitMismatch extends Data.TaggedError("MoneyUnitMismatch")<{
   readonly expected: MoneyUnit;
   readonly actual: MoneyUnit;
-}> {}
-
-/** A decimal amount has no exact scaled-integer value in the requested unit. */
-export class MoneyPrecisionError extends Data.TaggedError(
-  "MoneyPrecisionError"
-)<{
-  readonly amount: string;
-  readonly unit: MoneyUnit;
 }> {}
 
 const moneyUnitOf = ({ currency, exponent }: MoneyUnit): MoneyUnit => ({
@@ -145,22 +137,19 @@ export const moneyToBigDecimal = (money: Money): BigDecimal.BigDecimal =>
   BigDecimal.make(BigInt(money.value), money.exponent);
 
 /**
- * The exact amount in `unit`, which must come from decoded money or the
- * currency catalog (a non-negative integer exponent). Trailing zeros beyond the
- * exponent are fine; fails when it would discard a nonzero digit or the scaled
- * value is not a safe integer. It never rounds.
+ * The exact decimal amount as money in `unit`, such as 12550 at exponent 2 for
+ * 125.50. None when the amount holds a fraction of a minor unit or more minor
+ * units than a number keeps exactly.
  */
 export const moneyFromBigDecimal = (
   amount: BigDecimal.BigDecimal,
   unit: MoneyUnit
-): Result.Result<Money, MoneyPrecisionError> => {
+): Option.Option<Money> => {
   const scaled = BigDecimal.scale(amount, unit.exponent);
   const value = Number(scaled.value);
   return BigDecimal.equals(scaled, amount) && Number.isSafeInteger(value)
-    ? Result.succeed(moneyWithValue(value, unit))
-    : Result.fail(
-        new MoneyPrecisionError({ amount: BigDecimal.format(amount), unit })
-      );
+    ? Option.some(moneyWithValue(value, unit))
+    : Option.none();
 };
 
 /**

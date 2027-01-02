@@ -48,11 +48,6 @@ const WebMcpToolRefusal = Schema.TaggedStruct("Refused", {
 export const WebMcpPrepareQuoteRequest = Schema.Struct({
   /** The form's parsed JSON body; `null` when the body was not JSON. */
   input: Schema.Json,
-  /** The release decisions the frontend made for this request. */
-  release: Schema.Struct({
-    coworkPasses: Schema.Boolean,
-    overnight: Schema.Boolean,
-  }),
 });
 
 /**

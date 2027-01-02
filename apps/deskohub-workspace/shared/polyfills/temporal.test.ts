@@ -539,7 +539,9 @@ const clientPackageSources = new Map(
 // consumers, so administration screens that import it bundle that binding.
 const polyfillBindings = new Set([
   "../../packages/workspace-admin-api/src/calendar-date.ts",
-  "../../packages/workspace-admin-api/src/workspace-admin-api.ts",
+  "../../packages/workspace-admin-api/src/discounts.ts",
+  "../../packages/workspace-admin-api/src/instant.ts",
+  "../../packages/workspace-admin-api/src/standalone-access-codes.ts",
 ]);
 
 describe("Workspace Temporal runtime", () => {

@@ -172,6 +172,64 @@ describe("InvoiceHistoryPanel", () => {
     ).toEqual([null, null]);
   });
 
+  test("shows payment status alongside partially credited badge and credited/remaining amounts", async () => {
+    const credit = {
+      documentNumber: correctiveDocumentNumber,
+      creditedAmount: "CZK 300.00",
+      pdfPath:
+        "/en-US/account/invoices/WS-FV-2026-000005/credit-notes/018f47d2-8f7c-7c5e-9f9a-6ef21f90cb91/pdf",
+    };
+    const overduePartiallyCredited: CustomerInvoiceHistoryItem = {
+      ...historyItem("WS-FV-2026-000005", "overdue", "2026-09-01"),
+      display: {
+        issuedOn: "Oct 1, 2026",
+        total: "CZK 1,000.00",
+        creditedTotal: "CZK 300.00",
+        remainingTotal: "CZK 700.00",
+        status: "Overdue",
+        partiallyCredited: "Partially credited",
+        dueDate: "Sep 1, 2026",
+      },
+      partialCredits: [credit],
+    };
+    const paidPartiallyCredited: CustomerInvoiceHistoryItem = {
+      ...historyItem("WS-FV-2026-000006", "paid", null),
+      display: {
+        issuedOn: "Oct 1, 2026",
+        total: "CZK 1,000.00",
+        creditedTotal: "CZK 300.00",
+        remainingTotal: "CZK 700.00",
+        status: "Paid",
+        partiallyCredited: "Partially credited",
+        dueDate: null,
+      },
+      partialCredits: [credit],
+    };
+
+    const view = await renderPanel(
+      Promise.resolve({
+        kind: "populated",
+        invoices: [overduePartiallyCredited, paidPartiallyCredited],
+        exportPath: "/en-US/account/invoices/export",
+      })
+    );
+    const [overdueRow, paidRow] = view.container.querySelectorAll(
+      '[data-slot="invoice-row"]'
+    );
+
+    expect(overdueRow?.textContent).toContain("Overdue");
+    expect(overdueRow?.textContent).toContain("Partially credited");
+    expect(overdueRow?.textContent).toContain("CZK 300.00");
+    expect(overdueRow?.textContent).toContain("CZK 700.00");
+    expect(overdueRow?.textContent).toContain("Sep 1, 2026");
+
+    expect(paidRow?.textContent).toContain("Paid");
+    expect(paidRow?.textContent).toContain("Partially credited");
+    expect(paidRow?.textContent).toContain("CZK 300.00");
+    expect(paidRow?.textContent).toContain("CZK 700.00");
+    expect(paidRow?.textContent).not.toContain("Sep 1, 2026");
+  });
+
   test.each(["empty", "unavailable", "failed"] as const)(
     "shows the %s history as one message without rows or downloads",
     async (kind) => {

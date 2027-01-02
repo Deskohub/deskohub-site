@@ -1,8 +1,6 @@
 import { EmailRecipientDomainService } from "@deskohub/email/backend/recipient-domain.service";
-import { isEarlyPerformanceRequestRequired } from "@deskohub/workspace-domain/features/legal/early-performance";
-import { Duration, Effect, Layer, Option } from "effect";
+import { Effect, Layer } from "effect";
 import { WorkspaceDatabase } from "../../db/database.service";
-import type { WorkspaceDatabaseAdvisoryLock } from "../../db/postgres-advisory-lock";
 import { ConfiguredCloudTasksPublisher } from "../../shared/backend/queue/configured-cloud-tasks-publisher";
 import {
   ContainerAvailabilityInventory,
@@ -11,47 +9,28 @@ import {
 import { ContainerCheckoutGoogleCalendar } from "../../shared/container-calendar";
 import { ContainerDotypos } from "../../shared/container-dotypos";
 import { SealedStateKeys } from "../../shared/sealed-state-keys.service";
-import { CurrentCustomerAccount } from "../account/backend/current-customer-account";
 import { CustomerAccountLinkRepository } from "../account/backend/customer-account-link.repository";
-import { CustomerAccountSections } from "../account/backend/customer-account-sections";
 import { CustomerAuthentication } from "../account/backend/customer-authentication.service";
-import { SavedCardContractRepository } from "../account/backend/saved-card/saved-card-contract.repository";
-import { AccountingDocumentSnapshots } from "../accounting/accounting-document-snapshots";
-import { AccountingSnapshotKeyService } from "../accounting/accounting-snapshot-key.service";
-import { makeAccountingDocumentSnapshot } from "../accounting/reservation-accounting-snapshot";
-import { CheckoutAnalyticsLive } from "../checkout/backend/analytics/checkout-analytics-live";
-import { makeCheckoutServiceLayer } from "../checkout/backend/checkout/checkout.service";
+import { CheckoutAnalyticsOverDatabase } from "../checkout/backend/analytics/checkout-analytics-live";
 import { CheckoutPricingService } from "../checkout/backend/checkout/checkout-pricing.service";
 import { CheckoutReferralService } from "../checkout/backend/checkout/checkout-referral.service";
 import { PayableCheckout } from "../checkout/backend/checkout/payable-checkout.service";
-import { PaymentPageProviderStatus } from "../checkout/backend/checkout/payment-page-provider-status";
-import { FioAccounts } from "../checkout/backend/fio/fio-accounts.service";
 import { ReservationHoldCleanupScheduleService } from "../checkout/backend/holds/reservation-hold-cleanup-queue.service";
-import { LatePaymentRecoveryRepository } from "../checkout/backend/repositories/late-payment-recovery.repository";
-import { LegalEvidenceEventRepository } from "../checkout/backend/repositories/legal-evidence-event.repository";
 import { PaymentAttemptRepository } from "../checkout/backend/repositories/payment-attempt.repository";
-import { PaymentLifecycleRepository } from "../checkout/backend/repositories/payment-lifecycle.repository";
-import { QrPaymentRepository } from "../checkout/backend/repositories/qr-payment.repository";
 import { WorkspaceTableAssignmentService } from "../checkout/backend/reservation/workspace-table-assignment.service";
 import { checkoutDiscountLabels } from "../checkout/checkout-discount-labels";
 import { checkoutDiscountService } from "../checkout/checkout-discount-runtime";
-import {
-  getCheckoutUrls,
-  getProviderRuntime,
-  queueServices,
-} from "../checkout/checkout-payment-runtime";
-import { fulfillingOrderHandlers } from "../checkout/fulfilling-order-handlers";
+import { checkoutServices } from "../checkout/checkout-payment-runtime";
+import { containerPaymentChannel } from "../checkout/container-payment-channel";
 import { decideDiscountReleaseGates } from "../discounts/discount-release-decision";
 import { StandaloneFeatureFlagSourcesLayer } from "../feature-flags/backend/standalone-feature-flag-sources";
 import { WorkspaceFeatureFlagService } from "../feature-flags/backend/workspace-feature-flag.service";
 import { PublishedMarketingConsentLedger } from "../legal/backend/published-marketing-consent-ledger";
-import { getPaymentSubmitLegalEvidence } from "../legal/payment-submit-evidence";
+import { publishedPaymentDocuments } from "../legal/published-payment-documents";
 import { MeetingRoomReleaseGateForRun } from "../meeting-room/backend/meeting-room-release-gate-run";
 import { OfficeReleaseGateForRun } from "../office/backend/office-release-gate-run";
-import {
-  CoworkPassesReleaseGate,
-  CoworkPassesReleaseGateForRun,
-} from "../passes/backend/cowork-passes-release-gate";
+import { CoworkPassesReleaseGateForRun } from "../passes/backend/cowork-passes-release-gate";
+import { CoworkUnlimitedAutoRenewalReleaseGateForRun } from "../passes/backend/cowork-unlimited-auto-renewal-release-gate";
 import { PassDayMoves } from "../passes/backend/unlimited-pass-day-moves";
 import {
   ReferralRelease,
@@ -71,18 +50,22 @@ import {
 } from "../reservation/backend/workspace-availability.service";
 import { localWorkspaceAvailabilityLoads } from "../reservation/backend/workspace-availability-loads";
 import { WorkspaceReservationRepository } from "../reservation/backend/workspace-reservation.repository";
-import type { ReviewAccounts } from "../review-accounts/backend/review-accounts.repository";
 import { ReviewSandboxHolds } from "../review-accounts/backend/review-sandbox-holds";
 import { OpenSpaceTableMoves } from "../team-table/backend/open-space-table-moves";
 import { TeamTableHoldClaims } from "../team-table/backend/team-table-hold-claims";
 import { TeamTableInventory } from "../team-table/backend/team-table-inventory";
-import { TeamTableReleaseGate } from "../team-table/backend/team-table-release-gate";
 import { TeamTableReleaseGateForRun } from "../team-table/backend/team-table-release-gate-run";
+import {
+  ContainerAccountContact,
+  ContainerAccountSections,
+  ContainerCurrentAccount,
+} from "./container-customer-account";
 import {
   CustomerBookingCatalogLayers,
   CustomerBookingCheckoutLayers,
 } from "./customer-booking-request-layers";
 import { customerCheckoutOperationsLayer } from "./customer-checkout-operations.service";
+import { customerContainerServices } from "./customer-container-services";
 
 /** Release gates over the process's flag sources, decided once per build. */
 const releases = {
@@ -106,23 +89,11 @@ const releases = {
   ),
 };
 
-/** Availability gates read from the gates in scope; an absent gate is closed. */
-const availabilityGates = Layer.effect(
-  AvailabilityGates,
-  Effect.gen(function* () {
-    const coworkPasses = yield* Effect.serviceOption(CoworkPassesReleaseGate);
-    const teamTable = yield* Effect.serviceOption(TeamTableReleaseGate);
-    return {
-      coworkPasses: Option.match(coworkPasses, {
-        onNone: () => Effect.succeed(false),
-        onSome: (gate) => gate.isOpen,
-      }),
-      teamTable: Option.match(teamTable, {
-        onNone: () => Effect.succeed(false),
-        onSome: (gate) => gate.isOpen,
-      }),
-    };
-  })
+/** The documents a payment accepts, following the renewal release. */
+const paymentDocuments = publishedPaymentDocuments(
+  CoworkUnlimitedAutoRenewalReleaseGateForRun.pipe(
+    Layer.provide(StandaloneFeatureFlagSourcesLayer)
+  )
 );
 
 const payableCheckout = PayableCheckout.Default.pipe(
@@ -139,7 +110,7 @@ const availabilityService = WorkspaceAvailabilityLive.pipe(
       ContainerAvailabilityInventory,
       AvailabilityClaims.Default,
       TeamTableInventory.Default,
-      availabilityGates,
+      AvailabilityGates.FromReleaseGates,
       containerCalendarLimitations(ContainerCheckoutGoogleCalendar)
     )
   ),
@@ -162,10 +133,11 @@ const referralRelease = Layer.effect(
   Effect.map(ReferralReleaseGate, (gate) => gate.isOpen)
 );
 
+const links = CustomerAccountLinkRepository.Default;
 /** Referrals for the request's authenticated customer. */
 const referrals = ReferralService.withLabels(checkoutDiscountLabels).pipe(
-  Layer.provide(CustomerAccountSections.ForProvidedAuthentication),
-  Layer.provide(CustomerAccountLinkRepository.Default),
+  Layer.provide(ContainerAccountSections),
+  Layer.provide(links),
   Layer.provide(referralRelease),
   Layer.provide(ContainerDotypos)
 );
@@ -193,7 +165,7 @@ const holds = ReservationHolds.Default.pipe(
       WorkspaceTableAssignmentService.Default,
       TeamTableHoldClaims.Default,
       ReservationHoldCleanupScheduleService.Default,
-      CheckoutAnalyticsLive
+      CheckoutAnalyticsOverDatabase
     )
   ),
   Layer.provideMerge(availabilityService),
@@ -219,7 +191,7 @@ const reservationBooking = ReservationBooking.FromCapabilities.pipe(
   Layer.provide(
     Layer.mergeAll(
       holds,
-      CheckoutAnalyticsLive,
+      CheckoutAnalyticsOverDatabase,
       pricing,
       EmailRecipientDomainService.Live,
       bookingMarketingConsent,
@@ -231,70 +203,20 @@ const reservationBooking = ReservationBooking.FromCapabilities.pipe(
   )
 );
 
-/** Submits a checkout for payment through the configured provider. */
-const checkout = Layer.unwrap(
-  Effect.gen(function* () {
-    // Mock payment stays off in the container.
-    const { providers, timeout } = yield* getProviderRuntime("nexi");
-    const urls = yield* getCheckoutUrls;
-    return makeCheckoutServiceLayer({
-      ...urls,
-      earlyPerformanceRequired: isEarlyPerformanceRequestRequired,
-      legalEvidence: getPaymentSubmitLegalEvidence,
-      accountingSnapshot: makeAccountingDocumentSnapshot,
-    }).pipe(
-      Layer.provide(
-        Layer.mergeAll(
-          LegalEvidenceEventRepository.Default,
-          SavedCardContractRepository.Default,
-          CustomerAccountSections.ForProvidedAuthentication,
-          CheckoutAnalyticsLive,
-          fulfillingOrderHandlers(),
-          PaymentPageProviderStatus.withVerificationTimeout(
-            Duration.millis(timeout)
-          ),
-          pricing,
-          releases.coworkPasses,
-          FioAccounts.Default
-        )
-      ),
-      Layer.provideMerge(
-        Layer.mergeAll(
-          PaymentLifecycleRepository.Default,
-          QrPaymentRepository.Default,
-          LatePaymentRecoveryRepository.Default
-        )
-      ),
-      Layer.provideMerge(
-        AccountingDocumentSnapshots.Default.pipe(
-          Layer.provide(AccountingSnapshotKeyService.Default)
-        )
-      ),
-      Layer.provide(payableCheckout),
-      Layer.provide(queueServices(ConfiguredCloudTasksPublisher)),
-      Layer.provide(
-        Layer.mergeAll(
-          WorkspaceReservationRepository.Default,
-          PaymentAttemptRepository.Default
-        )
-      ),
-      Layer.provide(providers),
-      Layer.provide(SealedStateKeys.Default),
-      Layer.provide(ContainerDotypos)
-    );
-  })
-);
+/** Submits a checkout for payment, as the website does. */
+const checkout = checkoutServices({
+  channel: containerPaymentChannel,
+  signedInCustomer: ContainerAccountSections,
+  pricing,
+  passRelease: releases.coworkPasses,
+});
 
-/** The services the request's session and the backend give a Layer. */
-type Ambient =
-  | WorkspaceDatabase
-  | WorkspaceDatabaseAdvisoryLock
-  | ReviewAccounts
-  | CustomerAuthentication;
-
-const captureAmbient = Effect.map(Effect.context<Ambient>(), (context) =>
-  Layer.succeedContext(context)
-);
+const captureAmbient = Effect.gen(function* () {
+  return Layer.merge(
+    yield* customerContainerServices,
+    Layer.succeed(CustomerAuthentication, yield* CustomerAuthentication)
+  );
+});
 
 /** Submits a checkout for the request's customer. */
 const requestCheckout = Layer.unwrap(
@@ -304,22 +226,25 @@ const requestCheckout = Layer.unwrap(
 /** Holds, discount codes and price acceptance for the request's customer. */
 const operations = Layer.unwrap(
   Effect.gen(function* () {
+    const backend = yield* customerContainerServices;
     const ambient = yield* captureAmbient;
+    const withBackend = <A, E, R>(layer: Layer.Layer<A, E, R>) =>
+      layer.pipe(Layer.provide(backend));
     const withAmbient = <A, E, R>(layer: Layer.Layer<A, E, R>) =>
       layer.pipe(Layer.provide(ambient));
     return customerCheckoutOperationsLayer({
-      reservationBooking: withAmbient(
-        reservationBooking.pipe(
-          Layer.provide(referrals),
-          Layer.provide(CurrentCustomerAccount.ForProvidedAuthentication)
-        )
-      ),
+      reservationBooking: withAmbient(reservationBooking),
       referrals: withAmbient(referrals),
       pricing: withAmbient(pricing),
       checkoutReferral: withAmbient(checkoutReferral),
       payableCheckout: withAmbient(payableCheckout),
       reservations: withAmbient(WorkspaceReservationRepository.Default),
       database: Layer.succeed(WorkspaceDatabase, yield* WorkspaceDatabase),
+      account: {
+        sections: withBackend(ContainerAccountSections),
+        currentAccount: withBackend(ContainerCurrentAccount),
+        contact: withBackend(ContainerAccountContact),
+      },
     });
   })
 ).pipe(Layer.provide(ConfiguredCloudTasksPublisher));
@@ -333,11 +258,7 @@ const operations = Layer.unwrap(
  */
 export const CustomerBookingContainerLayers = Layer.unwrap(
   Effect.gen(function* () {
-    const backend = Layer.succeedContext(
-      yield* Effect.context<
-        WorkspaceDatabase | WorkspaceDatabaseAdvisoryLock | ReviewAccounts
-      >()
-    );
+    const backend = yield* customerContainerServices;
     const withBackend = <A, E, R>(layer: Layer.Layer<A, E, R>) =>
       layer.pipe(Layer.provide(backend));
     return Layer.mergeAll(
@@ -355,10 +276,11 @@ export const CustomerBookingContainerLayers = Layer.unwrap(
         sealedStateKeys: SealedStateKeys.Default,
         entryPackQuote: Layer.mergeAll(
           releases.coworkPasses,
-          CurrentCustomerAccount.ForProvidedAuthentication,
+          withBackend(ContainerCurrentAccount),
           backend
         ),
         teamTableRelease: releases.teamTable,
+        paymentDocuments,
         releases: {
           meetingRoom: releases.meetingRoom,
           office: releases.office,
@@ -389,11 +311,7 @@ export const CustomerBookingContainerLayers = Layer.unwrap(
  */
 export const CustomerBookingContainerServices = Layer.unwrap(
   Effect.gen(function* () {
-    const backend = Layer.succeedContext(
-      yield* Effect.context<
-        WorkspaceDatabase | WorkspaceDatabaseAdvisoryLock | ReviewAccounts
-      >()
-    );
+    const backend = yield* customerContainerServices;
     return Layer.mergeAll(
       availabilityService,
       reservationBooking,

@@ -30,9 +30,9 @@ import {
 } from "./customer-email-idempotency-key";
 import {
   AccessDeliveryRefresh,
+  type ClaimedPaidFulfillment,
   type FulfillmentAchievements,
   FulfillmentLedger,
-  fulfillmentEmailFailureCode,
 } from "./fulfillment-ledger.repository";
 import {
   createCustomerEmailLocaleResolver,
@@ -320,6 +320,7 @@ export class ReservationFulfillment extends Context.Service<
             .markFulfillmentFailed({
               id: input.orderId,
               failureCode: input.failureCode,
+              emailFailed: input.failureCode === "fulfillment_email_failed",
               failedAt: Temporal.Now.instant(),
             })
             .pipe(
@@ -763,7 +764,7 @@ export class ReservationFulfillment extends Context.Service<
 
       const sendCustomerConfirmation = Effect.fnUntraced(function* (input: {
         readonly orderId: WorkspaceReservationId;
-        readonly claimed: WorkspaceReservation;
+        readonly claimed: ClaimedPaidFulfillment;
         readonly reservationForDelivery: WorkspaceReservationDetails;
         readonly customerEmailLocale: Locale;
       }) {
@@ -788,6 +789,7 @@ export class ReservationFulfillment extends Context.Service<
             reservation: reservationForDelivery,
             customerEmailLocale: input.customerEmailLocale,
             author,
+            ...(claimed.paidAmount && { paidAmount: claimed.paidAmount }),
             customerEmailIdempotencyKey: claimed.accessDeliveryRefreshAt
               ? `${previousDeliveryKey}-refresh-${claimed.accessDeliveryRefreshAt.epochNanoseconds}`
               : previousDeliveryKey,
@@ -967,7 +969,7 @@ export class ReservationFulfillment extends Context.Service<
         // reaches completion, which retries its invoice alone.
         if (
           reservation.fulfillmentState === "failed" &&
-          reservation.fulfillmentFailureCode !== fulfillmentEmailFailureCode
+          !reservation.fulfillmentEmailFailed
         ) {
           yield* Effect.logInfo(
             "Resend delivery success ignored: reservation already failed",
@@ -1039,7 +1041,6 @@ export class ReservationFulfillment extends Context.Service<
         const failedReservation = yield* ledger
           .markCustomerEmailDeliveryFailed({
             customerEmailDeliveryId: report.deliveryId,
-            failureCode: fulfillmentEmailFailureCode,
             failedAt: report.occurredAt,
           })
           .pipe(

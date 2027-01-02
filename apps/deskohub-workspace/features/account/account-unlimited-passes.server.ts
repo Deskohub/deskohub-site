@@ -1,10 +1,10 @@
 import "server-only";
 
-import {
-  type AccountUnlimitedPassHolding,
-  readAccountUnlimitedPassHoldings,
-} from "@deskohub/workspace-backend/features/passes/backend/account-pass-holdings";
-import type { UnlimitedAutoRenewalStopReason } from "@deskohub/workspace-backend/features/passes/backend/unlimited-auto-renewals";
+import type { AccountUnlimitedPassHolding } from "@deskohub/workspace-backend/features/passes/backend/account-pass-holdings";
+import type {
+  UnlimitedAutoRenewalFailure,
+  UnlimitedAutoRenewalStopReason,
+} from "@deskohub/workspace-backend/features/passes/backend/unlimited-auto-renewals";
 import { Effect } from "effect";
 import { cache } from "react";
 import type { Locale } from "@/features/i18n";
@@ -29,13 +29,16 @@ export type AccountUnlimitedAutoRenewal =
   | {
       readonly status: "pending";
       readonly canChangeCard?: true;
+      readonly inProgress?: true;
       readonly latestCardOrderId?: string;
       readonly nextRenewalOn: string;
       readonly amount: string;
     }
   | {
       readonly status: "cancelled";
+      readonly inProgress?: true;
       readonly reason?: UnlimitedAutoRenewalStopReason;
+      readonly failure?: UnlimitedAutoRenewalFailure;
     }
   | { readonly status: "unavailable" };
 
@@ -82,6 +85,7 @@ const formatAccountAutoRenewal = (
         locale,
       }),
       ...(autoRenewal.canChangeCard && { canChangeCard: true as const }),
+      ...(autoRenewal.inProgress && { inProgress: true as const }),
       ...(autoRenewal.latestCardOrderId && {
         latestCardOrderId: autoRenewal.latestCardOrderId,
       }),
@@ -91,14 +95,16 @@ const formatAccountAutoRenewal = (
   if (autoRenewal.status === "cancelled") {
     return {
       status: "cancelled",
+      ...(autoRenewal.inProgress && { inProgress: true as const }),
       ...(autoRenewal.reason && { reason: autoRenewal.reason }),
+      ...(autoRenewal.failure && { failure: autoRenewal.failure }),
     };
   }
   return { status: autoRenewal.status };
 };
 
 /** Formats the holdings for the account page in `locale`. */
-const formatAccountUnlimitedPass = (
+export const formatAccountUnlimitedPass = (
   pass: AccountUnlimitedPassHolding,
   locale: Locale
 ): AccountUnlimitedPass => {
@@ -151,16 +157,6 @@ const formatAccountUnlimitedPass = (
       return { ...summary, status: pass.status };
   }
 };
-
-export const loadAccountUnlimitedPasses = (locale: Locale) =>
-  readAccountUnlimitedPassHoldings().pipe(
-    Effect.map(
-      (passes): AccountUnlimitedPasses =>
-        passes === "unavailable"
-          ? passes
-          : passes.map((pass) => formatAccountUnlimitedPass(pass, locale))
-    )
-  );
 
 export const loadCustomerAccountUnlimitedPasses = cache((locale: Locale) =>
   accountUnlimitedPassHoldingsWithTransport(locale).pipe(

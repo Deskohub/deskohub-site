@@ -4,10 +4,18 @@ import {
   MockPaymentUnavailable,
   MockPaymentWebhookRefused,
   type NexiWebhookRequest,
-  type WebhookPaymentAnalytics,
 } from "@deskohub/workspace-rpc";
 import { Effect, Layer } from "effect";
+import {
+  answerFailure,
+  logUnavailableFailure,
+} from "../../shared/answer-unavailable";
 import { collectCacheInvalidationQueuingFailures } from "../../shared/frontend-invalidation-queue";
+import {
+  paymentAnalytics,
+  type RecordedPaymentAnalytics,
+  sendPaymentAnalytics,
+} from "./backend/analytics/captured-payment-analytics";
 import {
   authorizeMockPaymentSession,
   decideMockPaymentSession,
@@ -19,22 +27,27 @@ import {
 import { PaymentRefundService } from "./backend/payment/payment-refund.service";
 import { PaymentRefundRepository } from "./backend/repositories/payment-refund.repository";
 import { WebhookEventRepository } from "./backend/repositories/webhook-event.repository";
-import {
-  checkoutPaymentMode,
-  paymentSettlementRuntime,
-} from "./checkout-payment-runtime";
-import { webhookAnalytics } from "./nexi-webhook-rpc";
+import { checkoutPaymentSelection } from "./checkout-payment-lookup";
+import { paymentSettlementRuntime } from "./checkout-payment-runtime";
+import { answerWebhookFailure, webhookFailure } from "./webhook-failure";
 
-const mockPaymentsAllowed = checkoutPaymentMode("mock").pipe(
-  Effect.map((mode) => mode === "mock"),
-  Effect.orElseSucceed(() => false)
+/**
+ * Whether this host may serve mock payment capabilities, decisions or
+ * webhooks. Enforces verified installed preview checkout selection when
+ * present and preserves ordinary test-stage selection otherwise.
+ */
+const mockPaymentsAllowed = checkoutPaymentSelection("mock").pipe(
+  Effect.map(({ mode }) => mode === "mock"),
+  Effect.catch((error) =>
+    Effect.as(logUnavailableFailure("mock-payments-off", error), false)
+  )
 );
 
 export const authorizeMockPaymentRpc = (
   capability: typeof MockPaymentCapability.Type
 ) =>
   authorizeMockPaymentSession(mockPaymentsAllowed, capability).pipe(
-    Effect.mapError(() => new MockPaymentUnavailable())
+    answerFailure(() => new MockPaymentUnavailable())
   );
 
 export const decideMockPaymentRpc = Effect.fnUntraced(function* ({
@@ -45,7 +58,7 @@ export const decideMockPaymentRpc = Effect.fnUntraced(function* ({
     mockPaymentsAllowed,
     capability,
     decision
-  ).pipe(Effect.mapError(() => new MockPaymentUnavailable()));
+  ).pipe(answerFailure(() => new MockPaymentUnavailable()));
   return returnUrl === undefined ? {} : { returnUrl };
 });
 
@@ -58,7 +71,7 @@ export const processMockPaymentWebhookRpc = Effect.fnUntraced(function* (
       analytics: [],
     });
   }
-  const analytics: (typeof WebhookPaymentAnalytics.Type)[] = [];
+  const analytics: RecordedPaymentAnalytics[] = [];
   const webhook = MockPaymentWebhookService.layer(mockPaymentsAllowed).pipe(
     Layer.provide(
       Layer.mergeAll(
@@ -71,7 +84,7 @@ export const processMockPaymentWebhookRpc = Effect.fnUntraced(function* (
     Layer.provide(
       paymentSettlementRuntime({
         provider: "mock",
-        analytics: webhookAnalytics(analytics),
+        analytics: paymentAnalytics(analytics),
       })
     )
   );
@@ -81,35 +94,20 @@ export const processMockPaymentWebhookRpc = Effect.fnUntraced(function* (
       const result = yield* service.processNotification(input.notification);
       return {
         result,
-        analytics,
+        analytics: [],
       };
     }).pipe(
       Effect.provide(webhook),
-      Effect.catch(
-        Effect.fnUntraced(function* (error) {
-          if (!(error instanceof MockPaymentWebhookError)) {
-            yield* Effect.logError("Mock payment webhook processing failed", {
-              cause: error,
-            });
-          }
-          const identity =
-            error instanceof MockPaymentWebhookError
-              ? {
-                  failure: error.failure,
-                  ...(error.eventId !== undefined && {
-                    eventId: error.eventId,
-                  }),
-                  ...(error.orderId !== undefined && {
-                    orderId: error.orderId,
-                  }),
-                }
-              : { failure: "transition_failed" as const };
-          return yield* new MockPaymentWebhookRefused({
-            ...identity,
-            analytics,
-          });
-        })
-      )
+      answerWebhookFailure(
+        (error) =>
+          new MockPaymentWebhookRefused({
+            ...(error instanceof MockPaymentWebhookError
+              ? webhookFailure(error.failure, error)
+              : { failure: "transition_failed" }),
+            analytics: [],
+          })
+      ),
+      sendPaymentAnalytics(analytics)
     )
   );
 });

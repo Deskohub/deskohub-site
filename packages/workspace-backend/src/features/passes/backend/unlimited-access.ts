@@ -1,5 +1,8 @@
 import { DotyposService } from "@deskohub/dotypos";
-import type { CustomerAccountId } from "@deskohub/workspace-domain/features/account/customer-account";
+import type {
+  CustomerAccountAccessError,
+  CustomerAccountId,
+} from "@deskohub/workspace-domain/features/account/customer-account";
 import type { OrderId } from "@deskohub/workspace-domain/features/order/order";
 import type { UnlimitedAccessView } from "@deskohub/workspace-domain/features/passes/unlimited-access";
 import { isUnlimitedPassRenewalEligible } from "@deskohub/workspace-domain/features/passes/unlimited-pass";
@@ -19,13 +22,19 @@ import {
   passPurchases,
   workspaceReservations,
 } from "../../../db/schema";
+import { logUnavailableFailure } from "../../../shared/answer-unavailable";
+import { logAccountOutage } from "../../account/backend/account-outage";
 import { CurrentCustomerAccount } from "../../account/backend/current-customer-account";
 import { hasVerifiedActiveLogin } from "../../account/backend/verified-active-login";
 import { decodeBookedReservation } from "../../reservation/backend/booked-reservation";
-import { ReservationAccessService } from "../../reservation-access/backend/reservation-access.service";
+import {
+  logIssuanceFailure,
+  ReservationAccessService,
+} from "../../reservation-access/backend/reservation-access.service";
 import { isAttachedPassDayBooking } from "./match-unlimited-pass-day-hold";
 import { hasPendingPassChange } from "./pass-administration-pending";
 import { openUnlimitedAccessCookie } from "./unlimited-access-capability";
+import { isPassAutoRenewalRunning } from "./unlimited-auto-renewals";
 import { hasUnlimitedRenewalOverlap } from "./unlimited-pass-window";
 
 const noPass = { state: "not-found" } as const;
@@ -91,6 +100,11 @@ const readPassDay = Effect.fn("passes.unlimitedAccess.readDay")(function* (
       holderVersion: passPurchases.holderVersion,
       paymentState: orders.paymentState,
       renewalOverlaps: hasUnlimitedRenewalOverlap,
+      autoRenewalInProgress: isPassAutoRenewalRunning(
+        db,
+        passPurchases.id,
+        serviceDate
+      ),
       reservation: {
         id: workspaceReservations.id,
         dotyposId: workspaceReservations.dotyposReservationId,
@@ -178,6 +192,7 @@ const readPassAccess = Effect.fn("passes.unlimitedAccess.read")(function* (
       sessionAccountId === access.holderAccountId &&
       access.paymentState === "paid" &&
       !access.renewalOverlaps &&
+      !access.autoRenewalInProgress &&
       isUnlimitedPassRenewalEligible(access, now);
     return {
       ...period,
@@ -242,7 +257,7 @@ export const loadUnlimitedAccess = Effect.fn("passes.unlimitedAccess.load")(
     accessCookie: string | undefined,
     requireActive: Effect.Effect<
       { readonly accountId: CustomerAccountId },
-      { readonly reason: string },
+      CustomerAccountAccessError,
       R
     >
   ): Effect.fn.Return<
@@ -250,7 +265,10 @@ export const loadUnlimitedAccess = Effect.fn("passes.unlimitedAccess.load")(
     Effect.Error<ReturnType<typeof readPassAccess>>,
     WorkspaceDatabase | ReservationAccessService | DotyposService | R
   > {
-    const session = yield* Effect.result(requireActive);
+    const activeAccount = requireActive.pipe(
+      Effect.tapError((failure) => logAccountOutage("signed-out", failure))
+    );
+    const session = yield* Effect.result(activeAccount);
     const capability = accessCookie
       ? yield* Effect.option(openUnlimitedAccessCookie(orderId, accessCookie))
       : Option.none();
@@ -287,7 +305,7 @@ export const loadUnlimitedAccess = Effect.fn("passes.unlimitedAccess.load")(
     const recheckAccess = Effect.gen(function* () {
       const settledAccount =
         accountId === access.holderAccountId
-          ? yield* Effect.option(requireActive)
+          ? yield* Effect.option(activeAccount)
           : Option.none();
       const settledAccountId = Option.getOrUndefined(settledAccount)?.accountId;
       return yield* readPassAccess(
@@ -306,6 +324,7 @@ export const loadUnlimitedAccess = Effect.fn("passes.unlimitedAccess.load")(
       .getReservationWithoutCustomer(access.dotyposId)
       .pipe(
         Effect.timeout("8 seconds"),
+        Effect.tapError((failure) => logUnavailableFailure("retry", failure)),
         Effect.orElseSucceed(() => undefined)
       );
     const booked =
@@ -331,6 +350,11 @@ export const loadUnlimitedAccess = Effect.fn("passes.unlimitedAccess.load")(
               tables.find((table) => table.id === record._tableId)?.name?.trim()
             ),
             Effect.timeout("3 seconds"),
+            Effect.tapError((cause) =>
+              Effect.logWarning("Unlimited pass desk could not be named", {
+                cause,
+              })
+            ),
             Effect.orElseSucceed(() => undefined)
           );
 
@@ -349,9 +373,7 @@ export const loadUnlimitedAccess = Effect.fn("passes.unlimitedAccess.load")(
         reservedUntil: access.bounds.endsAt,
       })
       .pipe(
-        Effect.tapError(() =>
-          Effect.logWarning("Unlimited pass access code could not be issued")
-        ),
+        Effect.tapError((failure) => logIssuanceFailure("retry", failure)),
         Effect.option
       );
 

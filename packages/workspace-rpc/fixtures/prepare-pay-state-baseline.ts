@@ -6,16 +6,18 @@ const InvalidCaller = Schema.TaggedStruct("InvalidCallerHeaders", {});
 const schemas = {
   request: Schema.Struct({
     submission: Schema.JsonObject,
-    release: Schema.Struct({
-      calendarSales: Schema.Boolean,
-      customerDiscounts: Schema.Boolean,
-      discountCodes: Schema.Boolean,
-      referrals: Schema.Boolean,
-      coworkPasses: Schema.Boolean,
-      office: Schema.Boolean,
-      teamTable: Schema.Boolean,
-      overnight: Schema.Boolean,
-    }),
+    release: Schema.optionalKey(
+      Schema.Struct({
+        calendarSales: Schema.Boolean,
+        customerDiscounts: Schema.Boolean,
+        discountCodes: Schema.Boolean,
+        referrals: Schema.Boolean,
+        coworkPasses: Schema.Boolean,
+        office: Schema.Boolean,
+        teamTable: Schema.Boolean,
+        overnight: Schema.Boolean,
+      })
+    ),
     referralCode: Schema.optionalKey(Schema.String),
     analyticsConsent: Schema.optionalKey(
       Schema.Struct({

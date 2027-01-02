@@ -1,3 +1,5 @@
+import { getWorkspaceProductByTier } from "@/features/checkout/product-catalog";
+import { getMeetingRoomReservationDurationKey } from "@/features/reservation/meeting-room-reservation-duration";
 import type { CheckoutData } from "../types";
 import {
   getCoworkSwitchExpectations,
@@ -43,6 +45,10 @@ export const toRepeatReservation = (data: CheckoutData): RepeatReservation => {
   if (data.expectedReservationDetails.kind === "cowork") {
     const { coffee, entryTier, monitorOption } =
       data.expectedReservationDetails;
+    const linkedMonitorOption =
+      monitorOption ??
+      (getWorkspaceProductByTier(entryTier).workstationAddon === "optional" &&
+        "none");
     return {
       coffee,
       ...getCoworkSwitchExpectations(entryTier, data.locale),
@@ -53,7 +59,9 @@ export const toRepeatReservation = (data: CheckoutData): RepeatReservation => {
       query: [
         ["entryTier", entryTier],
         ["coffee", String(coffee)],
-        ...(monitorOption ? [["monitorOption", monitorOption] as const] : []),
+        ...(linkedMonitorOption
+          ? [["monitorOption", linkedMonitorOption] as const]
+          : []),
       ],
     };
   }
@@ -83,7 +91,14 @@ export const toRepeatReservation = (data: CheckoutData): RepeatReservation => {
       seats: data.table.seats,
     };
   }
-  return { kind: "meeting-room", oldDate: data.date, query: [] };
+  const { duration } = data.expectedReservationDetails;
+  return {
+    kind: "meeting-room",
+    oldDate: data.date,
+    query: duration
+      ? [["duration", getMeetingRoomReservationDurationKey(duration)]]
+      : [],
+  };
 };
 
 /**

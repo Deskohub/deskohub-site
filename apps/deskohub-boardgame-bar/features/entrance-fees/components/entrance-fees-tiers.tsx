@@ -35,21 +35,21 @@ export function EntranceFeesTiers() {
 
   return (
     <section className="py-16">
-      <div className="max-w-3xl mx-auto px-6">
+      <div className="max-w-3xl mx-auto px-3 sm:px-6">
         {phase !== "active" && (
           <p className="text-center text-sm uppercase tracking-wide text-gray-400 mb-6">
             {m["entranceFees.effectiveFrom"]({ tiersStartDate })}
           </p>
         )}
-        <div className="overflow-hidden rounded-lg border border-green-400/20">
+        <div className="overflow-x-auto rounded-lg border border-green-400/20">
           <table className="w-full text-center">
-            <thead className="bg-white/5 text-sm uppercase text-gray-400">
+            <thead className="bg-white/5 text-xs sm:text-sm uppercase text-gray-400">
               <tr>
-                <th scope="col" className="px-6 py-4" />
-                <th scope="col" className="px-6 py-4">
+                <th scope="col" className="px-2.5 sm:px-6 py-3 sm:py-4" />
+                <th scope="col" className="px-2.5 sm:px-6 py-3 sm:py-4">
                   {m["entranceFees.consumptionLabel"]()}
                 </th>
-                <th scope="col" className="px-6 py-4">
+                <th scope="col" className="px-2.5 sm:px-6 py-3 sm:py-4">
                   {m["entranceFees.feeLabel"]()}
                 </th>
               </tr>
@@ -60,16 +60,16 @@ export function EntranceFeesTiers() {
                   <th
                     scope="row"
                     className={cn(
-                      "px-6 py-4 font-bold",
+                      "px-2.5 sm:px-6 py-3 sm:py-4 font-bold",
                       tierCopy[tier.id].className
                     )}
                   >
                     {tierCopy[tier.id].name}
                   </th>
-                  <td className="px-6 py-4 text-gray-300">
+                  <td className="px-2.5 sm:px-6 py-3 sm:py-4 text-gray-300">
                     {tierCopy[tier.id].consumption}
                   </td>
-                  <td className="px-6 py-4 text-white">
+                  <td className="px-2.5 sm:px-6 py-3 sm:py-4 text-white whitespace-nowrap">
                     {tier.fee === 0 ? (
                       m["entranceFees.tiers.free"]()
                     ) : (

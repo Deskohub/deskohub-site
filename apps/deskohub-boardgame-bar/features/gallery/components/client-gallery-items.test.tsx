@@ -2,7 +2,6 @@ import { describe, expect, mock, test } from "bun:test";
 import type { CloudinaryAsset } from "@deskohub/cloudinary";
 import { CloudinaryImage } from "@deskohub/cloudinary-image";
 import type { ReactElement } from "react";
-import { Card } from "@/shared/components/ui/card";
 import { findElementsOfType } from "@/shared/testing/react-element-tree";
 import {
   type GalleryImage,
@@ -56,21 +55,32 @@ describe("MinimalGallery", () => {
 });
 
 describe("GalleryImageCard", () => {
-  test("reports a click on the image thumbnail", () => {
+  test("renders a native button named by the image alt text and reports clicks", () => {
     const onClick = mock();
     const tree = GalleryImageCard({
       image: galleryImage("a", "Window table"),
       onClick,
     });
 
-    const [card] = findElementsOfType(tree, Card);
-    card!.props.onClick!({} as never);
+    const [button] = findElementsOfType(tree, "button");
+    expect(button).toBeDefined();
+    expect(button!.props.type).toBe("button");
+    expect(button!.props["aria-label"]).toBe("Alt for a");
+    button!.props.onClick!({} as never);
     expect(onClick).toHaveBeenCalledTimes(1);
     expect(
       findElementsOfType(tree, CloudinaryImage).map(
         ({ props }) => props.variant
       )
     ).toEqual(["thumbnail"]);
+  });
+
+  test("renders without a button when no click handler is provided", () => {
+    const tree = GalleryImageCard({
+      image: galleryImage("a"),
+    });
+
+    expect(findElementsOfType(tree, "button")).toEqual([]);
   });
 
   test("shows no caption for an image without one", () => {

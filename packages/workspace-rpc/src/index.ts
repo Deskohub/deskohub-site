@@ -129,23 +129,27 @@ export {
 } from "./admin-emails";
 export {
   AdminInvoiceArchiveRejected,
-  AdminInvoiceArchiveResult,
   AdminInvoiceBreadcrumb,
   AdminInvoiceCancellationPreview,
   AdminInvoiceCancellationRejected,
   AdminInvoiceCancellationRequest,
   AdminInvoiceCancellationResult,
   AdminInvoiceCancelledReservation,
-  AdminInvoiceCreateInput,
-  AdminInvoiceCreateResult,
-  AdminInvoiceCreationDefaults,
   AdminInvoiceCreationInProgress,
   AdminInvoiceCustomer,
   AdminInvoiceCustomerRejected,
   AdminInvoiceDetail,
+  AdminInvoiceEmailAlreadyAccepted,
   AdminInvoiceListRequest,
   AdminInvoiceNotFound,
   AdminInvoicePage,
+  AdminInvoicePartialCredit,
+  AdminInvoicePartialCreditPdfRequest,
+  AdminInvoicePartialCreditRejected,
+  AdminInvoicePartialCreditRequest,
+  AdminInvoicePartialCreditResult,
+  AdminInvoicePaymentRejected,
+  AdminInvoicePaymentRequest,
   AdminInvoicePdf,
   AdminInvoicePrefillDetails,
   AdminInvoicePreviewRequest,
@@ -160,6 +164,7 @@ export {
 export {
   AdminCustomerPasses,
   AdminCustomerPassesRequest,
+  AdminHeldPassChanges,
   AdminHeldPassWithdrawals,
   AdminPassChangeRefused,
   AdminPassChangeRequest,
@@ -177,6 +182,7 @@ export {
   AdminPassWithdrawalRetryResult,
   AdminReservationPassLink,
   AdminReservationPassLinksRequest,
+  AdminUnreleasedPasses,
 } from "./admin-passes";
 export {
   AdminPaymentsRpcs,
@@ -219,13 +225,11 @@ export {
 } from "./admin-reservations";
 export {
   AvatarCommitRequest,
-  AvatarReleaseRequest,
   AvatarRpcs,
   AvatarUnavailable,
 } from "./avatar";
 export {
   CacheInvalidationRequest,
-  cloudinaryImageTag,
   cloudinarySearchTag,
   Mutation,
   WorkspaceCacheTag,
@@ -246,6 +250,7 @@ export {
   decodeCallerHeaders,
   InvalidCallerHeaders,
   layerCallerContextClient,
+  maxCallerVisitorIdLength,
   RequireAdministrator,
   RequireCustomer,
 } from "./caller";
@@ -289,11 +294,14 @@ export {
   CustomerInvoicesLoadFailed,
   CustomerInvoicesRpcs,
   CustomerInvoicesUnavailable,
+  CustomerPartialCreditRequest,
+  correctiveDocumentFormatHeader,
+  customerInvoiceRecordFormatHeader,
+  extendedCustomerInvoiceRecordFormat,
+  refundedAtCorrectiveDocumentFormat,
 } from "./customer-invoices";
 export {
-  authGatewayPasskeyGateHeader,
   authGatewayScreeningHeader,
-  authGatewaySignInCodeGateHeader,
   EdgeGatewayRpcs,
   GatewaySurfaceRejected,
   gatewayRequestBodyLimit,

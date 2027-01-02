@@ -16,7 +16,6 @@ import {
   type OrderId,
   orderIdSchema,
 } from "@deskohub/workspace-domain/features/order/order";
-import { rejectedPassDayHoldCode } from "@deskohub/workspace-domain/features/passes/pass-day-marker";
 import {
   getEntryPackLastUsableDate,
   getUnlimitedPassPrice,
@@ -48,19 +47,29 @@ import {
 import { WorkspaceLockSections } from "../../../db/workspace-locks";
 import { CurrentCustomerAccount } from "../../account/backend/current-customer-account";
 import {
+  choosePassHolder,
   ensurePassHolderAccount,
   findPassHolderAccount,
   findPurchaseLoginEmail,
+  type PassHolder,
 } from "../../account/backend/customer-account-by-email";
 import { CustomerAccountContactService } from "../../account/backend/customer-account-contact.service";
 import { CustomerAccountSections } from "../../account/backend/customer-account-sections";
 import type { CustomerAccountSession } from "../../account/backend/customer-authentication.service";
 import { AccountingDocumentSnapshots } from "../../accounting/accounting-document-snapshots";
+import {
+  listPaymentSubmitDocuments,
+  PaymentSubmitDocuments,
+} from "../../checkout/backend/checkout/payment-submit-documents";
 import { splitCustomerName } from "../../checkout/backend/reservation/dotypos-customer-policy";
 import type { CanonicalPromotionCode } from "../../discounts/contracts";
 import { DiscountService } from "../../discounts/discount.service";
-import { getPaymentSubmitLegalDocuments } from "../../legal/payment-submit-evidence";
 import {
+  carryDiscountCode,
+  readReplacedOrderDiscountCode,
+} from "./carried-discount-code";
+import {
+  canCustomerContinuePassPurchase,
   findOwnedPassPurchaseOrder,
   hasPassPurchasePaymentStarted,
 } from "./entry-pack-order";
@@ -76,6 +85,7 @@ import {
   offersUnlimitedAutoRenewal,
   readUnlimitedAutoRenewalDisclosure,
 } from "./unlimited-auto-renewal";
+import { hasRunningUnlimitedAutoRenewal } from "./unlimited-auto-renewals";
 import { withUnlimitedPassCapacity } from "./unlimited-pass-capacity";
 import {
   findUnfinishedUnlimitedDrafts,
@@ -112,7 +122,13 @@ export const readUnlimitedCheckoutRenewal = Effect.fn(
     const pendingOrderId = resumePending
       ? yield* findPendingUnlimitedRenewal(passId, session.accountId, now)
       : undefined;
-    return { selection, pendingOrderId };
+    if (
+      !pendingOrderId &&
+      (yield* hasRunningUnlimitedAutoRenewal(passId, session.accountId, now))
+    ) {
+      return { kind: "in-progress" as const };
+    }
+    return { kind: "open" as const, selection, pendingOrderId };
   },
   Effect.catchTag("CustomerAccountAccessError", () => Effect.undefined)
 );
@@ -130,7 +146,7 @@ const rejectedHoldDates = (
   days: Effect.Success<ReturnType<typeof readUnlimitedPassDays>>
 ) =>
   days.flatMap((day) =>
-    day.failureCode === rejectedPassDayHoldCode ? [day.serviceDate] : []
+    day.holdOutcome === "rejected" ? [day.serviceDate] : []
   );
 
 // Only void drafts store this checkout outcome alongside the original quote.
@@ -164,11 +180,12 @@ const isVoidedUnlimitedDraft = ({
  * under the recipient's name. A customer whose record expired gets a new one.
  */
 export const resolvePassHolderCustomer = Effect.fn("resolvePassHolderCustomer")(
-  function* (input: {
-    readonly accountId: CustomerAccountId;
-    readonly email: string;
-    readonly recipientName?: string;
-  }) {
+  function* (
+    input: PassHolder & {
+      readonly email: string;
+      readonly recipientName?: string;
+    }
+  ) {
     const { db } = yield* WorkspaceDatabase;
     const [holder] = yield* db
       .select({ customerId: customerAccounts.dotyposCustomerId })
@@ -181,8 +198,9 @@ export const resolvePassHolderCustomer = Effect.fn("resolvePassHolderCustomer")(
       );
     const unavailable = () =>
       new UnlimitedPassAdmissionError({ reason: "holder-unavailable" });
-    if (!holder) return yield* unavailable();
-    if (holder.customerId) return holder.customerId;
+    if (!holder && input.newLoginEmail === undefined)
+      return yield* unavailable();
+    if (holder?.customerId) return holder.customerId;
     return yield* resolveCustomerByEmail(input).pipe(
       WorkspaceLockSections.customerEmail(input.email),
       Effect.flatMap((id) => (id ? Effect.succeed(id) : unavailable()))
@@ -250,6 +268,7 @@ type OwnedUnlimitedOrder = NonNullable<
 const voidUnpaidUnlimitedDraft = Effect.fnUntraced(function* (
   draft: OwnedUnlimitedOrder
 ) {
+  if (!canCustomerContinuePassPurchase(draft.purchase)) return undefined;
   if (isVoidedUnlimitedDraft(draft)) return draft.purchase;
   if (hasPassPurchasePaymentStarted(draft.order)) return undefined;
   const { db } = yield* WorkspaceDatabase;
@@ -282,7 +301,7 @@ const retireAbandonedUnlimitedDraft = Effect.fn(
         buyerAccountId,
         "unlimited"
       );
-      if (!draft) return;
+      if (!draft || !canCustomerContinuePassPurchase(draft.purchase)) return;
       const voided =
         draft.purchase.status === "void"
           ? draft.purchase
@@ -314,6 +333,11 @@ export type UnlimitedPassPurchaseInput = {
   readonly referralCode?: CanonicalPromotionCode;
   readonly supersedeOrderId?: OrderId;
   readonly supersedeOrderIds?: readonly OrderId[];
+  /**
+   * The order whose discount code this one takes over. Without it, the
+   * latest recorded order this one replaces.
+   */
+  readonly discountCodeOrderId?: OrderId;
   readonly legacyPredecessorOrderIds?: readonly OrderId[];
   readonly continueFromHandoff?: true;
   readonly requireGiftRecipientName?: true;
@@ -432,7 +456,14 @@ export const beginUnlimitedPassPurchase = Effect.fn(
         input,
         session,
         giftEmail,
-        retiredDraftIds
+        retiredDraftIds,
+        // Browser links list the latest order first, handoffs last.
+        input.discountCodeOrderId
+          ? [
+              orderIdSchema.make(input.discountCodeOrderId.toLowerCase()),
+              ...retirementOrder,
+            ]
+          : [...retirementOrder]
       ).pipe(
         Effect.tapErrorTag("UnfinishedUnlimitedDrafts", ({ orderIds }) =>
           Effect.forEach(
@@ -466,7 +497,8 @@ const continueUnlimitedPassPurchase = Effect.fn(
   input: UnlimitedPassPurchaseInput,
   session: CustomerAccountSession,
   giftEmail: string | undefined,
-  retiredDraftIds: ReadonlySet<OrderId>
+  retiredDraftIds: ReadonlySet<OrderId>,
+  replacedOrderIds: readonly OrderId[]
 ) {
   const current = yield* CurrentCustomerAccount;
   const accounts = yield* CustomerAccountSections;
@@ -487,6 +519,12 @@ const continueUnlimitedPassPurchase = Effect.fn(
       );
       let purchase: Purchase;
       if (existing) {
+        if (!canCustomerContinuePassPurchase(existing.purchase)) {
+          return yield* new EntryPackPurchaseError({
+            reason: "payment-in-progress",
+            orderId: existing.order.id,
+          });
+        }
         if (isVoidedUnlimitedDraft(existing)) {
           return yield* new UnlimitedPassDraftVoided({
             blockingDates: yield* readVoidedDraftDates(existing.purchase),
@@ -559,6 +597,18 @@ const continueUnlimitedPassPurchase = Effect.fn(
             reason: "renewal-unavailable",
           });
         }
+        if (
+          renewsPassId &&
+          (yield* hasRunningUnlimitedAutoRenewal(
+            renewsPassId,
+            session.accountId,
+            now
+          ))
+        ) {
+          return yield* new EntryPackPurchaseError({
+            reason: "payment-in-progress",
+          });
+        }
         const preferredDeskIds = renewsPassId
           ? yield* readPassDesksToKeep(renewsPassId)
           : [];
@@ -583,18 +633,18 @@ const continueUnlimitedPassPurchase = Effect.fn(
           accountId: session.accountId,
           customerId: buyerCustomerId,
         };
-        const holderAccountId = giftEmail
-          ? yield* transaction(ensurePassHolderAccount(giftEmail))
-          : session.accountId;
-        if (!holderAccountId)
+        const chosenHolder = giftEmail
+          ? yield* choosePassHolder(giftEmail)
+          : { accountId: session.accountId };
+        if (!chosenHolder)
           return yield* new UnlimitedPassAdmissionError({
             reason: "holder-unavailable",
           });
         const holder = giftEmail
           ? {
-              accountId: holderAccountId,
+              accountId: chosenHolder.accountId,
               customerId: yield* resolvePassHolderCustomer({
-                accountId: holderAccountId,
+                ...chosenHolder,
                 email: giftEmail,
                 ...(input.recipientName && {
                   recipientName: input.recipientName,
@@ -624,7 +674,7 @@ const continueUnlimitedPassPurchase = Effect.fn(
           return yield* new UnfinishedUnlimitedDrafts({ orderIds });
         const product = { kind: "unlimited", tier: selection.tier } as const;
         const discounts = yield* DiscountService;
-        const quote = yield* discounts.quote({
+        const discountInput = {
           product,
           locale,
           bookedAt: now,
@@ -633,32 +683,51 @@ const continueUnlimitedPassPurchase = Effect.fn(
           firstServiceDate: selection.startDate,
           lastServiceDate: selection.startDate,
           ...(referralCode !== undefined && { referralCode }),
-        });
+        };
+        const quote = yield* carryDiscountCode(
+          yield* readReplacedOrderDiscountCode({
+            buyerAccountId: buyer.accountId,
+            product: "unlimited",
+            orderIds: replacedOrderIds,
+          }),
+          {
+            ...discountInput,
+            baseQuote: yield* discounts.quote(discountInput),
+          }
+        );
         purchase = yield* withUnlimitedPassCapacity(
           { selection, startDate, preferredDeskIds },
           ({ days }) =>
             transaction(
-              recordUnlimitedPassOrder({
-                orderId,
-                buyer,
-                holder,
-                locale,
-                createdAt: now,
-                selection,
-                ...(renewsPassId && { renewsPassId }),
-                ...(input.autoRenew && { autoRenew: input.autoRenew }),
-                quote: {
-                  ...quote,
-                  selection: referralCode ? { referralCode } : {},
-                  ...(selection.tier === "open-space" &&
-                    selection.coffee && { unlimitedCoffee: true }),
-                },
-                days: days.map((day) => ({
-                  ...day,
-                  serviceDate: plainDateStringSchema.make(
-                    day.serviceDate.toString()
-                  ),
-                })),
+              Effect.gen(function* () {
+                const holderAccountId = giftEmail
+                  ? yield* ensurePassHolderAccount(giftEmail)
+                  : holder.accountId;
+                if (!holderAccountId)
+                  return yield* new UnlimitedPassAdmissionError({
+                    reason: "holder-unavailable",
+                  });
+                return yield* recordUnlimitedPassOrder({
+                  orderId,
+                  buyer,
+                  holder: { ...holder, accountId: holderAccountId },
+                  locale,
+                  createdAt: now,
+                  selection,
+                  ...(renewsPassId && { renewsPassId }),
+                  ...(input.autoRenew && { autoRenew: input.autoRenew }),
+                  quote: {
+                    ...quote,
+                    ...(selection.tier === "open-space" &&
+                      selection.coffee && { unlimitedCoffee: true }),
+                  },
+                  days: days.map((day) => ({
+                    ...day,
+                    serviceDate: plainDateStringSchema.make(
+                      day.serviceDate.toString()
+                    ),
+                  })),
+                });
               })
             )
         ).pipe(
@@ -683,6 +752,12 @@ const continueUnlimitedPassPurchase = Effect.fn(
         session.accountId,
         "unlimited"
       );
+      if (prepared && !canCustomerContinuePassPurchase(prepared.purchase)) {
+        return yield* new EntryPackPurchaseError({
+          reason: "payment-in-progress",
+          orderId: prepared.order.id,
+        });
+      }
       if (prepared && isVoidedUnlimitedDraft(prepared)) {
         return yield* new UnlimitedPassDraftVoided({
           blockingDates: yield* readVoidedDraftDates(prepared.purchase),
@@ -754,9 +829,10 @@ const continueUnlimitedPassPurchase = Effect.fn(
           new EntryPackPurchaseError({ reason: "holds-unavailable" });
       }
       yield* releaseUnlimitedPassDays(voided).pipe(
-        Effect.catch(() =>
+        Effect.catch((cause) =>
           Effect.logWarning(
-            "Unlimited pass hold compensation needs reconciliation"
+            "Unlimited pass hold compensation needs reconciliation",
+            { cause }
           )
         )
       );
@@ -805,7 +881,7 @@ export const loadUnlimitedCheckoutContinuation = Effect.fn(
   const { order, purchase, selection, isGift, holderEmail, activeAttempt } =
     draft;
   const status = { kind: "status" as const, locale: purchase.locale };
-  if (!selection) return status;
+  if (!selection || !canCustomerContinuePassPurchase(purchase)) return status;
   const renewal = yield* readUnlimitedAutoRenewalDisclosure(purchase);
   if (purchase.autoRenew && !renewal) return status;
   const priorPaymentAttemptId = order.activePaymentAttemptId;
@@ -883,14 +959,19 @@ export const loadUnlimitedCheckoutContinuation = Effect.fn(
 });
 
 /** The terms an Unlimited payment discloses before the buyer pays. */
-export const getUnlimitedPassPaymentDisclosure = (
+export const readUnlimitedPassPaymentDisclosure = Effect.fn(
+  "passes.readUnlimitedPassPaymentDisclosure"
+)(function* (
   locale: Locale,
   earlyStartRequired: boolean,
   renewal?: UnlimitedAutoRenewalDisclosure
-) => ({
-  documents: getPaymentSubmitLegalDocuments(locale),
-  ...(earlyStartRequired && {
-    earlyStartRequest: m.unlimitedPassEarlyStartConsent({}, { locale }),
-  }),
-  ...(renewal && { renewal }),
+) {
+  const documents = yield* (yield* PaymentSubmitDocuments).forLocale(locale);
+  return {
+    documents: listPaymentSubmitDocuments(documents),
+    ...(earlyStartRequired && {
+      earlyStartRequest: m.unlimitedPassEarlyStartConsent({}, { locale }),
+    }),
+    ...(renewal && { renewal }),
+  };
 });

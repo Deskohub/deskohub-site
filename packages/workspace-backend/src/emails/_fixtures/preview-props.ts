@@ -86,12 +86,17 @@ export const createReservationNotificationPreviewProps = () =>
       email: customerEmail,
       phone: "+420 123 456 789",
     },
+    price: { value: 89_000, exponent: 2, currency: "CZK" },
+    adminUrl:
+      "https://workspace.deskohub.cz/admin/reservations/workspace_01JY4J8R6Z9Q2N8K7M5P3A1B0C",
   }) satisfies ReservationNotificationEmailProps;
 
 export const createReservationCancellationPreviewProps = () =>
   ({
     locale: "en-US",
     reservation: createPreviewReservation(),
+    statusUrl:
+      "https://workspace.deskohub.cz/en-US/reservation/status/workspace_01JY4J8R6Z9Q2N8K7M5P3A1B0C",
   }) satisfies ReservationCancellationEmailProps;
 
 export const createContractWithdrawalReceiptPreviewProps = () =>

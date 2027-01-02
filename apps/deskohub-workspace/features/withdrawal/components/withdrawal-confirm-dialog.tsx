@@ -41,15 +41,19 @@ export type WithdrawalDialogView =
       readonly notReceived: boolean;
     }
   /** The quote couldn't be read; `message` is the server's, if any. */
-  | { readonly step: "failed"; readonly message: string | undefined }
+  | {
+      readonly step: "failed";
+      readonly message: string | undefined;
+      readonly retryable: boolean;
+    }
   /** The statement to confirm. */
   | {
       readonly step: "statement";
       readonly quote: WithdrawalQuoteData;
       readonly refundChanged: boolean;
       readonly pending: boolean;
-      /** The last submission isn't recorded, or that couldn't be checked. */
-      readonly unsettled: UnsettledWithdrawal | undefined;
+      /** Whether the last submission is recorded couldn't be made certain. */
+      readonly unsettled: UnconfirmedChange | undefined;
       /** The server asked for a typed name the profile couldn't supply. */
       readonly nameRequired: boolean;
     }
@@ -61,10 +65,6 @@ export type WithdrawalDialogView =
     }
   /** The withdrawal is recorded, but its receipt couldn't be read. */
   | { readonly step: "recorded"; readonly receiptEmail: string };
-
-type UnsettledWithdrawal =
-  | { readonly status: "not_received" }
-  | UnconfirmedChange;
 
 /** Withdrawal copy whose `emailLink` tag writes to the provider. */
 function WithdrawalContactCopy({ copy }: { readonly copy: string }) {
@@ -240,11 +240,13 @@ function WithdrawalDialogBody({
                 {},
                 { locale }
               )}
-              {view.notReceived && (
+              {view.reason !== "already_withdrawn" && (
                 <>
                   {" "}
                   <WithdrawalContactCopy
-                    copy={m.withdrawalNotReceivedRefused({}, { locale })}
+                    copy={(view.notReceived
+                      ? m.withdrawalNotReceivedRefused
+                      : m.withdrawalRefusedEmail)({}, { locale })}
                   />
                 </>
               )}
@@ -260,9 +262,16 @@ function WithdrawalDialogBody({
       return (
         <WithdrawalNotice
           locale={locale}
-          message={view.message ?? m.withdrawalLoadFailed({}, { locale })}
+          message={
+            <>
+              {view.message ?? m.withdrawalLoadFailed({}, { locale })}{" "}
+              <WithdrawalContactCopy
+                copy={m.withdrawalLoadFailedEmail({}, { locale })}
+              />
+            </>
+          }
           onClose={onClose}
-          onRetry={onRetry}
+          onRetry={view.retryable ? onRetry : undefined}
           title={m.withdrawalConfirmTitle({}, { locale })}
         />
       );
@@ -361,7 +370,11 @@ function WithdrawalSkeletonBlock({
   );
 }
 
-/** Why the statement can't be shown, with a retry where one can help. */
+/**
+ * Why the statement can't be shown, with a retry where one can help. Unless
+ * the withdrawal is received, `message` says where to email one instead: the
+ * right to withdraw doesn't depend on this dialog.
+ */
 function WithdrawalNotice({
   locale,
   message,
@@ -372,7 +385,7 @@ function WithdrawalNotice({
   readonly locale: Locale;
   readonly message: ReactNode;
   readonly onClose: () => void;
-  readonly onRetry?: () => void;
+  readonly onRetry?: (() => void) | undefined;
   readonly title: string;
 }) {
   return (
@@ -426,7 +439,7 @@ function WithdrawalStatementForm({
   readonly quote: WithdrawalQuoteData;
   readonly reference: string;
   readonly refundChanged: boolean;
-  readonly unsettled: UnsettledWithdrawal | undefined;
+  readonly unsettled: UnconfirmedChange | undefined;
 }) {
   // The name comes from the account; an input stands in only when the
   // account has none to show (its contact details couldn't be read).
@@ -569,12 +582,7 @@ function WithdrawalStatementForm({
           className="empty:hidden text-sm font-medium text-admin-danger"
           role="alert"
         >
-          {!pending && unsettled?.status === "not_received" && (
-            <WithdrawalContactCopy
-              copy={m.withdrawalNotReceived({}, { locale })}
-            />
-          )}
-          {!pending && unsettled?.status === "unconfirmed" && (
+          {!pending && unsettled && (
             <>
               {unsettled.reason && `${unsettled.reason} `}
               {/* A reason brings its own next step, so the copy after it adds

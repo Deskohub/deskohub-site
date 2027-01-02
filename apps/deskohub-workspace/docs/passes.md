@@ -44,7 +44,8 @@ the first attempt to cancel decides if a later one has to finish it. The pack's
 last day doesn't change, so an entry returned to an expired pack can't be used.
 The cancellation email says that the entry is back and until when it can be
 used. A withdrawn or cancelled pack gets no entry back, because ending it has
-already settled what was used.
+already settled what was used. While the cancellation of a pack is still
+unfinished, the entries of the bookings it cancels do go back.
 
 A booking staff cancelled only in Dotypos stays confirmed, with its entry used,
 until staff finish the cancellation in Workspace. The same rule then applies to
@@ -120,6 +121,50 @@ renewal card without stopping renewal. The previous card stays in use until
 Nexi verifies the replacement. Changing cards leaves the agreed amount and
 renewal date unchanged.
 
+The authorization is one agreement that continues from membership to
+membership. It keeps the amount and the version of the terms the customer
+accepted. Turning renewal off once stops it for every following membership,
+and the current one stays usable until its last day.
+
+Workspace emails a reminder seven days before each charge. It charges the card
+on the renewal day, just after midnight Prague time. If Dotypos or another
+service doesn't answer, it tries again until 06:00 that morning. It charges at
+most once for each period, and a declined charge isn't repeated. The customer
+can still turn renewal off that night. Before the charge starts, nothing is
+charged. A charge that has already started can't be called back. If it goes
+through, it buys that period or is refunded in full, and no other follows. The
+account, the app and the cancellation email say so, and the customer gets an
+email with the result.
+
+The renewal confirmation names the reserved desk. When a membership doesn't
+renew, its holder gets an email and the account says why:
+
+- **The customer turned it off**, or replaced it with an extension they paid
+  for. No email is sent for these.
+- **The payment failed.** The bank declined it, or Nexi had no trace of it
+  after 30 minutes.
+- **Nobody can tell whether the payment went through.** Nexi gave no clear
+  answer by the end of the new period's first day. Staff get an email too, so
+  they can check the payment in Nexi.
+- **Deskohub couldn't renew it.** For example, the desk isn't free, Dotypos
+  didn't answer all night or the agreed price or terms have changed. The
+  customer isn't charged, and staff get an email with the reason.
+
+While the result of a charge is open, the customer can't buy another membership
+for the same days, so they can't pay twice for a period they still may get. That
+ends when the membership doesn't renew, at the latest after the first day of the
+new period. From then on they can buy one, and the renewal's payment can no
+longer turn into a membership.
+
+Workspace keeps asking Nexi for seven days after such a charge. If the money
+turns up, the whole payment is due back. The same goes for a payment confirmed
+only after the first day of the new period has ended. The customer is told once
+that they get a full refund, and staff are told once to make sure of it. This
+doesn't depend on who ended the renewal: the customer, staff, a withdrawal or a
+closed account. Only a customer whose account is closed gets no email. A
+customer who bought a new membership in the meantime may see both payments until
+the refund arrives.
+
 ## Buying a pass
 
 Each purchase has its own order. The buyer's eligible discounts apply to the
@@ -128,7 +173,8 @@ Calendar sales and discount-code date restrictions treat the purchase as booked
 at checkout. Their service date is the Prague purchase date for an Entry pack
 and the chosen first day for an Unlimited membership. A paid pass purchase
 uses the buyer's first-booking benefit if the buyer applies it, and it counts
-as a paid booking for referral rules. [Referrals](referrals.md)
+as a paid booking for referral rules until the buyer withdraws from it in
+full. [Referrals](referrals.md)
 
 The pass becomes active when payment is confirmed, and the buyer receives a
 confirmation email. An unsuccessful payment releases the discounts it held.
@@ -189,6 +235,11 @@ proportional charge applies once use has started:
   30, rounded down to whole CZK. The withdrawal day counts as used, and access
   continues to the end of it. Once the last day has ended, the service is fully
   provided and the membership can't be withdrawn from.
+
+A withdrawal that refunds the whole price also gives the buyer back the discount
+code, voucher credit and first-booking discount the purchase used, as soon as it
+is recorded, even when they covered the whole price. A partial refund keeps them
+used. [Discount codes and vouchers](discount-codes.md#vouchers)
 
 A withdrawal cancels every booking the customer no longer has a right to,
 including a day staff moved in Dotypos to a date after the membership ends. It

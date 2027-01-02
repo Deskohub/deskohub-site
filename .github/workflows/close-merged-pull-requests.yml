@@ -1,0 +1,53 @@
+name: Close merged pull requests
+
+# Closes open pull requests whose commits all reached main through another
+# pull request, such as a combined release, and deletes their branches, so the
+# Neon/Vercel integration can remove their preview databases. The rules are in
+# scripts/close-merged-pull-requests.ts.
+#
+# It is separate from the production deployment on purpose: a failure here
+# never blocks a release, and the next push to main tries again.
+on:
+  push:
+    branches: [main]
+
+permissions: {}
+
+# A run checks every open pull request against main's current head, so a newer
+# pending run can replace an older one. A started run always finishes.
+concurrency:
+  group: close-merged-pull-requests
+  cancel-in-progress: false
+
+jobs:
+  close-merged:
+    # main is mirrored to another repository, where this must not run.
+    if: github.repository_id == '1015951989'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+      pull-requests: write
+
+    steps:
+      # The script needs main's full history. It pushes the branch deletions
+      # with this checkout's credentials, and only main's code runs here.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: main
+          fetch-depth: 0
+          filter: blob:none
+          sparse-checkout: |
+            scripts/close-merged-pull-requests.ts
+            scripts/require-env.ts
+          sparse-checkout-cone-mode: false
+          persist-credentials: true
+
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version: 1.4.4
+
+      - name: Close merged pull requests and delete their branches
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bun scripts/close-merged-pull-requests.ts

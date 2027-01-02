@@ -1,8 +1,7 @@
+import type { WorkspaceEmailDetail } from "@deskohub/workspace-backend/emails/workspace-email-detail";
 import { Effect } from "effect";
 import { HttpClient } from "effect/http";
 import { meetingRoomEmailDetails } from "@/emails/_components/reservation-email-details";
-import { renderWorkspaceEmailDetailsText } from "@/emails/workspace-email-detail";
-import { NEXI_FALLBACK_ELIGIBLE_FAILURE_CODE } from "@/features/checkout/payment-fallback";
 import { isMeetingRoomWholeDayReservationDuration } from "@/features/reservation/meeting-room-reservation-duration";
 import {
   formatReservationDisplayDate,
@@ -43,6 +42,7 @@ import {
   classifyNexiSandboxRejection,
   decideNexiSandboxRetry,
   type NexiSandboxRejection,
+  nexiSandboxMaxRestarts,
   nexiSandboxRetryDelayMs,
 } from "../checkout/nexi-sandbox-retry";
 import {
@@ -65,11 +65,11 @@ import { WorkspaceE2EHostedPaymentPermitService } from "../coordination/hosted-p
 import type { WorkspaceE2EProviderVerificationPermitService } from "../coordination/provider-verification-permit.service";
 import { type E2EPaymentProvider, initialE2EPaymentProvider } from "../e2e-env";
 import { tryWorkspaceE2ESync, type WorkspaceE2EError } from "../errors";
+import { waitForAppDelivery } from "../integrations/app-delivery";
 import {
   type ExpectedDiscountApplication,
   type HostedProviderSessionRow,
   markFulfillmentFailedForE2E,
-  markPreviewFulfillmentDeliveredForE2E,
   replayPaymentWebhook,
   requireProviderSessionRowAfterRedirect,
   validateDiscountApplications,
@@ -94,24 +94,35 @@ import type {
 } from "../types";
 import { isExpectedCheckoutStatusUrl, makeUrl, setSearchParams } from "../urls";
 
+/** The rows as the plain-text part of an email lists them. */
+const renderWorkspaceEmailDetailsText = (
+  details: readonly WorkspaceEmailDetail[]
+): readonly string[] =>
+  details.map(
+    ({ label, value, lines = [], note }) =>
+      `${label}: ${[value, ...lines].join(", ")}${note ? ` (${note})` : ""}`
+  );
+
 // A focused case test can supply a result only for a step with that result
 // type. The regular runner remains the default for every step.
 export type CheckoutStepRunner<A> = <R>(
   step: WorkspaceE2EStep<A, R>
 ) => Effect.Effect<A, WorkspaceE2EError, R>;
 
+export type WebhookReplayStepRunner = (
+  step: WorkspaceE2EStep<void, never, "provider-verification">
+) => Effect.Effect<
+  void,
+  WorkspaceE2EError,
+  WorkspaceE2EProviderVerificationPermitService
+>;
+
 type CheckoutFlowSteps = {
   readonly preparePayPage?: CheckoutStepRunner<CheckoutRow["reservation_id"]>;
   readonly checkoutRow?: CheckoutStepRunner<CheckoutRow>;
   readonly dotyposReservation?: CheckoutStepRunner<ValidatedDotyposReservation>;
   readonly check?: CheckoutStepRunner<unknown>;
-  readonly replayWebhook?: (
-    step: WorkspaceE2EStep<void, never, "provider-verification">
-  ) => Effect.Effect<
-    void,
-    WorkspaceE2EError,
-    WorkspaceE2EProviderVerificationPermitService
-  >;
+  readonly replayWebhook?: WebhookReplayStepRunner;
   readonly hostedPayment?: HostedCheckoutPaymentSteps;
 };
 
@@ -227,9 +238,9 @@ export const executeCheckoutFlow = (
       timeoutMs: config.timeouts.providerTransition,
     });
     yield* check({
-      execute: markPreviewFulfillmentDeliveredForE2E(datasourceConfig, orderId),
-      id: "complete-test-fulfillment",
-      timeoutMs: config.timeouts.datasource,
+      execute: waitForAppDelivery(datasourceConfig, orderId),
+      id: "wait-for-app-delivery",
+      timeoutMs: config.timeouts.appDeliveryStep,
     });
     const checkoutRow = yield* (steps.checkoutRow ?? runStep)({
       execute: validatePostgres(
@@ -382,6 +393,11 @@ type HostedPaymentRejection = {
   readonly row: HostedProviderSessionRow;
 };
 
+type HostedPaymentRestartOptions = {
+  readonly fallback?: boolean;
+  readonly restartNumber?: number;
+};
+
 type OpenedHostedCheckout = {
   readonly provider: E2EPaymentProvider;
   readonly complete: (
@@ -389,9 +405,22 @@ type OpenedHostedCheckout = {
   ) => Effect.Effect<void, WorkspaceE2EError, E2EDatabase>;
   readonly restart: (
     rejected: HostedPaymentRejection,
-    fallback?: boolean
+    options?: HostedPaymentRestartOptions
   ) => Effect.Effect<boolean, WorkspaceE2EError, E2EDatabase>;
 };
+
+type HostedPaymentAttemptSuffix =
+  | "-retry"
+  | `-retry-${number}`
+  | "-mock-fallback";
+
+const restartStepId = (restartNumber: number) =>
+  restartNumber === 1
+    ? "restart-sandbox-rejected-payment"
+    : `restart-sandbox-rejected-payment-${restartNumber}`;
+
+const retryStepSuffix = (restartNumber: number): HostedPaymentAttemptSuffix =>
+  restartNumber === 1 ? "-retry" : `-retry-${restartNumber}`;
 
 type HostedPaymentAttempt =
   | { readonly kind: "completed"; readonly row: HostedProviderSessionRow }
@@ -409,7 +438,8 @@ export type HostedCheckoutPaymentSteps = {
 
 // Drives the selected hosted page. The shared Nexi sandbox sometimes rejects a
 // payment on its own side; when that happened before Nexi could authorize
-// anything, the runner restarts the attempt once within the hosted-payment permit.
+// anything, the runner restarts the attempt up to `nexiSandboxMaxRestarts`
+// times within the hosted-payment permit.
 export const completeHostedCheckoutPayment = (
   options: HostedCheckoutPaymentOptions,
   steps: HostedCheckoutPaymentSteps = {}
@@ -428,43 +458,56 @@ export const completeHostedCheckoutPayment = (
         const paymentProvider = initialE2EPaymentProvider(
           config.paymentProvider
         );
-        const first = yield* runHostedPaymentAttempt(
+        let attempt = yield* runHostedPaymentAttempt(
           options,
           steps,
           paymentProvider
         );
-        if (first.kind === "completed") return first.row;
-        if (savedCardPayment) return yield* first.error;
+        if (attempt.kind === "completed") return attempt.row;
+        if (savedCardPayment) return yield* attempt.error;
 
-        const restarted = yield* (steps.restart ?? runStep)({
-          execute: first.checkout.restart(first),
-          id: "restart-sandbox-rejected-payment",
-          timeoutMs:
-            options.config.timeouts.datasource +
-            nexiSandboxRetryDelayMs +
-            options.config.timeouts.browserNavigation,
-        });
-        if (!restarted) return yield* first.error;
+        const rejectedRows: CheckoutRow[] = [];
+        for (
+          let restartNumber = 1;
+          restartNumber <= nexiSandboxMaxRestarts;
+          restartNumber += 1
+        ) {
+          const restarted = yield* (steps.restart ?? runStep)({
+            execute: attempt.checkout.restart(attempt, { restartNumber }),
+            id: restartStepId(restartNumber),
+            timeoutMs:
+              options.config.timeouts.datasource +
+              nexiSandboxRetryDelayMs +
+              options.config.timeouts.browserNavigation,
+          });
+          if (!restarted) return yield* attempt.error;
 
-        const retry = yield* runHostedPaymentAttempt(options, steps, "nexi", {
-          row: first.row,
-          suffix: "-retry",
-        });
-        if (retry.kind === "completed") return retry.row;
-        if (!mayFallBackToMock(options)) return yield* retry.error;
+          rejectedRows.push(attempt.row);
+          attempt = yield* runHostedPaymentAttempt(options, steps, "nexi", {
+            observeForMockFallback:
+              mayFallBackToMock(options) &&
+              restartNumber === nexiSandboxMaxRestarts,
+            rejectedRows,
+            suffix: retryStepSuffix(restartNumber),
+          });
+          if (attempt.kind === "completed") return attempt.row;
+        }
+
+        if (!mayFallBackToMock(options)) return yield* attempt.error;
 
         const fellBack = yield* (steps.restart ?? runStep)({
-          execute: retry.checkout.restart(retry, true),
+          execute: attempt.checkout.restart(attempt, { fallback: true }),
           id: "restart-sandbox-rejected-payment-with-mock",
           timeoutMs:
             config.timeouts.datasource +
             config.timeouts.browserAction +
             config.timeouts.browserNavigation,
         });
-        if (!fellBack) return yield* retry.error;
+        if (!fellBack) return yield* attempt.error;
 
+        rejectedRows.push(attempt.row);
         const mock = yield* runHostedPaymentAttempt(options, steps, "mock", {
-          row: retry.row,
+          rejectedRows,
           suffix: "-mock-fallback",
         });
         return mock.kind === "completed" ? mock.row : yield* mock.error;
@@ -477,8 +520,9 @@ const runHostedPaymentAttempt = (
   steps: HostedCheckoutPaymentSteps,
   paymentProvider: E2EPaymentProvider,
   restart?: {
-    readonly row: CheckoutRow;
-    readonly suffix: "-retry" | "-mock-fallback";
+    readonly observeForMockFallback?: boolean;
+    readonly rejectedRows: readonly CheckoutRow[];
+    readonly suffix: HostedPaymentAttemptSuffix;
   }
 ): Effect.Effect<HostedPaymentAttempt, WorkspaceE2EError, E2EDatabase> =>
   Effect.gen(function* () {
@@ -486,7 +530,11 @@ const runHostedPaymentAttempt = (
     const check = steps.check ?? runStep;
     const stepId = (id: string) => `${id}${restart?.suffix ?? ""}`;
     const checkout = yield* (steps.open ?? runStep)({
-      execute: openHostedCheckout(options, paymentProvider, restart?.suffix),
+      execute: openHostedCheckout(
+        options,
+        paymentProvider,
+        restart?.observeForMockFallback === true
+      ),
       id: stepId("start-checkout-payment"),
       timeoutMs: config.timeouts.providerTransition,
     });
@@ -509,9 +557,11 @@ const runHostedPaymentAttempt = (
       ).pipe(
         Effect.tap((value) =>
           restart
-            ? tryWorkspaceE2ESync("assert fresh payment attempt", () =>
-                assertFreshPaymentAttempt(restart.row, value)
-              )
+            ? tryWorkspaceE2ESync("assert fresh payment attempt", () => {
+                for (const rejectedRow of restart.rejectedRows) {
+                  assertFreshPaymentAttempt(rejectedRow, value);
+                }
+              })
             : Effect.void
         )
       ),
@@ -565,27 +615,29 @@ const mayFallBackToMock = ({
 const openHostedCheckout = (
   options: HostedCheckoutPaymentOptions,
   paymentProvider: E2EPaymentProvider,
-  suffix: "-retry" | "-mock-fallback" | undefined
+  observeForMockFallback: boolean
 ): Effect.Effect<OpenedHostedCheckout, WorkspaceE2EError, E2EDatabase> => {
   const { config, data, openSession, outcome } = options;
   return Effect.flatMap(openSession, (browser) => {
     const launch =
       data.savedCard || options.realProviderOnly
-        ? submitPaymentAndWaitForHostedPage({
-            config,
-            paymentProvider,
-            session: browser,
-          })
+        ? explainFailedPaymentStart(
+            options.orderId,
+            submitPaymentAndWaitForHostedPage({
+              config,
+              paymentProvider,
+              session: browser,
+            })
+          )
         : submitPaymentWithConnectionFallback(options.orderId, {
             config,
             paymentProvider,
             session: browser,
           });
-    return mayFallBackToMock(options) && suffix === "-retry"
+    return observeForMockFallback
       ? observeNexiHostedNavigation(browser, launch)
       : launch;
   }).pipe(
-    (launch) => explainFailedPaymentStart(config, options.orderId, launch),
     Effect.map((hostedPaymentPage) => ({
       provider: hostedPaymentPage.provider,
       complete: (beforeAuthorization) =>
@@ -599,11 +651,11 @@ const openHostedCheckout = (
             session,
           })
         ),
-      restart: (rejected, fallback) =>
+      restart: (rejected, restartOptions) =>
         restartSandboxRejectedPayment(
           options,
           { ...rejected, hostedPaymentPage },
-          fallback
+          restartOptions
         ),
     }))
   );
@@ -630,7 +682,7 @@ const restartSandboxRejectedPayment = (
   rejected: HostedPaymentRejection & {
     readonly hostedPaymentPage: HostedPaymentPage;
   },
-  fallback = false
+  { fallback = false, restartNumber = 1 }: HostedPaymentRestartOptions = {}
 ): Effect.Effect<boolean, WorkspaceE2EError, E2EDatabase> =>
   Effect.gen(function* () {
     const browser = yield* openSession;
@@ -659,7 +711,7 @@ const restartSandboxRejectedPayment = (
       orderId
     );
     log(
-      `Nexi sandbox rejected the hosted payment (${rejected.rejection.diagnosticCode}; Nexi codes: ${nexiCodes}); ${fallback ? "checking whether the case can retry with mock" : "restarting once with a fresh Nexi attempt"}`
+      `Nexi sandbox rejected the hosted payment (${rejected.rejection.diagnosticCode}; Nexi codes: ${nexiCodes}); ${fallback ? "checking whether the case can retry with mock" : `restarting with a fresh Nexi attempt (${restartNumber}/${nexiSandboxMaxRestarts})`}`
     );
     if (fallback) {
       yield* leaveNexiPageForMockFallback({
@@ -672,7 +724,7 @@ const restartSandboxRejectedPayment = (
       state.checkoutRow = yield* retireRejectedAttempt(
         orderId,
         paymentAttemptId,
-        NEXI_FALLBACK_ELIGIBLE_FAILURE_CODE
+        { fallback: true }
       );
       yield* openPage(browser, config, statusPageUrl, {
         timeoutMs: config.timeouts.browserNavigation,

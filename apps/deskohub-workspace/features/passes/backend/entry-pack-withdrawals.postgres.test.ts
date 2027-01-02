@@ -6,6 +6,7 @@ import {
 } from "@deskohub/email/backend/service";
 import type { EmailMessage } from "@deskohub/email/types/email.types";
 import { testEmailAddress } from "@deskohub/test-email";
+import { InvoiceCancellationService } from "@deskohub/workspace-backend/features/accounting/invoice-cancellation.service";
 import { readPassWithdrawal } from "@deskohub/workspace-backend/features/passes/admin/pass-withdrawals";
 import { returnSpentEntryPackClaim } from "@deskohub/workspace-backend/features/passes/backend/entry-pack-redemption";
 import { EntryPackWithdrawalContracts } from "@deskohub/workspace-backend/features/passes/backend/entry-pack-withdrawal-contracts";
@@ -34,6 +35,7 @@ import { WithdrawalRepository } from "@/features/withdrawal/backend/withdrawal.r
 import { WithdrawalEmails } from "@/features/withdrawal/backend/withdrawal-emails.service";
 import { staffLocale } from "@/shared/backend/staff-locale";
 import { currencyCZK } from "@/shared/money/currencies";
+import { redeemPassPromotions } from "@/shared/testing/redeemed-promotions.test-utils";
 import { workspaceFixtures } from "@/shared/testing/workspace-fixtures.test-utils";
 import { waitForPostgresLockWaiter } from "@/shared/testing/workspace-postgres-lock-waiters.test-utils";
 import { createWorkspacePostgresSuiteDatabase } from "@/shared/testing/workspace-postgres-test-database.test-utils";
@@ -180,25 +182,27 @@ describe.skipIf(!database)("Entry pack withdrawals on Postgres", () => {
         )
       ),
   });
-  const layer = EntryPackWithdrawals.Default.pipe(
-    Layer.provide(
-      EntryPackWithdrawalContracts.Default.pipe(
-        Layer.provide(
-          Layer.mergeAll(
-            bookingDetails.pipe(Layer.provide(storage)),
-            storage,
-            snapshotLayer
-          )
+  const layer = Layer.mergeAll(
+    EntryPackWithdrawals.Default,
+    EntryPackWithdrawalContracts.Default.pipe(
+      Layer.provide(
+        Layer.mergeAll(
+          bookingDetails.pipe(Layer.provide(storage)),
+          storage,
+          snapshotLayer
         )
       )
-    ),
+    )
+  ).pipe(
     Layer.provideMerge(
       Layer.mergeAll(
         storage,
         cancellation,
-        reservationDetails,
-        snapshotLayer,
-        bookings
+        bookings,
+        Layer.mock(InvoiceCancellationService, {
+          reconcileForWithdrawal: () => Effect.void,
+          reconcileForPassWithdrawal: () => Effect.void,
+        })
       )
     )
   );
@@ -255,6 +259,7 @@ describe.skipIf(!database)("Entry pack withdrawals on Postgres", () => {
         earlyStart
           ? {
               earlyPerformanceConsent: true,
+              // Purchases before one flag covered both products stored this too.
               entryPackEarlyStartRequested: true,
             }
           : {},
@@ -315,8 +320,8 @@ describe.skipIf(!database)("Entry pack withdrawals on Postgres", () => {
     assessedAt?: Temporal.Instant
   ) =>
     run(
-      Effect.flatMap(EntryPackWithdrawals, (family) =>
-        family.find({ contractId: id, accountId, locale, assessedAt })
+      Effect.flatMap(EntryPackWithdrawalContracts, (contracts) =>
+        contracts.find({ contractId: id, accountId, locale, assessedAt })
       )
     );
 
@@ -341,7 +346,7 @@ describe.skipIf(!database)("Entry pack withdrawals on Postgres", () => {
       paidAmount: contract.paidAmount,
       refundAmount: assessment.refundAmount,
       refundBasis: assessment.refundBasis,
-      bookingIntervals: contract.bookingIntervals,
+      prepareContract: contract.prepareWithdrawal,
     };
   };
 
@@ -932,5 +937,70 @@ describe.skipIf(!database)("Entry pack withdrawals on Postgres", () => {
       refund_target_value: 90_000,
       refunded_amount_value: 90_000,
     });
+  });
+
+  test.each([
+    ["discount", 100_119],
+    ["voucher", 100_119],
+    ["voucher", 0],
+  ] as const)(
+    "gives a %s and the first-booking invitation back once after a full withdrawal of a pack paid %i",
+    async (promotion, paid) => {
+      const pack = await seed({ paid });
+      const { claims, canUseInvitation } = await redeemPassPromotions(
+        database,
+        { orderId: pack.id, paymentAttemptId: pack.attempt, promotion }
+      );
+      expect(await canUseInvitation()).toBe(false);
+      const input = await statement(pack);
+      expect(input.refundBasis).toEqual({ kind: "full" });
+      const recorded = await Promise.all([
+        run(recordEffect(input)),
+        run(recordEffect(input)),
+      ]);
+      expect(recorded.filter(({ recorded }) => recorded)).toHaveLength(1);
+      const released = {
+        state: "released",
+        releaseReason: "customer_withdrawal",
+        releasedAt: new Date(submittedAt.epochMilliseconds).toISOString(),
+      };
+      expect(await claims()).toEqual([released, released]);
+      expect(await canUseInvitation()).toBe(true);
+
+      await run(cancel(input));
+      if (paid > 0) await providerRefund(pack.attempt, paid);
+      await run(
+        recordEffect({ ...input, submittedAt: submittedAt.add({ hours: 1 }) })
+      );
+      expect(await claims()).toEqual([released, released]);
+    }
+  );
+
+  test("keeps the promotions of a pack used after a partial withdrawal or a refund alone", async () => {
+    const kept = { state: "redeemed", releaseReason: null, releasedAt: null };
+    const withdrawn = await seed();
+    await addClaim(withdrawn, "2027-03-26", "consumed");
+    const afterWithdrawal = await redeemPassPromotions(database, {
+      orderId: withdrawn.id,
+      paymentAttemptId: withdrawn.attempt,
+      promotion: "voucher",
+    });
+    const input = await statement(withdrawn);
+    expect(input.refundBasis.kind).toBe("partial");
+    await run(recordEffect(input));
+    await run(cancel(input));
+
+    const refunded = await seed();
+    const afterRefund = await redeemPassPromotions(database, {
+      orderId: refunded.id,
+      paymentAttemptId: refunded.attempt,
+      promotion: "voucher",
+    });
+    await providerRefund(refunded.attempt, 100_119);
+
+    for (const { claims, canUseInvitation } of [afterWithdrawal, afterRefund]) {
+      expect(await claims()).toEqual([kept, kept]);
+      expect(await canUseInvitation()).toBe(false);
+    }
   });
 });

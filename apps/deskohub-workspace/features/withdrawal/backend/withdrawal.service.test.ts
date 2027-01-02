@@ -5,6 +5,13 @@ import "@/shared/polyfills/temporal";
 import { describe, expect, spyOn, test } from "bun:test";
 import { WithdrawableContractFamilies } from "@deskohub/workspace-backend/features/withdrawal/backend/withdrawable-contract-families";
 import { WithdrawableContractReaders } from "@deskohub/workspace-backend/features/withdrawal/backend/withdrawable-contract-readers";
+import {
+  ContractCancellationError,
+  type WithdrawableContract,
+  type WithdrawableContractFamily,
+  type WithdrawableContractReader,
+  type WithdrawableContractRef,
+} from "@deskohub/workspace-backend/features/withdrawal/withdrawable-contract";
 import { Effect, Layer, Option } from "effect";
 import {
   CustomerAccountContactService,
@@ -18,12 +25,6 @@ import {
 import { orderIdSchema } from "@/features/order";
 import { assessReservationWithdrawal } from "@/features/reservation/reservation-withdrawal";
 import type { Money } from "@/shared/money/money";
-import {
-  ContractCancellationError,
-  type WithdrawableContract,
-  type WithdrawableContractFamily,
-  type WithdrawableContractRef,
-} from "../withdrawable-contract";
 import type { WithdrawalAssessment } from "../withdrawal-assessment";
 import {
   type WithdrawalId,
@@ -250,7 +251,7 @@ const makeHarness = (options: {
       }),
   });
 
-  const family: WithdrawableContractFamily = {
+  const reader: WithdrawableContractReader = {
     kind: withdrawn.kind,
     find: () =>
       Effect.succeed(
@@ -262,8 +263,14 @@ const makeHarness = (options: {
               paidAmount: options.paidAmount ?? paid,
               assess:
                 options.assess ?? (() => options.assessment ?? withdrawable),
+              prepareWithdrawal: ({ periodEndsAt }) =>
+                Effect.succeed(Effect.succeed(periodEndsAt)),
             })
       ),
+  };
+
+  const family: WithdrawableContractFamily = {
+    kind: withdrawn.kind,
     cancel: (cancellation) =>
       Effect.suspend(() => {
         const failure = cancellationFailures.shift();
@@ -311,7 +318,7 @@ const makeHarness = (options: {
           Layer.provide(
             Layer.mergeAll(
               Layer.succeed(WithdrawableContractReaders, {
-                get: () => family,
+                get: () => reader,
               }),
               contacts
             )

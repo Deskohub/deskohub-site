@@ -1,11 +1,12 @@
 import { expect, test } from "bun:test";
 import { previewGenerationHeader } from "@deskohub/workspace-cloud-run/preview-generation";
-import { Effect, Schema } from "effect";
+import { Effect } from "effect";
+import { runtimeFor } from "../../preview-runtime.test-utils";
 import { GoogleAccessToken } from "../google-cloud/google-access-token";
 import { taskId } from "./cloud-tasks-queue-publisher";
-import { runtimeFor } from "./preview-task.test-utils";
 import { previewTaskDelivery } from "./preview-task-delivery";
 import { PreviewTaskPublisher } from "./preview-task-publisher";
+import { decodeTask } from "./preview-task-publisher.test-utils";
 import { QueuePublisher } from "./queue-publisher";
 
 const automation = "workspace-email-automation-unit";
@@ -144,20 +145,6 @@ test("preserves Cloud Tasks duplicate acknowledgement", async () => {
   const { result } = await publish(runtimeFor(1878), paid, 409);
   expect(result).toMatchObject({ _tag: "Success", success: "duplicate" });
 });
-
-const decodeTask = Schema.decodeUnknownSync(
-  Schema.Struct({
-    task: Schema.Struct({
-      name: Schema.String,
-      httpRequest: Schema.Struct({
-        url: Schema.String,
-        httpMethod: Schema.String,
-        headers: Schema.Record(Schema.String, Schema.String),
-        body: Schema.String,
-      }),
-    }),
-  })
-);
 
 const deliveryRequest = (
   { name, httpRequest }: ReturnType<typeof decodeTask>["task"],

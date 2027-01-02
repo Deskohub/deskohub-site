@@ -1,8 +1,7 @@
-import { NexiRuntimeConfig, NexiService } from "@deskohub/nexi";
 import { workspaceReservationIdSchema } from "@deskohub/workspace-domain/features/reservation/persistence-contracts";
 import { Caller, PayStateRejected } from "@deskohub/workspace-rpc";
-import { Config, Duration, Effect, Layer, Option, Redacted } from "effect";
-import { Cookies } from "effect/http";
+import { Effect, Layer, Option } from "effect";
+import { answerFailure } from "../../shared/answer-unavailable";
 import { collectCacheInvalidation } from "../../shared/cache-invalidation";
 import { ContainerDotypos } from "../../shared/container-dotypos";
 import { CurrentCustomerAccount } from "../account/backend/current-customer-account";
@@ -11,11 +10,9 @@ import { CustomerAccountLinkRepository } from "../account/backend/customer-accou
 import { CustomerAccountSections } from "../account/backend/customer-account-sections";
 import { CustomerDotyposAdapter } from "../account/backend/customer-dotypos-adapter.service";
 import { requireLinkedCustomerAccount } from "../account/backend/linked-customer-account";
+import { callerAccessCookie } from "../reservation/backend/caller-access-cookie";
 import { openHeldReservationLink } from "../reservation/backend/held-reservation-link";
-import {
-  getReservationAccessCookieName,
-  openReservationAccessCookie,
-} from "../reservation/backend/reservation-access-cookie";
+import { openReservationAccessCookie } from "../reservation/backend/reservation-access-cookie";
 import { ReservationAuthorizationUnavailableError } from "../reservation/backend/reservation-authorization-error";
 import { authorizeReservationCustomer } from "../reservation/backend/reservation-customer-authorization";
 import { WorkspaceReservationRepository } from "../reservation/backend/workspace-reservation.repository";
@@ -23,15 +20,8 @@ import { ReviewAccounts } from "../review-accounts/backend/review-accounts.repos
 import { makeReviewSandboxOwnership } from "../review-accounts/backend/review-sandbox-ownership";
 import { CheckoutPaymentPageService } from "./backend/checkout/checkout-payment-page.service";
 import { PaymentPageProviderStatus } from "./backend/checkout/payment-page-provider-status";
-import { makeMockPaymentProvider } from "./backend/payment/mock-payment-provider";
-import { makeNexiPaymentProvider } from "./backend/payment/nexi-payment-provider";
-import { getNexiRequestTimeoutMilliseconds } from "./backend/payment/nexi-request-timeout";
-import {
-  type PaymentProvider,
-  PaymentProviderError,
-  type PaymentReference,
-} from "./backend/payment/payment-provider";
 import { checkoutAccountAuthentication } from "./checkout-discount-runtime";
+import { checkoutProviderLookup } from "./checkout-payment-lookup";
 
 export const reservationPaymentAuthorization = Effect.gen(function* () {
   const accounts = yield* CurrentCustomerAccount;
@@ -88,57 +78,6 @@ export const reservationPaymentAccount =
     Layer.provide(checkoutAccountAuthentication)
   );
 
-export const checkoutNexiService = (timeout: number) =>
-  NexiService.Live.pipe(
-    Layer.provide(
-      Layer.effect(
-        NexiRuntimeConfig,
-        Effect.gen(function* () {
-          const baseUrl = yield* Config.String("NEXI_API_ORIGIN");
-          const apiKey = yield* Config.Redacted("NEXI_API_KEY");
-          return {
-            baseUrl,
-            apiKey: Redacted.value(apiKey),
-            apiTimeout: timeout,
-          };
-        })
-      )
-    )
-  );
-
-export const checkoutProviderLookup = Effect.fnUntraced(function* (
-  mockPayments: boolean
-) {
-  const stage = yield* Config.String("WORKSPACE_DEPLOYMENT_STAGE").pipe(
-    Config.withDefault("")
-  );
-  const timeout = getNexiRequestTimeoutMilliseconds(stage);
-  const mockEnabled = stage === "preview" && mockPayments;
-  const nexi = checkoutNexiService(timeout);
-  // Only a Nexi attempt needs Nexi's runtime settings. Mock and already
-  // closed orders do not consult that provider.
-  const lookupNexi = (reference: PaymentReference) =>
-    makeNexiPaymentProvider(undefined).pipe(
-      Effect.flatMap((provider) => provider.lookup(reference)),
-      Effect.provide(nexi),
-      Effect.mapError(
-        (cause) =>
-          new PaymentProviderError({
-            message: "Nexi order lookup unavailable.",
-            cause,
-          })
-      )
-    );
-  const mock = mockEnabled
-    ? yield* makeMockPaymentProvider(Effect.succeed(true))
-    : undefined;
-  return {
-    timeout: Duration.millis(timeout),
-    lookup: (provider: PaymentProvider) =>
-      provider === "mock" ? mock?.lookup : lookupNexi,
-  };
-});
-
 const providerStatus = (mockPayments: boolean) =>
   Layer.unwrap(
     checkoutProviderLookup(mockPayments).pipe(
@@ -171,17 +110,15 @@ export const reopenPaymentPageRpc = Effect.fnUntraced(function* ({
   readonly orderId: string;
   readonly mockPayments?: true;
 }) {
-  const { locale, cookie } = yield* Caller;
+  const { locale } = yield* Caller;
   const orderId = workspaceReservationIdSchema.make(rawOrderId);
-  const accessCookie = Cookies.parseHeader(cookie ?? "")[
-    getReservationAccessCookieName(orderId)
-  ];
+  const accessCookie = yield* callerAccessCookie(orderId);
   return yield* collectCacheInvalidation(
     Effect.flatMap(CheckoutPaymentPageService, (pages) =>
       pages.reopen({ locale, orderId, accessCookie })
     ).pipe(
       Effect.provide(services(mockPayments === true)),
-      Effect.mapError(() => new PayStateRejected())
+      answerFailure(() => new PayStateRejected())
     )
   );
 });

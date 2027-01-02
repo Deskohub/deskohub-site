@@ -22,6 +22,7 @@ import {
   CustomerAccountSections,
   HeldCustomerAccount,
 } from "@deskohub/workspace-backend/features/account/backend/customer-account-sections";
+import { InvoiceCancellationService } from "@deskohub/workspace-backend/features/accounting/invoice-cancellation.service";
 import {
   countHeldPassWithdrawals,
   listHeldPassWithdrawalSummaries,
@@ -31,6 +32,7 @@ import {
 } from "@deskohub/workspace-backend/features/passes/admin/pass-withdrawals";
 import { UnlimitedPassWithdrawalContracts } from "@deskohub/workspace-backend/features/passes/backend/unlimited-pass-withdrawal-contracts";
 import { UnlimitedPassWithdrawals } from "@deskohub/workspace-backend/features/passes/backend/unlimited-pass-withdrawals";
+import { prepareReservationWithdrawal } from "@deskohub/workspace-backend/features/reservation/backend/reservation-withdrawal-contracts";
 import { WithdrawableContractFamilies } from "@deskohub/workspace-backend/features/withdrawal/backend/withdrawable-contract-families";
 import { WithdrawalService } from "@deskohub/workspace-backend/features/withdrawal/backend/withdrawal.service";
 import { WithdrawalEmails } from "@deskohub/workspace-backend/features/withdrawal/backend/withdrawal-emails.service";
@@ -63,6 +65,7 @@ import { paymentAttemptIdSchema } from "@/features/checkout/checkout-identifiers
 import { type OrderId, orderIdSchema } from "@/features/order";
 import { WithdrawalRepository } from "@/features/withdrawal/backend/withdrawal.repository";
 import { currencyCZK } from "@/shared/money/currencies";
+import { redeemPassPromotions } from "@/shared/testing/redeemed-promotions.test-utils";
 import { createWorkspacePostgresSuiteDatabase } from "@/shared/testing/workspace-postgres-test-database.test-utils";
 import { plainDateStringSchema } from "@/shared/utils/temporal";
 import type { PassTier } from "../pass-offer";
@@ -101,15 +104,17 @@ describe.skipIf(!testDatabase)("Unlimited pass withdrawals on Postgres", () => {
   const dotypos = makeInMemoryDotypos({ tables: [] });
   let isDotyposDown = false;
   const layer = Layer.mergeAll(
-    UnlimitedPassWithdrawals.Default.pipe(
-      Layer.provide(UnlimitedPassWithdrawalContracts.Default)
-    ),
+    UnlimitedPassWithdrawals.Default,
+    UnlimitedPassWithdrawalContracts.Default,
     WithdrawalRepository.Default
   ).pipe(
     Layer.provideMerge(
       Layer.mergeAll(
         testDatabase.layer,
         accounting,
+        Layer.mock(InvoiceCancellationService, {
+          reconcileForPassWithdrawal: () => Effect.void,
+        }),
         WorkspaceDatabaseAdvisoryLock.makeLayer(testDatabase.databasePool),
         Layer.succeed(DotyposService, {
           ...dotypos.service,
@@ -132,6 +137,7 @@ describe.skipIf(!testDatabase)("Unlimited pass withdrawals on Postgres", () => {
       A,
       E,
       | UnlimitedPassWithdrawals
+      | UnlimitedPassWithdrawalContracts
       | WithdrawalRepository
       | WorkspaceDatabase
       | WorkspaceDatabaseAdvisoryLock
@@ -244,12 +250,7 @@ describe.skipIf(!testDatabase)("Unlimited pass withdrawals on Postgres", () => {
       [
         id,
         acceptedAt,
-        earlyPerformanceConsent
-          ? {
-              earlyPerformanceConsent: true,
-              unlimitedPassEarlyStartRequested: true,
-            }
-          : {},
+        earlyPerformanceConsent ? { earlyPerformanceConsent: true } : {},
       ]
     );
     const product = { kind: "unlimited", tier } as const;
@@ -294,8 +295,8 @@ describe.skipIf(!testDatabase)("Unlimited pass withdrawals on Postgres", () => {
 
   const find = (id: string, accountId: CustomerAccountId) =>
     run(
-      Effect.flatMap(UnlimitedPassWithdrawals, (family) =>
-        family.find({ contractId: id, accountId, locale: "en-US" })
+      Effect.flatMap(UnlimitedPassWithdrawalContracts, (contracts) =>
+        contracts.find({ contractId: id, accountId, locale: "en-US" })
       )
     );
 
@@ -317,6 +318,7 @@ describe.skipIf(!testDatabase)("Unlimited pass withdrawals on Postgres", () => {
       paidAmount: contract.paidAmount,
       refundAmount: assessment.refundAmount,
       refundBasis: assessment.refundBasis,
+      prepareContract: contract.prepareWithdrawal,
     };
   };
 
@@ -673,7 +675,7 @@ describe.skipIf(!testDatabase)("Unlimited pass withdrawals on Postgres", () => {
       "reservation_state = 'creating_hold', dotypos_reservation_id = null, pass_day_hold_requested_at = now(), pass_day_hold_generation = uuid_generate_v7()";
     await setDay(
       "2027-03-31",
-      `${unknownBooking}, failure_code = 'ambiguous_pass_day_hold'`
+      `${unknownBooking}, failure_code = 'ambiguous_pass_day_hold', hold_outcome = 'ambiguous'`
     );
     await setDay("2027-03-31", `pass_day_hold_generation = '${generation}'`);
     await setDay("2027-04-01", unknownBooking);
@@ -707,6 +709,51 @@ describe.skipIf(!testDatabase)("Unlimited pass withdrawals on Postgres", () => {
       { date: "2027-04-01", reason: "booking-not-found", bookedOn: [] },
       { date: "2027-04-02", reason: "desk-move", bookedOn: [] },
     ]);
+  });
+
+  test("names both bookings of a day whose copy staff edited, until one is cancelled", async () => {
+    await pool.query("delete from contract_withdrawals");
+    const pass = await withdrawHoursAgo(50);
+    const date = "2027-04-01";
+    await pool.query(
+      `update workspace_reservations set reservation_state = 'cancelled'
+       where pass_id = $1 and service_date >= '2027-03-29' and service_date <> $2`,
+      [pass.id, date]
+    );
+    const generation = crypto.randomUUID();
+    (await bookingOn(pass.id, date))({
+      status: "NEW",
+      note: formatPassDayMarker(
+        pass.id,
+        Temporal.PlainDate.from(date),
+        generation
+      ),
+    });
+    const [first] = [...dotypos.reservations.values()].filter(({ note }) =>
+      note?.includes(generation)
+    );
+    if (!first) throw new Error("Expected the booking");
+    const id = DotyposReservationIdSchema.make(crypto.randomUUID());
+    dotypos.reservations.set(id, { ...first, id, seats: "2" });
+    await pool.query(
+      `update workspace_reservations set reservation_state = 'creating_hold',
+         dotypos_reservation_id = null, pass_day_hold_generation = $2,
+         pass_day_hold_requested_at = now() - interval '50 hours'
+       where pass_id = $1 and service_date = $3`,
+      [pass.id, generation, date]
+    );
+
+    for (const _attempt of [1, 2])
+      expect(await retry(pass.id)).toMatchObject({
+        outcome: "failed",
+        withdrawal: {
+          isHeldUp: true,
+          days: [{ date, reason: "two-bookings", bookedOn: [date, date] }],
+        },
+      });
+    dotypos.reservations.set(first.id, { ...first, status: "CANCELLED" });
+    expect((await retry(pass.id)).outcome).toBe("settled");
+    expect(dotypos.reservations.get(id)?.status).toBe("CANCELLED");
   });
 
   test("keeps a held-up withdrawal visible while Dotypos can't be read or the pass is changing", async () => {
@@ -811,20 +858,18 @@ describe.skipIf(!testDatabase)("Unlimited pass withdrawals on Postgres", () => {
     );
   });
 
-  test("rolls back the cutoff and refund when the withdrawal statement cannot be recorded", async () => {
+  test("rolls back the cutoff, refund and promotions when the withdrawal statement cannot be recorded", async () => {
     const pass = await seedPass();
-    const statement = await statementFor(pass, secondDay);
+    const { claims } = await redeemPassPromotions(testDatabase, {
+      orderId: pass.id,
+      paymentAttemptId: pass.attempt,
+      promotion: "voucher",
+    });
+    const statement = await statementFor(pass, beforeStart);
     const error = await run(
       Effect.flip(
-        recordWithdrawal({
-          ...statement,
-          refundBasis: {
-            kind: "partial",
-            unit: "day",
-            unstarted: 30,
-            total: 30,
-          },
-        })
+        // Postgres refuses a zero byte, so only the statement's insert fails.
+        recordWithdrawal({ ...statement, contractLabel: "\u0000" })
       )
     );
     expect(error._tag).toBe("EffectDrizzleQueryError");
@@ -834,6 +879,8 @@ describe.skipIf(!testDatabase)("Unlimited pass withdrawals on Postgres", () => {
       refund_state: "not_required",
       refund_target_value: null,
     });
+    const kept = { state: "redeemed", releaseReason: null, releasedAt: null };
+    expect(await claims()).toEqual([kept, kept]);
   });
 
   test("refuses a previously quoted pass once its status changes", async () => {
@@ -1038,61 +1085,124 @@ describe.skipIf(!testDatabase)("Unlimited pass withdrawals on Postgres", () => {
     await expectRefused({
       ...statement,
       contract: { kind: "reservation", id: day.id },
+      prepareContract: prepareReservationWithdrawal(day.id),
     });
   });
 
-  test("stamps cancelledAt on an open auto-renewal authorization when withdrawing an Unlimited pass", async () => {
-    const pass = await seedPass();
-    const hex64 = "a".repeat(64);
-    await pool.query(
-      `insert into unlimited_auto_renewal_authorizations (
-        payment_attempt_id, holder_version, next_renewal_on,
-        amount_value, amount_exponent, currency,
-        terms_path, terms_hash, quote_fingerprint, accepted_at
-      ) values ($1, 0, '2027-04-26', $2, 2, 'CZK', '/terms', $3, $3, $4)`,
-      [pass.attempt, amount.value, hex64, paidAt]
-    );
-    const statement = await statementFor(pass, beforeStart);
-    expect(await record(statement)).toMatchObject({ recorded: true });
-    const { rows } = await pool.query<{
-      cancelled_at: string | null;
-      prepaid_successor_order_id: string | null;
-    }>(
-      `select cancelled_at, prepaid_successor_order_id
-       from unlimited_auto_renewal_authorizations
-       where payment_attempt_id = $1`,
-      [pass.attempt]
-    );
-    expect(rows).toHaveLength(1);
-    expect(rows[0]?.cancelled_at).not.toBeNull();
-    expect(Temporal.Instant.from(rows[0]?.cancelled_at ?? "").toString()).toBe(
-      beforeStart.toString()
-    );
-    expect(rows[0]?.prepaid_successor_order_id).toBeNull();
+  describe("of a pass that renews automatically", () => {
+    const agree = async (
+      pass: Awaited<ReturnType<typeof seedPass>>,
+      ended: { at: string; reason: string } | null
+    ) => {
+      await pool.query(
+        `insert into unlimited_renewal_agreements (
+          accepted_attempt_id, account_id, current_pass_id, provider_contract_id,
+          next_renewal_on, amount_value, amount_exponent, currency,
+          terms_path, terms_hash, quote_fingerprint, accepted_at, ended_at, end_reason
+        ) values ($1, $2, $3, 'synthetic-contract', '2027-04-26', $4, 2, 'CZK',
+          '/terms', $5, $5, $6, $7, $8)`,
+        [
+          pass.attempt,
+          pass.buyer,
+          pass.id,
+          amount.value,
+          "a".repeat(64),
+          paidAt,
+          ended?.at ?? null,
+          ended?.reason ?? null,
+        ]
+      );
+    };
+    const ending = async (pass: Awaited<ReturnType<typeof seedPass>>) => {
+      const { rows } = await pool.query<{
+        ended_at: string;
+        end_reason: string;
+      }>(
+        "select ended_at, end_reason from unlimited_renewal_agreements where accepted_attempt_id = $1",
+        [pass.attempt]
+      );
+      return rows.map(({ ended_at, end_reason }) => ({
+        at: Temporal.Instant.from(ended_at).toString(),
+        reason: end_reason,
+      }));
+    };
+
+    test("ends the renewal agreement", async () => {
+      const pass = await seedPass();
+      await agree(pass, null);
+      const statement = await statementFor(pass, beforeStart);
+      expect(await record(statement)).toMatchObject({ recorded: true });
+      expect(await ending(pass)).toEqual([
+        { at: beforeStart.toString(), reason: "withdrawn" },
+      ]);
+    });
+
+    test("keeps when and why the customer already ended the agreement", async () => {
+      const pass = await seedPass();
+      const earlier = { at: "2027-03-25T10:00:00Z", reason: "customer" };
+      await agree(pass, earlier);
+      const statement = await statementFor(pass, beforeStart);
+      expect(await record(statement)).toMatchObject({ recorded: true });
+      expect(await ending(pass)).toEqual([earlier]);
+    });
   });
 
-  test("preserves an already-cancelled auto-renewal authorization timestamp on withdrawal", async () => {
-    const pass = await seedPass();
-    const hex64 = "b".repeat(64);
-    const earlierCancelledAt = "2027-03-25T10:00:00Z";
-    await pool.query(
-      `insert into unlimited_auto_renewal_authorizations (
-        payment_attempt_id, holder_version, next_renewal_on,
-        amount_value, amount_exponent, currency,
-        terms_path, terms_hash, quote_fingerprint, accepted_at, cancelled_at
-      ) values ($1, 0, '2027-04-26', $2, 2, 'CZK', '/terms', $3, $3, $4, $5)`,
-      [pass.attempt, amount.value, hex64, paidAt, earlierCancelledAt]
-    );
+  test.each([
+    ["discount", amount],
+    ["voucher", amount],
+    ["voucher", currencyCZK(0)],
+  ] as const)(
+    "gives a %s and the first-booking invitation back once after a full withdrawal of a pass paid %o",
+    async (promotion, paid) => {
+      const pass = await seedPass(paid);
+      const { claims, canUseInvitation } = await redeemPassPromotions(
+        testDatabase,
+        { orderId: pass.id, paymentAttemptId: pass.attempt, promotion }
+      );
+      expect(await canUseInvitation()).toBe(false);
+      const statement = await statementFor(pass, beforeStart);
+      const recorded = await Promise.all([
+        record(statement),
+        record(statement),
+      ]);
+      expect(recorded.filter(({ recorded }) => recorded)).toHaveLength(1);
+      const released = {
+        state: "released",
+        releaseReason: "customer_withdrawal",
+        releasedAt: new Date(beforeStart.epochMilliseconds).toISOString(),
+      };
+      expect(await claims()).toEqual([released, released]);
+      expect(await canUseInvitation()).toBe(true);
+
+      await record({ ...statement, submittedAt: secondDay });
+      expect(await claims()).toEqual([released, released]);
+    }
+  );
+
+  test.each([amount, currencyCZK(0)])(
+    "keeps the promotions of a pass paid %o used after a partial withdrawal",
+    async (paid) => {
+      const pass = await seedPass(paid);
+      const { claims, canUseInvitation } = await redeemPassPromotions(
+        testDatabase,
+        {
+          orderId: pass.id,
+          paymentAttemptId: pass.attempt,
+          promotion: "voucher",
+        }
+      );
+      const statement = await statementFor(pass, secondDay);
+      expect(statement.refundBasis.kind).toBe("partial");
+      await record(statement);
+      const kept = { state: "redeemed", releaseReason: null, releasedAt: null };
+      expect(await claims()).toEqual([kept, kept]);
+      expect(await canUseInvitation()).toBe(false);
+    }
+  );
+
+  test("refuses a full-refund statement of a zero-payment pass once its service started", async () => {
+    const pass = await seedPass(currencyCZK(0));
     const statement = await statementFor(pass, beforeStart);
-    expect(await record(statement)).toMatchObject({ recorded: true });
-    const { rows } = await pool.query<{ cancelled_at: string | null }>(
-      `select cancelled_at
-       from unlimited_auto_renewal_authorizations
-       where payment_attempt_id = $1`,
-      [pass.attempt]
-    );
-    expect(Temporal.Instant.from(rows[0]?.cancelled_at ?? "").toString()).toBe(
-      earlierCancelledAt
-    );
+    await expectRefused({ ...statement, submittedAt: secondDay });
   });
 });

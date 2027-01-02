@@ -18,6 +18,7 @@ import type { passPurchaseQuoteCodec } from "@deskohub/workspace-domain/features
 import type { PlainDate } from "@deskohub/workspace-domain/shared/utils/temporal";
 import { sql } from "drizzle-orm";
 import {
+  type AnyPgColumn,
   boolean,
   check,
   date,
@@ -32,6 +33,7 @@ import { instant } from "../instant";
 import { customerAccounts } from "./customer-accounts";
 import { orders } from "./orders";
 import { quotedSqlList } from "./sql-list";
+import { unlimitedRenewalAgreements } from "./unlimited-renewal-agreements";
 
 export const passPurchases = pgTable(
   "pass_purchases",
@@ -51,6 +53,17 @@ export const passPurchases = pgTable(
     holderVersion: integer("holder_version").notNull().default(0),
     renewsPassId: text("renews_pass_id").$type<OrderId>(),
     autoRenew: boolean("auto_renew").notNull().default(false),
+    /**
+     * The agreement this pass renews under. A customer's own purchase gets it
+     * when it activates, and a pass the agreement renews has it from the start.
+     * So an unpaid order that has one is charged by the agreement alone.
+     */
+    renewalAgreementId: text("renewal_agreement_id").references(
+      (): AnyPgColumn => unlimitedRenewalAgreements.id,
+      { onDelete: "set null" }
+    ),
+    /** The assigned desk's name when Workspace ordered an automatic renewal. */
+    renewedDeskName: text("renewed_desk_name"),
     product: text("product").notNull().$type<"entry-pack" | "unlimited">(),
     tier: text("tier").notNull().$type<PassTier>(),
     entryCount: integer("entry_count").$type<EntryPackSize>(),
@@ -127,5 +140,6 @@ export const passPurchases = pgTable(
     index("pass_purchases_buyer_idx").on(t.buyerAccountId),
     index("pass_purchases_holder_idx").on(t.holderAccountId),
     index("pass_purchases_renews_pass_idx").on(t.renewsPassId),
+    index("pass_purchases_renewal_agreement_idx").on(t.renewalAgreementId),
   ]
 );

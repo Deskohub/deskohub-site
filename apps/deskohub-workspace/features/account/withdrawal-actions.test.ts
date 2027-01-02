@@ -4,6 +4,7 @@ import "@/shared/testing/workspace-test-env";
 
 import { beforeEach, describe, expect, mock, test } from "bun:test";
 import { Context, Effect, Layer, Schema } from "effect";
+import { CustomerAccountAccessError } from "@/features/account/customer-account";
 import { m } from "@/features/i18n";
 import { CoworkPassesReleaseGate } from "@/features/passes/backend/cowork-passes-release-gate";
 import {
@@ -72,6 +73,8 @@ const contractKinds: string[] = [];
 const withdrawalId = Schema.decodeSync(withdrawalIdSchema)("withdrawal-1");
 // Whether the mocked profile has a name for the statement.
 let profileNamed = true;
+// Why the service refuses the account, if it does.
+let accountRefusal: CustomerAccountAccessError | undefined;
 const paid = { value: 300_000, exponent: 2, currency: "CZK" };
 const makeQuote = (contractId: string) => ({
   contractId,
@@ -87,7 +90,8 @@ const makeQuote = (contractId: string) => ({
 Object.assign(WithdrawalService, {
   Live: Layer.mock(WithdrawalService, {
     quote: (input) =>
-      Effect.sync(() => {
+      Effect.gen(function* () {
+        if (accountRefusal) return yield* accountRefusal;
         contractKinds.push(input.contract.kind);
         calls.push(`quote ${input.accountId} ${input.contract.id}`);
         return makeQuote(input.contract.id);
@@ -125,6 +129,7 @@ describe("withdrawal actions", () => {
     released = true;
     passesReleased = true;
     profileNamed = true;
+    accountRefusal = undefined;
     calls.length = 0;
     contractKinds.length = 0;
     currentUser = Effect.succeed({
@@ -280,10 +285,35 @@ describe("withdrawal actions", () => {
     expect(await withdrawFromContract({ contract: reservation })).toEqual(
       signIn
     );
-    // The read that settles an unclear withdrawal gives the same reason.
-    expect(await quoteContractWithdrawal({ contract: reservation })).toEqual(
-      signIn
+    // The read that settles an unclear withdrawal gives the same words, which
+    // a page from before `accountError` shows, and names the reason.
+    expect(
+      await quoteContractWithdrawal({ contract: reservation })
+    ).toMatchObject({ ...signIn, accountError: "session-expired" });
+    expect(calls).toEqual([]);
+  });
+
+  test("a quote names an account being deleted, and no reason a retry can outlast", async () => {
+    const { quoteContractWithdrawal } = await importActions();
+    accountRefusal = new CustomerAccountAccessError({
+      reason: "link-required",
+      linkReason: "deletion-requested",
+    });
+    expect(
+      await quoteContractWithdrawal({ contract: reservation })
+    ).toMatchObject({
+      serverError: m.accountDeletionPendingError({}, { locale: "en-US" }),
+      accountError: "deletion-requested",
+    });
+
+    accountRefusal = new CustomerAccountAccessError({ reason: "unavailable" });
+    const unavailable = await quoteContractWithdrawal({
+      contract: reservation,
+    });
+    expect(unavailable.serverError).toBe(
+      m.accountUnavailableDescription({}, { locale: "en-US" })
     );
+    expect(unavailable).not.toHaveProperty("accountError");
     expect(calls).toEqual([]);
   });
 });

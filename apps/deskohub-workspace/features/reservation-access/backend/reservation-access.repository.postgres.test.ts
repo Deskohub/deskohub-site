@@ -21,7 +21,6 @@ const testDatabase = await connectWorkspacePostgresTestDatabase();
 const deviceId = IgloohomeDeviceIdSchema.make("synthetic-keypad");
 const target = {
   deviceId,
-  scheduledAccessStartsAt: Temporal.Instant.from("2030-03-04T08:00:00Z"),
   accessStartsAt: Temporal.Instant.from("2030-03-04T08:00:00Z"),
   accessEndsAt: Temporal.Instant.from("2030-03-04T17:00:00Z"),
 };
@@ -83,7 +82,6 @@ describe.skipIf(!testDatabase)(
           repository.claim({
             id: grant.id,
             reservationId,
-            scheduledAccessStartsAt: bounds.scheduledAccessStartsAt,
             accessStartsAt: bounds.accessStartsAt,
             accessEndsAt: bounds.accessEndsAt,
             accessName: `Deskohub ${grant.id}`,
@@ -97,6 +95,8 @@ describe.skipIf(!testDatabase)(
           reservationId,
           accessCode,
           pinId: IgloohomePinIdSchema.make("synthetic-pin"),
+          validFrom: bounds.accessStartsAt,
+          validUntil: bounds.accessEndsAt,
           issuedAt: Temporal.Now.instant(),
         })
       );
@@ -122,7 +122,6 @@ describe.skipIf(!testDatabase)(
             repository.claim({
               id: grant.id,
               reservationId,
-              scheduledAccessStartsAt: target.scheduledAccessStartsAt,
               accessStartsAt: target.accessStartsAt,
               accessEndsAt: target.accessEndsAt,
               accessName: `Deskohub ${grant.id}`,
@@ -156,7 +155,6 @@ describe.skipIf(!testDatabase)(
           repository.claim({
             id: grant.id,
             reservationId,
-            scheduledAccessStartsAt: target.scheduledAccessStartsAt,
             accessStartsAt: target.accessStartsAt,
             accessEndsAt: target.accessEndsAt,
             accessName: `Deskohub ${grant.id}`,
@@ -189,7 +187,6 @@ describe.skipIf(!testDatabase)(
         repository.claim({
           id: ensured.id,
           reservationId,
-          scheduledAccessStartsAt: target.scheduledAccessStartsAt,
           accessStartsAt: target.accessStartsAt,
           accessEndsAt: target.accessEndsAt,
           accessName: `Deskohub ${ensured.id}`,
@@ -219,7 +216,6 @@ describe.skipIf(!testDatabase)(
         repository.loadIssuedCode({
           id: grant.id,
           reservationId,
-          scheduledAccessStartsAt: target.scheduledAccessStartsAt,
           accessStartsAt: target.accessStartsAt,
           accessEndsAt: target.accessEndsAt,
         })
@@ -235,7 +231,6 @@ describe.skipIf(!testDatabase)(
       const { accessCode, grant } = await issueGrant(reservationId);
       const exactSpan = {
         ...target,
-        scheduledAccessStartsAt: Temporal.Instant.from("2030-03-04T08:45:00Z"),
         accessStartsAt: Temporal.Instant.from("2030-03-04T08:45:00Z"),
         accessEndsAt: Temporal.Instant.from("2030-03-04T16:30:00Z"),
       };
@@ -260,7 +255,6 @@ describe.skipIf(!testDatabase)(
           repository.loadIssuedCode({
             id: grant.id,
             reservationId,
-            scheduledAccessStartsAt: grant.scheduledAccessStartsAt,
             accessStartsAt: grant.accessStartsAt,
             accessEndsAt: grant.accessEndsAt,
           })
@@ -273,7 +267,6 @@ describe.skipIf(!testDatabase)(
       await issueGrant(reservationId);
       const moved = {
         ...target,
-        scheduledAccessStartsAt: Temporal.Instant.from("2030-03-05T08:00:00Z"),
         accessStartsAt: Temporal.Instant.from("2030-03-05T08:00:00Z"),
         accessEndsAt: Temporal.Instant.from("2030-03-05T17:00:00Z"),
       };
@@ -287,9 +280,7 @@ describe.skipIf(!testDatabase)(
       );
 
       expect(ensured.state).toBe("pending");
-      expect(
-        ensured.scheduledAccessStartsAt.equals(moved.scheduledAccessStartsAt)
-      ).toBe(true);
+      expect(ensured.accessStartsAt.equals(moved.accessStartsAt)).toBe(true);
       // The replaced credential stays findable in the Igloohome app until the
       // replacement's request records its own name.
       expect(ensured.accessName).toBe(`Deskohub ${ensured.id}`);
@@ -299,7 +290,6 @@ describe.skipIf(!testDatabase)(
       const reservationId = await insertReservation();
       const { accessCode, grant } = await issueGrant(reservationId);
       const moved = {
-        scheduledAccessStartsAt: Temporal.Instant.from("2030-03-04T08:30:00Z"),
         accessStartsAt: Temporal.Instant.from("2030-03-04T08:30:00Z"),
         accessEndsAt: Temporal.Instant.from("2030-03-04T16:45:00Z"),
       };
@@ -319,9 +309,6 @@ describe.skipIf(!testDatabase)(
       const stored = await run((repository) =>
         repository.findByReservationId(reservationId)
       );
-      expect(
-        stored?.scheduledAccessStartsAt.equals(moved.scheduledAccessStartsAt)
-      ).toBe(true);
       expect(stored?.accessStartsAt.equals(moved.accessStartsAt)).toBe(true);
       expect(stored?.accessEndsAt.equals(moved.accessEndsAt)).toBe(true);
       expect(
@@ -340,7 +327,7 @@ describe.skipIf(!testDatabase)(
       const { grant } = await issueGrant(reservationId);
       const staleRead = {
         ...target,
-        scheduledAccessStartsAt: Temporal.Instant.from("2030-03-04T08:15:00Z"),
+        accessStartsAt: Temporal.Instant.from("2030-03-04T08:15:00Z"),
       };
 
       const rescheduled = await run((repository) =>
@@ -350,9 +337,7 @@ describe.skipIf(!testDatabase)(
           from: staleRead,
           to: {
             ...target,
-            scheduledAccessStartsAt: Temporal.Instant.from(
-              "2030-03-04T08:30:00Z"
-            ),
+            accessStartsAt: Temporal.Instant.from("2030-03-04T08:30:00Z"),
           },
           rescheduledAt: Temporal.Now.instant(),
         })
@@ -362,9 +347,7 @@ describe.skipIf(!testDatabase)(
       const stored = await run((repository) =>
         repository.findByReservationId(reservationId)
       );
-      expect(
-        stored?.scheduledAccessStartsAt.equals(target.scheduledAccessStartsAt)
-      ).toBe(true);
+      expect(stored?.accessStartsAt.equals(target.accessStartsAt)).toBe(true);
     });
 
     test("leaves a grant that is no longer issued", async () => {
@@ -399,7 +382,6 @@ describe.skipIf(!testDatabase)(
       const { accessCode, grant } = await issueGrant(reservationId);
       const rescheduled = {
         ...target,
-        scheduledAccessStartsAt: Temporal.Instant.from("2030-03-04T08:30:00Z"),
         accessStartsAt: Temporal.Instant.from("2030-03-04T08:30:00Z"),
       };
       await run((repository) =>
@@ -441,7 +423,6 @@ describe.skipIf(!testDatabase)(
       const { grant } = await issueGrant(reservationId);
       const moved = {
         ...target,
-        scheduledAccessStartsAt: Temporal.Instant.from("2030-03-04T08:30:00Z"),
         accessStartsAt: Temporal.Instant.from("2030-03-04T08:30:00Z"),
       };
       const reschedule = () =>
@@ -459,11 +440,10 @@ describe.skipIf(!testDatabase)(
       expect((await reschedule())?.state).toBe("issued");
     });
 
-    test("lets only a request with the current scheduled bounds claim a grant and load its PIN", async () => {
+    test("lets only a request with the current bounds claim a grant and load its PIN", async () => {
       const reservationId = await insertReservation();
       const moved = {
         ...target,
-        scheduledAccessStartsAt: Temporal.Instant.from("2030-03-04T10:00:00Z"),
         accessStartsAt: Temporal.Instant.from("2030-03-04T10:00:00Z"),
         accessEndsAt: Temporal.Instant.from("2030-03-04T19:00:00Z"),
       };
@@ -482,7 +462,6 @@ describe.skipIf(!testDatabase)(
           repository.claim({
             id: stale.id,
             reservationId,
-            scheduledAccessStartsAt: bounds.scheduledAccessStartsAt,
             accessStartsAt: bounds.accessStartsAt,
             accessEndsAt: bounds.accessEndsAt,
             accessName: `Deskohub ${stale.id}`,
@@ -490,13 +469,8 @@ describe.skipIf(!testDatabase)(
           })
         );
       // Each bound alone decides the claim, whatever order requests run in.
-      const staleStart = {
-        ...moved,
-        scheduledAccessStartsAt: target.scheduledAccessStartsAt,
-      };
+      const staleStart = { ...moved, accessStartsAt: target.accessStartsAt };
       const staleEnd = { ...moved, accessEndsAt: target.accessEndsAt };
-      // After the reservation starts, a request in the next hour programs a
-      // later start for the same scheduled bounds.
       const laterAccessStart = {
         ...moved,
         accessStartsAt: Temporal.Instant.from("2030-03-04T11:00:00Z"),
@@ -518,6 +492,8 @@ describe.skipIf(!testDatabase)(
           reservationId,
           accessCode,
           pinId: IgloohomePinIdSchema.make("synthetic-moved-pin"),
+          validFrom: moved.accessStartsAt,
+          validUntil: moved.accessEndsAt,
           issuedAt: Temporal.Now.instant(),
         })
       );
@@ -528,7 +504,6 @@ describe.skipIf(!testDatabase)(
             .loadIssuedCode({
               id: current.id,
               reservationId,
-              scheduledAccessStartsAt: bounds.scheduledAccessStartsAt,
               accessStartsAt: bounds.accessStartsAt,
               accessEndsAt: bounds.accessEndsAt,
             })

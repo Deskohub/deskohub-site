@@ -1,9 +1,7 @@
 import { describe, expect, test } from "bun:test";
+import { campaignImageFolder } from "@deskohub/workspace-domain/features/email-campaigns/campaign-image-storage";
 import { Option } from "effect";
-import {
-  campaignImageFolder,
-  isUploadedCampaignImage,
-} from "./campaign-image-account";
+import { isUploadedCampaignImage } from "./campaign-image-account";
 
 const cloudName = Option.some("synthetic-cloud");
 const delivery = "https://res.cloudinary.com/synthetic-cloud/image/upload";

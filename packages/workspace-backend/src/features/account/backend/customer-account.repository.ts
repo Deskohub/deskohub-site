@@ -8,7 +8,7 @@ import {
 import { customerAccounts } from "../../../db/schema";
 import { authUser } from "../../../db/schema/auth";
 import type { DatabaseQueryError } from "../../../db/sql-constraint";
-import { cancelOpenUnlimitedAutoRenewalsForAccount } from "../../passes/backend/unlimited-auto-renewals";
+import { endRenewalsForAccount } from "../../passes/backend/unlimited-auto-renewal-ledger";
 import { removeSavedCardsForAccount } from "./saved-card/saved-card-contract.repository";
 
 /**
@@ -89,11 +89,7 @@ export class CustomerAccountRepository extends Context.Service<
                     pendingDotyposCustomerId: null,
                   },
                 });
-              yield* cancelOpenUnlimitedAutoRenewalsForAccount(
-                db,
-                accountId,
-                deletedAt
-              );
+              yield* endRenewalsForAccount(db, accountId, deletedAt);
               yield* removeSavedCardsForAccount(db, accountId);
             })
           )

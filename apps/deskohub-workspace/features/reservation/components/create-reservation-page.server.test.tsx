@@ -9,10 +9,8 @@ import {
   noCoworkBookingPasses,
 } from "@deskohub/workspace-domain/features/cowork/cowork-entry-packs";
 import { getCoworkDateAdvertisedPriceRequests } from "@deskohub/workspace-domain/features/reservation/cowork-advertised-price";
-import {
-  type NormalizedCoworkReservationOrder,
-  normalizedCoworkReservationOrderSchema,
-} from "@deskohub/workspace-domain/features/reservation/cowork-reservation.i18n";
+import type { NormalizedCoworkReservationOrder } from "@deskohub/workspace-domain/features/reservation/cowork-reservation.i18n";
+import { normalizedCoworkReservationOrderSchema } from "@deskohub/workspace-domain/features/reservation/normalized-reservation-order";
 import type {
   CustomerLastReservationForKind,
   ReservationCheckoutAccount,
@@ -34,6 +32,7 @@ import { recordReservationPagePreloads } from "@/features/reservation/backend/re
 import type { PreloadedWorkspaceAvailability } from "@/features/reservation/workspace-availability";
 import { getOfficeAvailabilityQuery } from "@/features/reservation/workspace-availability";
 import { TeamTableReleaseGate } from "@/features/team-table/backend/team-table-release-gate";
+import { CurrentWorkspaceRequestHeaders } from "@/shared/backend/workspace-request-context";
 import {
   renderComponentElement,
   requireElement,
@@ -168,7 +167,7 @@ mock.module(
   "@/features/checkout/backend/checkout/pay-state-checkout-view",
   () => ({
     ...checkoutView,
-    checkoutOfficeSelectionForVisitorServices: officeCheckout.services,
+    checkoutPeopleSelectionForVisitorServices: officeCheckout.services,
   })
 );
 
@@ -177,8 +176,8 @@ const { createReservationPage } = await import(
 );
 const {
   checkoutContactReturnState,
-  checkoutOfficeSelectionCookieName,
-  sealCheckoutOfficeSelection,
+  checkoutPeopleSelectionCookieName,
+  sealCheckoutPeopleSelection,
 } = await import(
   "@/features/reservation/backend/checkout-contact-return-state"
 );
@@ -792,7 +791,7 @@ test("reopens attendee selection for a verified three-seat office return issued 
         status: "profile-missing",
         continuesCheckout: false,
       }),
-      checkoutOfficeSelection: undefined,
+      checkoutPeopleSelection: undefined,
     })
   );
 });
@@ -819,11 +818,11 @@ test("restores office attendees only for the verified contact and its originatin
       .pipe(Effect.provide(TestSealedStateKeys))
   );
   const cookie = await Effect.runPromise(
-    sealCheckoutOfficeSelection({ id, selection: officeSelection }).pipe(
+    sealCheckoutPeopleSelection({ id, selection: officeSelection }).pipe(
       Effect.provide(TestSealedStateKeys)
     )
   );
-  const cookieName = checkoutOfficeSelectionCookieName(id);
+  const cookieName = checkoutPeopleSelectionCookieName(id);
   draftCookies.set(cookieName, cookie);
   const family = {
     ...createPreloadFreeFamily(),
@@ -850,7 +849,7 @@ test("restores office attendees only for the verified contact and its originatin
   expect(family.renderForm).toHaveBeenCalledWith(
     expect.objectContaining({
       checkoutCustomer: expect.objectContaining({ continuesCheckout: true }),
-      checkoutOfficeSelection: officeSelection,
+      checkoutPeopleSelection: officeSelection,
     })
   );
 
@@ -933,7 +932,7 @@ test("restores the office people from Pay for its author only", async () => {
   await renderEdit();
   expect(family.renderForm.mock.calls.at(-1)?.[0]).toMatchObject({
     initialValues: { name: officeCheckout.reservation.name },
-    checkoutOfficeSelection: {
+    checkoutPeopleSelection: {
       kind: "people",
       people: { contactAttends: true, invitees: [officeCheckout.inviteeEmail] },
     },
@@ -942,7 +941,7 @@ test("restores the office people from Pay for its author only", async () => {
   officeCheckout.signInAsAnotherAccount();
   await renderEdit();
   expect(
-    family.renderForm.mock.calls.at(-1)?.[0].checkoutOfficeSelection
+    family.renderForm.mock.calls.at(-1)?.[0].checkoutPeopleSelection
   ).toBeUndefined();
 });
 
@@ -1012,6 +1011,7 @@ describe("the reservation page recipe", () => {
   const loadContent = async (
     family: ReturnType<typeof createFakeFamily>,
     request: {
+      readonly headers?: Headers;
       readonly checkoutAccount?: ReservationCheckoutAccount<"cowork">;
       readonly restoredReservation?: typeof restoredReservation;
       readonly searchParams?: SearchParamsRecord;
@@ -1027,7 +1027,10 @@ describe("the reservation page recipe", () => {
           restoredReservation: request.restoredReservation,
           searchParams: request.searchParams ?? {},
         })
-        .pipe(Effect.provide(preloads.layer))
+        .pipe(
+          Effect.provide(preloads.layer),
+          Effect.provideService(CurrentWorkspaceRequestHeaders, request.headers)
+        )
     );
     return { content, preloads };
   };
@@ -1123,6 +1126,37 @@ describe("the reservation page recipe", () => {
     expect(await initialMode(false, { name: "Grace Hopper" })).toBe("account");
     expect(await initialMode(false, { customer: "contact" })).toBe("contact");
   });
+
+  test.each([
+    ["Googlebot", false],
+    ["OAI-SearchBot", false],
+    ["GPTBot", false],
+    ["ExampleSpider", false],
+    ["Mozilla/5.0", true],
+    ["", true],
+    [
+      "Mozilla/5.0 (Linux; Android 11; CUBOT X30) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/141.0.0.0 Mobile Safari/537.36",
+      true,
+    ],
+    ["ChatGPT-User", true],
+    ["Playwright", true],
+  ] as const)(
+    "keeps pricing and selects the availability preload for %s",
+    async (userAgent, interactive) => {
+      const family = createFakeFamily();
+      const { form, preloads } = await loadForm(family, {
+        headers: new Headers({ "user-agent": userAgent }),
+      });
+      expect(preloads.availabilityPreloads).toHaveLength(interactive ? 1 : 0);
+      expect(form.initialAvailability).toHaveLength(interactive ? 1 : 0);
+      expect(preloads.advertisedPriceRequests).toHaveLength(1);
+      expect(family.offerings).toHaveBeenCalledWith(
+        form.initialValues,
+        form.initialAdvertisedPrices,
+        expect.objectContaining({ locale: form.locale })
+      );
+    }
+  );
 
   test("preloads prices and availability side by side and prices the offerings from them", async () => {
     const pricesStarted = Effect.runSync(Deferred.make<void>());

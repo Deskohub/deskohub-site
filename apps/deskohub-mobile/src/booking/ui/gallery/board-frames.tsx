@@ -47,7 +47,7 @@ import {
   OfficeBookingScreen,
   OfficeDaysControl,
 } from "../../family/office-booking-screen";
-import { OfficePeopleList } from "../../family/office-people-list";
+import { ReservationPeopleList } from "../../family/reservation-people-list";
 import { RestartNotice } from "../../family/restart-notice";
 import type { DateChoice } from "../../selection/booking-selection";
 import type { PragueDate } from "../../selection/prague-date";
@@ -999,7 +999,7 @@ function OfficeRange({
         title={sample("People")}
         aside={sample("2 of 6")}
       />
-      <OfficePeopleList
+      <ReservationPeopleList
         people={officeSamplePeople}
         contact={Option.some({
           name: "Alex Sample",

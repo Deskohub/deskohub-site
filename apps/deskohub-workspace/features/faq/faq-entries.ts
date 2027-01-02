@@ -240,11 +240,6 @@ export const getFaqGroups = (
           m.faqAnswerTransport({}, { locale })
         ),
         paragraph(
-          "bar",
-          m.faqQuestionBar({}, { locale }),
-          m.faqAnswerBar({}, { locale })
-        ),
-        paragraph(
           "rules",
           m.faqQuestionRules({}, { locale }),
           m.faqAnswerRules({}, { locale })

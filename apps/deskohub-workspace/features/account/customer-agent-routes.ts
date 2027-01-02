@@ -3,7 +3,6 @@ export {
   type CustomerAgentConsentRequest,
   type CustomerAgentConsentScope,
   customerAgentAuthorizePath,
-  customerAgentConsentPath,
   customerAgentConsentScopes,
   customerAgentDiscoveryPaths,
   customerMcpServerPath,

@@ -31,14 +31,6 @@ const differentMeaning: Readonly<Record<string, string>> = {
     "the administration's reservations; the website's are the customer's own",
 };
 
-/** Messages that still differ, each until the change named here is made. */
-const pending: Readonly<Record<string, string>> = {
-  booking_office_person_add_yourself:
-    "sits beside the door PIN text below, so its Vietnamese follows with it",
-  booking_review_people_pin_note:
-    "reworded on both sides when door PINs are held back until the booking day",
-};
-
 /** Each message's text by key, as JSON, so plural messages compare too. */
 type Catalog = ReadonlyMap<string, string>;
 
@@ -95,7 +87,7 @@ const websiteByEnglish = Map.groupBy(
 // message's translations, all from the same one.
 test("app messages with the website's English use the website's translations", () => {
   const differing = Array.from(english(app)).flatMap(([key, text]) => {
-    if (key in differentMeaning || key in pending) return [];
+    if (key in differentMeaning) return [];
     const twins = websiteByEnglish.get(text) ?? [];
     const own = translations(app, key);
     const differences = twins.map((twin) => ({
@@ -122,8 +114,6 @@ For each app message, do one of these:
 
 test("every exception names an app message", () => {
   expect(
-    Object.keys({ ...differentMeaning, ...pending }).filter(
-      (key) => !english(app).has(key)
-    )
+    Object.keys(differentMeaning).filter((key) => !english(app).has(key))
   ).toEqual([]);
 });

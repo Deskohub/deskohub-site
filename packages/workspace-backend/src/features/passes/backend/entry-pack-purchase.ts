@@ -38,15 +38,17 @@ import { reservationContactEmailSchema } from "@deskohub/workspace-domain/featur
 import { getCurrentWorkspaceDate } from "@deskohub/workspace-domain/features/reservation/reservation-date";
 import { moneyWithValue } from "@deskohub/workspace-domain/shared/money/money";
 import { currentInstant } from "@deskohub/workspace-domain/shared/utils/temporal";
-import { and, eq, sql } from "drizzle-orm";
+import { and, eq, gt, sql } from "drizzle-orm";
 import { Data, Effect, Schema } from "effect";
 import { WorkspaceDatabase } from "../../../db/database.service";
 import {
   discountApplications,
   orders,
   passPurchases,
-  unlimitedAutoRenewalAuthorizations,
+  paymentAttempts,
+  unlimitedRenewalAgreements,
 } from "../../../db/schema";
+import { logUnavailableFailure } from "../../../shared/answer-unavailable";
 import { CurrentCustomerAccount } from "../../account/backend/current-customer-account";
 import {
   ensurePassHolderAccount,
@@ -61,22 +63,33 @@ import { CheckoutAnalytics } from "../../checkout/backend/analytics/checkout-ana
 import { PaymentReturnDestination } from "../../checkout/backend/checkout/payment-return-destination";
 import {
   isCurrentPaymentSubmitAcceptance,
+  listPaymentSubmitDocuments,
   makePaymentSubmitDocumentEvidence,
   PaymentSubmitDocuments,
 } from "../../checkout/backend/checkout/payment-submit-documents";
+import { isUnopenedPaymentAttempt } from "../../checkout/backend/checkout/reusable-payment-attempt";
 import { LatePaymentVerificationService } from "../../checkout/backend/payment/late-payment-verification.service";
 import { OrderPaymentHandlers } from "../../checkout/backend/payment/order-payment-handlers.service";
 import { PaymentSessions } from "../../checkout/backend/payment/payment-session";
 import { LegalEvidenceEventRepository } from "../../checkout/backend/repositories/legal-evidence-event.repository";
+import {
+  type ProviderPaymentAttempt,
+  toPaymentAttempt,
+} from "../../checkout/backend/repositories/payment-attempt.repository";
 import {
   getAppliedPromotionDiscountId,
   getDiscountCommitmentPayload,
 } from "../../discounts/commitment";
 import type { CanonicalPromotionCode } from "../../discounts/contracts";
 import { DiscountService } from "../../discounts/discount.service";
-import { getPaymentSubmitLegalDocuments } from "../../legal/payment-submit-evidence";
+import {
+  carryDiscountCode,
+  quoteWithDiscountCode,
+  readReplacedOrderDiscountCode,
+} from "./carried-discount-code";
 import { CoworkPassesReleaseGate } from "./cowork-passes-release-gate";
 import {
+  canCustomerContinuePassPurchase,
   findOwnedEntryPackOrder,
   findOwnedPassPurchaseOrder,
 } from "./entry-pack-order";
@@ -117,7 +130,26 @@ export class EntryPackPurchaseError extends Data.TaggedError(
   readonly earlyStartRequired?: boolean;
   readonly orderId?: OrderId;
   readonly renewal?: UnlimitedAutoRenewalDisclosure;
+  /** With `holds-unavailable`: the buyer's newer purchase ended this one. */
+  readonly replacedByNewerPurchase?: true;
 }> {}
+
+class PassPurchaseFault extends Data.TaggedError("PassPurchaseFault")<{
+  readonly code:
+    | "created-order-missing"
+    | "entry-count-missing"
+    | "payment-handler-missing";
+}> {}
+
+/**
+ * Fails a purchase the buyer did nothing to stop. The buyer gets the same
+ * `unavailable` as for a refusal, so the fault is logged here.
+ */
+export const failPassPurchase = (code: PassPurchaseFault["code"]) =>
+  Effect.andThen(
+    logUnavailableFailure("unavailable", new PassPurchaseFault({ code })),
+    Effect.fail(new EntryPackPurchaseError({ reason: "unavailable" }))
+  );
 
 const decodeBilling = Schema.decodeEffect(reservationBillingSelectionSchema, {
   onExcessProperty: "error",
@@ -141,6 +173,9 @@ export const displayPassPurchasePrice = (
     quote.discounts.some(
       ({ discount }) => discount.id === quote.submittedCodeDiscountId
     ) && { appliedDiscountCode: quote.selection.submittedCode }),
+  ...(quote.unappliedDiscountCode && {
+    unappliedDiscountCode: quote.unappliedDiscountCode,
+  }),
   discounts: quote.discounts.map(({ discount, amount }) => ({
     id: discount.id,
     label: discount.label,
@@ -207,6 +242,8 @@ export const beginEntryPackPurchase = Effect.fn("beginEntryPackPurchase")(
     readonly buyerProfile?: CustomerProfileSave;
     readonly submittedCode?: CanonicalPromotionCode;
     readonly referralCode?: CanonicalPromotionCode;
+    /** The buyer's order this one replaces, whose code it takes over. */
+    readonly discountCodeOrderId?: OrderId;
   }) {
     yield* requirePassPurchasesEnabled();
     const current = yield* CurrentCustomerAccount;
@@ -256,24 +293,35 @@ export const beginEntryPackPurchase = Effect.fn("beginEntryPackPurchase")(
         }
 
         const purchasedAt = yield* currentInstant;
-        const { quote, validFrom, validUntil } = yield* quoteEntryPack({
-          ...input,
-          buyer: dotyposCustomerId,
-          purchasedAt,
-        });
+        const { quote, discountInput, validFrom, validUntil } =
+          yield* quoteEntryPack({
+            ...input,
+            buyer: dotyposCustomerId,
+            purchasedAt,
+          });
         const acceptedQuote = yield* Schema.encodeEffect(
           passPurchaseQuoteCodec
-        )({
-          ...quote,
-          selection: {
-            ...(input.submittedCode !== undefined && {
-              submittedCode: input.submittedCode,
-            }),
-            ...(input.referralCode !== undefined && {
-              referralCode: input.referralCode,
-            }),
-          },
-        });
+        )(
+          input.submittedCode !== undefined
+            ? {
+                ...quote,
+                selection: {
+                  submittedCode: input.submittedCode,
+                  ...(input.referralCode !== undefined && {
+                    referralCode: input.referralCode,
+                  }),
+                },
+              }
+            : yield* carryDiscountCode(
+                input.discountCodeOrderId &&
+                  (yield* readReplacedOrderDiscountCode({
+                    buyerAccountId: session.accountId,
+                    product: "entry-pack",
+                    orderIds: [input.discountCodeOrderId],
+                  })),
+                { ...discountInput, baseQuote: quote }
+              )
+        );
 
         return yield* transaction(
           Effect.gen(function* () {
@@ -366,7 +414,7 @@ const readOwnedPayablePass = Effect.fn("readOwnedPayablePass")(function* (
     };
   }
   if (purchase.entryCount === null) {
-    return yield* new EntryPackPurchaseError({ reason: "unavailable" });
+    return yield* failPassPurchase("entry-count-missing");
   }
   const product = {
     kind: "entry-pack",
@@ -378,6 +426,36 @@ const readOwnedPayablePass = Effect.fn("readOwnedPayablePass")(function* (
     product,
     discountableSubtotal: getEntryPackPrice(product),
   };
+});
+
+/** Starting an Unlimited purchase voids the buyer's earlier unpaid one. */
+const requireUnreplacedUnlimitedPass = Effect.fnUntraced(function* ({
+  order,
+  purchase,
+}: {
+  readonly order: Pick<typeof orders.$inferSelect, "createdAt">;
+  readonly purchase: PassPurchase;
+}) {
+  if (purchase.product !== "unlimited" || purchase.status !== "void") return;
+  const { db } = yield* WorkspaceDatabase;
+  const [newer] = yield* db
+    .select({ id: passPurchases.id })
+    .from(passPurchases)
+    .innerJoin(orders, eq(orders.id, passPurchases.id))
+    .where(
+      and(
+        eq(passPurchases.buyerAccountId, purchase.buyerAccountId),
+        eq(passPurchases.product, "unlimited"),
+        gt(orders.createdAt, order.createdAt)
+      )
+    )
+    .limit(1);
+  if (newer) {
+    return yield* new EntryPackPurchaseError({
+      reason: "holds-unavailable",
+      replacedByNewerPurchase: true,
+    });
+  }
 });
 
 const requireOpenUnlimitedPassQuote = Effect.fnUntraced(function* (
@@ -575,6 +653,7 @@ export const repriceEntryPackPurchase = Effect.fn("repriceEntryPackPurchase")(
             input.productKind ?? "entry-pack"
           );
         if (
+          !canCustomerContinuePassPurchase(purchase) ||
           order.paymentState !== "not_started" ||
           order.activePaymentAttemptId
         ) {
@@ -582,6 +661,7 @@ export const repriceEntryPackPurchase = Effect.fn("repriceEntryPackPurchase")(
             reason: "payment-in-progress",
           });
         }
+        yield* requireUnreplacedUnlimitedPass({ order, purchase });
         const bookedAt = yield* currentInstant;
         if (hasPassQuoteExpired(bookedAt, purchase)) {
           return yield* new EntryPackPurchaseError({ reason: "quote-expired" });
@@ -613,23 +693,17 @@ export const repriceEntryPackPurchase = Effect.fn("repriceEntryPackPurchase")(
           ...(referralCode !== undefined && { referralCode }),
         };
         const baseQuote = yield* discounts.quote(discountInput);
-        const appliedCode = input.submittedCode
-          ? yield* discounts.applyDiscountCode({
+        const quote = input.submittedCode
+          ? yield* quoteWithDiscountCode({
               ...discountInput,
               baseQuote,
               submittedCode: input.submittedCode,
             })
-          : undefined;
-        const quote = appliedCode?.quote ?? baseQuote;
-        const submittedCodeDiscountId = appliedCode?.application.discount.id;
+          : baseQuote;
 
         const selectedQuote = {
           ...quote,
           ...(purchase.unlimitedCoffee && { unlimitedCoffee: true as const }),
-          ...(submittedCodeDiscountId !== undefined &&
-            quote.discounts.some(
-              ({ discount }) => discount.id === submittedCodeDiscountId
-            ) && { submittedCodeDiscountId }),
           selection: {
             ...(input.submittedCode !== undefined && {
               submittedCode: input.submittedCode,
@@ -689,6 +763,10 @@ const prepareEntryPackPaymentConsent = Effect.fn(
           acceptedAt: acceptedAt.toString(),
           locale,
           earlyPerformanceConsent: earlyStartRequired,
+          // TODO: Remove this second flag once the release that reads only
+          // `earlyPerformanceConsent` is live and rolling back past it is ruled
+          // out. Earlier releases need both flags: without this one they refund
+          // a withdrawal in full and leave the request out of the email.
           ...(earlyStartRequired &&
             (productKind === "entry-pack"
               ? { entryPackEarlyStartRequested: true }
@@ -697,6 +775,47 @@ const prepareEntryPackPaymentConsent = Effect.fn(
       ).map((record) => ({ orderId, evidence: record }))
     );
   }).pipe(Effect.catchTag("LegalEvidenceEventInputError", Effect.die));
+});
+
+/** The order's active payment, when its page was never created. */
+const findUnopenedAttempt = Effect.fnUntraced(function* ({
+  activePaymentAttemptId,
+  paymentState,
+}: Pick<
+  typeof orders.$inferSelect,
+  "activePaymentAttemptId" | "paymentState"
+>) {
+  if (!activePaymentAttemptId || paymentState !== "pending") return undefined;
+  const { db } = yield* WorkspaceDatabase;
+  const [row] = yield* db
+    .select()
+    .from(paymentAttempts)
+    .where(eq(paymentAttempts.id, activePaymentAttemptId));
+  const attempt = row && toPaymentAttempt(row);
+  return attempt && isUnopenedPaymentAttempt(attempt, yield* currentInstant)
+    ? attempt
+    : undefined;
+});
+
+/** The renewal contract the attempt's agreement names. */
+const readAuthorizedRenewalContract = Effect.fnUntraced(function* (
+  attempt: ProviderPaymentAttempt,
+  accountId: CustomerAccountId
+) {
+  const { db } = yield* WorkspaceDatabase;
+  const [agreement] = yield* db
+    .select({
+      contractId: unlimitedRenewalAgreements.providerContractId,
+    })
+    .from(unlimitedRenewalAgreements)
+    .where(eq(unlimitedRenewalAgreements.acceptedAttemptId, attempt.id));
+  if (!agreement?.contractId) {
+    return yield* new EntryPackPurchaseError({ reason: "payment-in-progress" });
+  }
+  return {
+    ...newUnlimitedRenewalContract(accountId, "initial"),
+    contractId: agreement.contractId,
+  };
 });
 
 /** Starts the payment for the authenticated buyer after reconfirming the displayed quote. */
@@ -719,8 +838,7 @@ export const payForEntryPack = Effect.fn("payForEntryPack")(function* (
   const accounts = yield* CustomerAccountSections;
   const handlers = yield* OrderPaymentHandlers;
   const handler = handlers.byKind["pass-purchase"];
-  if (!handler)
-    return yield* new EntryPackPurchaseError({ reason: "unavailable" });
+  if (!handler) return yield* failPassPurchase("payment-handler-missing");
 
   // Recovery can take the order section for fulfillment. Verify before
   // holding the account section, then fence the result to the same attempt.
@@ -734,6 +852,7 @@ export const payForEntryPack = Effect.fn("payForEntryPack")(function* (
   let confirmedUnpaid = false;
   if (
     approvedAfterAttemptId &&
+    canCustomerContinuePassPurchase(prior.purchase) &&
     prior.order.activePaymentAttemptId === approvedAfterAttemptId &&
     hasEndedUnpaidAttempt(prior)
   ) {
@@ -765,23 +884,19 @@ export const payForEntryPack = Effect.fn("payForEntryPack")(function* (
       if (order.paymentState === "paid") {
         return { status: "paid" as const, statusUrl };
       }
+      const unopenedAttempt = yield* findUnopenedAttempt(order);
       if (
-        order.activePaymentAttemptId !== approvedAfterAttemptId ||
-        (approvedAfterAttemptId
-          ? !confirmedUnpaid || !hasEndedUnpaidAttempt(currentPurchase)
-          : order.paymentState !== "not_started")
+        !unopenedAttempt &&
+        (order.activePaymentAttemptId !== approvedAfterAttemptId ||
+          (approvedAfterAttemptId
+            ? !confirmedUnpaid || !hasEndedUnpaidAttempt(currentPurchase)
+            : order.paymentState !== "not_started"))
       )
         return { status: "pending" as const, statusUrl };
-      if (purchase.renewsPassId) {
-        const [scheduled] = yield* db
-          .select({ id: unlimitedAutoRenewalAuthorizations.paymentAttemptId })
-          .from(unlimitedAutoRenewalAuthorizations)
-          .where(
-            eq(unlimitedAutoRenewalAuthorizations.scheduledOrderId, order.id)
-          )
-          .limit(1);
-        if (scheduled) return { status: "pending" as const, statusUrl };
-      }
+      // Only the renewal itself pays for an order it made.
+      if (!canCustomerContinuePassPurchase(purchase))
+        return { status: "pending" as const, statusUrl };
+      yield* requireUnreplacedUnlimitedPass({ order, purchase });
       yield* requireOpenUnlimitedPassQuote(purchase);
       const accepted = yield* Schema.decodeEffect(passPurchaseQuoteCodec)(
         purchase.quote
@@ -877,6 +992,83 @@ export const payForEntryPack = Effect.fn("payForEntryPack")(function* (
         );
       }
 
+      const readContact = Effect.gen(function* () {
+        const contacts = yield* CustomerAccountContactService;
+        const contact = yield* contacts.linkedContact({
+          accountId: session.accountId,
+          email: session.email,
+          dotyposCustomerId: order.dotyposCustomerId,
+        });
+        return (
+          contact ??
+          (yield* new EntryPackPurchaseError({
+            reason: "buyer-profile-required",
+          }))
+        );
+      });
+      const paymentConsent = prepareEntryPackPaymentConsent(
+        input,
+        purchase.locale,
+        order.id,
+        productKind,
+        earlyStartRequired,
+        renewal
+      );
+      const analytics = yield* CheckoutAnalytics;
+      const sessions = yield* PaymentSessions;
+      const openHostedPage = <E, R>(
+        started: Effect.Effect<
+          Effect.Success<ReturnType<typeof sessions.start>>,
+          E,
+          R
+        >
+      ) =>
+        started.pipe(
+          Effect.tap(({ attachedAttempt }) =>
+            analytics.paymentStarted({
+              attempt: attachedAttempt,
+              timestamp: attachedAttempt.updatedAt,
+            })
+          ),
+          Effect.map(({ hostedPaymentPage }) => ({
+            status: "hosted" as const,
+            statusUrl,
+            redirectUrl: hostedPaymentPage.hostedPage,
+          }))
+        );
+
+      if (unopenedAttempt) {
+        // The payment keeps the consent, price and claims it was admitted
+        // with; the buyer still has to accept the current terms.
+        yield* Effect.asVoid(paymentConsent);
+        const contact = yield* readContact;
+        return yield* sessions
+          .start({
+            kind: "pass-purchase",
+            orderId: order.id,
+            amount: unopenedAttempt.amount,
+            locale: purchase.locale,
+            unopenedAttempt,
+            ...(renewal && {
+              scheduledContract: yield* readAuthorizedRenewalContract(
+                unopenedAttempt,
+                session.accountId
+              ),
+            }),
+            ...(input.returnTarget && { passReturnTarget: input.returnTarget }),
+            correlationId: order.correlationId,
+            customer: { name: contact.name, email: session.email },
+            beforeAttempt: Effect.void,
+          })
+          .pipe(
+            Effect.scoped,
+            openHostedPage,
+            Effect.catchTag("HostedPaymentOrderExistsError", () =>
+              Effect.succeed({ status: "pending" as const, statusUrl })
+            )
+          );
+      }
+
       const discountService = yield* DiscountService;
       const selection = accepted.selection ?? {
         ...(input.submittedCode !== undefined && {
@@ -909,6 +1101,9 @@ export const payForEntryPack = Effect.fn("payForEntryPack")(function* (
         ...quote,
         ...(purchase.unlimitedCoffee && { unlimitedCoffee: true as const }),
         ...(accepted.selection && { selection }),
+        ...(accepted.unappliedDiscountCode && {
+          unappliedDiscountCode: accepted.unappliedDiscountCode,
+        }),
         ...(submittedCodeDiscountId !== undefined && {
           submittedCodeDiscountId,
         }),
@@ -969,16 +1164,7 @@ export const payForEntryPack = Effect.fn("payForEntryPack")(function* (
         }
       }
 
-      const contacts = yield* CustomerAccountContactService;
-      const contact = yield* contacts.linkedContact({
-        accountId: session.accountId,
-        email: session.email,
-        dotyposCustomerId: order.dotyposCustomerId,
-      });
-      if (!contact)
-        return yield* new EntryPackPurchaseError({
-          reason: "buyer-profile-required",
-        });
+      const contact = yield* readContact;
       const buyer = frozen?.buyer ??
         getReservationInvoiceBuyer({
           billing,
@@ -1000,19 +1186,13 @@ export const payForEntryPack = Effect.fn("payForEntryPack")(function* (
           ...(renewal &&
             scheduledContract && {
               renewal: {
+                kind: "accepted" as const,
                 providerContractId: scheduledContract.contractId,
                 disclosure: renewal,
                 quoteFingerprint: acceptedFingerprint,
               },
             }),
-          recordConsent: yield* prepareEntryPackPaymentConsent(
-            input,
-            purchase.locale,
-            order.id,
-            productKind,
-            earlyStartRequired,
-            renewal
-          ),
+          recordConsent: yield* paymentConsent,
           snapshot: {
             orderId: order.id,
             dotyposCustomerId: order.dotyposCustomerId,
@@ -1028,7 +1208,6 @@ export const payForEntryPack = Effect.fn("payForEntryPack")(function* (
           },
         },
       };
-      const analytics = yield* CheckoutAnalytics;
       if (admission.amount.value === 0) {
         const payment = yield* handler.admitInternal(admission).pipe(
           Effect.catchIf(isUnlimitedPassFirstDayAdmissionExpired, () =>
@@ -1047,8 +1226,7 @@ export const payForEntryPack = Effect.fn("payForEntryPack")(function* (
         return { status: "paid" as const, statusUrl };
       }
 
-      const sessions = yield* PaymentSessions;
-      const payment = yield* sessions
+      return yield* sessions
         .start({
           ...admission,
           ...(scheduledContract && { scheduledContract }),
@@ -1060,24 +1238,14 @@ export const payForEntryPack = Effect.fn("payForEntryPack")(function* (
         })
         .pipe(
           Effect.scoped,
+          openHostedPage,
           Effect.catchIf(isUnlimitedPassFirstDayAdmissionExpired, () =>
             Effect.fail(new EntryPackPurchaseError({ reason: "quote-expired" }))
           ),
           Effect.catchIf(isStaleEntryPackPaymentApproval, () =>
-            Effect.succeed(undefined)
+            Effect.succeed({ status: "pending" as const, statusUrl })
           )
         );
-      if (!payment) return { status: "pending" as const, statusUrl };
-      const { hostedPaymentPage, attachedAttempt } = payment;
-      yield* analytics.paymentStarted({
-        attempt: attachedAttempt,
-        timestamp: attachedAttempt.updatedAt,
-      });
-      return {
-        status: "hosted" as const,
-        statusUrl,
-        redirectUrl: hostedPaymentPage.hostedPage,
-      };
     }),
     productKind === "unlimited"
       ? { passPurchaseOrderId: input.orderId }
@@ -1091,12 +1259,14 @@ export const payForEntryPack = Effect.fn("payForEntryPack")(function* (
 });
 
 /** The documents and consent an entry-pack payment shows in `locale`. */
-export const getEntryPackPaymentDisclosure = (
-  locale: Locale,
-  earlyStartRequired = true
-) => ({
-  documents: getPaymentSubmitLegalDocuments(locale),
-  ...(earlyStartRequired && {
-    earlyStartRequest: m.passEarlyStartConsent({}, { locale }),
-  }),
+export const readEntryPackPaymentDisclosure = Effect.fn(
+  "passes.readEntryPackPaymentDisclosure"
+)(function* (locale: Locale, earlyStartRequired: boolean) {
+  const documents = yield* (yield* PaymentSubmitDocuments).forLocale(locale);
+  return {
+    documents: listPaymentSubmitDocuments(documents),
+    ...(earlyStartRequired && {
+      earlyStartRequest: m.passEarlyStartConsent({}, { locale }),
+    }),
+  };
 });

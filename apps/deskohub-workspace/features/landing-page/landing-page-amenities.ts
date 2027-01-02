@@ -28,9 +28,4 @@ export const getLandingPageAmenities = (locale: Locale) =>
       title: m.landingAmenityCallsTitle({}, { locale }),
       text: m.landingAmenityCallsText({}, { locale }),
     },
-    {
-      id: "bar",
-      title: m.landingAmenityBarTitle({}, { locale }),
-      text: m.landingAmenityBarText({}, { locale }),
-    },
   ] as const;

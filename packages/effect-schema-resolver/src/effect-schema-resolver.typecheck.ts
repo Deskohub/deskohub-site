@@ -1,9 +1,6 @@
 import { Context, Effect, Schema, SchemaGetter } from "effect";
 import { type Resolver, type SubmitHandler, useForm } from "react-hook-form";
-import {
-  effectSchemaResolver,
-  effectSchemaResolverWithServices,
-} from "./index";
+import { effectSchemaResolver } from "./index";
 
 type Expect<T extends true> = T;
 type Equal<X, Y> =
@@ -29,17 +26,8 @@ const servicesSchema = Schema.Struct({
     })
   ),
 });
-const services = Context.make(Clock, { offset: 0 });
-const servicesResolver = effectSchemaResolverWithServices(
-  servicesSchema,
-  services
-);
-const rawServicesResolver = effectSchemaResolverWithServices(
-  servicesSchema,
-  services,
-  undefined,
-  { raw: true }
-);
+// @ts-expect-error A schema whose decoding needs a service has no resolver.
+effectSchemaResolver(servicesSchema);
 
 type Encoded = { readonly age: string };
 type Decoded = { readonly age: number };
@@ -49,13 +37,6 @@ export type DecodedResolver = Expect<
 >;
 export type RawResolver = Expect<
   Equal<typeof rawResolver, Resolver<Encoded, unknown, Encoded>>
->;
-
-export type DecodedServicesResolver = Expect<
-  Equal<typeof servicesResolver, Resolver<Encoded, unknown, Decoded>>
->;
-export type RawServicesResolver = Expect<
-  Equal<typeof rawServicesResolver, Resolver<Encoded, unknown, Encoded>>
 >;
 
 function useInferredForm() {

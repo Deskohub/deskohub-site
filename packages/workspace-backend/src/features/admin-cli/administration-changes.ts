@@ -50,16 +50,17 @@ export const changedRecordSources = {
   "administration.cancelReservation": ["reservationId"],
   "administration.restoreReservation": ["reservationId"],
   "administration.retryReservationWithdrawal": ["reservationId"],
-  "administration.backfillReservationProductDetails": "several",
   "administration.mutateReservationAccess.retry-failed": ["reservationId"],
   "administration.mutateReservationAccess.reissue": ["reservationId"],
   "administration.mutateReservationAccess.confirm-provider-credential-removed":
     ["reservationId"],
 
   "administration.createInvoice": ["invoiceId"],
+  "administration.creditInvoice": ["invoiceId"],
   "administration.resendInvoice": ["invoiceId"],
   "administration.cancelInvoice": ["invoiceId"],
   "administration.archiveInvoice": ["invoiceId"],
+  "administration.markInvoicePaid": ["invoiceId"],
 
   "administration.createStandaloneAccessCode": ["attemptId"],
 
@@ -113,7 +114,6 @@ export const changedRecordSources = {
   // The request names the account by its email address.
   "administrators.grantAdministrator": "named-as-it-runs",
   "administrators.revokeAdministrator": ["accountId"],
-  "administrators.backfillLegacyAdministrator": "named-as-it-runs",
 
   "campaigns.createCampaignAudience": "named-as-it-runs",
   "campaigns.updateCampaignAudience": ["audienceId"],
@@ -175,15 +175,16 @@ export const changeAnswers = {
   "administration.cancelReservation": "reports-its-verdict",
   "administration.restoreReservation": "reports-its-verdict",
   "administration.retryReservationWithdrawal": "reports-its-verdict",
-  "administration.backfillReservationProductDetails": "reports-its-verdict",
   "administration.mutateReservationAccess.retry-failed": "reports-its-verdict",
   "administration.mutateReservationAccess.reissue": "reports-its-verdict",
   "administration.mutateReservationAccess.confirm-provider-credential-removed":
     "reports-its-verdict",
   "administration.createInvoice": "reports-its-verdict",
+  "administration.creditInvoice": "reports-its-verdict",
   "administration.resendInvoice": "reports-its-verdict",
   "administration.cancelInvoice": "reports-its-verdict",
   "administration.archiveInvoice": "reports-its-verdict",
+  "administration.markInvoicePaid": "reports-its-verdict",
   "administration.createStandaloneAccessCode": "reports-its-verdict",
   "administration.renameSession": "reports-its-verdict",
   "administration.revokeSession": "reports-its-verdict",
@@ -211,7 +212,6 @@ export const changeAnswers = {
     "reports-its-verdict",
   "administrators.grantAdministrator": "reports-its-verdict",
   "administrators.revokeAdministrator": "reports-its-verdict",
-  "administrators.backfillLegacyAdministrator": "reports-its-verdict",
   "campaigns.createCampaignAudience": "changes-or-fails",
   "campaigns.updateCampaignAudience": "changes-or-fails",
   "campaigns.archiveCampaignAudience": "reports-its-verdict",
@@ -438,6 +438,7 @@ export const administrationRpcs = {
   "AdminInvoices.getInvoice": "read",
   "AdminInvoices.getInvoiceBreadcrumb": "read",
   "AdminInvoices.getInvoiceCorrectiveDocumentPdf": "read",
+  "AdminInvoices.getInvoicePartialCreditPdf": "read",
   "AdminInvoices.getInvoiceCreationDefaults": "read",
   "AdminInvoices.getInvoicePdf": "read",
   "AdminInvoices.getInvoicePreviewPdf": "read",
@@ -448,13 +449,17 @@ export const administrationRpcs = {
   "AdminInvoices.archiveInvoice": "change",
   "AdminInvoices.cancelInvoice": "change",
   "AdminInvoices.createInvoice": "change",
+  "AdminInvoices.creditInvoice": "change",
+  "AdminInvoices.markInvoicePaid": "change",
   "AdminInvoices.resendInvoice": "change",
 
   "AdminPasses.getPass": "read",
   "AdminPasses.listCustomerPasses": "read",
+  "AdminPasses.listHeldChanges": "read",
   "AdminPasses.listHeldWithdrawals": "read",
   "AdminPasses.listPasses": "read",
   "AdminPasses.listReservationPassLinks": "read",
+  "AdminPasses.listUnreleased": "read",
   "AdminPasses.changePass": {
     operation: "AdminPasses.changePass",
     variant: ["change", "_tag"],

@@ -126,13 +126,18 @@ export function UnlimitedAutoRenewalControls({
   const renewalError = AsyncResult.isFailure(renewals)
     ? viewErrorOf(renewals.cause)
     : undefined;
+  const withheld =
+    renewalError?._tag === "FeatureUnavailable" ||
+    renewalError?._tag === "NotFound";
   // The warning belongs beside the renewal's own button. Without its card,
-  // it stands alone, and there is nothing left to press.
+  // it stands alone, and there is nothing left to press. A withheld list
+  // draws no cards, although its result still holds the one read before.
   const unlisted =
     unsettled !== undefined &&
-    !Option.exists(AsyncResult.value(renewals), (current) =>
-      current.renewals.some(({ orderId }) => orderId === unsettled.passId)
-    );
+    (withheld ||
+      !Option.exists(AsyncResult.value(renewals), (current) =>
+        current.renewals.some(({ orderId }) => orderId === unsettled.passId)
+      ));
   const unlistedWarning = (
     <Notice
       tone="warning"
@@ -143,11 +148,7 @@ export function UnlimitedAutoRenewalControls({
       }
     />
   );
-  if (
-    renewalError?._tag === "FeatureUnavailable" ||
-    renewalError?._tag === "NotFound"
-  )
-    return unlistedWarning;
+  if (withheld) return unlistedWarning;
 
   return (
     <>
@@ -174,7 +175,12 @@ export function UnlimitedAutoRenewalControls({
       <ConfirmDialog
         visible={target !== undefined}
         title={m.passes_renewal_cancel({}, { locale })}
-        body={m.passes_renewal_confirm_prompt({}, { locale })}
+        body={[
+          m.passes_renewal_confirm_prompt({}, { locale }),
+          ...(target?.inProgress
+            ? [m.passes_renewal_confirm_under_way({}, { locale })]
+            : []),
+        ].join(" ")}
         confirmLabel={m.passes_renewal_confirm({}, { locale })}
         cancelLabel={m.passes_renewal_keep({}, { locale })}
         onConfirm={() => {
@@ -319,10 +325,15 @@ function RenewalCard({
     renewal.nextRenewalOn !== undefined && renewal.amount !== undefined;
   const renewalStatus = () => {
     if (!pending) {
+      if (renewal.failure === "payment-failed")
+        return m.passes_renewal_payment_failed({}, { locale });
+      if (renewal.failure === "not-renewed")
+        return m.passes_renewal_not_renewed({}, { locale });
       return renewal.reason === "replaced"
         ? m.passes_renewal_replaced({}, { locale })
         : m.passes_renewal_stopped({}, { locale });
     }
+    if (renewal.inProgress) return m.passes_renewal_in_progress({}, { locale });
     if (!scheduleAvailable)
       return m.passes_renewal_schedule_unavailable({}, { locale });
     return m.passes_renewal_plan(
@@ -351,6 +362,11 @@ function RenewalCard({
         <Text role="status" variant="body">
           {renewalStatus()}
         </Text>
+        {!pending && renewal.inProgress && (
+          <Text variant="body">
+            {m.passes_renewal_stopped_under_way({}, { locale })}
+          </Text>
+        )}
         <Text variant="bodySmall" tone="muted">
           {m.passes_renewal_scope({}, { locale })}
         </Text>

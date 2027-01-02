@@ -8,9 +8,14 @@ import { WorkspaceDatabase } from "@/db/database.service";
 import { accountAnalyticsConsentDecisions } from "@/db/schema";
 import { authUser } from "@/db/schema/auth";
 import type { CustomerAccountId } from "@/features/account/customer-account";
+import {
+  type WorkspaceFeatureFlagSources,
+  WorkspaceFeatureFlagSourcesLoader,
+} from "@/features/feature-flags/backend/workspace-feature-flag.service";
 import type { Locale } from "@/features/i18n";
 import { hashLegalDocument } from "@/features/legal/canonical-document";
 import { getLegalDocument } from "@/features/legal/content";
+import { getServedLegalDocument } from "@/features/legal/content.server";
 import { workspaceFixtures } from "@/shared/testing/workspace-fixtures.test-utils";
 import { connectWorkspacePostgresTestDatabase } from "@/shared/testing/workspace-postgres-test-database.test-utils";
 import {
@@ -27,12 +32,29 @@ const connectedTestDatabase = () => {
   return testDatabase;
 };
 
+let renewalOpen = false;
+const flagSources: WorkspaceFeatureFlagSources = {
+  globalValues: () => Promise.resolve(undefined),
+  globalValue: () => Promise.resolve(renewalOpen),
+  constancy: () => Promise.resolve({ kind: "constant", value: renewalOpen }),
+  liveConstantValue: () => Effect.succeed(Option.some(renewalOpen)),
+  makeRequestFlags: () => ({
+    evaluate: () => Effect.die("The flag is constant."),
+    isEnabled: () => Effect.die("The flag is constant."),
+  }),
+};
+
 const ledgerLayer = () =>
   AnalyticsConsentLedger.Default.pipe(
     Layer.provide(
-      Layer.succeed(
-        WorkspaceDatabase,
-        WorkspaceDatabase.make(connectedTestDatabase().db)
+      Layer.mergeAll(
+        Layer.succeed(
+          WorkspaceDatabase,
+          WorkspaceDatabase.make(connectedTestDatabase().db)
+        ),
+        Layer.succeed(WorkspaceFeatureFlagSourcesLoader, () =>
+          Promise.resolve(flagSources)
+        )
       )
     )
   );
@@ -146,6 +168,40 @@ describe.skipIf(!testDatabase)("AnalyticsConsentLedger", () => {
       source: "banner",
     });
   });
+
+  test.each(["cs-CZ", "en-US", "de-DE"] as const)(
+    "records the %s privacy notice shown while passes can renew automatically",
+    async (locale) => {
+      const [recorded, mirrored] = [await newAccount(), await newAccount()];
+      renewalOpen = true;
+      try {
+        await runLedgerAt("2026-11-07T10:00:00Z", (ledger) =>
+          ledger.record({
+            accountId: recorded,
+            decision: "grant",
+            locale,
+            source: "banner",
+          })
+        );
+        await mirrorAt("2026-11-07T10:00:00Z", {
+          accountId: mirrored,
+          decision: "grant",
+          locale,
+          source: "sign_in_mirror",
+        });
+      } finally {
+        renewalOpen = false;
+      }
+
+      const shown = hashLegalDocument(
+        getServedLegalDocument(locale, "privacy-policy", {
+          unlimitedAutoRenewalEnabled: true,
+        })
+      );
+      expect((await currentDecisionOf(recorded))?.documentHash).toBe(shown);
+      expect((await currentDecisionOf(mirrored))?.documentHash).toBe(shown);
+    }
+  );
 
   test("returns the instant it stored, truncated to the microsecond the database holds", async () => {
     const accountId = await newAccount();

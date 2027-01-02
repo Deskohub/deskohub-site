@@ -18,7 +18,7 @@ const blockerGuidance = {
   "dotypos-unavailable": m.passesWithdrawalDotyposUnavailable,
 } as const;
 
-const formatDates = (dates: readonly string[], locale: Locale) =>
+export const formatDates = (dates: readonly string[], locale: Locale) =>
   new Intl.ListFormat(locale).format(
     [...new Set(dates)].map((date) =>
       formatAdministrationPlainDate(date, locale)
@@ -47,7 +47,7 @@ const dayGuidance = (
 };
 
 /** Where to find the booking in Dotypos, when staff moved it to another date. */
-function BookedOn({
+export function BookedOn({
   bookedOn,
   date,
   locale,

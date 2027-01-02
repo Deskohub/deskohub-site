@@ -47,10 +47,6 @@ export const getCoworkingAmenities = (locale: Locale) =>
       title: m.coworkingAmenityCallsTitle({}, { locale }),
       text: m.coworkingAmenityCallsText({}, { locale }),
     },
-    {
-      title: m.coworkingAmenityBarTitle({}, { locale }),
-      text: m.coworkingAmenityBarText({}, { locale }),
-    },
   ] as const;
 
 /** How a coworking day goes, from booking to the door, in `locale`. */

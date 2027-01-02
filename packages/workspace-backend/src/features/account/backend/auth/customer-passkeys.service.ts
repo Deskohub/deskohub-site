@@ -29,8 +29,8 @@ const toAccountPasskey = (
   createdAt: new Date(row.createdAt).toISOString(),
 });
 
-const passkeysUnavailable = () =>
-  customerAccountUnavailable("authentication.passkeys");
+const passkeysUnavailable = (cause: unknown) =>
+  customerAccountUnavailable("authentication.passkeys", cause);
 
 interface ICustomerPasskeys {
   /** The current session account's passkeys, oldest first. */

@@ -41,6 +41,27 @@ const paymentAttemptStatesRequiringFailureCode = [
   "expired",
 ] as const satisfies readonly PaymentAttemptState[];
 
+/**
+ * How an unpaid attempt ended, where Workspace later decides by it.
+ * `failure_code` only explains a failure to people: no decision reads it, so a
+ * code can be renamed. Null for every other ending.
+ *
+ * - `request_not_sent`: the provider was never asked, so it holds no payment;
+ * - `fallback_eligible`: the same, and the retry may use the test provider;
+ * - `bank_step_unfinished`: the customer left at the bank's confirmation, so
+ *   the payment may still go through and is then refunded;
+ * - `abandoned`: the provider confirmed that nobody paid in time.
+ */
+export const paymentAttemptUnpaidOutcomes = [
+  "request_not_sent",
+  "fallback_eligible",
+  "bank_step_unfinished",
+  "abandoned",
+] as const;
+
+export type PaymentAttemptUnpaidOutcome =
+  (typeof paymentAttemptUnpaidOutcomes)[number];
+
 export const paymentAttempts = pgTable(
   "payment_attempts",
   {
@@ -84,9 +105,22 @@ export const paymentAttempts = pgTable(
     /** Time of the latest successful Nexi refund. */
     refundedAt: instant("refunded_at"),
     /**
-     * When scheduled refund reconciliation last claimed this attempt to check
-     * Nexi, whatever the outcome. Batches take least recently checked attempts
-     * first, so no paid attempt starves the others.
+     * Amount (in minor units) of the payment's sole provider-reported refund.
+     * Set alongside `soleRefundedAt` only when the provider reports a single
+     * refund with its own timestamp and no different, smaller refund was
+     * recorded before; cleared otherwise. A credit note accepts the proof only
+     * when these still equal `refunded_amount_value` and `refunded_at`, so
+     * writes from older releases that change the total invalidate it
+     * automatically.
+     */
+    soleRefundAmountValue: integer("sole_refund_amount_value"),
+    /** Provider timestamp of the payment's sole refund (paired with `soleRefundAmountValue`). */
+    soleRefundedAt: instant("sole_refunded_at"),
+    /**
+     * When a scheduled job last claimed this attempt to check Nexi, whatever
+     * the outcome: a paid attempt for a refund, one that ended unpaid for a
+     * payment nobody reported. Batches take least recently checked attempts
+     * first, so no attempt starves the others.
      */
     refundCheckedAt: instant("refund_checked_at"),
     amountValue: integer("amount_value").notNull(),
@@ -96,6 +130,8 @@ export const paymentAttempts = pgTable(
     lastWebhookEventId: text("last_webhook_event_id"),
     lastProviderOperationId: text("last_provider_operation_id"),
     lastProviderStatus: text("last_provider_status"),
+    unpaidOutcome: text("unpaid_outcome").$type<PaymentAttemptUnpaidOutcome>(),
+    /** For people reading the record. Decisions read `unpaidOutcome`. */
     failureCode: text("failure_code"),
     providerOrderCreatedAt: instant("provider_order_created_at"),
     createdAt: instant("created_at").notNull().default(sql`now()`),
@@ -111,12 +147,20 @@ export const paymentAttempts = pgTable(
       sql`${t.state} in (${quotedSqlList(paymentAttemptStates)})`
     ),
     check(
+      "payment_attempts_unpaid_outcome_check",
+      sql`${t.unpaidOutcome} in (${quotedSqlList(paymentAttemptUnpaidOutcomes)})`
+    ),
+    check(
       "payment_attempts_refund_state_check",
       sql`${t.refundState} in (${quotedSqlList(paymentRefundStates)}) and (${t.refundState} = 'not_required' or (${t.provider} in (${quotedSqlList(externalPaymentProviders)}) and ${t.state} = 'paid'))`
     ),
     check(
       "payment_attempts_refund_record_check",
       sql`(${t.refundState} = 'refunded' and ${t.refundedAmountValue} > 0 and ${t.refundedAt} is not null) or (${t.refundState} = 'required' and ${t.refundTargetValue} is not null and ${t.refundedAmountValue} > 0 and ${t.refundedAmountValue} < ${t.refundTargetValue} and ${t.refundedAt} is not null) or (${t.refundState} <> 'refunded' and ${t.refundedAmountValue} is null and ${t.refundedAt} is null)`
+    ),
+    check(
+      "payment_attempts_sole_refund_check",
+      sql`(${t.soleRefundAmountValue} is null and ${t.soleRefundedAt} is null) or (${t.soleRefundAmountValue} is not null and ${t.soleRefundAmountValue} > 0 and ${t.soleRefundedAt} is not null)`
     ),
     check(
       "payment_attempts_refund_target_check",

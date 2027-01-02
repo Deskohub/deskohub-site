@@ -8,6 +8,7 @@ import {
 } from "@deskohub/workspace-rpc/mobile";
 import { Config, Effect, Layer, Option, Redacted, Schema } from "effect";
 import { FetchHttpClient } from "effect/http";
+import { answerFailure } from "../../shared/answer-unavailable";
 import {
   findAndroidRelease,
   findLatestAndroidRelease,
@@ -29,22 +30,13 @@ const secret = (name: string) =>
 const reject = ({ statusCode, publicMessage, code }: MobileUpdateFailure) =>
   new MobileUpdateRejected({ statusCode, publicMessage, code });
 
-/**
- * The rejection crosses the RPC boundary without its cause, so a server-side
- * failure is logged here, where the cause is still known.
- */
-const logServerFailure = ({ statusCode, code, cause }: MobileUpdateFailure) =>
-  statusCode >= 500
-    ? Effect.logError("Mobile update request failed", {
-        statusCode,
-        ...(code !== undefined && { code }),
-        ...(cause !== undefined && { cause }),
-      })
-    : Effect.void;
+/** Only a server-side failure is a fault; a client's bad request isn't. */
+const rejectFailure = answerFailure(
+  reject,
+  ({ statusCode }) => statusCode < 500
+);
 
-const rejectFailure = <A, R>(
-  effect: Effect.Effect<A, MobileUpdateFailure, R>
-) => effect.pipe(Effect.tapError(logServerFailure), Effect.mapError(reject));
+const orUnavailable = answerFailure(() => new MobileUnavailable());
 
 /** The mobile RPC handlers over the publication store the caller provides. */
 export const MobileRpcHandlersOver = MobileRpcs.toLayer({
@@ -52,18 +44,18 @@ export const MobileRpcHandlersOver = MobileRpcs.toLayer({
     findLatestAndroidRelease().pipe(
       Effect.provide(FetchHttpClient.layer),
       Effect.map(Option.getOrNull),
-      Effect.mapError(() => new MobileUnavailable())
+      orUnavailable
     ),
   "Mobile.androidReleaseVersions": () =>
     findMobileReleaseVersions().pipe(
       Effect.provide(FetchHttpClient.layer),
-      Effect.mapError(() => new MobileUnavailable())
+      orUnavailable
     ),
   "Mobile.androidRelease": ({ versionName }) =>
     findAndroidRelease(versionName).pipe(
       Effect.provide(FetchHttpClient.layer),
       Effect.map(Option.getOrNull),
-      Effect.mapError(() => new MobileUnavailable())
+      orUnavailable
     ),
   "Mobile.manifest": Effect.fn("Mobile.manifest")(function* ({
     headers,

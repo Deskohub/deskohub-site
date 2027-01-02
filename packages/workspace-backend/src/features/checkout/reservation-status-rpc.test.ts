@@ -1,4 +1,4 @@
-import { expect, test } from "bun:test";
+import { beforeEach, expect, test } from "bun:test";
 import { paymentAttemptIdSchema } from "@deskohub/workspace-domain/features/checkout/checkout-identifiers";
 import { checkoutStatusSnapshotSchema } from "@deskohub/workspace-domain/features/checkout/checkout-status-snapshot";
 import { workspaceReservationIdSchema } from "@deskohub/workspace-domain/features/reservation/persistence-contracts";
@@ -9,7 +9,16 @@ import {
   workspaceCacheTags,
 } from "@deskohub/workspace-rpc";
 import { workspaceCacheTag } from "@deskohub/workspace-rpc/cache-tags";
-import { Data, Effect, Exit, Layer, Option, Schema } from "effect";
+import {
+  Data,
+  Deferred,
+  Effect,
+  Exit,
+  Fiber,
+  Layer,
+  Option,
+  Schema,
+} from "effect";
 import { collectQueuePublications } from "../../shared/backend/queue/collected-queue-publisher";
 import type {
   QueueMessageSendError,
@@ -22,17 +31,22 @@ import {
   type CheckoutStatusViewModel,
   ReservationCheckoutStatus,
 } from "./backend/checkout/reservation-checkout-status.service";
+import { publishFioPollJob } from "./backend/fio/fio-poll-queue";
 import type { PaidFulfillmentQueueError } from "./backend/fulfillment/paid-fulfillment-queue.service";
-import {
-  enqueueLatePaymentRecovery,
-  enqueuePaidFulfillment,
-  publishFioPollWake,
-} from "./checkout-payment-runtime";
-import { paymentAnalytics } from "./reservation-payment-rpc";
-import {
-  makeRefreshReservationStatusRpc,
-  ReservationStatusAuthorization,
-} from "./reservation-status-rpc";
+import { paidFulfillmentTopic } from "./backend/fulfillment/paid-fulfillment-queue-publication";
+import { latePaymentRecoveryTopic } from "./backend/payment/late-payment-recovery-queue.service";
+import { recordSentPaymentAnalytics } from "./sent-payment-analytics.test-utils";
+
+const sent = await recordSentPaymentAnalytics();
+const { paymentAnalytics } = await import(
+  "./backend/analytics/captured-payment-analytics"
+);
+const { makeRefreshReservationStatusRpc, ReservationStatusAuthorization } =
+  await import("./reservation-status-rpc");
+
+beforeEach(() => {
+  sent.length = 0;
+});
 
 const orderId = workspaceReservationIdSchema.make(
   "72823c14-d2de-4a19-94ec-8b70ad590242"
@@ -74,7 +88,6 @@ const request = {
   orderId,
   returnOutcome: "success",
   provider: "nexi",
-  release: { seatingMap: true },
 } satisfies typeof RefreshReservationStatusRequest.Type;
 
 const accessCookie = `${getReservationAccessCookieName(orderId)}=synthetic-access`;
@@ -115,6 +128,7 @@ const run = ({
   getStatus = () => Effect.succeed(paidStatus),
   cookie = accessCookie,
   input = request,
+  disconnect = (call) => call,
 }: {
   readonly authorized?: boolean;
   readonly refresh: Refresh;
@@ -124,6 +138,10 @@ const run = ({
   >;
   readonly cookie?: string;
   readonly input?: typeof RefreshReservationStatusRequest.Type;
+  /** Runs the call, for a caller that hangs up during it. */
+  readonly disconnect?: <A, E>(
+    call: Effect.Effect<A, E>
+  ) => Effect.Effect<A, E>;
 }) => {
   const authorizations: Authorization[] = [];
   const lookups: unknown[] = [];
@@ -179,6 +197,7 @@ const run = ({
     Effect.provide(
       Layer.merge(caller(cookie), collectQueuePublications(published))
     ),
+    disconnect,
     Effect.exit,
     Effect.runPromise,
     (exit) => exit.then((result) => ({ exit: result, seen }))
@@ -191,6 +210,33 @@ const succeeded = <A, E>(exit: Exit.Exit<A, E>) => {
   return exit.value;
 };
 
+const completedPayment = {
+  kind: "completed" as const,
+  paymentAttemptId,
+  timestamp: reservedFrom.toString(),
+};
+
+test("sends the payment a refresh settled once when the caller hangs up before the reply", async () => {
+  const settled = Deferred.makeUnsafe<void>();
+  const { exit } = await run({
+    refresh: () =>
+      Deferred.succeed(settled, undefined).pipe(
+        Effect.andThen(Effect.sleep("20 millis")),
+        Effect.as(paidStatus)
+      ),
+    disconnect: (call) =>
+      Effect.gen(function* () {
+        const fiber = yield* Effect.forkChild(call);
+        yield* Deferred.await(settled);
+        yield* Fiber.interrupt(fiber);
+        return yield* Fiber.join(fiber);
+      }),
+  });
+
+  expect(Exit.isFailure(exit)).toBe(true);
+  expect(sent).toEqual([completedPayment]);
+});
+
 test("publishes the paid fulfillment, Fio poll wake and late-payment recovery the refresh collected instead of returning them", async () => {
   const { exit, seen } = await run({
     refresh: (publications) =>
@@ -199,12 +245,12 @@ test("publishes the paid fulfillment, Fio poll wake and late-payment recovery th
         yield* invalidation.invalidate([
           workspaceCacheTag(workspaceCacheTags.reservationRecords),
         ]);
-        yield* enqueuePaidFulfillment({ orderId });
-        yield* publishFioPollWake({
+        yield* paidFulfillmentTopic.publish({ orderId });
+        yield* publishFioPollJob({
           accountKey: "synthetic-account",
           deliveryId: "delivery-1",
         });
-        yield* enqueueLatePaymentRecovery({ paymentAttemptId });
+        yield* latePaymentRecoveryTopic.publish({ paymentAttemptId });
         return paidStatus;
       }).pipe(Effect.provide(collectQueuePublications(publications))),
   });
@@ -223,7 +269,10 @@ test("publishes the paid fulfillment, Fio poll wake and late-payment recovery th
   expect(seen.published[0]?.options.idempotencyKey).toBe(
     `paid-fulfillment:${orderId}`
   );
-  expect(result.analytics.map(({ kind }) => kind)).toEqual(["completed"]);
+  // The website records what a reply lists, so the backend, which already
+  // sent the payment, lists nothing.
+  expect(result.analytics).toEqual([]);
+  expect(sent).toEqual([completedPayment]);
   expect(seen.authorizations).toEqual([
     { orderId, accessCookie: "synthetic-access" },
   ]);
@@ -302,6 +351,7 @@ test("answers not found without reading or refreshing a status the caller may no
   expect(invalidated).toEqual([]);
   expect(seen.authorizations).toEqual([{ orderId }]);
   expect(seen.lookups).toEqual([]);
+  expect(sent).toEqual([]);
 });
 
 test("reads the local status when the refresh fails", async () => {
@@ -336,5 +386,6 @@ test("fails with CheckoutStatusUnavailable when not even the local status reads"
     expect(
       Exit.findErrorOption(exit).pipe(Option.map(({ _tag }) => _tag))
     ).toEqual(Option.some("CheckoutStatusUnavailable"));
+    expect(sent).toEqual([completedPayment]);
   }
 });

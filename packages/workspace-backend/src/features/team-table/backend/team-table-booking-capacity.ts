@@ -105,6 +105,7 @@ const discoverCapacity = Effect.fnUntraced(function* <E, R>(input: {
   const { reservation, forExistingOrder } = input;
   const availability = yield* WorkspaceAvailabilityService;
   const moves = yield* OpenSpaceTableMoves;
+  const repository = yield* WorkspaceReservationRepository;
   const getPlan = (
     displaced: readonly DisplacedHold[] = [],
     exactId?: DotyposTableId
@@ -123,14 +124,10 @@ const discoverCapacity = Effect.fnUntraced(function* <E, R>(input: {
   ) {
     const sources = plan?.moves.filter(({ status }) => status === "NEW") ?? [];
     if (sources.length === 0) return [];
-    const repository = yield* Effect.serviceOption(
-      WorkspaceReservationRepository
-    );
-    if (Option.isNone(repository)) return yield* unavailableFor(reservation);
     return yield* Effect.forEach(
       sources,
       Effect.fnUntraced(function* ({ reservationId }) {
-        const source = yield* repository.value
+        const source = yield* repository
           .findById(reservationId)
           .pipe(
             Effect.catchTag("WorkspaceReservationDetailsMalformedError", () =>

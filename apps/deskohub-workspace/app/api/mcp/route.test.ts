@@ -4,13 +4,15 @@ import { afterEach, beforeEach, describe, expect, mock, test } from "bun:test";
 import assert from "node:assert/strict";
 import { parseStandardSchema } from "@deskohub/standard-schema";
 import { testEmailAddress } from "@deskohub/test-email";
+import { makeRecordingAdvisoryLock } from "@deskohub/workspace-backend/db/postgres-advisory-lock.test-utils";
 import type { AgentTrafficEvent } from "@deskohub/workspace-backend/shared/backend/agent-traffic/agent-traffic-events";
+import type { CustomerUnlimitedAutoRenewal } from "@deskohub/workspace-customer-api";
+import { entryPackTerms } from "@deskohub/workspace-domain/features/passes/entry-pack-terms";
 import type { CallToolResult, Resource } from "@modelcontextprotocol/client";
 import type { StandardSchemaV1 } from "@standard-schema/spec";
 import { Data, Effect, Layer, Option, Schema } from "effect";
 import { HttpRouter, HttpServerResponse } from "effect/http";
 import { WorkspaceDatabase } from "@/db/database.service";
-import { makeRecordingAdvisoryLock } from "@/db/postgres-advisory-lock.test-utils";
 import { customerAccountIdSchema } from "@/features/account/customer-account";
 import type { AgentToolClient } from "@/features/agent-tools/agent-tool-client";
 import { m } from "@/features/i18n";
@@ -130,7 +132,7 @@ const databaseProvider = () => ({
   workspaceDatabaseAdvisoryLockLayer: makeRecordingAdvisoryLock().layer,
 });
 mock.module("@deskohub/workspace-backend/db/auth-database-pool", () => ({
-  authDatabasePool: {},
+  openAuthDatabasePool: () => ({}),
 }));
 mock.module(
   "@deskohub/workspace-backend/db/database-provider",
@@ -266,6 +268,10 @@ const readPassAccount = CurrentCustomerAccount.pipe(
   Effect.flatMap((account) => account.requireActive)
 );
 const passOperations: string[] = [];
+let renewalState: Pick<
+  CustomerUnlimitedAutoRenewal,
+  "status" | "inProgress" | "failure" | "reason"
+> = { status: "cancelled" };
 const signedFundedQuote = "synthetic-advertised-funding-proof";
 let purchaseNeedsDetails = false;
 let passToolSessionAccountId: string | undefined;
@@ -279,7 +285,7 @@ const testPassLayer = Layer.mock(CustomerPasses, {
               {
                 orderId: testUnlimitedPassId,
                 termsPath: "/private-terms",
-                status: "cancelled" as const,
+                ...renewalState,
               },
             ]
           : [],
@@ -818,6 +824,7 @@ describe("cowork passes through agent transports", () => {
     expect(new URL(result.customer_url).pathname).toBe(
       "/cs-CZ/passes/entry-pack"
     );
+    expect(result.instruction).toContain(entryPackTerms);
     expect(passOperations).toEqual([]);
   });
 
@@ -855,6 +862,42 @@ describe("cowork passes through agent transports", () => {
       customer_url: expect.stringMatching(/\/en-US\/account\/billing$/),
       instruction: expect.stringContaining("Sign in"),
     });
+  });
+
+  test.each([
+    [
+      { status: "pending", inProgress: true },
+      { status: "pending", in_progress: true },
+    ],
+    [
+      { status: "cancelled", failure: "not-renewed" },
+      { status: "cancelled", stop_reason: "not-renewed" },
+    ],
+    [
+      { status: "cancelled", failure: "payment-failed" },
+      { status: "cancelled", stop_reason: "payment-failed" },
+    ],
+    [
+      { status: "cancelled", reason: "customer" },
+      { status: "cancelled", stop_reason: "customer" },
+    ],
+  ] as const)("tells an assistant why a renewal is %o", async (state, told) => {
+    renewalState = state;
+    try {
+      const response = await postRpc(
+        "tools/call",
+        {
+          name: "open_subscription",
+          arguments: { operation: "status", locale: "en-US" },
+        },
+        { authorization: "Bearer pass-grant" }
+      );
+      const { renewals } = (await readJsonRpc(response)).result
+        .structuredContent;
+      expect(renewals).toEqual([{ pass_id: testUnlimitedPassId, ...told }]);
+    } finally {
+      renewalState = { status: "cancelled" };
+    }
   });
 
   test("limits subscription reads to the grant and leaves cancellation with the customer when enrollment closes", async () => {
@@ -992,15 +1035,15 @@ describe("cowork passes through agent transports", () => {
 
   test("a valid pass grant cannot quote or open another holder's pass", async () => {
     const headers = { authorization: "Bearer other-holder-grant" };
-    for (const call of [
-      { name: "get_quote", arguments: funded() },
-      { name: "show_pass_access", arguments: heldPass },
-    ]) {
+    for (const [call, code] of [
+      [{ name: "get_quote", arguments: funded() }, "entry_pack_unavailable"],
+      [{ name: "show_pass_access", arguments: heldPass }, "passes_unavailable"],
+    ] as const) {
       const { result } = await readJsonRpc(
         await postRpc("tools/call", call, headers)
       );
       expect(result.structuredContent).toEqual({
-        error: expect.objectContaining({ code: "passes_unavailable" }),
+        error: expect.objectContaining({ code }),
       });
     }
     expect(bookingCalls).toEqual([]);
@@ -1303,7 +1346,7 @@ describe("cowork passes through agent transports", () => {
       cookie: "deskohub-test-session=another-account",
     });
     expect(await foreignAccount.json()).toMatchObject({
-      error: { code: "passes_unavailable" },
+      error: { code: "entry_pack_unavailable" },
     });
   });
 
@@ -2369,6 +2412,7 @@ describe("customer MCP route for administration tools", () => {
     for (const operation of [
       "AdminReservations.getBooking",
       "AdminReservations.settleWithdrawal",
+      "AdminPasses.listHeldChanges",
       "AdminPasses.listHeldWithdrawals",
       "AdminPasses.retryWithdrawal",
     ]) {

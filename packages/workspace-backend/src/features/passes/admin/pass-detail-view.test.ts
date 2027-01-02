@@ -71,6 +71,7 @@ const detail: StoredPassDetail = {
       exponent: 2,
       currency: "CZK",
       createdAt: instant("2026-09-09T08:01:00.5Z"),
+      unsettledProblem: null,
     },
   ],
   consent: [
@@ -80,7 +81,7 @@ const detail: StoredPassDetail = {
       documentPath: "/terms",
       accepted: true,
       acceptedAt: instant("2026-09-09T08:00:30Z"),
-      acknowledgements: { unlimitedPassEarlyStartRequested: true },
+      acknowledgements: { earlyPerformanceConsent: true },
     },
   ],
   withdrawal: {

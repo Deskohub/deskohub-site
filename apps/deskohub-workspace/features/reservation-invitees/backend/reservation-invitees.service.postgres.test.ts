@@ -11,8 +11,10 @@ import {
 import { EmailServiceError } from "@deskohub/email/backend/service";
 import { IgloohomeDeviceIdSchema } from "@deskohub/igloohome";
 import { testEmailAddress } from "@deskohub/test-email";
+import { prepareReservationWithdrawal } from "@deskohub/workspace-backend/features/reservation/backend/reservation-withdrawal-contracts";
 import { WorkspaceReservationRepository } from "@deskohub/workspace-backend/features/reservation/backend/workspace-reservation.repository";
-import type { StoredTableReservationDetails } from "@deskohub/workspace-domain/features/reservation/table-reservation";
+import { ReservationInviteeRetention } from "@deskohub/workspace-backend/features/reservation-invitees/backend/reservation-invitee-retention.service";
+import type { StoredTableReservationDetails } from "@deskohub/workspace-domain/features/reservation/table-reservation-product";
 import { NodeCrypto } from "@effect/platform-node";
 import { eq } from "drizzle-orm";
 import {
@@ -40,10 +42,6 @@ import { CustomerAccountLinkRepository } from "@/features/account/backend/custom
 import { CustomerAccountSections } from "@/features/account/backend/customer-account-sections";
 import { CustomerDotyposAdapter } from "@/features/account/backend/customer-dotypos-adapter.service";
 import { CustomerInvitedReservationsService } from "@/features/customer-api/customer-invited-reservations.service";
-import {
-  InviteeEmail,
-  type ValidOfficePeople,
-} from "@/features/office/office-people";
 import { ReservationAccessService } from "@/features/reservation/backend/reservation-access.service";
 import { makeTestReservationAuditAttempt } from "@/features/reservation/backend/reservation-audit.test-utils";
 import { ReservationAuthorizationService } from "@/features/reservation/backend/reservation-authorization.service";
@@ -56,9 +54,14 @@ import {
 import type { WorkspaceReservationId } from "@/features/reservation/persistence-contracts";
 import { reservationCustomerEmailSchema } from "@/features/reservation/reservation-contact";
 import { ReservationAccessRepository } from "@/features/reservation-access/backend/reservation-access.repository";
+import {
+  InviteeEmail,
+  type ValidReservationPeople,
+} from "@/features/reservation-invitees/reservation-people";
 import { WithdrawalRepository } from "@/features/withdrawal/backend/withdrawal.repository";
 import { SealedStateKeys } from "@/shared/backend/sealed-state-keys.service";
 import { insertContractWithdrawal } from "@/shared/testing/contract-withdrawal-row.test-utils";
+import { requireValue } from "@/shared/testing/require-value.test-utils";
 import { syntheticSealedStateKeyRing } from "@/shared/testing/sealed-state-keys.test-utils";
 import { captureDatabaseQueryLogsWithExit } from "@/shared/testing/workspace-database-query-log.test-utils";
 import {
@@ -81,12 +84,11 @@ import {
   resendNoticeReplayMinutes,
 } from "./reservation-invitee-notice-transport";
 import { ReservationInviteeNoticeWorker } from "./reservation-invitee-notice-worker";
-import { ReservationInviteeRetention } from "./reservation-invitee-retention.service";
 import {
   getBookedPeopleQuery,
   ReservationInvitees,
-  recordOfficeInvitees,
-  sealOfficePeople,
+  recordReservationInvitees,
+  sealReservationPeople,
 } from "./reservation-invitees.service";
 
 /** What the simulated providers do with the next delivery attempt. */
@@ -160,7 +162,7 @@ describe.skipIf(!testDatabase)("ReservationInvitees on Postgres", () => {
 
   const record = (
     reservationId: WorkspaceReservationId,
-    people: ValidOfficePeople,
+    people: ValidReservationPeople,
     options: {
       readonly accessEndsAt?: Temporal.Instant;
       readonly ring?: string;
@@ -168,12 +170,12 @@ describe.skipIf(!testDatabase)("ReservationInvitees on Postgres", () => {
   ) =>
     run(
       Effect.gen(function* () {
-        const sealed = yield* sealOfficePeople(
+        const sealed = yield* sealReservationPeople(
           people,
           options.accessEndsAt ?? Temporal.Instant.from("2030-03-05T23:00:00Z")
         );
         const { transaction } = yield* WorkspaceDatabase;
-        yield* transaction(recordOfficeInvitees(reservationId, sealed));
+        yield* transaction(recordReservationInvitees(reservationId, sealed));
       }),
       options.ring
     );
@@ -275,9 +277,6 @@ describe.skipIf(!testDatabase)("ReservationInvitees on Postgres", () => {
         repository.ensure({
           reservationId: rescheduled,
           deviceId: IgloohomeDeviceIdSchema.make("synthetic-keypad"),
-          scheduledAccessStartsAt: Temporal.Instant.from(
-            "2030-03-10T08:00:00Z"
-          ),
           accessStartsAt: Temporal.Instant.from("2030-03-10T08:00:00Z"),
           accessEndsAt: Temporal.Instant.from("2030-03-10T23:00:00Z"),
           replacingIssued: null,
@@ -313,8 +312,10 @@ describe.skipIf(!testDatabase)("ReservationInvitees on Postgres", () => {
     await run(
       WorkspaceReservationRepository.use((repository) =>
         Effect.gen(function* () {
-          expect(yield* repository.claimHoldCreation(rejected)).toBe(true);
-          yield* repository.releaseHoldCreation(rejected);
+          const claimedAt = requireValue(
+            yield* repository.claimHoldCreation(rejected)
+          );
+          yield* repository.releaseHoldCreation({ id: rejected, claimedAt });
           expect((yield* repository.findById(rejected))?.reservationState).toBe(
             "draft"
           );
@@ -365,7 +366,7 @@ describe.skipIf(!testDatabase)("ReservationInvitees on Postgres", () => {
       testDatabase.db
         .update(workspaceReservations)
         .set({
-          officeContactAttends: false,
+          reservationContactAttends: false,
           reservationDetails: { kind: "office", seats: 2, dayCount: 1 },
         })
         .where(eq(workspaceReservations.id, id))
@@ -395,7 +396,7 @@ describe.skipIf(!testDatabase)("ReservationInvitees on Postgres", () => {
       testDatabase.db
         .update(workspaceReservations)
         .set({
-          officeContactAttends: false,
+          reservationContactAttends: false,
           reservationDetails: { kind: "office", seats: 2, dayCount: 1 },
         })
         .where(eq(workspaceReservations.id, id))
@@ -429,16 +430,13 @@ describe.skipIf(!testDatabase)("ReservationInvitees on Postgres", () => {
     await run(
       Effect.gen(function* () {
         const reservations = yield* WorkspaceReservationRepository;
-        const audit = makeTestReservationAuditAttempt();
-        const claimed = yield* reservations.claimAdministrationCancellation({
-          audit,
+        const claimed = yield* reservations.claimRequestedCancellation({
+          cause: "operator",
           id,
           staleCancellingBefore: cancelledAt.subtract({ hours: 1 }),
         });
         if (!claimed) throw new Error("expected a cancellation claim");
-        yield* reservations.markAdministrationCancelled({
-          audit,
-          bookedDay: Temporal.PlainDate.from("2099-01-01"),
+        yield* reservations.completeRequestedCancellation({
           id,
           cancelledAt,
           claimedAt: claimed.updatedAt,
@@ -451,6 +449,7 @@ describe.skipIf(!testDatabase)("ReservationInvitees on Postgres", () => {
             id,
             cancelledAt,
             restoredAt,
+            restorationEmailOwed: false,
           })
         );
         expect(restored?.reservation.reservationState).toBe("confirmed");
@@ -503,7 +502,7 @@ describe.skipIf(!testDatabase)("ReservationInvitees on Postgres", () => {
     await Effect.runPromise(
       testDatabase.db
         .update(workspaceReservations)
-        .set({ officeContactAttends: teamTable, reservationDetails })
+        .set({ reservationContactAttends: teamTable, reservationDetails })
         .where(eq(workspaceReservations.id, id))
     );
     const address = invitee("worker-recovery");
@@ -739,16 +738,13 @@ describe.skipIf(!testDatabase)("ReservationInvitees on Postgres", () => {
     const cancelByStaff = (cancelledAt: Temporal.Instant) =>
       repository((reservations) =>
         Effect.gen(function* () {
-          const audit = makeTestReservationAuditAttempt();
-          const claimed = yield* reservations.claimAdministrationCancellation({
-            audit,
+          const claimed = yield* reservations.claimRequestedCancellation({
+            cause: "operator",
             id,
             staleCancellingBefore: cancelledAt.subtract({ hours: 2 }),
           });
           if (!claimed) throw new Error("expected a cancellation claim");
-          yield* reservations.markAdministrationCancelled({
-            audit,
-            bookedDay: Temporal.PlainDate.from("2099-01-01"),
+          yield* reservations.completeRequestedCancellation({
             id,
             cancelledAt,
             claimedAt: claimed.updatedAt,
@@ -770,6 +766,7 @@ describe.skipIf(!testDatabase)("ReservationInvitees on Postgres", () => {
               id,
               cancelledAt,
               restoredAt,
+              restorationEmailOwed: false,
             })
           );
           expect(restored?.reservation.cancellationEmailSentAt).toBeNull();
@@ -983,6 +980,57 @@ describe.skipIf(!testDatabase)("ReservationInvitees on Postgres", () => {
     expect(await notices()).toHaveLength(1);
   });
 
+  test.each(["request-changed", "replay-expired"] as const)(
+    "a deliberate resend sends a new email after an invitation ended uncertain (%s)",
+    async (uncertainty) => {
+      const {
+        acceptedCount,
+        attempts,
+        delivery,
+        drain,
+        notices,
+        resend,
+        sent,
+        tick,
+      } = await prepareGuestNotices();
+      delivery.loseProcessAfterAcceptance = true;
+      await expect(resend()).rejects.toThrow(
+        "Synthetic process loss after provider acceptance"
+      );
+      delivery.loseProcessAfterAcceptance = false;
+      if (uncertainty === "request-changed") delivery.bookerName = "Sam";
+      else delivery.simulateExpiredProviderKey = true;
+
+      expect(
+        await drain(uncertainty === "request-changed" ? tick(2) : tick(25 * 60))
+      ).toMatchObject({ delivered: 0, uncertain: 1 });
+      const [uncertain] = await notices();
+      expect(uncertain).toMatchObject({ uncertainty });
+      // Never told as sent, and never repeated on its own.
+      expect(await acceptedCount()).toBe(0);
+      expect(await drain(tick(26 * 60))).toMatchObject({ delivered: 0 });
+      expect(sent).toEqual(["invitation"]);
+
+      delivery.outage = true;
+      await expect(resend()).rejects.toThrow();
+      expect(await acceptedCount()).toBe(0);
+      expect(sent).toEqual(["invitation"]);
+      delivery.outage = false;
+      expect(await drain(tick(27 * 60))).toMatchObject({ delivered: 1 });
+
+      expect(sent).toEqual(["invitation", "invitation"]);
+      expect(await acceptedCount()).toBe(1);
+      expect(attempts.at(-1)?.noticeId).not.toBe(uncertain?.id);
+      expect(
+        (await notices()).find(({ id }) => id === uncertain?.id)
+      ).toMatchObject({ uncertainty });
+      await expect(resend()).rejects.toMatchObject({
+        _tag: "InvitationResendRefused",
+        refusal: { reason: "cooldown" },
+      });
+    }
+  );
+
   test("a worker recovers an interrupted resend that adopted an ended office's automatic notice", async () => {
     const {
       acceptedCount,
@@ -1036,6 +1084,7 @@ describe.skipIf(!testDatabase)("ReservationInvitees on Postgres", () => {
           paidAmount,
           refundAmount: paidAmount,
           refundBasis: { kind: "full" },
+          prepareContract: prepareReservationWithdrawal(id),
         })
       ).pipe(Effect.provide(WithdrawalRepository.Default))
     );
@@ -1172,16 +1221,13 @@ describe.skipIf(!testDatabase)("ReservationInvitees on Postgres", () => {
           .update(workspaceReservations)
           .set({ fulfillmentState: "fulfilled", fulfilledAt: tick(2) })
           .where(eq(workspaceReservations.id, id));
-        const audit = makeTestReservationAuditAttempt();
-        const claimed = yield* reservations.claimAdministrationCancellation({
-          audit,
+        const claimed = yield* reservations.claimRequestedCancellation({
+          cause: "operator",
           id,
           staleCancellingBefore: tick(-120),
         });
         if (!claimed) throw new Error("expected a cancellation claim");
-        yield* reservations.markAdministrationCancelled({
-          audit,
-          bookedDay: Temporal.PlainDate.from("2099-01-01"),
+        yield* reservations.completeRequestedCancellation({
           id,
           cancelledAt: tick(4),
           claimedAt: claimed.updatedAt,
@@ -1194,6 +1240,7 @@ describe.skipIf(!testDatabase)("ReservationInvitees on Postgres", () => {
             id,
             cancelledAt: tick(4),
             restoredAt: tick(8),
+            restorationEmailOwed: false,
           })
         );
       })
@@ -1329,10 +1376,9 @@ describe.skipIf(!testDatabase)("ReservationInvitees on Postgres", () => {
       "Synthetic process loss before dispatch"
     );
     delivery.loseProcessBeforeDispatch = false;
-    const audit = makeTestReservationAuditAttempt();
     const claim = await repository((orders) =>
-      orders.claimAdministrationCancellation({
-        audit,
+      orders.claimRequestedCancellation({
+        cause: "operator",
         id,
         staleCancellingBefore: tick(-60),
       })
@@ -1343,9 +1389,7 @@ describe.skipIf(!testDatabase)("ReservationInvitees on Postgres", () => {
     expect(await drain(tick(1))).toMatchObject({ deferred: 1, delivered: 0 });
     expect(sent).toEqual([]);
     await repository((orders) =>
-      orders.markAdministrationCancelled({
-        audit,
-        bookedDay: Temporal.PlainDate.from("2099-01-01"),
+      orders.completeRequestedCancellation({
         id,
         cancelledAt: tick(2),
         claimedAt: claim.updatedAt,
@@ -1592,7 +1636,7 @@ describe.skipIf(!testDatabase)("ReservationInvitees on Postgres", () => {
       testDatabase.db
         .update(workspaceReservations)
         .set({
-          officeContactAttends: false,
+          reservationContactAttends: false,
           reservationDetails: { kind: "office", seats: 1, dayCount: 1 },
         })
         .where(eq(workspaceReservations.id, id))
@@ -1601,7 +1645,7 @@ describe.skipIf(!testDatabase)("ReservationInvitees on Postgres", () => {
       testDatabase.db
         .update(workspaceReservations)
         .set({
-          officeContactAttends: true,
+          reservationContactAttends: true,
           reservationDetails: defaultTableDetails,
         })
         .where(eq(workspaceReservations.id, tableOrderId))
@@ -1729,59 +1773,121 @@ describe.skipIf(!testDatabase)("ReservationInvitees on Postgres", () => {
     });
   });
 
-  test("looks up the withdrawals of a whole invited list in one query", async () => {
-    const address = invitee("many-invited");
+  /** The invited list of a new account with `address`, over `records`. */
+  const invitedListOf = async (
+    address: InviteeEmail,
+    records: ReservationRecords["Service"]["listByIds"] = () =>
+      Effect.succeed([])
+  ) => {
     const accountId = await Effect.runPromise(fixtures.customerAccount());
-    const list = () =>
-      run(
-        captureDatabaseQueryLogsWithExit(
-          Effect.flatMap(CustomerInvitedReservationsService, (service) =>
-            service.load("en-US")
-          ).pipe(
-            Effect.provide(
-              CustomerInvitedReservationsService.Default.pipe(
-                Layer.provide(
-                  Layer.mergeAll(
-                    WorkspaceReservationRepository.Default,
-                    Layer.mock(CurrentCustomerAccount, {
-                      requireActive: Effect.succeed({
-                        ...testCustomerSession,
-                        accountId,
-                        email: reservationCustomerEmailSchema.make(address),
-                      }),
-                    }),
-                    Layer.mock(CustomerAccountLinkRepository, {
-                      find: () => Effect.succeed(null),
-                    }),
-                    Layer.mock(ReservationRecords, {
-                      listByIds: () => Effect.succeed([]),
-                    }),
-                    Layer.mock(DotyposService, {
-                      getCustomer: () => Effect.succeedNone,
-                    }),
-                    Layer.mock(ReservationAccessService, {})
-                  )
-                )
-              )
+    return Effect.flatMap(CustomerInvitedReservationsService, (service) =>
+      service.load("en-US")
+    ).pipe(
+      Effect.provide(
+        CustomerInvitedReservationsService.Default.pipe(
+          Layer.provide(
+            Layer.mergeAll(
+              WorkspaceReservationRepository.Default,
+              Layer.mock(CurrentCustomerAccount, {
+                requireActive: Effect.succeed({
+                  ...testCustomerSession,
+                  accountId,
+                  email: reservationCustomerEmailSchema.make(address),
+                }),
+              }),
+              Layer.mock(CustomerAccountLinkRepository, {
+                find: () => Effect.succeed(null),
+              }),
+              Layer.mock(ReservationRecords, { listByIds: records }),
+              Layer.mock(DotyposService, {
+                getCustomer: () => Effect.succeedNone,
+              }),
+              Layer.mock(ReservationAccessService, {
+                getAccessWithLiveRecord: () =>
+                  Effect.succeed({ state: "unavailable" }),
+              })
             )
           )
         )
-      );
+      )
+    );
+  };
+
+  const inviteToOffice = async (address: InviteeEmail) => {
+    const id = await insertReservation();
+    const [held] = await Effect.runPromise(
+      testDatabase.db
+        .update(workspaceReservations)
+        .set({
+          reservationContactAttends: false,
+          reservationDetails: { kind: "office", seats: 1, dayCount: 1 },
+        })
+        .where(eq(workspaceReservations.id, id))
+        .returning({ providerId: workspaceReservations.dotyposReservationId })
+    );
+    await record(id, { contactAttends: false, invitees: [address] });
+    if (!held?.providerId) throw new Error("expected an office hold");
+    return { id, providerId: DotyposReservationIdSchema.make(held.providerId) };
+  };
+
+  test("lists invitations of every length by their start", async () => {
+    const address = invitee("overnight-invited");
+    const spans = {
+      severalDays: ["2026-12-28T08:00:00Z", "2027-01-02T09:30:00Z"],
+      overnight: ["2027-01-01T22:00:00Z", "2027-01-02T09:00:00Z"],
+      sameDay: ["2027-01-02T06:00:00Z", "2027-01-02T07:00:00Z"],
+    } as const;
+    const overnight = await inviteToOffice(address);
+    const sameDay = await inviteToOffice(address);
+    const severalDays = await inviteToOffice(address);
+    const spanOf = new Map([
+      [overnight.providerId, spans.overnight],
+      [sameDay.providerId, spans.sameDay],
+      [severalDays.providerId, spans.severalDays],
+    ]);
+    const list = await invitedListOf(address, (ids) =>
+      Effect.succeed(
+        ids.flatMap((id) => {
+          const span = spanOf.get(id);
+          return span === undefined
+            ? []
+            : [
+                {
+                  id,
+                  status: "CONFIRMED",
+                  startDate: span[0],
+                  endDate: span[1],
+                },
+              ];
+        })
+      )
+    );
+    const at = (now: string) =>
+      run(list.pipe(atInstant(Temporal.Instant.from(now))));
+
+    const before = await at("2026-12-20T10:00:00Z");
+    expect(before.past).toEqual([]);
+    expect(before.current.map(({ orderId }) => orderId)).toEqual([
+      severalDays.id,
+      overnight.id,
+      sameDay.id,
+    ]);
+    const after = await at("2027-01-02T10:00:00Z");
+    expect(after.current).toEqual([]);
+    expect(after.past.map(({ orderId }) => orderId)).toEqual([
+      sameDay.id,
+      overnight.id,
+      severalDays.id,
+    ]);
+  });
+
+  test("looks up the withdrawals of a whole invited list in one query", async () => {
+    const address = invitee("many-invited");
+    const loaded = await invitedListOf(address);
+    const list = () => run(captureDatabaseQueryLogsWithExit(loaded));
     const lookups: number[] = [];
     for (const size of [1, 4]) {
-      while (reservationIds.length < size) {
-        const id = await insertReservation();
-        await Effect.runPromise(
-          testDatabase.db
-            .update(workspaceReservations)
-            .set({
-              officeContactAttends: false,
-              reservationDetails: { kind: "office", seats: 1, dayCount: 1 },
-            })
-            .where(eq(workspaceReservations.id, id))
-        );
-        await record(id, { contactAttends: false, invitees: [address] });
-      }
+      while (reservationIds.length < size) await inviteToOffice(address);
       const { exit, logs } = await list();
       if (Exit.isFailure(exit)) throw new Error("expected the invited list");
       expect([...exit.value.current, ...exit.value.past]).toHaveLength(size);
@@ -1913,33 +2019,5 @@ describe.skipIf(!testDatabase)("ReservationInvitees on Postgres", () => {
         )
       )
     ).toEqual([]);
-  });
-
-  test("deletes a released hold's rows", async () => {
-    const reservationId = await insertReservation({ reservation: "held" });
-    await record(reservationId, {
-      contactAttends: true,
-      invitees: [invitee("released")],
-    });
-    await run(
-      ReservationInvitees.use((invitees) =>
-        invitees.deleteForReservation(reservationId)
-      )
-    );
-    const rows = await Effect.runPromise(
-      testDatabase.db
-        .select({ id: reservationInvitees.id })
-        .from(reservationInvitees)
-        .where(eq(reservationInvitees.workspaceReservationId, reservationId))
-    );
-    expect(rows).toEqual([]);
-    // The reservation row itself stays.
-    const [reservation] = await Effect.runPromise(
-      testDatabase.db
-        .select({ id: workspaceReservations.id })
-        .from(workspaceReservations)
-        .where(eq(workspaceReservations.id, reservationId))
-    );
-    expect(reservation?.id).toBe(reservationId);
   });
 });

@@ -23,10 +23,10 @@ import { passPurchases, workspaceReservations } from "../../../db/schema";
 import { catchRecoverableCause } from "../../../shared/recoverable-cause";
 import { AdvisoryAvailabilityInventory } from "../../reservation/backend/availability-inventory";
 import { isAttachedPassDayBooking } from "./match-unlimited-pass-day-hold";
+import { readPassDayBookings } from "./read-pass-day-bookings";
 import {
   endedPassDayStates,
   passDayBookedOn,
-  readPassDayBookings,
 } from "./settle-unlimited-pass-days";
 
 /** What Workspace stores about where a pass day sits. */
@@ -202,8 +202,8 @@ const readDeskLabels = Effect.fn("readPassDeskLabels")(
     );
   },
   Effect.timeout("3 seconds"),
-  catchRecoverableCause(() =>
-    Effect.logWarning("Pass desks could not be read").pipe(
+  catchRecoverableCause((cause) =>
+    Effect.logWarning("Pass desks could not be read", { cause }).pipe(
       Effect.as(new Map<OrderId, string>())
     )
   )

@@ -2,10 +2,12 @@ import { afterAll, describe, expect, test } from "bun:test";
 import assert from "node:assert/strict";
 import { DotyposReservationIdSchema } from "@deskohub/dotypos";
 import { recordFioManualRefund } from "@deskohub/workspace-backend/features/administration/fio-manual-refund";
+import { listFioSettlementsForAccount } from "@deskohub/workspace-backend/features/checkout/backend/repositories/fio-payment-settlement.test-utils";
 import { recordedEndOf } from "@deskohub/workspace-backend/shared/testing/administration-action-log-fixtures";
 import { reservationIdForOrder } from "@deskohub/workspace-domain/features/reservation/persistence-contracts";
 import { eq } from "drizzle-orm";
 import { Effect, Layer, Redacted } from "effect";
+import type { WorkspaceDatabase } from "@/db/database.service";
 import {
   fioPaymentSettlements,
   latePaymentRecoveries,
@@ -58,6 +60,7 @@ const runSettlement = <A, E>(
     | FioPaymentSettlementService
     | QrPaymentRepository
     | FioPaymentSettlementRepository
+    | WorkspaceDatabase
   >,
   fulfillmentQueue: Partial<PaidFulfillmentQueueService["Service"]> = {},
   recoveryQueue: Partial<LatePaymentRecoveryQueueService["Service"]> = {}
@@ -111,7 +114,7 @@ describe.skipIf(!database)("verified Fio movement ingress", () => {
       Effect.gen(function* () {
         const settlements = yield* FioPaymentSettlementService;
         yield* settlements.recordMovement(movement);
-        return yield* settlements.listForAccount({ accountKey });
+        return yield* listFioSettlementsForAccount({ accountKey });
       })
     );
 
@@ -159,7 +162,7 @@ describe.skipIf(!database)("verified Fio movement ingress", () => {
         }
         const staffRepository = yield* FioPaymentSettlementRepository;
         return {
-          accountRows: yield* settlements.listForAccount({ accountKey }),
+          accountRows: yield* listFioSettlementsForAccount({ accountKey }),
           staffRows: yield* staffRepository.listForStaff({ kind: "unmatched" }),
         };
       })
@@ -188,7 +191,7 @@ describe.skipIf(!database)("verified Fio movement ingress", () => {
           ...movement,
           accountKey: unconfiguredAccount,
         });
-        return yield* settlements.listForAccount({
+        return yield* listFioSettlementsForAccount({
           accountKey: unconfiguredAccount,
         });
       })
@@ -214,7 +217,7 @@ describe.skipIf(!database)("verified Fio movement ingress", () => {
           amount: { _tag: "CZK", minorUnits: 75 },
           observedAt: movement.observedAt.add({ hours: 4 }),
         });
-        const evidence = yield* settlements.listForAccount({ accountKey });
+        const evidence = yield* listFioSettlementsForAccount({ accountKey });
         return evidence.filter((row) => row.movementId === replayed.movementId);
       })
     );
@@ -335,7 +338,7 @@ describe.skipIf(!database)("verified Fio movement ingress", () => {
           )
         ).toBe(true);
 
-        const unlinked = yield* settlements.listForAccount({
+        const unlinked = yield* listFioSettlementsForAccount({
           accountKey,
           unlinkedOnly: true,
         });
@@ -419,7 +422,7 @@ describe.skipIf(!database)("verified Fio movement ingress", () => {
             variableSymbol,
           });
         }
-        const evidence = yield* service.listForAccount({ accountKey });
+        const evidence = yield* listFioSettlementsForAccount({ accountKey });
 
         // A newer page of unrelated receipts must not hide these credits.
         const { db } = requireTestDatabase(database);

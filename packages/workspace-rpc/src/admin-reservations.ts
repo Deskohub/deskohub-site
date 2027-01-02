@@ -1,3 +1,42 @@
+import {
+  AdministrationDotyposCustomerId,
+  AdministrationDotyposReservationId,
+  AdministrationDotyposTableId,
+  AdministrationWorkspaceReservationId,
+} from "@deskohub/workspace-admin-api/identifiers";
+import {
+  AdministrationInvoiceCancellation,
+  AdministrationInvoiceCancellationPlan,
+  AdministrationInvoiceState,
+} from "@deskohub/workspace-admin-api/invoices";
+import {
+  AdministrationBookingReferences,
+  AdministrationBookingStatus,
+  AdministrationDiscountApplication,
+  AdministrationOverviewMetric,
+  AdministrationRefundedPayment,
+  AdministrationReservationAccessGrant,
+  AdministrationReservationAccessMutation,
+  AdministrationReservationActivity,
+  AdministrationReservationCancellationInput,
+  AdministrationReservationCancellationResult,
+  AdministrationReservationDotyposCancellation,
+  AdministrationReservationFamily,
+  AdministrationReservationLifecycleStage,
+  AdministrationReservationLifecycleTone,
+  AdministrationReservationListStatusFilter,
+  AdministrationReservationReferences,
+  AdministrationReservationRestoration,
+  AdministrationReservationRestorationInput,
+  AdministrationReservationRestorationOwed,
+  AdministrationReservationRestorationResult,
+  AdministrationReservationSort,
+  AdministrationReservationSortDirection,
+  AdministrationReservationWithdrawal,
+  AdministrationTimelineTone,
+  AdministrationUnsettledPayment,
+  AdministrationWithdrawalRetryResult,
+} from "@deskohub/workspace-admin-api/reservations";
 import { Schema } from "effect";
 import { Rpc, RpcGroup } from "effect/rpc";
 import {
@@ -7,29 +46,6 @@ import {
   AdminReservationSummary,
 } from "./admin-customers";
 import { StaffOrder } from "./admin-payments";
-import {
-  AdministrationDiscountApplication,
-  AdministrationDotyposCustomerId,
-  AdministrationDotyposReservationId,
-  AdministrationDotyposTableId,
-  AdministrationOverviewMetric,
-  AdministrationReservationAccessGrant,
-  AdministrationReservationAccessMutation,
-  AdministrationReservationActivity,
-  AdministrationReservationCancellationInput,
-  AdministrationReservationCancellationResult,
-  AdministrationReservationFamily,
-  AdministrationReservationLifecycleStage,
-  AdministrationReservationListStatusFilter,
-  AdministrationReservationRestoration,
-  AdministrationReservationRestorationInput,
-  AdministrationReservationRestorationResult,
-  AdministrationReservationSort,
-  AdministrationReservationSortDirection,
-  AdministrationReservationWithdrawal,
-  AdministrationWithdrawalRetryResult,
-  AdministrationWorkspaceReservationId,
-} from "./admin-reservation-contract";
 import { Mutation } from "./cache-tags";
 import { CallerContext, RequireAdministrator } from "./caller";
 
@@ -131,7 +147,7 @@ export const AdminBookingSummary = Schema.Struct({
   startsAt: Schema.String,
   endsAt: Schema.String,
   seats: Schema.String,
-  status: Schema.Literals(["NEW", "CONFIRMED", "CANCELLED"]),
+  status: AdministrationBookingStatus,
   statusLabel: Schema.String,
   tableId: Schema.NullOr(AdministrationDotyposTableId),
   tableName: Schema.NullOr(Schema.String),
@@ -167,11 +183,7 @@ export const AdminBookingRequest = Schema.Struct({
 
 export const AdminBookingDetail = Schema.Struct({
   booking: AdminBookingSummary,
-  references: Schema.Struct({
-    bookingId: AdministrationDotyposReservationId,
-    customerId: Schema.NullOr(AdministrationDotyposCustomerId),
-    workspaceReservationId: Schema.NullOr(AdministrationWorkspaceReservationId),
-  }),
+  references: AdministrationBookingReferences,
 });
 
 /** What a booking's breadcrumb names it by. */
@@ -248,7 +260,7 @@ export const AdminTimelineItem = Schema.Struct({
   title: Schema.String,
   description: Schema.String,
   occurredAt: Schema.String,
-  tone: Schema.Literals(["neutral", "positive", "warning"]),
+  tone: AdministrationTimelineTone,
   href: Schema.optionalKey(Schema.TemplateLiteral(["#", Schema.String])),
 });
 
@@ -291,7 +303,7 @@ const AdminReservationLifecycle = Schema.Struct({
   ]),
   label: Schema.String,
   reachedStages: Schema.Array(AdministrationReservationLifecycleStage),
-  tone: Schema.Literals(["attention", "neutral", "positive"]),
+  tone: AdministrationReservationLifecycleTone,
 });
 
 const AdminReservationOperatorNotice = Schema.Struct({
@@ -310,12 +322,12 @@ const AdminReservationOperatorNotice = Schema.Struct({
 const AdminReservationInvoice = Schema.Struct({
   id: InvoiceId,
   invoiceNumber: InvoiceNumber,
-  state: Schema.Literals(["live", "cancelled"]),
+  state: AdministrationInvoiceState,
   cancellationCause: Schema.NullOr(
-    Schema.Literals(["invoice_cancellation", "reservation_cancellation"])
+    AdministrationInvoiceCancellation.fields.cause
   ),
   archived: Schema.Boolean,
-  customerNotice: Schema.Literals(["owed", "not_owed"]),
+  customerNotice: AdministrationInvoiceCancellationPlan.fields.customerNotice,
 });
 
 /** A Workspace reservation with everything its Admin UI page shows. */
@@ -329,38 +341,39 @@ export const AdminReservationDetail = Schema.Struct({
    * predates finishing one.
    */
   dotyposCancellation: Schema.optionalKey(
-    Schema.NullOr(
-      Schema.Struct({
-        /** The booking's Dotypos version, to send back when finishing. */
-        bookingUpdatedAt: Schema.NullOr(Schema.String),
-        /**
-         * Workspace first saw the cancellation after the booked day, so staff
-         * must say whether it was made before the day ended.
-         */
-        asksCancelledInTime: Schema.Boolean,
-      })
-    )
+    Schema.NullOr(AdministrationReservationDotyposCancellation)
   ),
   withdrawal: Schema.NullOr(AdministrationReservationWithdrawal),
   canRestore: Schema.Boolean,
   restoration: Schema.NullOr(AdministrationReservationRestoration),
+  /**
+   * What a restore of this reservation still owes its customer; restoring it
+   * again settles it. Null when nothing is; absent from a backend that
+   * predates it.
+   */
+  restorationOwed: Schema.optionalKey(
+    Schema.NullOr(AdministrationReservationRestorationOwed)
+  ),
   invoice: Schema.NullOr(AdminReservationInvoice),
   reservation: AdminReservationSummary,
   booking: Schema.NullOr(AdminBookingSummary),
   lifecycle: AdminReservationLifecycle,
   operatorNotice: Schema.NullOr(AdminReservationOperatorNotice),
   timeline: Schema.Array(AdminTimelineItem),
+  /**
+   * Payments that ended unpaid while Nexi still holds money of theirs. Absent
+   * from a backend that predates it.
+   */
+  unsettledPayments: Schema.optionalKey(
+    Schema.Array(AdministrationUnsettledPayment)
+  ),
   paymentAttempts: Schema.Array(AdminPaymentAttempt),
   orders: Schema.Array(StaffOrder),
   discounts: Schema.Array(AdministrationDiscountApplication),
   accessGrant: Schema.NullOr(AdministrationReservationAccessGrant),
   otherCustomerReservations: Schema.Array(AdminReservationSummary),
   sameDateReservations: Schema.Array(AdminReservationSummary),
-  references: Schema.Struct({
-    workspaceReservationId: AdministrationWorkspaceReservationId,
-    dotyposReservationId: Schema.NullOr(AdministrationDotyposReservationId),
-    customerId: AdministrationDotyposCustomerId,
-  }),
+  references: AdministrationReservationReferences,
 });
 
 /** The reservation records, Dotypos or PostHog history couldn't be read. */
@@ -396,16 +409,6 @@ export const AdminReservationAccessMutationRequest = Schema.Struct({
 /** The door access state a recovery left. */
 export const AdminReservationAccessMutationResult = Schema.Struct({
   grantState: AdministrationReservationAccessGrant.fields.state,
-});
-
-/** What Nexi already refunded of a reservation an administrator restores. */
-export const AdminRestorationRefundedPayment = Schema.Struct({
-  amount: Schema.Struct({
-    value: Schema.Number,
-    exponent: Schema.Number,
-    currency: Schema.String,
-  }),
-  coverage: Schema.Literals(["full", "partial"]),
 });
 
 /** Why a cancellation or restore stopped, for the operator's language. */
@@ -447,7 +450,7 @@ export class AdminReservationMutationRefused extends Schema.TaggedError<AdminRes
       "restoration_failed",
     ]),
     reason: AdminReservationRefusalReason,
-    refundedPayment: Schema.optionalKey(AdminRestorationRefundedPayment),
+    refundedPayment: Schema.optionalKey(AdministrationRefundedPayment),
   }
 ) {}
 

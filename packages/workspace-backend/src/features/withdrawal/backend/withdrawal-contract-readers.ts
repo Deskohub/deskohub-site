@@ -9,11 +9,7 @@ import { ReservationWithdrawalContracts } from "../../reservation/backend/reserv
 import { WorkspaceReservationRepository } from "../../reservation/backend/workspace-reservation.repository";
 import { WithdrawableContractReaders } from "./withdrawable-contract-readers";
 
-/**
- * Every family's withdrawal reader as the website runs it locally: over the
- * Workspace database, its Dotypos client and the accounting snapshots.
- */
-export const withdrawalContractReaderFamilies = Layer.mergeAll(
+const withdrawalContractReaderFamilies = Layer.mergeAll(
   ReservationWithdrawalContracts.ForProvidedDotypos,
   EntryPackWithdrawalContracts.Default.pipe(
     Layer.provide(
@@ -23,13 +19,17 @@ export const withdrawalContractReaderFamilies = Layer.mergeAll(
     )
   ),
   UnlimitedPassWithdrawalContracts.Default
-).pipe(
-  Layer.provide(Layer.mergeAll(AccountingStorage.Live, WorkspaceDotyposLayer)),
-  Layer.provide(WorkspaceDatabase.Default)
 );
 
-/** The registry of the readers above, for the withdrawal recording. */
-export const withdrawalContractReaders =
+/** All contract readers use the host's database, Dotypos and accounting snapshots. */
+export const withdrawalContractReadersOverServices =
   WithdrawableContractReaders.Default.pipe(
     Layer.provide(withdrawalContractReaderFamilies)
+  );
+
+/** Contract readers for withdrawals the website records locally. */
+export const withdrawalContractReaders =
+  withdrawalContractReadersOverServices.pipe(
+    Layer.provide(Layer.merge(AccountingStorage.Live, WorkspaceDotyposLayer)),
+    Layer.provide(WorkspaceDatabase.Default)
   );

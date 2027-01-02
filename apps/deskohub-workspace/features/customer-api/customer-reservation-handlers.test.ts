@@ -53,7 +53,6 @@ import {
 } from "@/features/checkout/backend/checkout/pay-state-checkout-view";
 import { paymentAttemptIdSchema } from "@/features/checkout/checkout-identifiers";
 import { buildCoworkReservationQuote } from "@/features/checkout/checkout-quote.test-utils";
-import { InviteeEmail } from "@/features/office/office-people";
 import {
   ReservationAccessService,
   type ReservationAccessViewModel,
@@ -66,6 +65,7 @@ import {
 import { workspaceReservationIdSchema } from "@/features/reservation/persistence-contracts";
 import { reservationAccessTokenSchema } from "@/features/reservation/reservation-access-token";
 import { reservationInviteeIdSchema } from "@/features/reservation-invitees/reservation-invitee";
+import { InviteeEmail } from "@/features/reservation-invitees/reservation-people";
 import { contractWithdrawalFixture } from "@/features/withdrawal/backend/contract-withdrawal.test-utils";
 import { WithdrawalRepository } from "@/features/withdrawal/backend/withdrawal.repository";
 import { TestSealedStateKeys } from "@/shared/testing/sealed-state-keys.test-utils";
@@ -825,6 +825,31 @@ describe("getReservationStatus", () => {
     );
   });
 
+  test("marks an order released at an unfinished bank step", async () => {
+    const api = makeCustomerApiTestServer({
+      reservations: statusServices(() =>
+        Effect.succeed({
+          orderId,
+          returnOutcome: "unknown",
+          kind: "cowork",
+          status: "expired",
+          paymentStatus: "expired",
+          fulfillmentStatus: "not_started",
+          paymentRetryUnavailable: true,
+          paymentUnfinishedAtBankStep: true,
+        })
+      ),
+    });
+    const response = await api.handle(customerApiRequest(getReservationStatus));
+
+    expect(response.status).toBe(200);
+    expect(await response.json()).toMatchObject({
+      status: "expired",
+      paymentRetryUnavailable: true,
+      paymentUnfinishedAtBankStep: true,
+    });
+  });
+
   test("answers a withdrawn order with when the customer withdrew and the refund", async () => {
     const findWithdrawal = mock(() => Effect.succeed(Option.some(withdrawal)));
     const api = makeCustomerApiTestServer({
@@ -1233,6 +1258,18 @@ describe("retryPayment", () => {
     });
     // The session alone authorizes it: no access cookie or link token.
     expect(prepare).toHaveBeenCalledWith({ orderId, locale: "cs-CZ" });
+  });
+
+  test("passes on that the order refuses saved cards", async () => {
+    const api = makeCustomerApiTestServer({
+      reservations: answering(
+        await ready(undefined, { ...retryDetails, savedCardsUnavailable: true })
+      ),
+    });
+
+    const response = await api.handle(customerApiRequest(retryPayment));
+
+    expect((await response.json()).details.savedCardsUnavailable).toBe(true);
   });
 
   test.each([

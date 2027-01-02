@@ -2,7 +2,6 @@ import { describe, expect, test } from "bun:test";
 import { createHash, randomBytes } from "node:crypto";
 import {
   encodeBase64Url,
-  isPkceVerifier,
   pkceChallengeFromDigest,
   pkceVerifierFromBytes,
 } from "./pkce";
@@ -32,21 +31,11 @@ describe("PKCE", () => {
       const verifier = pkceVerifierFromBytes(new Uint8Array(randomBytes(32)));
       expect(verifier).toHaveLength(43);
       expect(verifier).toMatch(/^[A-Za-z0-9\-._~]+$/);
-      expect(isPkceVerifier(verifier)).toBe(true);
     }
   });
 
   test("refuses verifier input shorter than 32 bytes", () => {
     expect(() => pkceVerifierFromBytes(new Uint8Array(31))).toThrow();
-  });
-
-  test("checks the verifier length and charset bounds", () => {
-    expect(isPkceVerifier("a".repeat(42))).toBe(false);
-    expect(isPkceVerifier("a".repeat(43))).toBe(true);
-    expect(isPkceVerifier("a".repeat(128))).toBe(true);
-    expect(isPkceVerifier("a".repeat(129))).toBe(false);
-    expect(isPkceVerifier(`${"a".repeat(42)}+`)).toBe(false);
-    expect(isPkceVerifier(`${"a".repeat(42)}=`)).toBe(false);
   });
 
   test("encodes base64url without padding", () => {

@@ -17,6 +17,7 @@ import { EmptyState } from "../../ui/empty-state";
 import { FocusedStatusBar } from "../../ui/focused-status-bar";
 import { Icon } from "../../ui/icon";
 import { useLiveRegionAnnouncement } from "../../ui/live-announcement";
+import { ScreenShown } from "../../ui/screen-shown";
 import { Text } from "../../ui/text";
 import { color, radius, space } from "../../ui/tokens";
 import { useContentColumn, useViewport } from "../../ui/viewport";
@@ -73,6 +74,7 @@ export function OnboardingFinishScreen() {
       style={styles.screen}
     >
       <FocusedStatusBar style="dark" />
+      <ScreenShown />
       <ScrollView
         style={styles.scroll}
         contentContainerStyle={[styles.body, isWide && column]}

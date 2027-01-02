@@ -17,12 +17,14 @@ import {
   reissueReviewedPayState,
 } from "@/features/checkout/backend/checkout/checkout-pay-state-transport.server";
 import {
-  checkoutOfficeSelectionForVisitorServices,
-  findCheckoutOfficeSelectionForVisitor,
+  checkoutPeopleSelectionForVisitorServices,
+  findCheckoutPeopleSelectionForVisitor,
 } from "@/features/checkout/backend/checkout/pay-state-checkout-view";
 import { isOrderBoundPayState } from "@/features/checkout/backend/checkout/pay-state-contract";
 import { localPayableCheckout } from "@/features/checkout/backend/checkout/payable-checkout.service";
 import {
+  getOrderPaymentMethods,
+  isEntryPackFunded,
   publicPayStateAuthorServices,
   readPublicPayStatePayment,
 } from "@/features/checkout/backend/checkout/public-pay-state-author.server";
@@ -49,6 +51,10 @@ import {
   getEarlyPerformanceRequestRequiredAt,
   isEarlyPerformanceRequestRequired,
 } from "@/features/legal/early-performance";
+import {
+  readShownPaymentDocuments,
+  type ShownPaymentDocuments,
+} from "@/features/legal/published-payment-documents.server";
 import { createNoindexedPageMetadata } from "@/features/public-pages/page-metadata";
 import { submitReservation } from "@/features/reservation/actions/submit-reservation";
 import { reservationCheckoutStepQueryParam } from "@/features/reservation/reservation-checkout-step";
@@ -152,10 +158,10 @@ const openPayableCheckout = (payStateToken: string, locale: Locale) =>
         return yield* payableCheckout.reconfirm(state);
       })
     ),
-    Effect.bind("officePeople", ({ checkout }) =>
+    Effect.bind("reservationPeople", ({ checkout }) =>
       checkout.state.reservation.kind === "office"
-        ? findCheckoutOfficeSelectionForVisitor({ payStateToken, locale }).pipe(
-            Effect.provide(checkoutOfficeSelectionForVisitorServices),
+        ? findCheckoutPeopleSelectionForVisitor({ payStateToken, locale }).pipe(
+            Effect.provide(checkoutPeopleSelectionForVisitorServices),
             Effect.map(
               Option.flatMap((selection) =>
                 selection.kind === "people"
@@ -176,12 +182,17 @@ const openPayableCheckout = (payStateToken: string, locale: Locale) =>
       )
     ),
     Effect.map(
-      ({ checkout, discountCodeEntryEnabled, freshPayUrl, officePeople }) => ({
+      ({
+        checkout,
+        discountCodeEntryEnabled,
+        freshPayUrl,
+        reservationPeople,
+      }) => ({
         status: "payable" as const,
         checkout,
         discountCodeEntryEnabled,
         freshPayUrl,
-        officePeople: Option.getOrUndefined(officePeople),
+        reservationPeople: Option.getOrUndefined(reservationPeople),
       })
     ),
     // A key ring that can't be read leaves the checkout unpayable, like a
@@ -292,40 +303,30 @@ async function CheckoutPayContent({
   }
 
   const { state, reservation } = payableCheckout.checkout;
-  const { total } = PayState.summary(state);
-  const usesEntryPack =
-    "entryPack" in state.quote && state.quote.entryPack !== undefined;
-  const offersQrPayment =
-    getPayPageVariant(state) === "pay" &&
-    !usesEntryPack &&
-    !reservation.agentClientId &&
-    total.currency === "CZK" &&
-    total.value > 0 &&
-    (await getPublicReservationPaymentAccount().pipe(
-      Effect.flatMap((account) =>
-        account
-          ? readPublicPayStatePayment({ payStateToken, locale }, account).pipe(
-              Effect.provide(publicPayStateAuthorServices),
-              Effect.map((payment) => payment?.kind === "account"),
-              Effect.option,
-              Effect.map(Option.getOrElse(() => false))
-            )
-          : Effect.succeed(false)
-      ),
-      Effect.provide(publicReservationPaymentAccountServices),
-      runWorkspaceEffectOrElse("checkout.pay.payment-methods", {
-        failureCode: "reservation_payment_methods_unavailable",
-        orElse: () => false,
-      })
-    ));
+  const usesEntryPack = isEntryPackFunded(state);
+  const offersQrPayment = await getPublicReservationPaymentAccount().pipe(
+    Effect.flatMap((account) =>
+      account
+        ? readPublicPayStatePayment({ payStateToken, locale }, account).pipe(
+            Effect.provide(publicPayStateAuthorServices),
+            Effect.map((payment) => payment?.kind === "account"),
+            Effect.option,
+            Effect.map(Option.getOrElse(() => false))
+          )
+        : Effect.succeed(false)
+    ),
+    Effect.provide(publicReservationPaymentAccountServices),
+    runWorkspaceEffectOrElse("checkout.pay.payment-methods", {
+      failureCode: "reservation_payment_methods_unavailable",
+      orElse: () => false,
+    })
+  );
 
   const savedCards =
     reservation.authorAccountId &&
-    !reservation.agentClientId &&
     !state.changedKeys &&
-    total.value > 0 &&
-    (!reservation.activePaymentAttemptId ||
-      payableCheckout.checkout.retriedAttempt) &&
+    getOrderPaymentMethods({ reservation, state, total: state.acceptedTotal })
+      .savedCard &&
     (await checkoutPaymentProviderMode.pipe(
       runWorkspaceEffect("checkout.pay.provider")
     )) !== "mock" &&
@@ -333,8 +334,13 @@ async function CheckoutPayContent({
       ? await loadCheckoutCards(reservation.authorAccountId)
       : [];
 
+  const documents = await readShownPaymentDocuments(locale).pipe(
+    runWorkspaceEffect("checkout.pay.documents")
+  );
+
   return runWithRequestLocale(() =>
     renderCheckoutPay({
+      documents,
       savedCards,
       locale,
       offersQrPayment,
@@ -348,6 +354,7 @@ async function CheckoutPayContent({
 }
 
 type CheckoutPayRenderInput = {
+  readonly documents: ShownPaymentDocuments;
   readonly savedCards: Awaited<ReturnType<typeof loadCheckoutCards>>;
   readonly locale: Locale;
   readonly offersQrPayment: boolean;
@@ -361,7 +368,7 @@ type CheckoutPayRenderInput = {
 /** The Pay step for a Pay state whose reservation is still held. */
 function renderCheckoutPay(input: CheckoutPayRenderInput) {
   const { locale, payableCheckout, payStateToken, state } = input;
-  const { officePeople } = payableCheckout;
+  const { reservationPeople } = payableCheckout;
   const orderPath = getReservationStartPath(
     locale,
     state.reservation.kind,
@@ -404,6 +411,7 @@ function renderCheckoutPay(input: CheckoutPayRenderInput) {
         discountCodeForm={
           input.usesEntryPack ? undefined : renderDiscountCodeForm(input)
         }
+        documents={input.documents}
         freshPayUrl={payableCheckout.freshPayUrl}
         earlyPerformanceRequestRequired={earlyPerformanceRequestRequired}
         locale={locale}
@@ -425,8 +433,8 @@ function renderCheckoutPay(input: CheckoutPayRenderInput) {
           orderId: payableCheckout.checkout.reservation.id,
         })}
         people={
-          officePeople && {
-            ...officePeople,
+          reservationPeople && {
+            ...reservationPeople,
             contact: {
               name: state.reservation.name,
               email: state.reservation.email,

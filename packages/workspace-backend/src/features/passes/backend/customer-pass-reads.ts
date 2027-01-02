@@ -20,6 +20,8 @@ import {
   getOfferedEntryPack,
 } from "@deskohub/workspace-domain/features/cowork/cowork-entry-packs";
 import type { OrderId } from "@deskohub/workspace-domain/features/order/order";
+import { entryPackCoffeePrice } from "@deskohub/workspace-domain/features/passes/entry-pack-discovery";
+import { isPassPaidOrGranted } from "@deskohub/workspace-domain/features/passes/pass";
 import {
   entryPackOffers,
   getEntryPackLastUsableDate,
@@ -32,11 +34,13 @@ import {
   getUnlimitedRenewalPath,
 } from "@deskohub/workspace-domain/features/passes/routes";
 import { isUnlimitedPassRenewalEligible } from "@deskohub/workspace-domain/features/passes/unlimited-pass";
-import { getUnlimitedPassAccessDay } from "@deskohub/workspace-domain/features/passes/unlimited-pass-period";
+import {
+  getHeldUnlimitedPassStatus,
+  getUnlimitedPassAccessDay,
+} from "@deskohub/workspace-domain/features/passes/unlimited-pass-period";
 import { getWorkspaceDate } from "@deskohub/workspace-domain/features/reservation/reservation-date";
 import {
   currentInstant,
-  type PlainDate,
   plainDateStringSchema,
 } from "@deskohub/workspace-domain/shared/utils/temporal";
 import { and, eq, inArray } from "drizzle-orm";
@@ -82,6 +86,7 @@ export const listCustomerPassOffers = Effect.fn("CustomerPasses.catalog")(
       entryPacks: entryPackOffers,
       unlimited: unlimitedPassOffers,
       unlimitedCoffeePrice: unlimitedPassCoffeePrice,
+      entryPackCoffeePrice,
     };
     return catalog;
   }
@@ -106,11 +111,13 @@ export const listCurrentCustomerUnlimitedAutoRenewals = Effect.fn(
         status: renewal.status,
         termsPath: renewal.termsPath,
         ...(renewal.reason && { reason: renewal.reason }),
+        ...(renewal.failure && { failure: renewal.failure }),
         ...(renewal.status === "pending" && {
           nextRenewalOn: renewal.nextRenewalOn,
           amount: renewal.amount,
           ...(renewal.canChangeCard && { canChangeCard: true }),
         }),
+        ...(renewal.inProgress && { inProgress: true }),
       })
     ),
   };
@@ -177,16 +184,8 @@ export const listCustomerPasses = Effect.fn("CustomerPasses.list")(function* (
 
   const heldUnlimited = unlimitedPasses.map(
     (pass): CustomerHeldUnlimitedPass => {
-      const issued =
-        pass.paymentState === "paid" || pass.paymentState === "complimentary";
-      const accessDay = getUnlimitedPassAccessDay({ ...pass, date: today });
       const validUntil = pass.accessEndsOn ?? pass.validUntil;
-      const status = getUnlimitedDisplayStatus(
-        pass,
-        todayString,
-        issued,
-        accessDay
-      );
+      const held = getHeldUnlimitedPassStatus(pass, today);
       const seatLabel = deskLabels.get(pass.orderId);
       return {
         passId: pass.orderId,
@@ -194,19 +193,23 @@ export const listCustomerPasses = Effect.fn("CustomerPasses.list")(function* (
         tier: pass.tier,
         validFrom: pass.validFrom,
         lastUsableDate: getEntryPackLastUsableDate(validUntil).toString(),
-        status,
+        status: held.status,
         ...(pass.paymentState === "paid" &&
           pass.paidAt && {
             boughtOn: getWorkspaceDate(pass.paidAt).toString(),
           }),
         ...gift(pass.orderId),
-        ...(status === "active" &&
-          accessDay && {
-            today: { date: todayString, ...accessDay },
-          }),
+        ...(held.status === "active" && {
+          today: {
+            date: todayString,
+            day: held.day,
+            totalDays: held.totalDays,
+          },
+        }),
         ...(seatLabel && { seatLabel }),
         ...(pass.paymentState === "paid" &&
           !pass.renewalOverlaps &&
+          !pass.autoRenewalInProgress &&
           isUnlimitedPassRenewalEligible(pass, now) && {
             renewalPath: getUnlimitedRenewalPath(locale, pass.orderId),
           }),
@@ -267,8 +270,7 @@ export const getCustomerPassBookingOptions = Effect.fn(
     date >= today
       ? unlimited.filter(
           (pass) =>
-            (pass.paymentState === "paid" ||
-              pass.paymentState === "complimentary") &&
+            isPassPaidOrGranted(pass.paymentState) &&
             getUnlimitedPassAccessDay({ ...pass, date: dateForCoverage }) !==
               undefined
         )
@@ -397,21 +399,4 @@ function bookingPack(pack: BookableEntryPack) {
     validFrom: pack.validFrom,
     lastUsableDate: getEntryPackLastUsableDate(pack.validUntil).toString(),
   };
-}
-
-type HeldUnlimited = Effect.Success<
-  ReturnType<typeof listHeldUnlimitedPasses>
->[number];
-
-export function getUnlimitedDisplayStatus(
-  pass: HeldUnlimited,
-  today: PlainDate,
-  issued: boolean,
-  accessDay: ReturnType<typeof getUnlimitedPassAccessDay>
-): CustomerHeldUnlimitedPass["status"] {
-  if (accessDay && (pass.status !== "active" || issued)) return "active";
-  if (pass.status === "expired") return "expired";
-  if (pass.status !== "active") return "ended";
-  if (today >= (pass.accessEndsOn ?? pass.validUntil)) return "expired";
-  return issued && today < pass.validFrom ? "upcoming" : "ended";
 }

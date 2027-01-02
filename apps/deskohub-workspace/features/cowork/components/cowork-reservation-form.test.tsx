@@ -784,6 +784,16 @@ describe("CoworkReservationForm advertised pricing", () => {
       expect(view.getByText("2 left after this")).toBeDefined();
       expect(view.getByText("Entry pack · 1 entry")).toBeDefined();
       expect(window.location.search).toContain(`pass=${openSpacePack.id}`);
+      // The pack was bought four weeks before the day it books, after any
+      // withdrawal period. The rule is the one a new buyer reads.
+      expect(
+        view.container.querySelector('a[href="/en-US/contact"]')?.parentElement
+          ?.textContent
+      ).toBe(
+        m
+          .coworkEntryPackBookingNotice({}, { locale: "en-US" })
+          .replaceAll(/<\/?contact>/g, "")
+      );
 
       const reservedDesk = elementOf(
         view.getByRole("radio", {
@@ -908,7 +918,9 @@ describe("CoworkReservationForm advertised pricing", () => {
       );
     });
 
-    const rejectAppliedPack = async () => {
+    const rejectAppliedPack = async (
+      release: { readonly earlierBookingReleased?: true } = {}
+    ) => {
       const { preparePayState } = await import(
         "@/features/reservation/actions/prepare-pay-state"
       );
@@ -922,6 +934,7 @@ describe("CoworkReservationForm advertised pricing", () => {
             status: "error",
             reason: "entry_pack_unavailable",
             message: "fixture",
+            ...release,
           },
           input: undefined,
         });
@@ -942,6 +955,28 @@ describe("CoworkReservationForm advertised pricing", () => {
       expect(workspaceRouterRefresh).toHaveBeenCalled();
       await selectCalendarDate(view, "2099-07-31");
       expect(view.getByText("Booking with your Entry pack")).toBeDefined();
+    });
+
+    test("says beside the refused pack that the earlier booking is gone", async () => {
+      const refusal = async (
+        release: Parameters<typeof rejectAppliedPack>[0]
+      ) => {
+        const view = renderForm({
+          bookingPasses,
+          initialEntryPack: { kind: "applied", packId: openSpacePack.id },
+          initialValues,
+        });
+        await rejectAppliedPack(release);
+        const notice = view
+          .getByText("This pass can’t be used for booking")
+          .closest("[aria-live]")?.textContent;
+        view.unmount();
+        return notice;
+      };
+
+      const usual = await refusal({});
+      expect(usual).toBeTruthy();
+      expect(await refusal({ earlierBookingReleased: true })).not.toBe(usual);
     });
 
     test("offers another eligible pack on the same date after a pack is rejected", async () => {

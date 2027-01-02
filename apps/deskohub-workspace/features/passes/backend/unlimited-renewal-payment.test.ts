@@ -3,11 +3,13 @@ import "@/shared/testing/workspace-test-env";
 import { expect, mock, test } from "bun:test";
 import type { NexiOrder } from "@deskohub/nexi";
 import {
+  ExternalAPIError,
   NexiOperationIdSchema,
   NexiOrderIdSchema,
   NexiService,
 } from "@deskohub/nexi";
 import type { PaymentAttemptRow } from "@deskohub/workspace-backend/db/schema";
+import { CheckoutAnalytics } from "@deskohub/workspace-backend/features/checkout/backend/analytics/checkout-analytics.service";
 import type {
   OrderPaymentHandler,
   PaymentOrder,
@@ -40,6 +42,8 @@ const transition = {
     refundTargetValue: null,
     refundedAmountValue: null,
     refundedAt: null,
+    soleRefundAmountValue: null,
+    soleRefundedAt: null,
     refundCheckedAt: null,
     amountValue: amount.value,
     amountExponent: amount.exponent,
@@ -48,6 +52,7 @@ const transition = {
     lastWebhookEventId: null,
     lastProviderOperationId: null,
     lastProviderStatus: null,
+    unpaidOutcome: null,
     failureCode: null,
     providerOrderCreatedAt: null,
     createdAt: Temporal.Instant.from("2026-12-12T00:00:00Z"),
@@ -81,7 +86,40 @@ const order = (overrides: Partial<NexiOrder> = {}): NexiOrder => ({
   ...overrides,
 });
 
-const runSettlement = async (providerOrder: NexiOrder) => {
+const declinedOrder = (operationResult: string) =>
+  order({
+    authorizedAmount: "0",
+    capturedAmount: "0.00",
+    reportedStatus: {
+      orderId: providerOrderId,
+      authorizedAmount: "0",
+      capturedAmount: "0.00",
+    },
+    operations: [
+      {
+        orderId: providerOrderId,
+        operationId,
+        operationType: "AUTHORIZATION",
+        operationResult,
+        amount: "5000",
+        currency: "CZK",
+      },
+    ],
+  });
+
+const runSettlement = async (
+  providerOrder: NexiOrder | ExternalAPIError,
+  {
+    minutesSinceStart = 1,
+    settled = transition,
+  }: {
+    readonly minutesSinceStart?: number;
+    readonly settled?: PaymentLifecycleTransition;
+  } = {}
+) => {
+  const paymentCompleted = mock(() => Effect.void);
+  const paymentFailed = mock(() => Effect.void);
+  const paymentAbandoned = mock(() => Effect.void);
   const scheduleFulfillment = mock(() => Effect.void);
   const paymentOrder = {
     id: orderId,
@@ -93,11 +131,11 @@ const runSettlement = async (providerOrder: NexiOrder) => {
   } satisfies PaymentOrder;
   const markPaid = mock(
     (_input: Parameters<OrderPaymentHandler["markPaid"]>[0]) =>
-      Effect.succeed(transition)
+      Effect.succeed(settled)
   );
   const markTerminal = mock(
     (_input: Parameters<OrderPaymentHandler["markTerminal"]>[0]) =>
-      Effect.succeed(transition)
+      Effect.succeed(settled)
   );
   const handler = {
     load: () => Effect.succeed(paymentOrder),
@@ -128,19 +166,38 @@ const runSettlement = async (providerOrder: NexiOrder) => {
       attemptId,
       providerOrderId,
       amount,
+      startedAt: Temporal.Now.instant().subtract({
+        minutes: minutesSinceStart,
+      }),
     }).pipe(
       Effect.provide(
         Layer.mergeAll(
           Layer.mock(NexiService, {
-            getOrder: () => Effect.succeed(providerOrder),
+            getOrder: () =>
+              providerOrder instanceof ExternalAPIError
+                ? Effect.fail(providerOrder)
+                : Effect.succeed(providerOrder),
           }),
-          Layer.succeed(OrderPaymentHandlers, handlers)
+          Layer.succeed(OrderPaymentHandlers, handlers),
+          Layer.mock(CheckoutAnalytics, {
+            paymentCompleted,
+            paymentFailed,
+            paymentAbandoned,
+          })
         )
       ),
       Effect.provideService(ConfigProvider.ConfigProvider, config)
     )
   );
-  return { result, markPaid, markTerminal, scheduleFulfillment };
+  return {
+    result,
+    markPaid,
+    markTerminal,
+    paymentAbandoned,
+    paymentCompleted,
+    paymentFailed,
+    scheduleFulfillment,
+  };
 };
 
 test("settles Nexi's implicit-capture AUTHORIZATION EXECUTED response as paid", async () => {
@@ -162,28 +219,49 @@ test("settles Nexi's implicit-capture AUTHORIZATION EXECUTED response as paid", 
   });
 });
 
+test("counts a renewal payment only when it became paid now", async () => {
+  const paid = await runSettlement(order());
+  expect(paid.paymentCompleted.mock.calls).toEqual([
+    [{ attempt: transition.attempt, timestamp: transition.timestamp }],
+  ]);
+
+  const repeated = await runSettlement(order(), {
+    settled: {
+      ...transition,
+      changed: false,
+    },
+  });
+  expect(repeated.result).toBe("paid");
+  expect(repeated.paymentCompleted).not.toHaveBeenCalled();
+});
+
+test("reports a renewal payment that ended unpaid only when it ended now", async () => {
+  const ended = {
+    attempt: transition.attempt,
+    timestamp: transition.timestamp,
+  };
+  const declined = await runSettlement(declinedOrder("DECLINED"));
+  expect(declined.paymentFailed.mock.calls).toEqual([
+    [{ ...ended, failureReason: "nexi_payment_failed" }],
+  ]);
+  expect(declined.paymentAbandoned).not.toHaveBeenCalled();
+
+  const cancelled = await runSettlement(declinedOrder("CANCELED"));
+  expect(cancelled.paymentAbandoned.mock.calls).toEqual([[ended]]);
+  expect(cancelled.paymentFailed).not.toHaveBeenCalled();
+
+  const repeated = await runSettlement(declinedOrder("DECLINED"), {
+    settled: {
+      ...transition,
+      changed: false,
+    },
+  });
+  expect(repeated.result).toBe("failed");
+  expect(repeated.paymentFailed).not.toHaveBeenCalled();
+});
+
 test("marks a decline terminal only when Nexi reports no moved or ambiguous funds", async () => {
-  const settlement = await runSettlement(
-    order({
-      authorizedAmount: "0",
-      capturedAmount: "0.00",
-      reportedStatus: {
-        orderId: providerOrderId,
-        authorizedAmount: "0",
-        capturedAmount: "0.00",
-      },
-      operations: [
-        {
-          orderId: providerOrderId,
-          operationId,
-          operationType: "AUTHORIZATION",
-          operationResult: "DECLINED",
-          amount: "5000",
-          currency: "CZK",
-        },
-      ],
-    })
-  );
+  const settlement = await runSettlement(declinedOrder("DECLINED"));
 
   expect(settlement.result).toBe("failed");
   expect(settlement.markPaid).not.toHaveBeenCalled();
@@ -254,5 +332,51 @@ test("keeps an order with an operation from another provider order pending", asy
 
   expect(settlement.result).toBe("pending");
   expect(settlement.markPaid).not.toHaveBeenCalled();
+  expect(settlement.markTerminal).not.toHaveBeenCalled();
+});
+
+const withoutActivity = order({
+  authorizedAmount: "0",
+  capturedAmount: "0",
+  operations: [],
+});
+const lookupFailure = (statusCode: number) =>
+  new ExternalAPIError({
+    service: "nexi",
+    operation: "getOrder",
+    message: "synthetic lookup failure",
+    statusCode,
+  });
+
+test.each([
+  ["Nexi doesn't know the order", lookupFailure(404)],
+  ["the order has no payment activity", withoutActivity],
+] as const)(
+  "waits for a charge that may still arrive when %s, then ends it without a payment",
+  async (_label, answer) => {
+    const early = await runSettlement(answer, { minutesSinceStart: 29 });
+    expect(early.result).toBe("pending");
+    expect(early.markTerminal).not.toHaveBeenCalled();
+
+    const late = await runSettlement(answer, { minutesSinceStart: 31 });
+    expect(late.result).toBe("failed");
+    expect(late.markTerminal).toHaveBeenCalledWith({
+      orderId,
+      id: attemptId,
+      state: "expired",
+      failureCode: "nexi_payment_never_arrived",
+    });
+    expect(late.markPaid).not.toHaveBeenCalled();
+    expect(late.paymentCompleted).not.toHaveBeenCalled();
+    expect(late.paymentFailed).not.toHaveBeenCalled();
+    expect(late.paymentAbandoned).not.toHaveBeenCalled();
+  }
+);
+
+test("never ends a charge because Nexi can't answer", async () => {
+  const settlement = await runSettlement(lookupFailure(503), {
+    minutesSinceStart: 600,
+  });
+  expect(settlement.result).toBe("pending");
   expect(settlement.markTerminal).not.toHaveBeenCalled();
 });

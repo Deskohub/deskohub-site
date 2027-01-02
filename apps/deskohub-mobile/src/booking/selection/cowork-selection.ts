@@ -9,7 +9,12 @@ import type {
   CustomerOffering,
 } from "@deskohub/workspace-customer-api";
 import { Array as Arr, Data, Option } from "effect";
-import type { AvailabilityQuery, DateChoice } from "./booking-selection";
+import {
+  type AvailabilityQuery,
+  type DateChoice,
+  type OpeningSelection,
+  openingDate,
+} from "./booking-selection";
 import { type PragueDate, pragueDateTimeAt } from "./prague-date";
 
 /**
@@ -121,11 +126,11 @@ export const defaultCoworkDraft = (
 /**
  * The draft a cowork screen opens with for a booked selection ("Book
  * again"): its tier and extras, and its day while that can still be booked.
- * None for another family or a tier the catalog no longer offers; a
- * workstation the catalog no longer offers is left out.
+ * None for another family or a tier the catalog no longer offers; coffee or
+ * a workstation the catalog no longer offers is left out.
  */
 export const coworkDraftFromSelection = (
-  selection: CustomerBookingSelection,
+  selection: OpeningSelection,
   offerings: ReadonlyArray<CustomerOffering>
 ): Option.Option<CoworkDraft> => {
   const { tier } = selection;
@@ -135,7 +140,9 @@ export const coworkDraftFromSelection = (
   if (selection.family !== "cowork" || tier === undefined || !offering) {
     return Option.none();
   }
-  const { earliest, latest } = offering.bookableDates;
+  const offersCoffee = offering.addOns.some(
+    ({ id, included }) => id === "coffee" && !included
+  );
   const offeredWorkstations =
     offering.addOns.find(({ id }) => id === "workstation")?.options ?? [];
   return Option.some(
@@ -143,11 +150,9 @@ export const coworkDraftFromSelection = (
       {
         tier,
         stay: selection.stay ?? "day",
-        date: Option.liftPredicate(
-          selection.date,
-          (date) => date >= earliest && date <= latest
-        ),
-        coffee: tier === "open-space" && selection.coffee === true,
+        date: openingDate(selection, offering.bookableDates),
+        coffee:
+          tier === "open-space" && offersCoffee && selection.coffee === true,
         workstation: Option.fromNullishOr(selection.monitorOption).pipe(
           Option.filter((option) =>
             offeredWorkstations.some(({ id }) => id === option)

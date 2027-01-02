@@ -59,7 +59,7 @@
 }
 
 :root {
-  --site-header-height: 6rem;
+  --site-header-height: min(6rem, 112px);
   --anchor-scroll-offset: var(--site-header-height);
 }
 
@@ -149,4 +149,20 @@ footer[id] {
 
 :root:lang(hi) :not(.font-wordmark) {
   letter-spacing: normal;
+}
+
+/* Keep vanilla-cookieconsent footer links from clipping on narrow screens. */
+#cc-main .cm__link-group {
+  flex-wrap: wrap;
+  gap: 0.4rem 1.3rem;
+}
+
+/* Two type selectors outrank the library's own margin in any stylesheet order. */
+#cc-main .cm__link-group > a + a {
+  margin-left: 0;
+}
+
+#cc-main .cm__link-group a {
+  overflow-wrap: break-word;
+  hyphens: auto;
 }
