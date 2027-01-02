@@ -117,6 +117,7 @@ const groupHosts = (
     <ReservationGroupsView
       groups={shown.value.groups}
       savedNotice={null}
+      unreachable={false}
       passes={{
         held: [],
         unlimited: [],

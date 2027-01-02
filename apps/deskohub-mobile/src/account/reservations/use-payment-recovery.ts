@@ -1,9 +1,19 @@
-import { useAtom, useAtomSet } from "@effect/atom-react";
+import { useAtom, useAtomSet, useAtomValue } from "@effect/atom-react";
 import { Cause, Exit, Option } from "effect";
 import { useFocusEffect, useNavigation, useRouter } from "expo-router";
-import { useCallback, useLayoutEffect, useRef, useState } from "react";
+import {
+  useCallback,
+  useEffect,
+  useEffectEvent,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from "react";
 import { bookCheckoutHref } from "../../booking/booking-routes";
-import { checkoutRequestAtom } from "../../booking/checkout/checkout-flow";
+import {
+  checkoutRequestAtom,
+  heldReviewAtom,
+} from "../../booking/checkout/checkout-flow";
 import { retryMessage } from "../../booking/checkout-screen/checkout-copy";
 import type { BookingSelection } from "../../booking/selection/booking-selection";
 import { useAppLocale } from "../../i18n/locale-context";
@@ -17,6 +27,28 @@ import {
 } from "./payment-recovery";
 import { paymentRetryRefusalMessage } from "./payment-recovery-copy";
 import type { ReservationOrder } from "./status-refresh";
+
+/** Whether a hold has run out; reads the order again once as it does. */
+const useHoldEnded = (
+  expiresAt: string | undefined,
+  onEnded: () => void
+): boolean => {
+  const endsAt =
+    expiresAt === undefined ? Number.POSITIVE_INFINITY : Date.parse(expiresAt);
+  const [ended, setEnded] = useState(() => Date.now() >= endsAt);
+  const readAgain = useEffectEvent(onEnded);
+  useEffect(() => {
+    const left = endsAt - Date.now();
+    setEnded(left <= 0);
+    if (left <= 0 || !Number.isFinite(left)) return;
+    const timer = setTimeout(() => {
+      setEnded(true);
+      readAgain();
+    }, left);
+    return () => clearTimeout(timer);
+  }, [endsAt]);
+  return ended;
+};
 
 /**
  * The booking ticket's ways to still pay an unpaid order: open its payment
@@ -168,18 +200,33 @@ export const usePaymentRecovery = (
     });
   };
 
+  const held = Option.filter(
+    useAtomValue(heldReviewAtom),
+    ({ review }) => review.checkout.orderId === order.orderId
+  );
+  const resume = () =>
+    Option.map(held, ({ request, review }) => {
+      if (startAttempt() === undefined) return;
+      setCheckoutRequest(Option.some({ ...request, resume: review }));
+      router.push(bookCheckoutHref);
+    });
+  const holdEnded = useHoldEnded(order.holdExpiresAt, onCheckAgain);
+
   const offer: PaymentRecovery = {
     pageReopenable:
       order.paymentPageReopenable === true && pageClosedOn !== order,
     // Without what the order books, its review can't be shown; booking again
     // is the way on.
     retryRefused: retryRefused || booked === undefined,
+    checkoutKept: Option.isSome(held),
+    holdEnded,
   };
   return {
     offer,
     notice,
     reopen: () => void reopen(),
     retry: () => void retry(),
+    resume: () => void resume(),
     reopening: reopened.waiting,
     retrying: retried.waiting,
     busy: reopened.waiting || retried.waiting,

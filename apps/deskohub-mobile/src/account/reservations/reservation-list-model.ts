@@ -10,6 +10,7 @@ import type { AppLocale } from "../../i18n/app-locale";
 import { formatInstant, parseInstant } from "../../i18n/date-time-format";
 import { m } from "../../i18n/messages";
 import { offersAccessCode, opensReservationStatus } from "../account-gating";
+import { accessPinHint } from "./access-pin-hint";
 import type { TicketBadgeKind } from "./booking-ticket-model";
 import {
   bookingDateRange,
@@ -185,10 +186,12 @@ export const reservationRowView = (
 export type NextAccess =
   /** A status-only booking, or saved data without access eligibility. */
   | { readonly _tag: "Unavailable" }
+  /** Confirmed, but the server can't be reached for its PIN. */
+  | { readonly _tag: "Offline" }
   /** Today's PIN, shown on the ticket. */
   | { readonly _tag: "Pin"; readonly code: string; readonly until: string }
   /** The PIN waits on its screen. */
-  | { readonly _tag: "Ready"; readonly from: Option.Option<string> }
+  | { readonly _tag: "Ready"; readonly hint: string | undefined }
   /** The booking isn't confirmed yet: the PIN follows payment. */
   | { readonly _tag: "AfterPayment" };
 
@@ -207,7 +210,14 @@ export const nextReservationView = (
   row: ReservationListRow,
   now: DateTime.DateTime,
   locale: AppLocale,
-  { fresh }: { readonly fresh: boolean }
+  {
+    fresh,
+    unreachable = false,
+  }: {
+    readonly fresh: boolean;
+    /** The saved list shows because the server didn't answer. */
+    readonly unreachable?: boolean;
+  }
 ): NextReservationView => {
   const start = instantOf(row.startsAt);
   const end = instantOf(row.endsAt);
@@ -225,6 +235,7 @@ export const nextReservationView = (
     );
   const access = (): NextAccess => {
     if (badge !== "confirmed") return { _tag: "AfterPayment" };
+    if (!fresh && unreachable) return { _tag: "Offline" };
     // Saved summaries omit the other party and sandbox marker.
     if (!fresh || !offersAccessCode(row) || row.party?.kind === "booked-for")
       return { _tag: "Unavailable" };
@@ -237,13 +248,9 @@ export const nextReservationView = (
     }
     return {
       _tag: "Ready",
-      from: Option.map(instantOf(row.accessStartsAt), (from) =>
-        m.reservations_date_time(
-          {
-            date: shortDate(from, locale),
-            time: formatInstant(from, locale, "time"),
-          },
-          { locale }
+      hint: Option.getOrUndefined(
+        Option.map(instantOf(row.accessStartsAt), (from) =>
+          accessPinHint(from, now, locale)
         )
       ),
     };

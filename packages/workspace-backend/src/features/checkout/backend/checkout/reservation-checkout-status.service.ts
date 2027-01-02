@@ -25,7 +25,10 @@ import {
   toReservationPeopleView,
 } from "@deskohub/workspace-domain/features/reservation-invitees/reservation-people-view";
 import type { Money } from "@deskohub/workspace-domain/shared/money/money";
-import { currentInstant } from "@deskohub/workspace-domain/shared/utils/temporal";
+import {
+  currentInstant,
+  type Instant,
+} from "@deskohub/workspace-domain/shared/utils/temporal";
 import type { EffectDrizzleQueryError } from "drizzle-orm/effect-core";
 import { Clock, Context, Duration, Effect, Layer, Match, Option } from "effect";
 import { workspaceStatementConcurrency } from "../../../../db/database.service";
@@ -72,6 +75,7 @@ import {
   getLatePaymentStatusKind,
   toCheckoutStatusKind,
 } from "./checkout-reservation-status-kind";
+import { toPayStateHoldExpiresAt } from "./pay-state-hold-deadline";
 import { PaymentPageProviderStatus } from "./payment-page-provider-status";
 import {
   decidePaymentPageReopening,
@@ -157,6 +161,8 @@ type CheckoutReservationStatusViewModelBase = CheckoutStatusViewModelBase &
     readonly supportContactPrefill?: CheckoutStatusContactPrefill;
     /** What the booked selection a retry status reopens is read from. */
     readonly retrySelectionSource?: BookedSelectionSource;
+    /** When an unstarted payment's hold ends, and the order with it. */
+    readonly holdExpiresAt?: Instant;
     /**
      * Marks a pending payment whose stored payment page may still be opened
      * again: inside its reopening window, which ends before the provider
@@ -1091,6 +1097,13 @@ const makeReservationCheckoutStatus = Effect.fnUntraced(function* (
         fulfillmentStatus,
         ...placement,
         ...(supportContactPrefill && { supportContactPrefill }),
+        ...(statusKind === "created" &&
+          reservation.reservationState === "held" &&
+          reservation.reservationHoldExpiresAt && {
+            holdExpiresAt: toPayStateHoldExpiresAt(
+              reservation.reservationHoldExpiresAt
+            ),
+          }),
         ...(paymentPageReopenable && {
           paymentPageReopenable: true as const,
         }),

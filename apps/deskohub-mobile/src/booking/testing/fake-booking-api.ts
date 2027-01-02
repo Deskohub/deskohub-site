@@ -338,6 +338,7 @@ export class FakeBookingApi {
    */
   hold(checkout: FakeBookingCheckout) {
     this.checkouts.set(checkout.orderId, checkout);
+    this.book(checkout, summaryOf(checkout).total, "held");
     const token = `ps1.${fnv1a(checkout.orderId)}.${fnv1a(this.nextId("pay-state"))}`;
     this.tokens.set(token, {
       checkout,
@@ -1247,10 +1248,15 @@ const submission = (
   };
 };
 
-/** How a submitted order stands in the Workspace's reservations. */
-type BookedStatus = "pending" | "fulfilled";
+/** How a held or submitted order stands in the Workspace's reservations. */
+type BookedStatus = "held" | "pending" | "fulfilled";
 
 const bookedStates = {
+  held: {
+    status: "created",
+    paymentStatus: "not_started",
+    fulfillmentStatus: "not_started",
+  },
   pending: {
     status: "pending",
     paymentStatus: "pending",
@@ -1264,6 +1270,7 @@ const bookedStates = {
 } as const;
 
 const bookedRowStatuses = {
+  held: "pending",
   pending: "pending",
   fulfilled: "confirmed",
 } as const;
@@ -1295,7 +1302,16 @@ const bookedReservation = (
           durationMinutes: sampleTeamTableDuration(selection),
         }
       : undefined;
-  const timing = { orderId, ...bookedStates[status], startsAt, endsAt, total };
+  const timing = {
+    orderId,
+    ...bookedStates[status],
+    startsAt,
+    endsAt,
+    total,
+    ...(status === "held" && {
+      holdExpiresAt: checkout.holdExpiresAt.toISOString(),
+    }),
+  };
   const tableName = "Sample table";
   let product: CustomerReservationSummary["product"];
   if (selection.family === "table") {

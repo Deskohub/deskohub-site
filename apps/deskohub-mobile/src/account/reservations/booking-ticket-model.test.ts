@@ -24,6 +24,8 @@ const actionOf = (stub: TicketStub) =>
 const noRecovery: PaymentRecovery = {
   pageReopenable: false,
   retryRefused: false,
+  checkoutKept: false,
+  holdEnded: false,
 };
 const reopenable: PaymentRecovery = { ...noRecovery, pageReopenable: true };
 const retryRefused: PaymentRecovery = { ...noRecovery, retryRefused: true };
@@ -230,6 +232,44 @@ describe("orderTicketModel", () => {
           followUp: "more-actions",
           dim: true,
         });
+  });
+
+  test("a held booking says until when, and offers payment only in the checkout it was left at", () => {
+    const held = {
+      status: "created",
+      paymentStatus: "not_started",
+      fulfillmentStatus: "not_started",
+      holdExpiresAt: "2026-11-18T09:10:00Z",
+    } as const;
+    const stubOf = (recovery: Partial<PaymentRecovery> = {}) =>
+      orderTicketModel(held, "checking", { ...noRecovery, ...recovery }).stub;
+
+    expect(stubOf()).toEqual({
+      _tag: "Held",
+      until: held.holdExpiresAt,
+      payable: false,
+    });
+    expect(stubOf({ checkoutKept: true })).toMatchObject({ payable: true });
+    // Its checkout can't be paid any more, whoever still has it.
+    expect(
+      orderTicketModel(held, "checking", {
+        ...noRecovery,
+        checkoutKept: true,
+        holdEnded: true,
+      })
+    ).toMatchObject({
+      badge: "not-booked",
+      price: "not-charged",
+      stub: { _tag: "BookAgain" },
+    });
+    // Nothing says so for an order whose payment started.
+    expect(
+      orderTicketModel(
+        { ...held, status: "pending", paymentStatus: "pending" },
+        "checking",
+        { ...noRecovery, checkoutKept: true }
+      ).stub._tag
+    ).toBe("Steps");
   });
 
   test("keeps a confirmed booking's PIN and names its outstanding new access details", () => {

@@ -99,6 +99,25 @@ export const startPaymentRetry = (
     checkout
   );
 
+/**
+ * A review the customer left and comes back to: the same held order and
+ * signed checkout, so paying it can never start a second order. The terms
+ * are loaded and accepted again.
+ */
+export const resumeReview = (review: ReviewState): CheckoutStep => {
+  const [operationId, flow] = takeOperation(review.flow);
+  return to(
+    CheckoutState.Review({
+      ...review,
+      flow,
+      legal: LegalDocuments.Loading({ operationId }),
+      consent: Option.none(),
+      notice: Option.none(),
+    }),
+    Command.LoadLegalDocuments({ operationId, locale: flow.locale })
+  );
+};
+
 export const step = (
   state: CheckoutState,
   event: CheckoutEvent

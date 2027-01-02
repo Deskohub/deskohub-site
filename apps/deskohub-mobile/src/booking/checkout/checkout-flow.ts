@@ -45,13 +45,19 @@ import {
   coworkOvernightStay,
 } from "../selection/cowork-selection";
 import { isSideEffect, runCheckoutCommand } from "./checkout-commands";
-import { startCheckout, startPaymentRetry, step } from "./checkout-machine";
+import {
+  resumeReview,
+  startCheckout,
+  startPaymentRetry,
+  step,
+} from "./checkout-machine";
 import {
   CheckoutCommand,
   type CheckoutDetails,
   CheckoutEvent,
   type CheckoutState,
   type OpenPaymentCommand,
+  type ReviewState,
 } from "./checkout-state";
 
 /**
@@ -87,6 +93,8 @@ export interface BookingRequest {
    * the booking bar shows.
    */
   readonly overnightStay?: CoworkOvernightStay;
+  /** The review this booking was left at, to go on from (`heldReviewAtom`). */
+  readonly resume?: ReviewState;
 }
 
 /**
@@ -155,6 +163,54 @@ export const checkoutDayHours = (
 export const checkoutRequestAtom = Atom.keepAlive(
   Atom.make<Option.Option<CheckoutRequest>>(Option.none())
 );
+
+/** A held booking the customer left unpaid at its review. */
+interface HeldReview {
+  readonly request: BookingRequest;
+  readonly review: ReviewState;
+}
+
+/**
+ * The last held booking this app can still pay, kept in memory only: its
+ * signed checkout is what allows paying it. A write under way or sent for
+ * payment takes it away, so a booking that may be paying is never offered
+ * for payment again from here.
+ */
+export const heldReviewAtom = Atom.keepAlive(
+  Atom.make<Option.Option<HeldReview>>(Option.none())
+);
+
+/** `held` after the flow of `request` reached `state`. */
+export const heldReviewAfter =
+  (request: CheckoutRequest, state: CheckoutState) =>
+  (held: Option.Option<HeldReview>): Option.Option<HeldReview> => {
+    if (request._tag !== "Booking") return held;
+    if (state._tag === "Review" && Option.isNone(state.pending)) {
+      // The clock steps the flow every second; the same review stays as it is.
+      return Option.exists(held, ({ review }) => review === state)
+        ? held
+        : Option.some({ request, review: state });
+    }
+    const orderId = heldOrderOf(state);
+    return Option.filter(
+      held,
+      ({ review }) => review.checkout.orderId !== orderId
+    );
+  };
+
+const heldOrderOf = (state: CheckoutState): string | undefined => {
+  switch (state._tag) {
+    case "Review":
+      return state.checkout.orderId;
+    case "Uncertain":
+      return heldOrderOf(state.resume);
+    case "Paying":
+    case "Done":
+      return state.orderId;
+    default:
+      return undefined;
+  }
+};
 
 /** The customer's intents the checkout screen sends. */
 export type CheckoutIntent = Extract<
@@ -296,7 +352,11 @@ export const checkoutFlowAtom = (
         ) {
           get.registry.refresh(heldPassesAtom(request.locale));
         }
-      }).pipe(Effect.catchDefect(() => Effect.void))
+      }).pipe(Effect.catchDefect(() => Effect.void)),
+      (state) =>
+        Effect.sync(() =>
+          get.registry.update(heldReviewAtom, heldReviewAfter(request, state))
+        ).pipe(Effect.catchDefect(() => Effect.void))
     );
   });
 
@@ -347,15 +407,17 @@ type FlowInput = CheckoutFlowInput | Refocused;
  * concurrently in the flow's own fiber set, so ending the stream
  * (unmounting) interrupts them and the clock with it. A payment page asked
  * for while the screen is out of view waits for it (see `leavesScreen`).
- * Each submitted booking runs `refreshReservations` once, so the
+ * Each held booking runs `refreshReservations` once, so the
  * Reservations list shows it: on reaching `Done`, or as the flow ends if it
- * was left at the payment page (see `awaitsPayment`).
+ * was left unpaid at its review or the payment page (see `awaitsPayment`).
  */
 const checkoutFlow = (
   request: CheckoutRequest,
   bookingLayer: BookingLayer,
   focus: ScreenFocus,
-  refreshReservations: Effect.Effect<void>
+  refreshReservations: Effect.Effect<void>,
+  /** Told each state before the commands it starts run. */
+  reached: (state: CheckoutState) => Effect.Effect<void>
 ) =>
   Stream.unwrap(
     Effect.Do.pipe(
@@ -367,7 +429,7 @@ const checkoutFlow = (
       Effect.bind("held", () =>
         Ref.make<Option.Option<OpenPaymentCommand>>(Option.none())
       ),
-      // Whether a submitted booking is still missing from the list.
+      // Whether a held booking is still missing from the list.
       Effect.bind("owed", () => Ref.make(false)),
       Effect.tap(({ owed }) =>
         Effect.addFinalizer(() =>
@@ -444,6 +506,7 @@ const checkoutFlow = (
                 : eventOf(input).pipe(
                     Effect.provide(bookingLayer),
                     Effect.map((event) => advance(view, event)),
+                    Effect.tap(({ view: next }) => reached(next.state)),
                     Effect.tap(({ commands: next }) =>
                       Effect.forEach(inLaunchOrder(next), launch, {
                         discard: true,
@@ -488,10 +551,11 @@ const finishesBooking = (before: CheckoutState, after: CheckoutState) =>
   before._tag !== "Done" && after._tag === "Done";
 
 /**
- * Whether `state` holds a submitted booking awaiting payment, which the
- * customer may leave before `Done`.
+ * Whether `state` holds a booking awaiting payment, which the customer may
+ * leave before `Done`.
  */
-const awaitsPayment = (state: CheckoutState) => state._tag === "Paying";
+const awaitsPayment = (state: CheckoutState) =>
+  state._tag === "Review" || state._tag === "Paying";
 
 /** Whether `state` is still waiting for `opening`'s payment page. */
 const stillOpening = (state: CheckoutState, opening: OpenPaymentCommand) =>
@@ -500,6 +564,36 @@ const stillOpening = (state: CheckoutState, opening: OpenPaymentCommand) =>
     state.opening,
     (current) => current.operationId === opening.operationId
   );
+
+type CheckoutStart = Parameters<typeof startCheckout>[0];
+
+/** The request's first state: its details, or the review it goes on from. */
+const startOf = (
+  request: CheckoutRequest,
+  input: Omit<CheckoutStart, "advertisedPriceToken" | "rememberedReferralCode">,
+  rememberedReferralCode: CheckoutStart["rememberedReferralCode"]
+) => {
+  if (request._tag === "PaymentRetry") {
+    return startPaymentRetry(
+      {
+        ...input,
+        advertisedPriceToken: "",
+        rememberedReferralCode: Option.none(),
+      },
+      request.checkout,
+      request.details
+    );
+  }
+  if (request.resume !== undefined) return resumeReview(request.resume);
+  return {
+    state: startCheckout({
+      ...input,
+      advertisedPriceToken: request.advertisedPriceToken,
+      rememberedReferralCode,
+    }),
+    commands: [],
+  };
+};
 
 /**
  * Makes the flow's session id and reads the remembered referral code, then
@@ -532,25 +626,7 @@ const startFlow = (request: CheckoutRequest) =>
             ? { people: request.people }
             : {}),
         };
-        const started =
-          request._tag === "Booking"
-            ? {
-                state: startCheckout({
-                  ...input,
-                  advertisedPriceToken: request.advertisedPriceToken,
-                  rememberedReferralCode,
-                }),
-                commands: [],
-              }
-            : startPaymentRetry(
-                {
-                  ...input,
-                  advertisedPriceToken: "",
-                  rememberedReferralCode: Option.none(),
-                },
-                request.checkout,
-                request.details
-              );
+        const started = startOf(request, input, rememberedReferralCode);
         return {
           view: { state: started.state, now },
           commands: started.commands,

@@ -79,6 +79,15 @@ export type TicketStub =
     }
   | { readonly _tag: "AccessPin" }
   | { readonly _tag: "BookAgain"; readonly note: TicketMoneyNote | undefined }
+  /**
+   * Held, its payment never started: until when, and, while this app still
+   * has its checkout, the way on to pay it.
+   */
+  | {
+      readonly _tag: "Held";
+      readonly until: string;
+      readonly payable: boolean;
+    }
   /** Pay the same order again, its details kept. */
   | { readonly _tag: "RetryPayment" }
   /** Cancelled by the customer's withdrawal, its refund under way. */
@@ -119,11 +128,17 @@ export type OrderChecking = "checking" | "stopped";
 export interface PaymentRecovery {
   readonly pageReopenable: boolean;
   readonly retryRefused: boolean;
+  /** This app still has the checkout of a held, unpaid order. */
+  readonly checkoutKept: boolean;
+  /** The order's hold has run out since it was read. */
+  readonly holdEnded: boolean;
 }
 
 const noRecoveryKnown: PaymentRecovery = {
   pageReopenable: false,
   retryRefused: false,
+  checkoutKept: false,
+  holdEnded: false,
 };
 
 const step = (
@@ -231,6 +246,15 @@ const awaitingPayment: ReadonlyArray<TicketStep> = [
   step("confirm", "todo"),
   step("pin", "todo"),
 ];
+
+const heldTicket = (until: string, payable: boolean): BookingTicketModel => ({
+  badge: "pending",
+  reason: Option.none(),
+  price: "none",
+  stub: { _tag: "Held", until, payable },
+  followUp: "contact",
+  dim: false,
+});
 
 const unfinishedBankStepTicket: BookingTicketModel = {
   ...notBooked("time-ran-out", "none"),
@@ -353,15 +377,21 @@ export const orderTicketModel = (
     | "withdrawal"
     | "paymentRetryUnavailable"
     | "paymentUnfinishedAtBankStep"
+    | "holdExpiresAt"
   >,
   checking: OrderChecking,
-  recovery?: PaymentRecovery
+  recovery: PaymentRecovery = noRecoveryKnown
 ): BookingTicketModel => {
   if (order.withdrawal) return withdrawnTicket(order.withdrawal.refundAmount);
   if (order.reservationCancelled) {
     return cancelledBookingTicket(order.paymentStatus);
   }
   if (order.paymentUnfinishedAtBankStep) return unfinishedBankStepTicket;
+  if (order.status === "created" && order.holdExpiresAt !== undefined) {
+    return recovery.holdEnded
+      ? notBooked("time-ran-out", "not-charged")
+      : heldTicket(order.holdExpiresAt, recovery.checkoutKept);
+  }
   const accessUpdate = orderAccessUpdate(order);
   if (accessUpdate) return confirmed(`access-${accessUpdate}`);
   const ticket = bookingTicketOf(order.status, checking, recovery);

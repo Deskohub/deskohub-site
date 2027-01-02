@@ -63,7 +63,8 @@ const endedUnpaid = ({
   reservationCancelled,
 }: Pick<CustomerOrderState, "status" | "reservationCancelled">) =>
   !reservationCancelled &&
-  (status === "payment_failed" ||
+  (status === "created" ||
+    status === "payment_failed" ||
     status === "cancelled" ||
     status === "expired");
 

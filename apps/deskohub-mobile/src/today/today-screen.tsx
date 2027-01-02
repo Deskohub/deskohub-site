@@ -21,9 +21,11 @@ import {
   openDirections,
 } from "../account/reservations/establishment";
 import { invitedReservationsAtom } from "../account/reservations/invited-reservations";
+import { PinOfflineNote } from "../account/reservations/pin-offline-note";
 import { useRefreshReservationsOnReturn } from "../account/reservations/refresh-on-return";
 import { reservationProductTitle } from "../account/reservations/reservation-labels";
 import {
+  type NextAccess,
   nextReservationView,
   type ReservationListRow,
   reservationStatusTarget,
@@ -51,8 +53,10 @@ import { TodaySpaces } from "../booking/family/space-chooser-screen";
 import type { BookingSelection } from "../booking/selection/booking-selection";
 import { pragueToday } from "../booking/selection/prague-date";
 import { formatPragueDate } from "../booking/ui/prague-date-format";
-import { AsyncView } from "../customer-api/async-view";
+import { AsyncView, viewErrorOf } from "../customer-api/async-view";
 import { accountAtom } from "../customer-api/customer-data-runtime";
+import { isUnreachableViewError } from "../customer-api/customer-view-error";
+import type { AppLocale } from "../i18n/app-locale";
 import { formatInstant } from "../i18n/date-time-format";
 import { useAppLocale } from "../i18n/locale-context";
 import { m } from "../i18n/messages";
@@ -137,7 +141,16 @@ function TodayVisits({ available }: { readonly available: boolean }) {
         errorTitle={m.reservations_load_failed_title({}, { locale })}
         loading={<VisitOverviewSkeleton />}
       >
-        {(data) => <VisitOverview list={data} now={now} />}
+        {(data) => (
+          <VisitOverview
+            list={data}
+            now={now}
+            unreachable={
+              AsyncResult.isFailure(list) &&
+              isUnreachableViewError(viewErrorOf(list.cause))
+            }
+          />
+        )}
       </AsyncView>
       {!accessFirst && accessCards}
       {passes.failed && (
@@ -234,9 +247,11 @@ function VisitOverviewSkeleton() {
 function VisitOverview({
   list,
   now,
+  unreachable,
 }: {
   readonly list: ReservationsList;
   readonly now: Date;
+  readonly unreachable: boolean;
 }) {
   const locale = useAppLocale();
   const router = useRouter();
@@ -248,7 +263,11 @@ function VisitOverview({
       <VisitColumns>
         {first && (
           <View style={styles.track}>
-            <VisitTicket row={first} fresh={Option.isNone(list.savedAt)} />
+            <VisitTicket
+              row={first}
+              fresh={Option.isNone(list.savedAt)}
+              unreachable={unreachable}
+            />
           </View>
         )}
         <View style={[styles.track, styles.group]}>
@@ -360,20 +379,36 @@ function DirectionsSkeleton() {
   );
 }
 
+/** What stands under the visit's PIN button, if it has one. */
+const visitPinHint = (access: NextAccess, locale: AppLocale) => {
+  switch (access._tag) {
+    case "Ready":
+      return access.hint;
+    case "Pin":
+      return m.reservations_pin_needs_connection({}, { locale });
+    default:
+      return undefined;
+  }
+};
+
 function VisitTicket({
   row,
   fresh,
+  unreachable,
 }: {
   readonly row: ReservationListRow;
   readonly fresh: boolean;
+  readonly unreachable: boolean;
 }) {
   const locale = useAppLocale();
   const router = useRouter();
   const visit = nextReservationView(row, DateTime.nowUnsafe(), locale, {
     fresh,
+    unreachable,
   });
   const order = Option.getOrUndefined(reservationStatusTarget(row));
   const open = order ? () => router.push(orderStatusHref(order)) : undefined;
+  const pinHint = visitPinHint(visit.access, locale);
   return (
     <>
       <BookingTicket
@@ -393,6 +428,12 @@ function VisitTicket({
           (visit.access._tag === "Pin" || visit.access._tag === "Ready") && (
             <AccessPinButton orderId={order} />
           )}
+        {order && pinHint !== undefined && (
+          <Text variant="hint" style={styles.centred}>
+            {pinHint}
+          </Text>
+        )}
+        {visit.access._tag === "Offline" && <PinOfflineNote />}
         {open && (
           <Button
             variant={visit.access._tag === "AfterPayment" ? "primary" : "text"}
@@ -499,4 +540,5 @@ const styles = StyleSheet.create({
   track: { flexGrow: 1, flexShrink: 1, minWidth: 0 },
   split: { flexDirection: "row", alignItems: "flex-start" },
   summary: { marginVertical: space.md },
+  centred: { textAlign: "center" },
 });

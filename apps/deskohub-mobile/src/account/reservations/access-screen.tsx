@@ -30,13 +30,13 @@ import RotateCcw from "lucide-react-native/icons/rotate-ccw";
 import { Fragment, type ReactNode, useEffect, useState } from "react";
 import { Platform, Pressable, StyleSheet, View } from "react-native";
 import { reservationsHref } from "../../booking/booking-routes";
-import { AsyncView } from "../../customer-api/async-view";
+import { AsyncView, viewErrorOf } from "../../customer-api/async-view";
+import { isUnreachableViewError } from "../../customer-api/customer-view-error";
 import { isSameWorkspaceDay } from "../../i18n/date-time-format";
 import { useAppLocale } from "../../i18n/locale-context";
 import { m } from "../../i18n/messages";
 import { StackHeader } from "../../navigation/navigation";
 import { systemConfirmsCopy } from "../../platform/clipboard-confirmation";
-import { openContactPage } from "../../routing/open-contact-page";
 import { Card } from "../../ui/card";
 import { Button } from "../../ui/controls";
 import { EmptyState } from "../../ui/empty-state";
@@ -89,8 +89,10 @@ import {
   openDirections,
 } from "./establishment";
 import { invitedReservationOfOrderAtom } from "./invited-reservations";
+import { openBookingContact } from "./open-booking-contact";
 import { orderStatusAtoms } from "./order-status-state";
 import { reservationOfOrderAtom } from "./order-ticket-view";
+import { PinOfflineNote } from "./pin-offline-note";
 import { repeatBookingHref } from "./rebooking";
 import {
   isTeamTableProduct,
@@ -226,41 +228,63 @@ export function ReservationAccessScreen({
       </>
     );
   }
+  const unreachable =
+    AsyncResult.isFailure(read) &&
+    isUnreachableViewError(viewErrorOf(read.cause));
   const name = Option.getOrUndefined(
     Option.map(booking, (found) =>
       reservationProductTitle(found.product, locale)
     )
   );
+  const content = (
+    <AsyncView
+      result={read}
+      onRetry={refresh}
+      errorMessage={(error) => accessErrorMessage(error, locale)}
+      fallback={
+        unreachable && (
+          <Card>
+            <PinOfflineNote />
+          </Card>
+        )
+      }
+      loading={
+        <AccessLayout
+          hero={
+            <PinHero name={name}>
+              <PinDigits groups={placeholderGroups} placeholder />
+            </PinHero>
+          }
+        >
+          <LoadingWindow />
+        </AccessLayout>
+      }
+    >
+      {(access) => (
+        <AccessDetails
+          orderId={orderId}
+          access={access}
+          name={name}
+          booking={booking}
+          refreshing={refreshing}
+          onRefresh={refresh}
+        />
+      )}
+    </AsyncView>
+  );
+  // A loaded PIN lays out its own screen; a failed first read needs one.
+  const nothingRead =
+    AsyncResult.isFailure(read) && Option.isNone(AsyncResult.value(read));
   return (
     <>
       {header}
-      <AsyncView
-        result={read}
-        onRetry={refresh}
-        errorMessage={(error) => accessErrorMessage(error, locale)}
-        loading={
-          <AccessLayout
-            hero={
-              <PinHero name={name}>
-                <PinDigits groups={placeholderGroups} placeholder />
-              </PinHero>
-            }
-          >
-            <LoadingWindow />
-          </AccessLayout>
-        }
-      >
-        {(access) => (
-          <AccessDetails
-            orderId={orderId}
-            access={access}
-            name={name}
-            booking={booking}
-            refreshing={refreshing}
-            onRefresh={refresh}
-          />
-        )}
-      </AsyncView>
+      {nothingRead ? (
+        <ScrollScreen refreshing={refreshing} onRefresh={refresh}>
+          {content}
+        </ScrollScreen>
+      ) : (
+        content
+      )}
     </>
   );
 }
@@ -933,7 +957,7 @@ function NoPin({
           <Button
             icon={Mail}
             label={m.reservations_contact({}, { locale })}
-            onPress={() => openContactPage()}
+            onPress={() => openBookingContact(orderId, locale)}
           />
           <Button
             variant="quiet"

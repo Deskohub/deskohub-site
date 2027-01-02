@@ -43,6 +43,7 @@ function Ticket({
       <button type="button" onClick={recovery.retry} />
       <p>{recovery.notice}</p>
       {recovery.offer.retryRefused ? <hr /> : null}
+      <output>{recovery.offer.holdEnded ? "ended" : "held"}</output>
     </>
   );
 }
@@ -97,3 +98,48 @@ test.each([...CustomerPaymentRetryRefusedReason.literals])(
     }
   }
 );
+
+test("reads a held order again, once, as its hold runs out on screen", async () => {
+  const { registry, workspace } = makeFakeCustomerData();
+  const created = workspace.data.orders.get(
+    sampleDeskOrderId("created")
+  )?.state;
+  if (!created) throw new Error("The sample has no held order.");
+  let checks = 0;
+  const show = (left: number) =>
+    render(
+      <RegistryContext.Provider value={registry}>
+        <AppLocaleProvider locale="en-US">
+          <Ticket
+            order={{
+              ...created,
+              holdExpiresAt: new Date(Date.now() + left).toISOString(),
+            }}
+            onCheckAgain={() => {
+              checks += 1;
+            }}
+          />
+        </AppLocaleProvider>
+      </RegistryContext.Provider>
+    );
+  const shown = () => container().querySelector("output")?.textContent;
+  try {
+    await show(200);
+    expect(shown()).toBe("held");
+    await act(async () => {
+      await Effect.runPromise(
+        eventually(() => checks > 0).pipe(Effect.andThen(quietly))
+      );
+    });
+    expect(shown()).toBe("ended");
+    expect(checks).toBe(1);
+
+    // Opened after the hold, the order is as just read: nothing to repeat.
+    await show(-1000);
+    expect(shown()).toBe("ended");
+    expect(checks).toBe(1);
+  } finally {
+    await render(null);
+    registry.dispose();
+  }
+});

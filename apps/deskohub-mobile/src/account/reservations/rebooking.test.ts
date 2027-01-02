@@ -112,7 +112,7 @@ describe("booking an order again", () => {
     endsAt: "2026-11-30T13:30:00Z",
   } as const;
 
-  test.each(["payment_failed", "cancelled", "expired"] as const)(
+  test.each(["created", "payment_failed", "cancelled", "expired"] as const)(
     "a payment that ended unpaid (%s) keeps the chosen date and time",
     (status) => {
       expect(opened(orderRebookingHref({ status }, booked.room))).toEqual(

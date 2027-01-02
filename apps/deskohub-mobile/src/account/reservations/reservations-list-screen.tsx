@@ -51,7 +51,10 @@ import {
 import { MonthCalendarSkeleton } from "../../booking/ui/month-calendar";
 import { AsyncView, viewErrorOf } from "../../customer-api/async-view";
 import { accountAtom } from "../../customer-api/customer-data-runtime";
-import type { CustomerRequestFailure } from "../../customer-api/customer-view-error";
+import {
+  type CustomerRequestFailure,
+  isUnreachableViewError,
+} from "../../customer-api/customer-view-error";
 import { sharedViewErrorMessage } from "../../customer-api/customer-view-error-message";
 import type { AppLocale } from "../../i18n/app-locale";
 import { formatInstant } from "../../i18n/date-time-format";
@@ -106,6 +109,7 @@ import {
   ReservationPaneHeading,
 } from "./order-status-screen";
 import { PastSavingsFooter } from "./past-savings-footer";
+import { PinOfflineNote } from "./pin-offline-note";
 import { useRefreshReservationsOnReturn } from "./refresh-on-return";
 import {
   type NextAccess,
@@ -485,6 +489,9 @@ function ReservationsListView<E extends CustomerRequestFailure>({
     Option.isSome(savedAt) && AsyncResult.isFailure(list)
       ? sharedViewErrorMessage(viewErrorOf(list.cause), locale)
       : undefined;
+  const unreachable =
+    AsyncResult.isFailure(list) &&
+    isUnreachableViewError(viewErrorOf(list.cause));
   const shown = Option.match(value, {
     onSome: (value) =>
       Option.isSome(value.savedAt) && AsyncResult.isFailure(list)
@@ -520,6 +527,7 @@ function ReservationsListView<E extends CustomerRequestFailure>({
                 passes={passReads}
                 filter={filter}
                 fresh={Option.isNone(savedAt)}
+                unreachable={unreachable}
                 // The list from the device, with when it was saved.
                 savedNotice={
                   <Notice
@@ -707,6 +715,7 @@ export function ReservationGroupsView({
   passes,
   filter,
   fresh,
+  unreachable,
 }: {
   readonly groups: ReservationGroups;
   readonly savedNotice: ReactNode;
@@ -714,6 +723,8 @@ export function ReservationGroupsView({
   readonly filter: ReservationFilter;
   /** Whether the Workspace's list shows, not the one saved on this device. */
   readonly fresh: boolean;
+  /** The server didn't answer, so the saved list shows. */
+  readonly unreachable: boolean;
 }) {
   const locale = useAppLocale();
   const selection = useContext(SelectionContext);
@@ -795,7 +806,11 @@ export function ReservationGroupsView({
       {Option.match(groups.featured, {
         onSome: (row) =>
           selection === undefined ? (
-            <NextReservation row={row} fresh={fresh} />
+            <NextReservation
+              row={row}
+              fresh={fresh}
+              unreachable={unreachable}
+            />
           ) : (
             <View style={styles.group}>
               <ReservationRow row={row} place="later" featured />
@@ -1242,15 +1257,18 @@ function ReservationRow({
 function NextReservation({
   row,
   fresh,
+  unreachable,
 }: {
   readonly row: ReservationListRow;
   readonly fresh: boolean;
+  readonly unreachable: boolean;
 }) {
   const locale = useAppLocale();
   const open = useOpenReservation();
   const establishment = AsyncResult.value(useAtomValue(establishmentAtom));
   const view = nextReservationView(row, DateTime.nowUnsafe(), locale, {
     fresh,
+    unreachable,
   });
   const target = reservationStatusTarget(row);
   const packPaid = isPackPaid(row);
@@ -1335,6 +1353,8 @@ function NextAccessLine({
   switch (access._tag) {
     case "Unavailable":
       return withdrawalLink;
+    case "Offline":
+      return <PinOfflineNote />;
     case "Pin":
       return orderId === undefined ? null : (
         <>
@@ -1349,6 +1369,11 @@ function NextAccessLine({
         <View style={styles.stubActions}>
           {withdrawalLink}
           <AccessPinButton orderId={orderId} />
+          {access.hint !== undefined && (
+            <Text variant="hint" style={styles.stubHint}>
+              {access.hint}
+            </Text>
+          )}
         </View>
       );
     case "AfterPayment":
@@ -1480,6 +1505,7 @@ const styles = StyleSheet.create({
   rowBadge: { marginRight: -rowChevronColumn },
   rowWithdrawal: { alignSelf: "flex-start", marginTop: 2 },
   stubActions: { gap: space.sm, width: "100%" },
+  stubHint: { textAlign: "center" },
   stubWithdrawal: { alignSelf: "center" },
   pressed: { opacity: 0.7 },
   group: {

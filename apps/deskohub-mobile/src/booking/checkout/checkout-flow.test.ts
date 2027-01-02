@@ -45,6 +45,7 @@ import {
   checkoutController,
   checkoutFlowAtom,
   checkoutOvernightStay,
+  heldReviewAtom,
   holdClockInterval,
   type RunningCheckout,
 } from "./checkout-flow";
@@ -636,6 +637,75 @@ describe("useCheckoutFlow's flow", () => {
   });
 });
 
+describe("a booking left unpaid at its review", () => {
+  const heldReview = (flow: Flow) => {
+    cleanups.push(flow.checkout.registry.mount(heldReviewAtom));
+    return () =>
+      Option.getOrUndefined(flow.checkout.registry.get(heldReviewAtom));
+  };
+
+  test("is paid later in its own checkout, without a second order", async () => {
+    const flow = await startFlow();
+    const held = heldReview(flow);
+    await toReview(flow);
+    flow.unmount();
+
+    const left = held();
+    if (left === undefined) throw new Error("The review was not kept.");
+    const resumed = checkoutFlowAtom({ ...left.request, resume: left.review });
+    const { registry, booking } = flow.checkout;
+    cleanups.push(registry.mount(resumed));
+    const until = (matches: (running: RunningCheckout) => boolean) =>
+      waitForValue(registry, resumed, matches);
+    const send = (
+      event: Parameters<ReturnType<Flow["controller"]>["send"]>[0]
+    ) => checkoutController(registry.get(resumed)).send(event);
+    // The terms are read and accepted anew.
+    const { state } = await until(
+      ({ state }) => state._tag === "Review" && state.legal._tag === "Loaded"
+    );
+    expect(state).toMatchObject({
+      checkout: { orderId: left.review.checkout.orderId },
+      consent: Option.none(),
+    });
+    send(CheckoutEvent.ToggleConsent({ accepted: true }));
+    await until(
+      ({ state }) => state._tag === "Review" && Option.isSome(state.consent)
+    );
+    send(CheckoutEvent.Pay());
+    await until(
+      ({ state }) => state._tag === "Paying" || state._tag === "Done"
+    );
+
+    const sent = (endpoint: string) =>
+      booking.endpoints.filter((name) => name === endpoint).length;
+    expect([sent("createCheckout"), sent("submitCheckout")]).toEqual([1, 1]);
+    expect(held()).toBeUndefined();
+  });
+
+  test("is never offered for payment once a payment may have been sent", async () => {
+    const flow = await startFlow();
+    const held = heldReview(flow);
+    await toReview(flow);
+    flow.checkout.booking.fail("submitCheckout", "transport-failure");
+    await pay(flow);
+    await flow.untilState("Uncertain");
+
+    flow.unmount();
+    expect(held()).toBeUndefined();
+  });
+
+  test("stays the same while the clock ticks", async () => {
+    const flow = await startFlow();
+    const held = heldReview(flow);
+    const { now } = await toReview(flow);
+    const before = held();
+    await flow.checkout.adjust(holdClockInterval);
+    await flow.until((running) => running.now > now);
+    expect(held()).toBe(before);
+  });
+});
+
 describe("a finished booking", () => {
   /** Ends the hold-and-pay path one way; the flow then reaches `Done`. */
   const finishes: ReadonlyArray<
@@ -734,6 +804,17 @@ describe("a finished booking", () => {
       expect(reads()).toBe(2);
     }
   );
+
+  test("left unpaid at its review, reads the list again once as the screen goes", async () => {
+    const flow = await startFlow();
+    const reads = await showReservations(flow.checkout);
+
+    await toReview(flow);
+    await settle();
+    expect(reads()).toBe(1);
+    flow.unmount();
+    await untilReads(flow.checkout, reads, 2);
+  });
 
   test("with the Reservations list not shown, reads nothing", async () => {
     const flow = await startFlow();

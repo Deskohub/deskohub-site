@@ -296,10 +296,24 @@ describe("nextReservationView", () => {
       "en-US",
       { fresh: true }
     );
-    expect(view.access._tag).toBe("Ready");
-    expect(
-      view.access._tag === "Ready" && Option.isSome(view.access.from)
-    ).toBe(true);
+    expect(view.access).toEqual({
+      _tag: "Ready",
+      hint: expect.stringContaining("26"),
+    });
+  });
+
+  test("a confirmed saved booking explains its PIN only when the server can't be reached", () => {
+    const accessOf = (
+      unreachable: boolean,
+      status: ReservationListRow["status"] = "confirmed"
+    ) =>
+      nextReservationView(row("saved", { status }), now, "en-US", {
+        fresh: false,
+        unreachable,
+      }).access._tag;
+    expect(accessOf(true)).toBe("Offline");
+    expect(accessOf(false)).toBe("Unavailable");
+    expect(accessOf(true, "pending")).toBe("AfterPayment");
   });
 
   test("a booking not confirmed yet waits for payment, whatever it carries", () => {
