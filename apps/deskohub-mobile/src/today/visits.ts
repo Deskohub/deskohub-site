@@ -11,7 +11,7 @@ import {
 import { bookAgainHref } from "../booking/booking-preselection";
 import { addDays, type PragueDate } from "../booking/selection/prague-date";
 
-/** Keep an active visit ahead of later bookings even if the cached list is out of order. */
+/** Keep an active visit ahead of an earlier booking that still awaits payment. */
 export function visitsAt(groups: ReservationGroups, now: Date) {
   const current = [
     ...Option.toArray(groups.featured),
@@ -23,7 +23,6 @@ export function visitsAt(groups: ReservationGroups, now: Date) {
   );
   const time = (row: ReservationListRow) =>
     row.startsAt ? Date.parse(row.startsAt) : Number.POSITIVE_INFINITY;
-  current.sort((a, b) => time(a) - time(b));
   const active =
     current.find((row) => row.todayAccess !== undefined) ??
     current.find(

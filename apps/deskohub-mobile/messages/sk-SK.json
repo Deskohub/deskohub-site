@@ -403,6 +403,7 @@
   "account_error_unavailable": "Nepodarilo sa spojiť s Deskohubom. Skontroluj pripojenie a skús to znova.",
   "account_error_timeout": "Deskohub odpovedá príliš dlho. Skontroluj pripojenie a skús to znova.",
   "account_error_rate_limited": "Za krátky čas prišlo veľa požiadaviek. Počkaj pár minút a skús to znova.",
+  "account_error_rate_limited_until": "Za krátky čas prišlo veľa požiadaviek. Znova to môžeš skúsiť o {time}.",
   "account_error_session": "Overujeme tvoje prihlásenie.",
   "account_error_unexpected": "Niečo sa pokazilo. Skús to znova.",
   "account_save_unconfirmed": "Zmenu sa nám nepodarilo potvrdiť. Toto je stav, ktorý má Deskohub teraz uložený.",

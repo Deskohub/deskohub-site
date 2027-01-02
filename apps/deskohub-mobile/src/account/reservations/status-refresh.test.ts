@@ -206,7 +206,7 @@ describe("statusRefreshes", () => {
     expect(h.reads()).toBe(2);
     expect(stopped(h.last())).toBe("limited");
     expect(h.last()?.failure).toEqual(
-      Option.some(CustomerViewError.RateLimited())
+      Option.some(CustomerViewError.RateLimited({}))
     );
     expect(h.last()?.order.orderId).toBe(h.orderId);
   });

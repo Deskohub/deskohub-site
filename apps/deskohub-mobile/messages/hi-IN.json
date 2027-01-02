@@ -399,6 +399,7 @@
   "account_error_unavailable": "Deskohub से संपर्क नहीं हो सका। अपना कनेक्शन जाँचें और फिर से कोशिश करें।",
   "account_error_timeout": "Deskohub जवाब देने में बहुत ज़्यादा समय ले रहा है। अपना कनेक्शन जाँचें और फिर से कोशिश करें।",
   "account_error_rate_limited": "कम समय में बहुत ज़्यादा अनुरोध आए। कुछ मिनट रुकें और फिर से कोशिश करें।",
+  "account_error_rate_limited_until": "कम समय में बहुत ज़्यादा अनुरोध आए। {time} के बाद फिर से कोशिश करें।",
   "account_error_session": "आपके साइन-इन की जाँच हो रही है।",
   "account_error_unexpected": "कुछ गड़बड़ हो गई। फिर से कोशिश करें।",
   "account_save_unconfirmed": "आपके बदलाव की पुष्टि नहीं हो सकी। Deskohub में अभी यही सहेजा हुआ है।",

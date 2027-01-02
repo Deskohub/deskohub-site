@@ -54,8 +54,8 @@ export type CustomerRequestFailure =
 export type CustomerViewError = Data.TaggedEnum<{
   /** The session is being re-checked; the guard redirects if it is gone. */
   SessionRequired: Record<never, never>;
-  /** The account's request budget is spent: wait, don't retry now. */
-  RateLimited: Record<never, never>;
+  /** The account's request budget is spent, until `retryAt` when it's known. */
+  RateLimited: { readonly retryAt?: string };
   /** No answer or a temporary server failure; retrying can help. */
   Unavailable: Record<never, never>;
   /** No answer in time; retrying can help. */
@@ -109,7 +109,8 @@ export const toCustomerViewError = (
     Match.tagsExhaustive({
       CustomerSessionRequired: () => CustomerViewError.SessionRequired(),
       CustomerRequestRejected: () => CustomerViewError.Unexpected(),
-      CustomerRateLimited: () => CustomerViewError.RateLimited(),
+      CustomerRateLimited: ({ retryAt }) =>
+        CustomerViewError.RateLimited(retryAt === undefined ? {} : { retryAt }),
       CustomerServiceUnavailable: () => CustomerViewError.Unavailable(),
       CustomerAccountLinkRequired: ({ reason }) =>
         CustomerViewError.LinkRequired({ reason }),
@@ -165,6 +166,13 @@ export const uncheckedReasonOf = (
       CustomerViewError.$is("RateLimited")(error) ||
       CustomerViewError.$is("LinkRequired")(error)
   );
+
+/**
+ * Whether the same request can bring an answer later: retrying can help now,
+ * or once the spent budget has room again.
+ */
+export const isPassingViewError = (error: CustomerViewError) =>
+  isRetryableViewError(error) || CustomerViewError.$is("RateLimited")(error);
 
 /** Whether a "Try again" action makes sense for the failure. */
 export const isRetryableViewError = (error: CustomerViewError) =>

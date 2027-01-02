@@ -11,6 +11,8 @@ const { makeFakeCustomerData, settle } = await import(
   "../customer-api/testing/customer-data-test-registry"
 );
 const { accountAtom } = await import("../customer-api/customer-data-runtime");
+const { AsyncView } = await import("../customer-api/async-view");
+const { m } = await import("../i18n/messages");
 const { heldPassesAtom, passCatalogAtom, unlimitedAutoRenewalsAtom } =
   await import("../passes/pass-reads");
 const { FocusedStatusBar } = await import("../ui/focused-status-bar");
@@ -59,6 +61,28 @@ test("refreshing the Account tab reads the pass catalogue, the held passes and t
     for (const unmount of unmounts) unmount();
     registry.dispose();
   }
+});
+
+test("an account that can't be read keeps the rows that need none", async () => {
+  const { registry, workspace } = makeFakeCustomerData("linked");
+  workspace.fail("getAccount", "rate-limited");
+  await settle(registry, accountAtom);
+  const within = (children: React.ReactElement) => (
+    <RegistryContext value={registry}>
+      <AppLocaleProvider locale="en-US">{children}</AppLocaleProvider>
+    </RegistryContext>
+  );
+  const view = find(elementTree(AccountIndexScreen, {}, within), AsyncView);
+  const labels = findAll(hostTree(view, within), "Text").map(textOf);
+
+  for (const label of [
+    m.account_retry,
+    m.account_section_language,
+    m.account_section_legal,
+    m.account_contact_us,
+  ])
+    expect(labels).toContain(label({}, { locale: "en-US" }));
+  registry.dispose();
 });
 
 describe("Account overview status bar", () => {

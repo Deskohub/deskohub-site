@@ -7,7 +7,8 @@ const locales = ["en-US", "cs-CZ"] as const;
 // biome-ignore format: the case table stays one row per line on purpose.
 const shared: ReadonlyArray<CustomerViewError> = [
   CustomerViewError.SessionRequired(),
-  CustomerViewError.RateLimited(),
+  CustomerViewError.RateLimited({}),
+  CustomerViewError.RateLimited({ retryAt: "2027-01-04T10:29:30Z" }),
   CustomerViewError.Unavailable(),
   CustomerViewError.TimedOut(),
   CustomerViewError.Unconfirmed(),
@@ -40,6 +41,15 @@ describe("sharedViewErrorMessage", () => {
       );
       expect(new Set(messages).size).toBe(messages.length);
     }
+  });
+
+  test("a refusal with an unreadable time still has its words", () => {
+    expect(
+      sharedViewErrorMessage(
+        CustomerViewError.RateLimited({ retryAt: "soon" }),
+        "en-US"
+      )
+    ).toBe(sharedViewErrorMessage(CustomerViewError.RateLimited({}), "en-US"));
   });
 
   test("leaves screen-specific failures to the screen", () => {

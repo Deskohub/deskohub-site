@@ -403,6 +403,7 @@
   "account_error_unavailable": "Не вдалося звʼязатися з Deskohub. Перевірте підключення й спробуйте ще раз.",
   "account_error_timeout": "Deskohub відповідає надто довго. Перевірте підключення й спробуйте ще раз.",
   "account_error_rate_limited": "За короткий час надійшло забагато запитів. Зачекайте кілька хвилин і спробуйте ще раз.",
+  "account_error_rate_limited_until": "За короткий час надійшло забагато запитів. Спробуйте ще раз після {time}.",
   "account_error_session": "Перевіряємо ваш вхід.",
   "account_error_unexpected": "Щось пішло не так. Спробуйте ще раз.",
   "account_save_unconfirmed": "Не вдалося підтвердити вашу зміну. Ось що зараз збережено в Deskohub.",

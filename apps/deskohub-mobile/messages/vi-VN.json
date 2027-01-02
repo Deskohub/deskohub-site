@@ -397,6 +397,7 @@
   "account_error_unavailable": "Không thể kết nối với Deskohub. Hãy kiểm tra kết nối và thử lại.",
   "account_error_timeout": "Deskohub phản hồi quá lâu. Hãy kiểm tra kết nối và thử lại.",
   "account_error_rate_limited": "Có quá nhiều yêu cầu trong thời gian ngắn. Hãy đợi vài phút rồi thử lại.",
+  "account_error_rate_limited_until": "Có quá nhiều yêu cầu trong thời gian ngắn. Bạn có thể thử lại lúc {time}.",
   "account_error_session": "Đang xác minh đăng nhập.",
   "account_error_unexpected": "Đã xảy ra lỗi. Hãy thử lại.",
   "account_save_unconfirmed": "Không thể xác nhận thay đổi của bạn. Đây là dữ liệu Deskohub đang lưu.",
