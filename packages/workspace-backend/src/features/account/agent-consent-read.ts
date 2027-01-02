@@ -43,7 +43,7 @@ const readClientFromHost = Effect.fnUntraced(function* (
 });
 
 /**
- * The signed-in customer's assistant-consent decision reads on the installed
+ * The signed-in customer's assistant-consent decision reads on this
  * API: re-verifies the authenticated caller first, then reads only the public
  * client display fields from this host's database and (only when
  * administration is requested) whether this account holds the administrator
