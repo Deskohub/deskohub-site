@@ -140,13 +140,13 @@ describe("EntryPackPurchaseEmail", () => {
       locale: "en-US" as const,
       expectedCta: "Open membership",
       forbiddenCta: "Open your pass",
-      expectedAmount: "5,990",
+      expectedAmount: "4,590",
     },
     {
       locale: "cs-CZ" as const,
       expectedCta: "Otevřít členství",
       forbiddenCta: "Otevřít balíček",
-      expectedAmount: "5\u00a0990",
+      expectedAmount: "4\u00a0590",
     },
   ])(
     "renders the Unlimited membership receipt in $locale with the membership CTA and conditional early-start notice",

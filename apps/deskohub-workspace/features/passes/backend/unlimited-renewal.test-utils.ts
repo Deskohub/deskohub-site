@@ -94,7 +94,7 @@ import {
 const customerId = DotyposCustomerIdSchema.make("901234");
 const tableId = DotyposTableIdSchema.make("42");
 const contractId = NexiContractIdSchema.make("ursynthetic");
-const price = currencyCZK(599_000);
+const price = currencyCZK(459_000);
 const table = Schema.decodeUnknownSync(DotyposTableSchema)({
   id: tableId,
   _cloudId: "1",

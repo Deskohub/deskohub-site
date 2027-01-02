@@ -18,12 +18,12 @@ import {
 describe("pass catalog", () => {
   test("prices all nine offers in CZK", () => {
     expect(entryPackOffers.map(({ price }) => price)).toEqual(
-      [1150, 2190, 1590, 3090, 2050, 3990].map((amount) =>
+      [1160, 2190, 1640, 3090, 2120, 3990].map((amount) =>
         currencyCZK(amount * 100)
       )
     );
     expect(unlimitedPassOffers.map(({ price }) => price)).toEqual(
-      [3490, 5990, 8490].map((amount) => currencyCZK(amount * 100))
+      [3290, 4590, 5990].map((amount) => currencyCZK(amount * 100))
     );
   });
 

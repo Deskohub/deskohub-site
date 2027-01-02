@@ -90,7 +90,7 @@ test("renders pack size before desk type and updates per-day rates and summary f
   expect(
     view.container.querySelector('[data-entry-pack-tier="open-space"]')
       ?.textContent
-  ).toContain(rateText(230));
+  ).toContain(rateText(232));
   expect(
     view.container.querySelector('[data-entry-pack-tier="reserved-desk"]')
       ?.textContent
@@ -98,7 +98,7 @@ test("renders pack size before desk type and updates per-day rates and summary f
   expect(
     view.container.querySelector('[data-entry-pack-tier="reserved-desk"]')
       ?.textContent
-  ).toContain(rateText(318));
+  ).toContain(rateText(328));
   expect(
     view.container.querySelector(
       '[data-entry-pack-tier="reserved-desk-workstation"]'
@@ -108,7 +108,7 @@ test("renders pack size before desk type and updates per-day rates and summary f
     view.container.querySelector(
       '[data-entry-pack-tier="reserved-desk-workstation"]'
     )?.textContent
-  ).toContain(rateText(410));
+  ).toContain(rateText(424));
 
   expect(
     view.getByText(
@@ -130,7 +130,7 @@ test("renders pack size before desk type and updates per-day rates and summary f
     )
   ).toBeDefined();
   expect(view.getByRole("status").textContent).toBe(
-    formatMoney(currencyCZK(115_000), locale)
+    formatMoney(currencyCZK(116_000), locale)
   );
 
   // Switching to 10 entries updates every seat daily rate, expiry, and total
@@ -218,7 +218,7 @@ test("collapses Open Space rules by default and hides them for other seats", () 
     )
   ).toBeDefined();
   expect(view.getByRole("status").textContent).toBe(
-    formatMoney(currencyCZK(205_000), locale)
+    formatMoney(currencyCZK(212_000), locale)
   );
 });
 

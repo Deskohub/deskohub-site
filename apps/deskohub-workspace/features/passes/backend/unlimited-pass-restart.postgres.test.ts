@@ -126,7 +126,7 @@ const startPayment = Effect.fnUntraced(function* (orderId: OrderId) {
         provider: "mock",
         providerOrderId: `restart-${id}`,
         state: "pending",
-        amountValue: 599_000,
+        amountValue: 459_000,
         amountExponent: 2,
         currency: "CZK",
       })
@@ -370,7 +370,7 @@ it("leaves a purchase made by a running renewal alone", async () => {
         providerContractId: NexiContractIdSchema.make("ursynthetic"),
         renewalOrderId: renewal.orderId,
         nextRenewalOn: startDate,
-        amountValue: 599_000,
+        amountValue: 459_000,
         amountExponent: 2,
         currency: "CZK",
         termsPath: "/terms",

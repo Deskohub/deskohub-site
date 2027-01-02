@@ -39,16 +39,16 @@ describe("Unlimited pass terms", () => {
   test("prices the approved offers and Open Space coffee", () => {
     expect(
       getUnlimitedPassPrice({ kind: "unlimited", tier: "open-space" })
-    ).toEqual(currencyCZK(349_000));
+    ).toEqual(currencyCZK(329_000));
     expect(
       getUnlimitedPassPrice({ kind: "unlimited", tier: "reserved-desk" })
-    ).toEqual(currencyCZK(599_000));
+    ).toEqual(currencyCZK(459_000));
     expect(
       getUnlimitedPassPrice({
         kind: "unlimited",
         tier: "reserved-desk-workstation",
       })
-    ).toEqual(currencyCZK(849_000));
+    ).toEqual(currencyCZK(599_000));
     expect(unlimitedPassCoffeePrice).toEqual(currencyCZK(69_000));
   });
 

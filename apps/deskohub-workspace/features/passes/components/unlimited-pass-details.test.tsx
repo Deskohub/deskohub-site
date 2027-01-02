@@ -38,7 +38,7 @@ test("shows the Open Space price without add-ons when coffee is off", () => {
 
   expect(view.getByText("Open Space")).toBeDefined();
   expect(view.getByText("Jul 30, 2099")).toBeDefined();
-  expect(view.getByText("CZK 3,490")).toBeDefined();
+  expect(view.getByText("CZK 3,290")).toBeDefined();
   expect(view.queryByText(/coffee|monitor setup/i)).toBeNull();
   expect(view.queryByText("Total")).toBeNull();
 });
@@ -51,12 +51,12 @@ test("itemizes the Open Space pass and paid coffee before the total", () => {
   expect(
     view.getByText("Unlimited membership", { selector: "dt" })
       .nextElementSibling?.textContent
-  ).toMatch(/^CZK\s3,490$/);
+  ).toMatch(/^CZK\s3,290$/);
   expect(
     view.getByText("Coffee for 30 days").nextElementSibling?.textContent
   ).toMatch(/^\+CZK\s690$/);
   expect(view.getByText("Total").nextElementSibling?.textContent).toMatch(
-    /^CZK\s4,180$/
+    /^CZK\s3,980$/
   );
 });
 
@@ -66,7 +66,7 @@ test("shows coffee included in the Reserved Desk price", () => {
   expect(view.getByText("Reserved Desk")).toBeDefined();
   expect(view.getByText("Jul 30, 2099")).toBeDefined();
   expect(view.getByText("Coffee included")).toBeDefined();
-  expect(view.getByText("CZK 5,990")).toBeDefined();
+  expect(view.getByText("CZK 4,590")).toBeDefined();
   expect(view.queryByText("Coffee for 30 days")).toBeNull();
   expect(view.queryByText("Monitor setup")).toBeNull();
 });
@@ -80,7 +80,7 @@ test("shows included coffee and the selected monitors for a workstation pass", (
   expect(view.getByText("Reserved Desk with workstation")).toBeDefined();
   expect(view.getByText("Jul 30, 2099")).toBeDefined();
   expect(view.getByText("Coffee included")).toBeDefined();
-  expect(view.getByText("CZK 8,490")).toBeDefined();
+  expect(view.getByText("CZK 5,990")).toBeDefined();
   expect(view.getByText("Monitor setup").nextElementSibling?.textContent).toBe(
     "2x 27″ QHD"
   );

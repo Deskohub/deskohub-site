@@ -450,7 +450,7 @@ describe.skipIf(!process.env.WORKSPACE_TEST_DATABASE_URL)(
           await pool.query(
             `insert into payment_attempts (id, order_id, provider, provider_order_id, state,
                failure_code, amount_value, amount_exponent, currency)
-             values ($1, $2, 'nexi', $3, 'expired', 'fixture_expired', 599000, 2, 'CZK')`,
+             values ($1, $2, 'nexi', $3, 'expired', 'fixture_expired', 459000, 2, 'CZK')`,
             [attemptId, renewalId, `ur${attemptId.slice(0, 8)}`]
           );
           await pool.query(
@@ -498,7 +498,7 @@ describe.skipIf(!process.env.WORKSPACE_TEST_DATABASE_URL)(
           await pool.query(
             `insert into payment_attempts (id, order_id, provider, provider_order_id, state,
                amount_value, amount_exponent, currency)
-             values ($1, $2, 'nexi', $3, 'paid', 599000, 2, 'CZK')`,
+             values ($1, $2, 'nexi', $3, 'paid', 459000, 2, 'CZK')`,
             [attemptId, passId, `ur${attemptId.slice(0, 8)}`]
           );
           await pool.query(
@@ -515,7 +515,7 @@ describe.skipIf(!process.env.WORKSPACE_TEST_DATABASE_URL)(
                (id, accepted_attempt_id, account_id, current_pass_id, provider_contract_id,
                 next_renewal_on, amount_value, amount_exponent, currency, terms_path, terms_hash,
                 quote_fingerprint, accepted_at)
-             values ($1, $2, $3, $4, 'synthetic-contract', $5, 599000, 2, 'CZK', '/terms', $6, $6, now())`,
+             values ($1, $2, $3, $4, 'synthetic-contract', $5, 459000, 2, 'CZK', '/terms', $6, $6, now())`,
             [agreementId, attemptId, accountId, passId, validUntil, termsHash]
           );
           await pool.query(

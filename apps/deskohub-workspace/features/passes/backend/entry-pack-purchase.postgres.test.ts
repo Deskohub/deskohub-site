@@ -856,7 +856,7 @@ describe.skipIf(!process.env.WORKSPACE_TEST_DATABASE_URL)(
                 operationId: crypto.randomUUID(),
                 operationType: "CAPTURE",
                 operationResult: captured ? "EXECUTED" : "DECLINED",
-                operationAmount: String(115_000 - voucherValue),
+                operationAmount: String(116_000 - voucherValue),
                 operationCurrency: "CZK",
               },
             })
@@ -1863,8 +1863,8 @@ describe.skipIf(!process.env.WORKSPACE_TEST_DATABASE_URL)(
 
     test("reconciliation rotates past a failing confirmation at batch size one", async () => {
       const db = requireTestDatabase(database);
-      const first = await integration(db, 115_000);
-      const next = await integration(db, 115_000);
+      const first = await integration(db, 116_000);
+      const next = await integration(db, 116_000);
       const now = Temporal.Now.instant();
       first.rejectNextEmail();
       next.rejectNextEmail();
@@ -1952,7 +1952,7 @@ describe.skipIf(!process.env.WORKSPACE_TEST_DATABASE_URL)(
     });
 
     test("the customer API starts an owned purchase and requires consent before the native payment handoff", async () => {
-      const purchase = await integration(requireTestDatabase(database), 20_000);
+      const purchase = await integration(requireTestDatabase(database), 15_300);
       const api = purchase.customerApi();
       const orderId = purchase.orderId;
       const started = await api.handle(
@@ -2643,7 +2643,7 @@ describe.skipIf(!process.env.WORKSPACE_TEST_DATABASE_URL)(
 
     test("customer Pay verifies the buyer, current consent and price before opening Nexi", async () => {
       const db = requireTestDatabase(database);
-      const purchase = await integration(db, 20_000);
+      const purchase = await integration(db, 15_300);
       const originalHandoff = await Effect.runPromise(
         purchase.customerHandoff()
       );
@@ -2786,7 +2786,7 @@ describe.skipIf(!process.env.WORKSPACE_TEST_DATABASE_URL)(
       const db = requireTestDatabase(database);
       const payment = await integration(
         db,
-        115_000,
+        116_000,
         undefined,
         requestedInvoice
       );
@@ -2823,7 +2823,7 @@ describe.skipIf(!process.env.WORKSPACE_TEST_DATABASE_URL)(
       const db = requireTestDatabase(database);
       const payment = await integration(
         db,
-        115_000,
+        116_000,
         undefined,
         requestedInvoice
       );
@@ -2876,7 +2876,7 @@ describe.skipIf(!process.env.WORKSPACE_TEST_DATABASE_URL)(
       expect(payment.providerOrders).toEqual([]);
     });
 
-    test.each([2_000, 115_000])(
+    test.each([2_000, 116_000])(
       "requires a fresh quote on the exclusive Prague end date for voucher value %i",
       async (voucherValue) => {
         const db = requireTestDatabase(database);
@@ -2956,7 +2956,7 @@ describe.skipIf(!process.env.WORKSPACE_TEST_DATABASE_URL)(
       expect(status).not.toHaveProperty("resumePath");
     });
 
-    test.each([2_000, 115_000])(
+    test.each([2_000, 116_000])(
       "refuses locked admission when Prague midnight crosses after Pay for voucher value %i",
       async (voucherValue) => {
         const db = requireTestDatabase(database);
@@ -3023,9 +3023,9 @@ describe.skipIf(!process.env.WORKSPACE_TEST_DATABASE_URL)(
         ).rows
       ).toEqual([{ status: "active" }]);
       expect(paymentEvents(payment.analyticsMessages)).toEqual([
-        ["payment started", 1130],
-        ["payment failed", 1130],
-        ["payment completed", 1130],
+        ["payment started", 1140],
+        ["payment failed", 1140],
+        ["payment completed", 1140],
       ]);
       expect(payment.mail).toHaveLength(1);
       expect(payment.mail[0]).toMatchObject({
@@ -3057,7 +3057,7 @@ describe.skipIf(!process.env.WORKSPACE_TEST_DATABASE_URL)(
         "update pass_purchases set buyer_confirmation_delivered_at = $2 where id = $1",
         [payment.orderId, submittedAt.subtract({ minutes: 1 }).toString()]
       );
-      const paid = currencyCZK(113_000);
+      const paid = currencyCZK(114_000);
       await Effect.runPromise(
         Effect.flatMap(WithdrawalRepository, (withdrawals) =>
           withdrawals.record({
@@ -3087,11 +3087,11 @@ describe.skipIf(!process.env.WORKSPACE_TEST_DATABASE_URL)(
       expect(await claim()).toEqual(released);
     });
 
-    test.each([2_000, 115_000])(
+    test.each([2_000, 116_000])(
       "retries confirmation through reconciliation with frozen buyer accounting for voucher value %i",
       async (voucherValue) => {
         const db = requireTestDatabase(database);
-        const internal = voucherValue === 115_000;
+        const internal = voucherValue === 116_000;
         const address = {
           line1: "Synthetic 8",
           city: "Praha",
@@ -3166,7 +3166,7 @@ describe.skipIf(!process.env.WORKSPACE_TEST_DATABASE_URL)(
           buyer: frozenBuyer,
           billing,
           delivery: { email },
-          quote: { discountedSubtotal: { value: 115_000 - voucherValue } },
+          quote: { discountedSubtotal: { value: 116_000 - voucherValue } },
         });
         expect(invoice).toMatchObject({
           workspaceReservationId: null,
@@ -3314,8 +3314,8 @@ describe.skipIf(!process.env.WORKSPACE_TEST_DATABASE_URL)(
       await payment.status();
 
       expect(paymentEvents(payment.analyticsMessages)).toEqual([
-        ["payment started", 1130],
-        ["payment completed", 1130],
+        ["payment started", 1140],
+        ["payment completed", 1140],
       ]);
       const attempts = await db.pool.query(
         "select id, provider_order_id from payment_attempts where order_id = $1",
@@ -3376,16 +3376,16 @@ describe.skipIf(!process.env.WORKSPACE_TEST_DATABASE_URL)(
       ]);
       // The late capture is refunded, so it isn't a sale.
       expect(paymentEvents(payment.analyticsMessages)).toEqual([
-        ["payment started", 1130],
-        ["payment failed", 1130],
-        ["payment started", 1130],
+        ["payment started", 1140],
+        ["payment failed", 1140],
+        ["payment started", 1140],
       ]);
       expect(payment.mail).toHaveLength(0);
     });
 
     test("uses an internal paid attempt for a fully covered pack", async () => {
       const db = requireTestDatabase(database);
-      const payment = await integration(db, 115_000);
+      const payment = await integration(db, 116_000);
       expect(await payment.pay()).toMatchObject({ status: "paid" });
       expect(await payment.pay()).toMatchObject({ status: "paid" });
       expect(payment.providerOrders).toEqual([]);
@@ -3531,7 +3531,7 @@ describe.skipIf(!process.env.WORKSPACE_TEST_DATABASE_URL)(
       ].map(testEmailAddress);
       const purchases = await Promise.all(
         recipients.map((holderEmail) =>
-          integration(db, 115_000, undefined, undefined, undefined, holderEmail)
+          integration(db, 116_000, undefined, undefined, undefined, holderEmail)
         )
       );
       const signal = AbortSignal.timeout(5_000);
@@ -3549,11 +3549,11 @@ describe.skipIf(!process.env.WORKSPACE_TEST_DATABASE_URL)(
       }
     });
 
-    test.each([2_000, 115_000])(
+    test.each([2_000, 116_000])(
       "issues a holder-only gift after paid settlement with voucher value %i",
       async (voucherValue) => {
         const db = requireTestDatabase(database);
-        const internal = voucherValue === 115_000;
+        const internal = voucherValue === 116_000;
         const holderEmail = testEmailAddress(
           internal ? "internal-gift-recipient" : "provider-gift-recipient"
         );
@@ -3767,7 +3767,7 @@ describe.skipIf(!process.env.WORKSPACE_TEST_DATABASE_URL)(
       const db = requireTestDatabase(database);
       const payment = await integration(
         db,
-        115_000,
+        116_000,
         undefined,
         undefined,
         undefined,
@@ -3836,7 +3836,7 @@ describe.skipIf(!process.env.WORKSPACE_TEST_DATABASE_URL)(
       const db = requireTestDatabase(database);
       const payment = await integration(
         db,
-        115_000,
+        116_000,
         undefined,
         undefined,
         undefined,
@@ -3855,7 +3855,7 @@ describe.skipIf(!process.env.WORKSPACE_TEST_DATABASE_URL)(
       const db = requireTestDatabase(database);
       const payment = await integration(
         db,
-        115_000,
+        116_000,
         undefined,
         undefined,
         undefined,
@@ -3895,7 +3895,7 @@ describe.skipIf(!process.env.WORKSPACE_TEST_DATABASE_URL)(
       const db = requireTestDatabase(database);
       const payment = await integration(
         db,
-        115_000,
+        116_000,
         undefined,
         undefined,
         undefined,

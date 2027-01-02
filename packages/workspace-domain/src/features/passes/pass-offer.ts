@@ -53,15 +53,15 @@ export const getPassProductKey = (product: PassProduct) =>
     : unlimitedPassProductKeySchema.make(`unlimited:${product.tier}`);
 
 const entryPackPrices = {
-  "open-space": { 5: 1150, 10: 2190 },
-  "reserved-desk": { 5: 1590, 10: 3090 },
-  "reserved-desk-workstation": { 5: 2050, 10: 3990 },
+  "open-space": { 5: 1160, 10: 2190 },
+  "reserved-desk": { 5: 1640, 10: 3090 },
+  "reserved-desk-workstation": { 5: 2120, 10: 3990 },
 } as const;
 const entryPackMonths = { 5: 2, 10: 3 } as const;
 const unlimitedPassPrices = {
-  "open-space": 3490,
-  "reserved-desk": 5990,
-  "reserved-desk-workstation": 8490,
+  "open-space": 3290,
+  "reserved-desk": 4590,
+  "reserved-desk-workstation": 5990,
 } as const;
 export const unlimitedPassDays = 30;
 export const unlimitedPassCoffeePrice = currencyCZK(690 * 100);
