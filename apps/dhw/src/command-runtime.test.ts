@@ -56,6 +56,11 @@ const sessionId = Schema.decodeUnknownSync(CliSessionId)(
 );
 const codeId = "01980000-0000-7000-8000-000000000001";
 const reservationId = "reservation-confirmation-test";
+const reservation = {
+  id: reservationId,
+  typeLabel: "Meeting room",
+  status: { label: "Confirmed" },
+};
 const campaignId = "campaign-confirmation-test";
 const campaignAudienceId = "audience-confirmation-test";
 const customerId = "customer-confirmation-test";
@@ -99,14 +104,19 @@ const confirmedCommands: ReadonlyArray<ConfirmedCommand> = [
     operation: "administration.cancelReservation",
     reads: {
       getReservation: () =>
-        Effect.succeed({ accessGrant: null, invoice: null } as never),
+        Effect.succeed({
+          reservation,
+          accessGrant: null,
+          invoice: null,
+        } as never),
     },
   },
   {
     args: ["reservations", "restore", reservationId],
     operation: "administration.restoreReservation",
     reads: {
-      getReservation: () => Effect.succeed({ restoration: null } as never),
+      getReservation: () =>
+        Effect.succeed({ reservation, restoration: null } as never),
     },
   },
   {

@@ -6,6 +6,7 @@ import {
   AdministrationCorrectiveDocumentId,
   AdministrationDotyposCustomerId,
   AdministrationInvoiceId,
+  AdministrationPassId,
   AdministrationWorkspaceReservationId,
 } from "./identifiers";
 import { AdministrationPassProduct } from "./passes";
@@ -116,6 +117,26 @@ export const AdministrationInvoiceDeliveryState = Schema.Literals([
   "failed",
 ]);
 
+/**
+ * Part of an invoice number to search by, such as `WS-FV-2026-000042`,
+ * `2026-42`, `2026000042` or `42`. Anything else is refused, so a name, an email address or
+ * a phone number never goes into a page address as one.
+ */
+export const AdministrationInvoiceNumberSearch = Schema.Trim.check(
+  Schema.isPattern(
+    /^(?:[A-Za-z]{2}[-/]){0,2}(?:\d{1,6}(?:[-/]\d{0,6})?|20\d{5,8})$/
+  )
+);
+
+/** How far an invoice's emails got, as the list shows and filters it. */
+export const AdministrationInvoiceDeliveryProgress = Schema.Literals([
+  "needs_attention",
+  "sending",
+  "sent",
+]);
+export type AdministrationInvoiceDeliveryProgress =
+  typeof AdministrationInvoiceDeliveryProgress.Type;
+
 /** How far the emails about an issued invoice got, per audience. */
 export const AdministrationInvoiceDelivery = Schema.Struct({
   customer: AdministrationInvoiceDeliveryState,
@@ -142,6 +163,22 @@ export const AdministrationInvoicePaymentStatus = Schema.Literals([
 ]);
 export type AdministrationInvoicePaymentStatus =
   typeof AdministrationInvoicePaymentStatus.Type;
+
+/** What narrows an invoice list; every filter given has to match. */
+export const administrationInvoiceFilters = {
+  number: Schema.optional(
+    AdministrationInvoiceNumberSearch.annotate({
+      description:
+        "Part of an invoice number. Never pass a name or an email address; search customers first and pass customerId.",
+    })
+  ),
+  customerId: Schema.optional(AdministrationDotyposCustomerId),
+  reservationId: Schema.optional(AdministrationWorkspaceReservationId),
+  /** The invoices that bill the purchase of this pass. */
+  passId: Schema.optional(AdministrationPassId),
+  payment: Schema.optional(AdministrationInvoicePaymentStatus),
+  delivery: Schema.optional(AdministrationInvoiceDeliveryProgress),
+};
 
 /** A cancellation notice's state per audience; `not_owed` until one is claimed. */
 const AdministrationInvoiceNoticeState = Schema.Literals([

@@ -11,7 +11,13 @@ import {
 const decodeSearchParams = getSearchParamsDecoder(
   Schema.Struct({
     state: Schema.optional(
-      Schema.Literals(["create", "created", "issued", "unavailable"])
+      Schema.Literals([
+        "create",
+        "created",
+        "issued",
+        "cancelled",
+        "unavailable",
+      ])
     ),
     deliveryFailed: Schema.optional(Schema.Literal("true")),
   })
