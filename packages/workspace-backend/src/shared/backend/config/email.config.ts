@@ -25,16 +25,24 @@ import { WorkspaceDatabase } from "../../../db/database.service";
 import { workspaceDefaultFromAddress } from "../../../features/account/auth/send-magic-link-email";
 import { makeEmailFallbackAnalyticsObserver } from "../analytics/email-fallback-analytics-observer";
 import { makePostHogDeliveryTrackingObserver } from "../email/posthog-delivery-tracking-observer";
+import { workspaceEmailRecipient } from "../email/workspace-email-recipients";
 import { inheritedLayer } from "../inherited-layer";
 import { configuredPostHogEmailConnection } from "./posthog-email.config";
 
 export { workspaceDefaultFromAddress };
 
-const EmailConfigLayer = makeEmailConfigLayer(
+/**
+ * Shared Workspace email configuration: sends from the Workspace sender and
+ * sets the deliverable Deskohub mailbox as default `replyTo`, so every
+ * Workspace sender — including new ones — directs customer replies to staff
+ * unless it explicitly sets another reply address.
+ */
+export const WorkspaceEmailConfigLayer = makeEmailConfigLayer(
   Config.succeed({
     email: workspaceDefaultFromAddress,
     name: workspaceSiteConstants.brand.name,
-  })
+  }),
+  Config.succeed(workspaceEmailRecipient)
 );
 
 /** The kinds of email the Workspace sends as marketing mail: campaign deliveries. */
@@ -170,7 +178,7 @@ export const makeWorkspaceEmailLayer = <E, R>(
         )
       )
     ),
-    Layer.provideMerge(EmailConfigLayer)
+    Layer.provideMerge(WorkspaceEmailConfigLayer)
   );
 
 /**

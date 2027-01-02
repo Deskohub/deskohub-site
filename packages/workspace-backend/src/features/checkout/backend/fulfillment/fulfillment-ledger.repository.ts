@@ -5,9 +5,11 @@ import {
   type WorkspaceReservationId,
   workspaceReservationIdSchema,
 } from "@deskohub/workspace-domain/features/reservation/persistence-contracts";
+import type { Money } from "@deskohub/workspace-domain/shared/money/money";
 import {
   and,
   asc,
+  desc,
   eq,
   inArray,
   isNotNull,
@@ -30,6 +32,7 @@ import {
   invoices,
   type LatePaymentRecoveryState,
   latePaymentRecoveries,
+  paymentAttempts,
   type WorkspaceReservationRow,
   workspaceReservations,
 } from "../../../../db/schema";
@@ -120,12 +123,17 @@ export class WorkspaceReservationDeliveryGenerationSupersededError extends Data.
   readonly activeCustomerEmailDeliveryId: EmailDeliveryId | null;
 }> {}
 
+export type ClaimedPaidFulfillment = WorkspaceReservation & {
+  /** The amount recorded on the reservation's latest paid payment attempt, if any. */
+  readonly paidAmount?: Money;
+};
+
 export interface IFulfillmentLedger {
   readonly claimPaidFulfillment: (input: {
     readonly id: WorkspaceReservationId;
     readonly staleProcessingBefore: Temporal.Instant;
   }) => Effect.Effect<
-    WorkspaceReservation | null,
+    ClaimedPaidFulfillment | null,
     EffectDrizzleQueryError | WorkspaceReservationDetailsMalformedError
   >;
   /**
@@ -307,7 +315,60 @@ export class FulfillmentLedger extends Context.Service<
               )
             )
             .returning();
-          return yield* decodeOptionalWorkspaceReservation(claimed);
+          const decoded = yield* decodeOptionalWorkspaceReservation(claimed);
+          if (!decoded) return null;
+          let paidAmountLookupFailed = false;
+          const [attempt] = yield* db
+            .select({
+              amountValue: paymentAttempts.amountValue,
+              amountExponent: paymentAttempts.amountExponent,
+              currency: paymentAttempts.currency,
+            })
+            .from(paymentAttempts)
+            .where(
+              and(
+                eq(paymentAttempts.workspaceReservationId, decoded.id),
+                eq(paymentAttempts.state, "paid")
+              )
+            )
+            .orderBy(desc(paymentAttempts.updatedAt))
+            .limit(1)
+            .pipe(
+              retryDatabaseRead,
+              Effect.tapError((cause) => {
+                paidAmountLookupFailed = true;
+                return Effect.logWarning(
+                  "Paid reservation amount could not be read for staff email",
+                  {
+                    code: "fulfillment.staff-email.paid-amount-unavailable",
+                    reason: "lookup_failed",
+                    workspaceReservationId: decoded.id,
+                    errorTag: cause._tag,
+                  }
+                );
+              }),
+              Effect.orElseSucceed(() => [])
+            );
+          if (!attempt && !paidAmountLookupFailed) {
+            yield* Effect.logWarning(
+              "Paid reservation amount was missing for staff email",
+              {
+                code: "fulfillment.staff-email.paid-amount-unavailable",
+                reason: "paid_attempt_missing",
+                workspaceReservationId: decoded.id,
+              }
+            );
+          }
+          return attempt
+            ? {
+                ...decoded,
+                paidAmount: {
+                  value: attempt.amountValue,
+                  exponent: attempt.amountExponent,
+                  currency: attempt.currency,
+                },
+              }
+            : decoded;
         }),
         findPaidFulfillmentProgress: Effect.fn(
           "workspaceReservations.findPaidFulfillmentProgress"
