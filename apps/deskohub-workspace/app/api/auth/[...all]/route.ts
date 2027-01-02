@@ -1,4 +1,9 @@
 import { handleLocalAuthRequest } from "@/features/account/server/local-auth-handler.server";
+import {
+  answerCutSignInLink,
+  openSignInLinkAsPage,
+  opensSignInLinkAsPage,
+} from "@/features/account/server/sign-in-link-page";
 import { routeBetterAuth } from "@/shared/rpc/better-auth-gateway.server";
 
 /**
@@ -13,4 +18,10 @@ const handleAuthRequest = async (request: Request): Promise<Response> => {
   return response;
 };
 
-export { handleAuthRequest as GET, handleAuthRequest as POST };
+/** A person who opens the link of a sign-in email gets a page either way. */
+export const GET = async (request: Request): Promise<Response> =>
+  opensSignInLinkAsPage(request)
+    ? openSignInLinkAsPage(request, handleAuthRequest)
+    : answerCutSignInLink(request, await handleAuthRequest(request));
+
+export { handleAuthRequest as POST };
