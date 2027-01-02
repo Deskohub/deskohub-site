@@ -3,11 +3,18 @@
   "portalMetaDescription": "Deskohub portál s odkazy na Workspace a Boardgame Bar.",
   "portalMainAriaLabel": "Deskohub portál",
   "portalProductsAriaLabel": "Produkty Deskohub",
+  "portalLanguageName": "Česky",
+  "portalLanguageSwitcherAriaLabel": "Volba jazyka",
   "portalKicker": "Deskohub",
   "portalBarHeading": "Boardgame Bar",
   "portalBarDescription": "Hry, lidi a noční sociální energie s lounge atmosférou.",
   "portalBarLabel": "bar.deskohub.cz",
   "portalWorkspaceHeading": "Workspace",
   "portalWorkspaceDescription": "Soustředěné pracovní stoly, vyladěný provoz a prémiové místo pro práci.",
-  "portalWorkspaceLabel": "workspace.deskohub.cz"
+  "portalWorkspaceLabel": "workspace.deskohub.cz",
+  "portalNotFoundPageTitle": "Stránka nenalezena – Deskohub",
+  "portalNotFoundMetaDescription": "Hledaná stránka na portálu Deskohub neexistuje.",
+  "portalNotFoundHeading": "Stránka nenalezena",
+  "portalNotFoundDescription": "Tahle adresa na portálu Deskohub neexistuje. Vrať se na rozcestník nebo pokračuj rovnou do baru či Workspace.",
+  "portalNotFoundHomeLink": "Zpět na rozcestník"
 }

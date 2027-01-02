@@ -3,6 +3,7 @@ import { baseLocale } from "../../features/i18n";
 import { cookieName } from "../../features/i18n/paraglide/runtime.js";
 import {
   createLocaleRedirectResponse,
+  resolveNotFoundLocale,
   resolveRequestLocale,
 } from "./locale-routing";
 
@@ -59,7 +60,7 @@ describe("resolveRequestLocale", () => {
     expect(resolveRequestLocale(requestWith({}))).toBe(baseLocale);
   });
 
-  test("remembers the resolved locale in the redirect cookie", () => {
+  test("remembers the resolved locale in the redirect cookie and prevents cross-language caching", () => {
     const response = createLocaleRedirectResponse(
       requestWith({ "accept-language": "en-US" })
     );
@@ -70,5 +71,58 @@ describe("resolveRequestLocale", () => {
     expect(response.headers.get("set-cookie")).toStartWith(
       `${cookieName}=en-US;`
     );
+    expect(response.headers.get("cache-control")).toBe(
+      "private, no-store, max-age=0"
+    );
+    expect(response.headers.get("vary")).toBe("Accept-Language, Cookie");
+  });
+});
+
+describe("resolveNotFoundLocale", () => {
+  test("prefers a valid locale prefix in the missing pathname", () => {
+    const enReq = new Request("https://www.deskohub.cz/en-US/missing", {
+      headers: {
+        cookie: `${cookieName}=cs-CZ`,
+        "accept-language": "cs-CZ",
+      },
+    });
+    const csReq = new Request("https://www.deskohub.cz/cs-CZ/missing", {
+      headers: {
+        cookie: `${cookieName}=en-US`,
+        "accept-language": "en-US",
+      },
+    });
+
+    expect(resolveNotFoundLocale(enReq)).toBe("en-US");
+    expect(resolveNotFoundLocale(csReq)).toBe("cs-CZ");
+  });
+
+  test("falls back to cookie and browser language for unprefixed missing paths", () => {
+    expect(
+      resolveNotFoundLocale(
+        new Request("https://www.deskohub.cz/missing", {
+          headers: {
+            cookie: `${cookieName}=en-US`,
+            "accept-language": "cs-CZ",
+          },
+        })
+      )
+    ).toBe("en-US");
+
+    expect(
+      resolveNotFoundLocale(
+        new Request("https://www.deskohub.cz/missing", {
+          headers: { "accept-language": "en-US,en;q=0.9" },
+        })
+      )
+    ).toBe("en-US");
+
+    expect(
+      resolveNotFoundLocale(
+        new Request("https://www.deskohub.cz/missing", {
+          headers: { "accept-language": "de-DE" },
+        })
+      )
+    ).toBe(baseLocale);
   });
 });

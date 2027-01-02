@@ -14,8 +14,8 @@ import { getSchedule } from "./schedule";
 import { ScheduleEventCard } from "./schedule-event-card";
 
 export const generateMetadata = metadata({
-  title: () => m["palmovcon2026.pageTitle"](),
-  description: () => m["palmovcon2026.pageDescription"](),
+  title: (locale) => m["palmovcon2026.pageTitle"]({}, { locale }),
+  description: (locale) => m["palmovcon2026.pageDescription"]({}, { locale }),
 });
 
 export default async function Palmovcon2026Page({ params }: RouteProps_locale) {

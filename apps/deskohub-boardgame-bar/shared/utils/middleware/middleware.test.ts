@@ -15,7 +15,10 @@ const requestHeaders = {
   "x-vercel-proxy-signature": "synthetic-signature",
 };
 
-const run = async (path: string, init?: { method: string; headers: object }) =>
+const run = async (
+  path: string,
+  init?: { method?: string; headers?: Record<string, string> }
+) =>
   (await middleware(
     new NextRequest(new URL(path, "https://bar.example"), {
       method: init?.method,
@@ -58,9 +61,85 @@ test("a Server Action response keeps the content type Next.js gives it", async (
   expect(renderHeader(response, "content-type")).toBe(contentType);
 });
 
-test("a locale redirect carries no request header", async () => {
+test("a locale redirect carries no request header and disables cross-language caching", async () => {
   const response = await run("/contact");
 
   expect(response.status).toBe(307);
-  expect(visitorHeaders(response)).toEqual(["location"]);
+  expect(visitorHeaders(response).sort()).toEqual([
+    "cache-control",
+    "location",
+    "vary",
+  ]);
+  expect(response.headers.get("cache-control")).toBe(
+    "private, no-store, max-age=0"
+  );
+  expect(response.headers.get("vary")).toBe("Accept-Language, Cookie");
+});
+
+test("redirects root without a saved cookie using Accept-Language", async () => {
+  const english = await run("/", {
+    headers: { "accept-language": "en-US,en;q=0.9" },
+  });
+  const czech = await run("/", {
+    headers: { "accept-language": "cs-CZ,cs;q=0.9" },
+  });
+  const unserved = await run("/", {
+    headers: { "accept-language": "de-DE,de;q=0.9" },
+  });
+
+  expect(new URL(english.headers.get("location") ?? "").pathname).toBe(
+    "/en-US"
+  );
+  expect(new URL(czech.headers.get("location") ?? "").pathname).toBe("/cs-CZ");
+  expect(new URL(unserved.headers.get("location") ?? "").pathname).toBe(
+    "/cs-CZ"
+  );
+});
+
+test("prefers a saved locale cookie over Accept-Language", async () => {
+  const savedCzech = await run("/", {
+    headers: {
+      cookie: "theme=dark; PARAGLIDE_LOCALE=cs-CZ; session=a=b",
+      "accept-language": "en-US,en;q=0.9",
+    },
+  });
+  const savedEnglish = await run("/", {
+    headers: {
+      cookie: "PARAGLIDE_LOCALE=en-US",
+      "accept-language": "cs-CZ,cs;q=0.9",
+    },
+  });
+
+  expect(new URL(savedCzech.headers.get("location") ?? "").pathname).toBe(
+    "/cs-CZ"
+  );
+  expect(new URL(savedEnglish.headers.get("location") ?? "").pathname).toBe(
+    "/en-US"
+  );
+});
+
+test("falls back to Accept-Language when the locale cookie is empty or unknown", async () => {
+  for (const cookie of [
+    "PARAGLIDE_LOCALE=",
+    "PARAGLIDE_LOCALE=de-DE",
+    "PARAGLIDE_LOCALE=en-US=x",
+  ]) {
+    const response = await run("/", {
+      headers: { cookie, "accept-language": "en-US" },
+    });
+
+    expect(new URL(response.headers.get("location") ?? "").pathname).toBe(
+      "/en-US"
+    );
+  }
+});
+
+test("preserves query parameters on locale redirects", async () => {
+  const response = await run("/?utm_source=portal&utm_medium=banner", {
+    headers: { "accept-language": "en-US" },
+  });
+
+  const target = new URL(response.headers.get("location") ?? "");
+  expect(target.pathname).toBe("/en-US");
+  expect(target.search).toBe("?utm_source=portal&utm_medium=banner");
 });

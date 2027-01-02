@@ -9,6 +9,9 @@ type Props = {
 };
 
 const { className, description, heading, href, kicker, label } = Astro.props;
+const labelParts = label.split(".");
+const leadingParts = labelParts.slice(0, -1);
+const trailingPart = labelParts.at(-1) ?? label;
 ---
 
 <a class={`portal-panel ${className}`} href={href}>
@@ -16,6 +19,6 @@ const { className, description, heading, href, kicker, label } = Astro.props;
     <span class="portal-kicker">{kicker}</span>
     <span class="portal-heading">{heading}</span>
     <span class="portal-description">{description}</span>
-    <span class="portal-label">{label}</span>
+    <span class="portal-label"><span class="portal-label-text">{leadingParts.map((part) => <>{part}.<wbr /></>)}<span class="portal-label-tail">{trailingPart}<span class="portal-label-arrow" aria-hidden="true">↗</span></span></span></span>
   </span>
 </a>

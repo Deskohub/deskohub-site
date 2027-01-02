@@ -10,8 +10,8 @@ const choiceQrLocale: Record<Locale, string> = {
 };
 
 export const generateMetadata = metadata({
-  title: m["reservation.pageTitle"](),
-  description: m["reservation.pageDescription"](),
+  title: (locale) => m["reservation.pageTitle"]({}, { locale }),
+  description: (locale) => m["reservation.pageDescription"]({}, { locale }),
 });
 
 export default async function ReservationPage({ params }: RouteProps_locale) {
