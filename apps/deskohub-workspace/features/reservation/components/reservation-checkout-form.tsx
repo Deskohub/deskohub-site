@@ -6,7 +6,12 @@ import type {
   ReservationOrderIssuanceData,
 } from "@deskohub/workspace-domain/features/reservation/reservation-order";
 import { type ReactNode, useEffect, useRef, useState } from "react";
-import type { FieldPath, FieldValues, UseFormReturn } from "react-hook-form";
+import {
+  type FieldPath,
+  type FieldValues,
+  type UseFormReturn,
+  useWatch,
+} from "react-hook-form";
 import { usePrepareReservationSiteTool } from "@/features/agent-tools/webmcp/use-prepare-reservation-site-tool";
 import type { CheckoutSessionId } from "@/features/checkout/checkout-identifiers";
 import type { CheckoutStatusSummaryPresentation } from "@/features/checkout/checkout-status-summary-presentation";
@@ -135,6 +140,40 @@ function useReservationFormCustomer(
       existingCustomer && customer.mode === "contact"
     ),
     customer,
+  };
+}
+
+/**
+ * Availability that never counts the customer's own booking against them.
+ * Once its payment starts, the server reports the held place as taken, but
+ * submitting the same choice again leads to that booking. The server still
+ * refuses a place someone else holds by then.
+ */
+function useHeldSelectionAvailability<
+  Input extends FieldValues,
+  Data extends ReservationFormData,
+>({
+  availability,
+  fields,
+  form,
+  onHoldPrepared,
+}: Pick<
+  ReservationCheckoutFormProps<Input, Data>,
+  "availability" | "fields" | "form" | "onHoldPrepared"
+>) {
+  const selection = JSON.stringify(
+    useWatch({ control: form.control, name: fields.selection })
+  );
+  const [heldSelection, setHeldSelection] = useState<string>();
+  return {
+    availability:
+      selection === heldSelection
+        ? { isPending: availability.isPending }
+        : availability,
+    onHoldPrepared: (payStateToken: string) => {
+      setHeldSelection(JSON.stringify(form.getValues(fields.selection)));
+      onHoldPrepared(payStateToken);
+    },
   };
 }
 
@@ -474,7 +513,7 @@ export function ReservationCheckoutForm<
   Data extends ReservationFormData,
 >({
   advertisedPrice,
-  availability,
+  availability: reportedAvailability,
   checkoutCustomer,
   checkoutSessionId,
   children,
@@ -483,7 +522,7 @@ export function ReservationCheckoutForm<
   getReservation,
   locale,
   confirmSelection,
-  onHoldPrepared,
+  onHoldPrepared: onHoldPreparedForSpace,
   selectionSummary,
   selection,
   space,
@@ -493,6 +532,12 @@ export function ReservationCheckoutForm<
   const { asksMarketingConsent, booksForSomeoneElse, customer } =
     useReservationFormCustomer(checkoutCustomer);
   const emailVerification = useCheckoutEmailVerification({ locale });
+  const { availability, onHoldPrepared } = useHeldSelectionAvailability({
+    availability: reportedAvailability,
+    fields,
+    form,
+    onHoldPrepared: onHoldPreparedForSpace,
+  });
   const onOfferRefused = space?.onOfferRefused;
   const checkout = useReservationCheckout({
     initialCheckoutSessionId: checkoutSessionId,

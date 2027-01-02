@@ -49,12 +49,17 @@ let emailVerificationState: { error?: string; isVerifying?: boolean } = {};
 let siteTool: SiteToolReservationForm | undefined;
 
 let refuseOffer: Parameters<typeof useReservationCheckout>[0]["onOfferRefused"];
+let prepareHold:
+  | Parameters<typeof useReservationCheckout>[0]["onHoldPrepared"]
+  | undefined;
 
 mock.module("./use-reservation-checkout", () => ({
   useReservationCheckout: ({
+    onHoldPrepared,
     onOfferRefused,
   }: Parameters<typeof useReservationCheckout>[0]) => {
     refuseOffer = onOfferRefused;
+    prepareHold = onHoldPrepared;
     return {
       capturePrePaymentOutcome,
       clearSubmissionError,
@@ -334,6 +339,7 @@ describe("ReservationCheckoutForm", () => {
     emailVerificationState = {};
     siteTool = undefined;
     refuseOffer = undefined;
+    prepareHold = undefined;
   });
 
   afterAll(async () => {
@@ -409,6 +415,26 @@ describe("ReservationCheckoutForm", () => {
 
       expect(querySubmitButton(view)).toBeNull();
       expect(queryContinueButton(view)).not.toBeNull();
+    });
+
+    test("lets the customer's own held choice continue while it reads as taken, and no other", async () => {
+      initialStep = "selection";
+      const unavailableMessage = m.reservationAvailabilityError({}, en);
+      const harness = (availability?: CheckoutFormProps["availability"]) => (
+        <Harness advertisedPrice={signedPrice} availability={availability} />
+      );
+      const view = render(harness());
+      act(() => prepareHold?.("held"));
+      view.rerender(harness({ isPending: false, unavailableMessage }));
+
+      expect(getContinueButton(view).disabled).toBe(false);
+      expect(view.queryByText(unavailableMessage)).toBeNull();
+
+      fireEvent.change(view.getByLabelText("Reservation date"), {
+        target: { value: "2026-10-21" },
+      });
+      await waitFor(() => expect(getContinueButton(view).disabled).toBe(true));
+      expect(view.getByText(unavailableMessage)).toBeDefined();
     });
 
     test("blocks continuing and explains why when availability could not be confirmed", () => {
