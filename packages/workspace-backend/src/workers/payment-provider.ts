@@ -1,16 +1,22 @@
 import { getNexiRequestWorstCaseDuration } from "@deskohub/nexi";
-import { Config, Duration, Effect, Layer } from "effect";
+import { Config, Duration, Effect, Layer, Option } from "effect";
 import { getNexiRequestTimeoutMilliseconds } from "../features/checkout/backend/payment/nexi-request-timeout";
 import { getProviderRuntime } from "../features/checkout/checkout-payment-runtime";
+import { PreviewExternalProviders } from "../shared/preview-external-providers";
 
 /**
- * The payment providers a worker reads attempts through. Production reads
- * Nexi only; a preview or sandbox also reads attempts the mock provider took.
- * Nexi config is read on each provider call, so building this layer needs no
- * `NEXI_*` variables.
+ * Workers and administration read stored attempts through these providers.
+ * Ordinary previews and sandboxes support both Nexi and mock attempts.
+ * An installed API uses only its verified provider, as it does at checkout.
  */
 export const WorkerPaymentProviders = Layer.unwrap(
-  Effect.map(getProviderRuntime("fallback"), ({ providers }) => providers)
+  Effect.gen(function* () {
+    const preview = yield* Effect.serviceOption(PreviewExternalProviders);
+    const runtime = yield* Option.isSome(preview)
+      ? getProviderRuntime("host")
+      : getProviderRuntime("fallback");
+    return runtime.providers;
+  })
 );
 
 /**
