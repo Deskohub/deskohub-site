@@ -241,6 +241,7 @@ const reservationsListCommand = Command.make(
       Flag.withDescription("Filter by customer ID")
     ),
     date: Flag.String("date").pipe(
+      Flag.withSchema(administrationCalendarDate),
       Flag.optional,
       Flag.withDescription("Filter by reservation date (YYYY-MM-DD)")
     ),
@@ -930,6 +931,7 @@ const bookingsListCommand = Command.make(
   "list",
   {
     date: Flag.String("date").pipe(
+      Flag.withSchema(administrationCalendarDate),
       Flag.optional,
       Flag.withDescription("Filter by booking date (YYYY-MM-DD)")
     ),
@@ -1019,10 +1021,12 @@ const bookingsCommand = commandGroup(
 
 const administrationDateRangeFlags = {
   from: Flag.String("from").pipe(
+    Flag.withSchema(administrationCalendarDate),
     Flag.optional,
     Flag.withDescription("Start date (YYYY-MM-DD)")
   ),
   to: Flag.String("to").pipe(
+    Flag.withSchema(administrationCalendarDate),
     Flag.optional,
     Flag.withDescription("End date (YYYY-MM-DD)")
   ),

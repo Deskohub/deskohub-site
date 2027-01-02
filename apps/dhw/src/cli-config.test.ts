@@ -15,6 +15,7 @@ import {
 
 const runDhw = async (args: ReadonlyArray<string>) => {
   const output: string[] = [];
+  const errors: string[] = [];
   const layer = Layer.mergeAll(
     UnreachedAccessCodeAttemptStore,
     UnreachedAuthenticationService,
@@ -26,6 +27,9 @@ const runDhw = async (args: ReadonlyArray<string>) => {
       ...globalThis.console,
       log: (...parts: ReadonlyArray<unknown>) => {
         output.push(parts.join(" "));
+      },
+      error: (...parts: ReadonlyArray<unknown>) => {
+        errors.push(parts.join(" "));
       },
     } satisfies Console.Console)
   ).pipe(
@@ -43,7 +47,7 @@ const runDhw = async (args: ReadonlyArray<string>) => {
   const exit = await Command.runWith(dhwCommand, { version: "1.3.0" })(
     args
   ).pipe(Effect.provide(layer), Effect.exit, Effect.runPromise);
-  return { exit, output: output.join("\n") };
+  return { exit, output: output.join("\n"), errors: errors.join("\n") };
 };
 
 /** The flag names listed under a help section, such as `GLOBAL FLAGS`. */
@@ -78,10 +82,21 @@ describe("dhw global flags", () => {
     expect(sectionFlags(output, "FLAGS")[0]).toBe("--json");
   });
 
-  test("refuses the wizard flag", async () => {
-    const { exit } = await runDhw(["--wizard"]);
+  test("refuses the wizard flag and writes error help to stderr without polluting stdout", async () => {
+    const { exit, output, errors } = await runDhw(["--wizard"]);
 
     expect(exit._tag).toBe("Failure");
+    expect(output).toBe("");
+    expect(errors).toContain("--wizard");
+    expect(errors).toContain("USAGE");
+  });
+
+  test("keeps requested --help on stdout with empty stderr", async () => {
+    const { exit, output, errors } = await runDhw(["--help"]);
+
+    expect(Exit.isSuccess(exit)).toBe(true);
+    expect(output).toContain("USAGE");
+    expect(errors).toBe("");
   });
 
   test("writes the same PowerShell completion script for powershell and pwsh", async () => {
