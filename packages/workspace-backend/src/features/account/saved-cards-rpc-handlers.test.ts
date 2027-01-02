@@ -24,6 +24,8 @@ import { RpcTest } from "effect/rpc";
 import payStateSample from "../../../../workspace-rpc/fixtures/open-pay-state-sample.json" with {
   type: "json",
 };
+import type { WorkspaceDatabase } from "../../db/database.service";
+import type { WorkspaceDatabaseAdvisoryLock } from "../../db/postgres-advisory-lock";
 import { makeRecordingAdvisoryLock } from "../../db/postgres-advisory-lock.test-utils";
 import {
   makeRecordingWorkspaceDatabase,
@@ -211,11 +213,14 @@ const ordinarySettings: Settings = {
  * Serves one call with the real session, account and release reads over a
  * recording database, for a visitor known only by the forwarded cookie.
  */
-const serve = async <A, E, EHandlers, RHandlers>(
+const serve = async <A, E, EHandlers>(
   handlers: Layer.Layer<
     Layer.Success<typeof SavedCardsRpcHandlers>,
     EHandlers,
-    RHandlers
+    | ReviewAccounts
+    | WorkspaceDatabase
+    | WorkspaceDatabaseAdvisoryLock
+    | WorkspaceSessionAuthority
   >,
   options: HostOptions,
   call: (client: SavedCardsClient) => Effect.Effect<A, E>
@@ -360,6 +365,12 @@ const operationNames = Object.keys(operations).filter(
   (name): name is Operation => Object.hasOwn(operations, name)
 );
 
+/** An operation whose answer the test doesn't read. */
+const callOf = (
+  operation: Operation
+): ((client: SavedCardsClient) => Effect.Effect<unknown, unknown>) =>
+  operations[operation];
+
 const refusedUnavailable = { _tag: "SavedCardRefused", code: "unavailable" };
 
 /** An account with a saved card, an open verification and a renewal card. */
@@ -400,11 +411,9 @@ describe("who the saved-card methods act for", () => {
     )
   )("$operation refuses $visitor", async ({ operation, visitor, refusal }) => {
     const harness = stockedHarness();
-    const { refusal: refused } = await withHarness(
-      harness,
-      operations[operation],
-      { visitor }
-    );
+    const { refusal: refused } = await withHarness(harness, callOf(operation), {
+      visitor,
+    });
     expect(refused).toMatchObject({ _tag: "AccountAccessRefused", ...refusal });
     expectNoSideEffects(harness);
   });
@@ -458,11 +467,9 @@ describe("the saved-card release", () => {
     "SavedCards.remove",
   ] as const)("%s refuses while it is closed", async (operation) => {
     const harness = stockedHarness();
-    const { refusal, errors } = await withHarness(
-      harness,
-      operations[operation],
-      { released: false }
-    );
+    const { refusal, errors } = await withHarness(harness, callOf(operation), {
+      released: false,
+    });
     expect(refusal).toMatchObject(refusedUnavailable);
     expectNoSideEffects(harness);
     expect(errors).toEqual([]);
@@ -596,7 +603,8 @@ describe("SavedCards.startEnrollment", () => {
       );
       expect(retried.answer).toBeDefined();
       const [lost, opened] = harness.nexi.calls.createHostedPaymentPage;
-      expect(opened?.orderId).toBe(lost?.orderId ?? "");
+      expect(lost).toBeDefined();
+      expect(opened?.orderId).toBe(lost?.orderId);
       expect(harness.repository.enrollments).toHaveLength(1);
     }
   );
@@ -765,11 +773,11 @@ describe("SavedCards.checkoutCards", () => {
     expect(configKeys.filter((key) => key.startsWith("NEXI_"))).toEqual([]);
   });
 
-  test.each<{
+  const withoutCards: readonly {
     readonly to: string;
     readonly options?: HostOptions;
     readonly token?: Parameters<typeof payStateToken>[0];
-  }>([
+  }[] = [
     { to: "a signed-out visitor", options: { visitor: { signedOut: true } } },
     {
       to: "another customer",
@@ -781,10 +789,6 @@ describe("SavedCards.checkoutCards", () => {
       options: { visitor: { deletionRequested: true } },
     },
     { to: "anyone while the release is closed", options: { released: false } },
-    {
-      to: "an order without an author",
-      options: { reservation: { authorAccountId: null } },
-    },
     {
       to: "an agent's booking",
       options: {
@@ -805,13 +809,19 @@ describe("SavedCards.checkoutCards", () => {
     },
     { to: "an unknown order", options: { reservation: null } },
     { to: "an order with a price to review", token: { changed: true } },
-  ])("offers none to $to", async ({ options, token }) => {
-    const { answer, queried } = await checkoutCards(options, token);
-    expect(answer).toEqual([]);
-    expect(
-      queried.some((from) => from.startsWith(' from "customer_card_contracts"'))
-    ).toBe(false);
-  });
+  ];
+  test.each([...withoutCards])(
+    "offers none to $to",
+    async ({ options, token }) => {
+      const { answer, queried } = await checkoutCards(options, token);
+      expect(answer).toEqual([]);
+      expect(
+        queried.some((from) =>
+          from.startsWith(' from "customer_card_contracts"')
+        )
+      ).toBe(false);
+    }
+  );
 
   test("refuses a Pay state of another language or one that isn't ours", async () => {
     const wrongPage = await checkoutCards({}, { locale: "en-US" });
@@ -858,7 +868,7 @@ describe("preview hosts", () => {
       const { refusal, configKeys, queried } = await serve(
         SavedCardsRpcHandlers,
         installed,
-        operations[operation]
+        callOf(operation)
       );
       expect(refusal).toMatchObject(refusedUnavailable);
       expect(configKeys.filter((key) => key.startsWith("NEXI_"))).toEqual([]);
@@ -883,7 +893,7 @@ describe("preview hosts", () => {
   ])("%s is refused and never an ordinary host", async (_name, marker) => {
     const payState = await payStateToken();
     for (const call of [
-      ...Object.values(operations),
+      ...operationNames.map(callOf),
       (client: SavedCardsClient) =>
         client["SavedCards.checkoutCards"]({ payState }),
     ]) {

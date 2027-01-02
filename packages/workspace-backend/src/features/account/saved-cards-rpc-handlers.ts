@@ -11,7 +11,7 @@ import {
   SavedCardRefused,
   SavedCardsRpcs,
 } from "@deskohub/workspace-rpc";
-import { Effect, Layer } from "effect";
+import { Data, Effect, Layer } from "effect";
 import { answerFailure } from "../../shared/answer-unavailable";
 import { runToCompletion } from "../../shared/backend/run-to-completion";
 import { SealedStateKeys } from "../../shared/sealed-state-keys.service";
@@ -26,10 +26,6 @@ import {
 import { WorkspaceReservationRepository } from "../reservation/backend/workspace-reservation.repository";
 import { accountAccessRefused } from "./account-rpc-handlers";
 import { decideReleaseForCaller } from "./auth/caller-release";
-import {
-  AccountFeatureWithheldError,
-  requireAccountFeature,
-} from "./backend/account-feature-withheld";
 import { SavedPaymentMethodsReleaseGate } from "./backend/account-release-gates";
 import { SavedPaymentMethodsReleaseGateForRun } from "./backend/account-release-gates-run";
 import type { CurrentCustomerAccount } from "./backend/current-customer-account";
@@ -70,11 +66,19 @@ const savedCardsReleased = decideReleaseForCaller(
   )
 );
 
-const requireCardVault = requireAccountFeature("saved-cards", hasCardVault);
-const requireSavedCardsRelease = requireAccountFeature(
-  "saved-cards",
-  savedCardsReleased
-);
+/** This host or this caller's release has no saved cards to offer. */
+class SavedCardsWithheldError extends Data.TaggedError(
+  "SavedCardsWithheldError"
+) {}
+
+const orWithheld = <R>(available: Effect.Effect<boolean, never, R>) =>
+  Effect.filterOrFail(
+    available,
+    (open) => open,
+    () => new SavedCardsWithheldError()
+  );
+const requireCardVault = orWithheld(hasCardVault);
+const requireSavedCardsRelease = orWithheld(savedCardsReleased);
 
 const savedCardAnswer = (error: { readonly _tag: string }) => {
   if (error instanceof CustomerAccountAccessError) {
@@ -89,7 +93,7 @@ const savedCardAnswer = (error: { readonly _tag: string }) => {
 };
 
 const isSavedCardRefusal = (error: { readonly _tag: string }): boolean =>
-  error instanceof AccountFeatureWithheldError ||
+  error instanceof SavedCardsWithheldError ||
   error instanceof SavedCardEnrollmentRepeatedError ||
   (error instanceof SavedCardError &&
     (error.code === "enrollment_limit" ||

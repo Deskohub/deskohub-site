@@ -109,11 +109,6 @@ describe("getSavedCardPayer", () => {
 
   test.each([
     {
-      order: "without an author",
-      reservation: { ...reservation, authorAccountId: null },
-      state,
-    },
-    {
       order: "with a changed price to review",
       reservation,
       state: { ...state, changedKeys: { sectionKeys: [], itemKeys: [] } },

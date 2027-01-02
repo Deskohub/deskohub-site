@@ -545,7 +545,8 @@ describe("SavedCardService.startEnrollmentOnce", () => {
     harness.repository.failing.clear();
     await harness.run(start);
     const [lost, opened] = harness.nexi.calls.createHostedPaymentPage;
-    expect(opened?.orderId).toBe(lost?.orderId ?? "");
+    expect(lost).toBeDefined();
+    expect(opened?.orderId).toBe(lost?.orderId);
     expect(harness.repository.enrollments).toHaveLength(1);
   });
 });

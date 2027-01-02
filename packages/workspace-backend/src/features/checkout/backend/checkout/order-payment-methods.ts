@@ -64,5 +64,5 @@ export const getSavedCardPayer = ({
   !state.changedKeys &&
   getOrderPaymentMethods({ reservation, state, total: state.acceptedTotal })
     .savedCard
-    ? (reservation.authorAccountId ?? undefined)
+    ? reservation.authorAccountId
     : undefined;
