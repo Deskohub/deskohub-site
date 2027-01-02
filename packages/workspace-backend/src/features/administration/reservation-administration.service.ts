@@ -68,6 +68,7 @@ import {
 import { isFulfilledReservation } from "../reservation/fulfilled-reservation";
 import { ReservationAccessService } from "../reservation-access/backend/reservation-access.service";
 import { ReservationInvitations } from "../reservation-invitees/backend/reservation-invitations.service";
+import { readCancellationRefundOutcome } from "./cancellation-refund-outcome";
 import { ReservationAdministrationError } from "./reservation-administration-error";
 import { readReservationAudit } from "./reservation-audit-read";
 import {
@@ -747,12 +748,16 @@ export class ReservationAdministrationService extends Context.Service<
               recorded: { invoiceRecording, returnedEntry },
               reservation: details,
             } = cancellation;
+            const refund = input.sendCancellationEmail
+              ? yield* readCancellationRefundOutcome(db, input.reservationId)
+              : undefined;
             const email = yield* sendLoadedCancellationEmail({
               send: input.sendCancellationEmail,
               cancelledAt,
               details,
               emails,
               returnedEntry,
+              ...(refund && { refund }),
             });
             if (email === "sent") {
               yield* recordCancellationEmail({
@@ -883,6 +888,7 @@ const sendLoadedCancellationEmail = ({
   cancelledAt,
   details,
   emails,
+  refund,
   returnedEntry,
   send,
 }: {
@@ -891,11 +897,19 @@ const sendLoadedCancellationEmail = ({
     IWorkspaceReservationEmailService["sendCancellationEmail"]
   >[0]["reservation"];
   readonly emails: IWorkspaceReservationEmailService;
+  readonly refund?: Parameters<
+    IWorkspaceReservationEmailService["sendCancellationEmail"]
+  >[0]["refund"];
   readonly returnedEntry: ReturnedPackEntry | null;
   readonly send: boolean;
 }) =>
   emails
-    .sendCancellationEmail({ reservation: details, cancelledAt, returnedEntry })
+    .sendCancellationEmail({
+      reservation: details,
+      cancelledAt,
+      returnedEntry,
+      ...(refund && { refund }),
+    })
     .pipe(
       Effect.as("sent" as const),
       Effect.orElseSucceed(() => "failed" as const),
