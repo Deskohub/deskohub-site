@@ -19,7 +19,10 @@ import { generateQrCodePngBuffer } from "@deskohub/qr-code";
 import type { WorkspaceReservationId } from "@deskohub/workspace-domain/features/reservation/persistence-contracts";
 import { getWorkspaceDate } from "@deskohub/workspace-domain/features/reservation/reservation-date";
 import { emailKindTags } from "@deskohub/workspace-domain/shared/email/email-kind";
+import type { Money } from "@deskohub/workspace-domain/shared/money/money";
+import { getWorkspaceCanonicalUrl } from "@deskohub/workspace-domain/shared/utils/site-constants";
 import { Context, Effect, Layer, Option } from "effect";
+import type { ReservationCancellationRefund } from "../../../../emails/reservation-cancellation";
 import type { RenderedWorkspaceEmail } from "../../../../shared/backend/email/render-react-email";
 import {
   internalWorkspaceEmailRecipientFor,
@@ -74,6 +77,8 @@ export interface IWorkspaceReservationEmailService {
      * who booked for another customer also gets a confirmation of their own.
      */
     readonly author: ReservationAuthor | null;
+    /** The paid amount shown in the staff notification email. */
+    readonly paidAmount?: Money;
   }) => Effect.Effect<EmailDeliveryId, EmailSendError>;
   readonly sendCancellationEmail: (input: {
     readonly reservation: WorkspaceReservationDetails;
@@ -81,6 +86,8 @@ export interface IWorkspaceReservationEmailService {
     readonly cancelledAt: Temporal.Instant;
     /** The entry the cancellation gave back to the customer's Entry pack. */
     readonly returnedEntry: ReturnedPackEntry | null;
+    /** What is known about the payment refund at send time. */
+    readonly refund?: ReservationCancellationRefund;
   }) => Effect.Effect<void, EmailSendError>;
   /**
    * Tells the customer that an administrator restored their cancelled
@@ -217,9 +224,10 @@ const getCustomerName = (customer: DotyposCustomer) =>
   customer.email?.trim() ||
   "Workspace customer";
 
-/** The staff notification's facts: the reservation and how to reach its customer. */
+/** The staff notification's facts: the reservation, price, admin link, and contact. */
 const createReservationNotification = (
-  reservation: WorkspaceReservationDetails
+  reservation: WorkspaceReservationDetails,
+  price?: Money
 ) => ({
   reservation,
   customer: {
@@ -227,6 +235,10 @@ const createReservationNotification = (
     email: reservation.customer.email?.trim(),
     phone: reservation.customer.phone,
   },
+  ...(price && { price }),
+  adminUrl: getWorkspaceCanonicalUrl(
+    `/admin/reservations/${encodeURIComponent(reservation.id)}`
+  ),
 });
 
 const createWorkspaceNetworkQrAttachment = (
@@ -507,18 +519,31 @@ export class WorkspaceReservationEmailService extends Context.Service<
       return {
         sendCancellationEmail: Effect.fn(
           "WorkspaceReservationEmailService.sendCancellationEmail"
-        )(({ reservation, cancelledAt, returnedEntry }) =>
+        )(({ reservation, cancelledAt, returnedEntry, refund }) =>
           sendCustomerNotice({
             reservation,
             cancelledAt,
             category: "workspace-reservation-cancellation",
-            render: (locale) =>
-              renderReservationCancellationEmail({
+            render: Effect.fn(function* (locale) {
+              const statusUrl = yield* createAuthorStatusUrl({
+                reservation,
+                locale,
+              }).pipe(
+                Effect.orElseSucceed(() =>
+                  getWorkspaceCanonicalUrl(
+                    `/${locale}/reservation/status/${encodeURIComponent(reservation.id)}`
+                  )
+                )
+              );
+              return yield* renderReservationCancellationEmail({
                 locale,
                 reservation,
+                statusUrl,
+                ...(refund && { refund }),
                 ...(returnedEntry &&
                   getEntryLastDay(returnedEntry, cancelledAt)),
-              }),
+              });
+            }),
           })
         ),
         sendRestorationEmail: Effect.fn(
@@ -669,7 +694,7 @@ export class WorkspaceReservationEmailService extends Context.Service<
           yield* Effect.gen(function* () {
             const renderedInternalEmail =
               yield* renderReservationNotificationEmail(
-                createReservationNotification(reservation)
+                createReservationNotification(reservation, input.paidAmount)
               );
             const internalMessage: EmailMessage = {
               from: emailConfig.defaultFrom,

@@ -881,10 +881,11 @@ describe("sendPaidReservationEmails internal notification failure", () => {
     });
     expect(internalEmail.subject).toBe(
       `[TESTING] ${m.checkoutEmailInternalPaidReservationSubject(
-        { orderId: "reservation-id" },
+        { product: "Basic Day Pass", date: "12. 6. 2026" },
         { locale: internalLocale }
       )}`
     );
+    expect(internalHtml).toContain("/admin/reservations/reservation-id");
     const internalHeading = m.checkoutEmailInternalPaidReservationHeading(
       {},
       { locale: internalLocale }
@@ -1813,6 +1814,39 @@ describe("reservation customer email language", () => {
     const cancellationMessage = sentMessages[0];
     expect(cancellationMessage?.subject).toBe(
       m.reservationCancellationEmailSubject({}, { locale: "cs-CZ" })
+    );
+    expect(cancellationMessage?.html).toContain(
+      `href="mailto:${workspaceSiteConstants.contact.infoEmail}"`
+    );
+    expect(cancellationMessage?.html).toContain(
+      `/cs-CZ/reservation/status/${reservation.id}`
+    );
+  });
+
+  test("renders the recorded partial refund amount in the cancellation email", async () => {
+    const reservation = makeReservation({ locale: "en-US" });
+    const { exit, sentMessages } = await runCustomerNoticeScenario(
+      { kind: "guest" },
+      (service) =>
+        service.sendCancellationEmail({
+          reservation,
+          cancelledAt,
+          returnedEntry: null,
+          refund: {
+            kind: "partial",
+            amount: { value: 25000, exponent: 2, currency: "CZK" },
+          },
+        })
+    );
+
+    expect(exit._tag).toBe("Success");
+    const cancellationMessage = sentMessages[0];
+    expect(cancellationMessage?.text).toContain("250");
+    expect(cancellationMessage?.html).toContain(
+      `/en-US/reservation/status/${reservation.id}`
+    );
+    expect(cancellationMessage?.html).toContain(
+      `href="mailto:${workspaceSiteConstants.contact.infoEmail}"`
     );
   });
 });

@@ -5,9 +5,11 @@ import {
   type WorkspaceReservationId,
   workspaceReservationIdSchema,
 } from "@deskohub/workspace-domain/features/reservation/persistence-contracts";
+import type { Money } from "@deskohub/workspace-domain/shared/money/money";
 import {
   and,
   asc,
+  desc,
   eq,
   inArray,
   isNotNull,
@@ -30,6 +32,7 @@ import {
   invoices,
   type LatePaymentRecoveryState,
   latePaymentRecoveries,
+  paymentAttempts,
   type WorkspaceReservationRow,
   workspaceReservations,
 } from "../../../../db/schema";
@@ -139,6 +142,10 @@ export interface IFulfillmentLedger {
   readonly readAchievements: (
     id: WorkspaceReservationId
   ) => Effect.Effect<FulfillmentAchievements, EffectDrizzleQueryError>;
+  /** The amount recorded on the reservation's latest paid payment attempt, if any. */
+  readonly findPaidAmount?: (
+    id: WorkspaceReservationId
+  ) => Effect.Effect<Money | null, EffectDrizzleQueryError>;
   readonly findByActiveCustomerEmailDeliveryId: (
     customerEmailDeliveryId: EmailDeliveryId
   ) => Effect.Effect<
@@ -711,6 +718,34 @@ export class FulfillmentLedger extends Context.Service<
             ).pipe(Effect.orDie);
           },
           (effect, input) => effect.pipe(Effect.annotateLogs(input))
+        ),
+        findPaidAmount: Effect.fn("workspaceReservations.findPaidAmount")(
+          function* (id) {
+            const [attempt] = yield* db
+              .select({
+                amountValue: paymentAttempts.amountValue,
+                amountExponent: paymentAttempts.amountExponent,
+                currency: paymentAttempts.currency,
+              })
+              .from(paymentAttempts)
+              .where(
+                and(
+                  eq(paymentAttempts.workspaceReservationId, id),
+                  eq(paymentAttempts.state, "paid")
+                )
+              )
+              .orderBy(desc(paymentAttempts.updatedAt))
+              .limit(1)
+              .pipe(retryDatabaseRead);
+            return attempt
+              ? {
+                  value: attempt.amountValue,
+                  exponent: attempt.amountExponent,
+                  currency: attempt.currency,
+                }
+              : null;
+          },
+          (effect, id) => effect.pipe(Effect.annotateLogs({ id }))
         ),
       } satisfies IFulfillmentLedger;
     })

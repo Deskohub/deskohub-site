@@ -43,17 +43,23 @@ export class ReservationInviteeNoticeTransport extends Context.Service<
 
       return {
         prepare: (message: InviteeNoticeEmail) => {
-          if (resend && !addressesOnlyTestRecipients(message)) {
+          const preparedMessage: InviteeNoticeEmail =
+            !message.replyTo && config.defaultReplyTo
+              ? { ...message, replyTo: config.defaultReplyTo }
+              : message;
+          if (resend && !addressesOnlyTestRecipients(preparedMessage)) {
             return {
-              ...resend(message),
+              ...resend(preparedMessage),
               replayWindowMinutes: resendNoticeReplayMinutes,
             };
           }
           return {
-            identity: Redacted.make(JSON.stringify(["console", message])),
+            identity: Redacted.make(
+              JSON.stringify(["console", preparedMessage])
+            ),
             replayWindowMinutes: 0,
             send: email
-              .send({ ...message, sensitiveContent: true })
+              .send({ ...preparedMessage, sensitiveContent: true })
               .pipe(Effect.asVoid),
           };
         },

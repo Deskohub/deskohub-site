@@ -4,6 +4,7 @@ import type { OrderId } from "@deskohub/workspace-domain/features/order/order";
 import { formatReservationDisplayDateTime } from "@deskohub/workspace-domain/features/reservation/reservation-date";
 import { formatPlainDate } from "@deskohub/workspace-domain/shared/utils/date-time-format";
 import type { PlainDate } from "@deskohub/workspace-domain/shared/utils/temporal";
+import { WorkspaceEmailContactNote } from "./_components/workspace-email-contact-note";
 import {
   WorkspaceEmailBody,
   WorkspaceEmailHeading,
@@ -75,6 +76,7 @@ export function UnlimitedAutoRenewalCancellationEmail(
         details={unlimitedAutoRenewalCancellationDetails(props)}
         wrapWords
       />
+      <WorkspaceEmailContactNote locale={locale} />
     </WorkspaceEmailLayout>
   );
 }

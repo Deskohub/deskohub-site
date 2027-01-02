@@ -12,6 +12,7 @@ mock.module("server-only", () => ({}));
 
 type SendPayload = {
   from?: string;
+  replyTo?: string;
   to?: readonly string[];
   subject?: string;
   html?: string;
@@ -172,6 +173,7 @@ describe("Recipient-based provider routing", () => {
     expect(resendSend).toHaveBeenCalledTimes(1);
     const payload = resendSend.mock.calls[0]?.[0];
     expect(payload?.to).toEqual([request.email]);
+    expect(payload?.replyTo).toBe("workspace@deskohub.cz");
     expect(payload?.subject).toBe("Sign in");
     expect(payload?.html).toContain("Sign in link");
     expect(payload?.text).toContain(request.url);

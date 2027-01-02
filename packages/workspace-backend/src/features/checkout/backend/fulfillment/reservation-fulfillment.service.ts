@@ -783,11 +783,23 @@ export class ReservationFulfillment extends Context.Service<
               claimed.activeCustomerEmailDeliveryId
             )
           : createCustomerEmailInitialIdempotencyKey(reservationForDelivery.id);
+        const paidAmount = ledger.findPaidAmount
+          ? yield* ledger.findPaidAmount(input.orderId).pipe(
+              Effect.tapError((cause) =>
+                Effect.logWarning(
+                  "Paid reservation amount lookup failed for staff email",
+                  { cause, workspaceReservationId: input.orderId }
+                )
+              ),
+              Effect.orElseSucceed(() => null)
+            )
+          : null;
         return yield* reservationEmails
           .sendPaidReservationEmails({
             reservation: reservationForDelivery,
             customerEmailLocale: input.customerEmailLocale,
             author,
+            ...(paidAmount && { paidAmount }),
             customerEmailIdempotencyKey: claimed.accessDeliveryRefreshAt
               ? `${previousDeliveryKey}-refresh-${claimed.accessDeliveryRefreshAt.epochNanoseconds}`
               : previousDeliveryKey,

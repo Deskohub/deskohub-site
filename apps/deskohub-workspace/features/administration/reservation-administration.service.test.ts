@@ -216,6 +216,7 @@ test("operator cancellation cancels Dotypos, records the result, and optionally 
     reservation: details,
     cancelledAt: completeRequestedCancellation.mock.calls[0]?.[0].cancelledAt,
     returnedEntry: { validUntil: plainDateStringSchema.make("2099-02-01") },
+    refund: { kind: "follow-up" },
   });
   expect(recordCancellationEmailSent).toHaveBeenCalledWith({
     id,
