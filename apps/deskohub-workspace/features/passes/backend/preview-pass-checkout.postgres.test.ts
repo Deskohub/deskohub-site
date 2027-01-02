@@ -76,12 +76,14 @@ import { ReviewAccounts } from "@deskohub/workspace-backend/features/review-acco
 import { collectQueuePublications } from "@deskohub/workspace-backend/shared/backend/queue/collected-queue-publisher";
 import { previewExternalProviders } from "@deskohub/workspace-backend/shared/preview-external-providers";
 import { makePreviewHarness } from "@deskohub/workspace-backend/shared/preview-external-providers.test-utils";
+import { installedPreviewStatement } from "@deskohub/workspace-backend/shared/preview-host-markers.test-utils";
 import {
   bindingFor,
   observingConfig,
   runtimeFor,
   runtimeSettingsFor,
 } from "@deskohub/workspace-backend/shared/preview-runtime.test-utils";
+import { workspaceHost } from "@deskohub/workspace-backend/shared/workspace-host";
 import { consumeWorkerPaidOrderMessage } from "@deskohub/workspace-backend/workers/paid-fulfillment-triggers";
 import {
   type OrderId,
@@ -287,6 +289,9 @@ const host = async (
     authority,
     ReviewAccounts.Default.pipe(Layer.provide(database.layer)),
     reads.layer,
+    ordinaryDotypos
+      ? workspaceHost("ordinary")
+      : installedPreviewStatement(bindingFor(runtime)),
     !ordinaryDotypos
       ? previewExternalProviders({
           role: "api",

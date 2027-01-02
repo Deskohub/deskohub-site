@@ -57,7 +57,8 @@ export class AccountAccessRefused extends Schema.TaggedError<AccountAccessRefuse
 
 /**
  * Verifies the API host before `CallerContext` reads the customer's session.
- * An ordinary host passes; a preview must prove its whole installation.
+ * The host must state that it is ordinary, or be a preview that proves its
+ * whole installation.
  */
 export class RequireCustomerApiHost extends RpcMiddleware.Service<RequireCustomerApiHost>()(
   "@deskohub/workspace-rpc/RequireCustomerApiHost",

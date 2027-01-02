@@ -1,5 +1,9 @@
 import { isMatchingSecret } from "@deskohub/secret-comparison";
 import {
+  type WorkspaceHost,
+  workspaceHost,
+} from "@deskohub/workspace-backend/shared/workspace-host";
+import {
   backendRevisionHeader,
   cloudRunRevisionHeader,
   nightlyWorkerServices,
@@ -15,7 +19,7 @@ import {
 } from "@deskohub/workspace-cloud-run/preview-generation";
 import { WorkspaceServiceRole } from "@deskohub/workspace-cloud-run/service-role";
 import { developmentApiSecret } from "@deskohub/workspace-rpc/development";
-import { Config, Effect, Layer, Redacted } from "effect";
+import { Config, Effect, Layer, Option, Redacted } from "effect";
 import { HttpRouter, HttpServerRequest, HttpServerResponse } from "effect/http";
 import { authCleanupRoute } from "./auth-cleanup-route";
 import { cacheInvalidationRoute } from "./cache-invalidation-route";
@@ -110,6 +114,34 @@ const previewProof = (role: PreviewRole) =>
     };
   }).pipe(Effect.orElseSucceed(() => undefined));
 
+const ordinaryStages: readonly string[] = [
+  "production",
+  "development",
+  "sandbox",
+];
+const present = (setting: Config.Config<string>) =>
+  Effect.map(Config.option(setting), Option.isSome);
+const previewSettings = [
+  Config.String("WORKSPACE_PREVIEW_COMMIT_SHA"),
+  Config.String("WORKSPACE_PREVIEW_DEPLOYMENT_ID"),
+  Config.String("WORKSPACE_PREVIEW_BRANCH_TAG"),
+  Config.String("WORKSPACE_PREVIEW_NEON_BRANCH_ID"),
+  Config.String("WORKSPACE_PREVIEW_DATABASE_ENDPOINT"),
+  Config.String("WORKSPACE_PREVIEW_WORKER_ORIGIN"),
+  Config.String("WORKSPACE_PREVIEW_APPLICATION_SETTINGS"),
+];
+
+/**
+ * Only a named ordinary stage without a single preview setting proves an
+ * ordinary host. The manual preview proves its generation, not a PR's own
+ * installation, so it stays unproven too.
+ */
+const declaredHost = Effect.fnUntraced(function* (stage: string) {
+  if (!ordinaryStages.includes(stage)) return workspaceHost("unproven");
+  const declared = yield* Effect.forEach(previewSettings, present);
+  return workspaceHost(declared.includes(true) ? "unproven" : "ordinary");
+});
+
 const probePath = "/api/internal/backend-preview";
 const privateHeaders = { "cache-control": "private, no-store" };
 const unavailable = HttpServerResponse.empty({
@@ -142,7 +174,7 @@ const authorizeDevelopment = (secret: Redacted.Redacted<string>) =>
   ).layer;
 
 export const workspaceRoutes = <E, R>(
-  apiRoutes: (path: WorkspaceRpcPath) => Layer.Layer<never, E, R>
+  applicationRoutes: (path: WorkspaceRpcPath) => Layer.Layer<never, E, R>
 ) =>
   Layer.unwrap(
     Effect.gen(function* () {
@@ -153,6 +185,11 @@ export const workspaceRoutes = <E, R>(
       const stage = yield* Config.String("WORKSPACE_DEPLOYMENT_STAGE").pipe(
         Config.withDefault("")
       );
+      const host = yield* declaredHost(stage);
+      const apiRoutes = (
+        path: WorkspaceRpcPath
+      ): Layer.Layer<never, E, Exclude<R, WorkspaceHost>> =>
+        applicationRoutes(path).pipe(Layer.provide(host));
       const proof =
         stage === "preview" && role !== "webhooks"
           ? yield* previewProof(role)

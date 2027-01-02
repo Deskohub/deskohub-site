@@ -8,13 +8,17 @@ import { makeRecordingAdvisoryLock } from "../../db/postgres-advisory-lock.test-
 import { makeRecordingWorkspaceDatabase } from "../../db/recording-database.test-utils";
 import { previewExternalProviders } from "../../shared/preview-external-providers";
 import { makePreviewHarness } from "../../shared/preview-external-providers.test-utils";
-import { validTaskPublicationFor } from "../../shared/preview-host-markers.test-utils";
+import {
+  installedPreviewStatement,
+  validTaskPublicationFor,
+} from "../../shared/preview-host-markers.test-utils";
 import {
   bindingFor,
   configured,
   runtimeFor,
   runtimeSettingsFor,
 } from "../../shared/preview-runtime.test-utils";
+import { workspaceHost } from "../../shared/workspace-host";
 import { ReviewAccounts } from "../review-accounts/backend/review-accounts.repository";
 import {
   type DirectoryOutcome,
@@ -71,6 +75,23 @@ export type HostOptions = {
   readonly runtimePr?: number;
   /** An installation whose external providers are missing. */
   readonly taskPublicationOnly?: true;
+};
+
+/** What the host states it is, with the task publication it was given. */
+const statementOf = (
+  options: HostOptions,
+  runtime: ReturnType<typeof runtimeFor>,
+  role: "api" | "tasks-worker"
+) => {
+  if (options.taskPublicationOnly) {
+    return Layer.merge(
+      workspaceHost("installed-preview"),
+      validTaskPublicationFor(runtime, "api")
+    );
+  }
+  return options.role === "ordinary"
+    ? workspaceHost("ordinary")
+    : installedPreviewStatement(bindingFor(runtime), role);
 };
 
 export const installedHost = async (
@@ -176,9 +197,7 @@ export const installedHost = async (
             dotypos: Layer.succeed(DotyposService, service),
           }),
         }),
-    options.taskPublicationOnly
-      ? validTaskPublicationFor(runtime, "api")
-      : Layer.empty,
+    statementOf(options, runtime, role),
     configured(
       options.role === "ordinary"
         ? { WORKSPACE_DEPLOYMENT_STAGE: "production" }

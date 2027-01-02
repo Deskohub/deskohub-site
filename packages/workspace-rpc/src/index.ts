@@ -364,6 +364,7 @@ export {
   PassesRpcs,
   PassesUnavailable,
   PassOrderRequest,
+  RequirePassesHost,
   UnlimitedAutoRenewalCancellation,
   UnlimitedStartDates,
   UnlimitedStartDatesRequest,
@@ -373,6 +374,7 @@ export {
   PassCheckoutRequests,
   PassCheckoutResults,
   PassesCheckoutRpcs,
+  RequirePassPageHost,
 } from "./passes-checkout";
 export {
   ReferralNoticeAccessRefused,
@@ -414,6 +416,7 @@ export {
   ReservationInvoiceUnavailable,
 } from "./reservation-invoice";
 export {
+  RequireReservationPricingHost,
   ReservationAdvertisement,
   ReservationPricingRpcs,
   ReservationPricingUnavailable,

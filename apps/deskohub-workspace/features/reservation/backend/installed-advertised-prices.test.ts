@@ -24,6 +24,7 @@ import {
   CalendarResourceConfigSchema,
 } from "@deskohub/workspace-backend/shared/calendar-resource-config";
 import { previewExternalProviders } from "@deskohub/workspace-backend/shared/preview-external-providers";
+import { installedPreviewStatement } from "@deskohub/workspace-backend/shared/preview-host-markers.test-utils";
 import {
   configured,
   withAmbientEnv,
@@ -74,6 +75,7 @@ import {
   apiEnv,
   bindingFor,
   previewCallerLayer,
+  previewPricingHostLayer,
 } from "@/shared/rpc/preview-frontend-startup.test-utils";
 import { RequestCaller } from "@/shared/rpc/workspace-rpc-client.server";
 import { syntheticSealedStateKeyRing } from "@/shared/testing/sealed-state-keys.test-utils";
@@ -267,6 +269,7 @@ const openSite = async (target: PreviewProofTarget, site: PreviewSite) => {
       DATABASE_URL: syntheticDatabaseUrl,
       CHECKOUT_PAY_STATE_KEYS: keys,
     }),
+    installedPreviewStatement(bindingFor(target)),
     site.incomplete
       ? previewTaskPublication(undefined)
       : previewExternalProviders({
@@ -299,15 +302,18 @@ const openSite = async (target: PreviewProofTarget, site: PreviewSite) => {
   );
   const refuse = () => Effect.fail(new ReservationPricingUnavailable());
   const handlers = site.answer
-    ? ReservationPricingRpcs.toLayer(
-        ReservationPricingRpcs.of({
-          "ReservationPricing.advertisement": refuse,
-          "ReservationPricing.previewCode": refuse,
-          "ReservationPricing.calendarSales": refuse,
-          "ReservationPricing.calendarDefinitions": refuse,
-          "ReservationPricing.calendarDiscounts": refuse,
-          "ReservationPricing.advertisedPrices": site.answer,
-        })
+    ? Layer.merge(
+        previewPricingHostLayer,
+        ReservationPricingRpcs.toLayer(
+          ReservationPricingRpcs.of({
+            "ReservationPricing.advertisement": refuse,
+            "ReservationPricing.previewCode": refuse,
+            "ReservationPricing.calendarSales": refuse,
+            "ReservationPricing.calendarDefinitions": refuse,
+            "ReservationPricing.calendarDiscounts": refuse,
+            "ReservationPricing.advertisedPrices": site.answer,
+          })
+        )
       )
     : ReservationPricingRpcHandlers;
   const rpcLayer = (path: `/${string}`) => {
