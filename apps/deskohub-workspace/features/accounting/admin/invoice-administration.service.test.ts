@@ -683,6 +683,10 @@ describe("invoice administration sorting", () => {
       unreadable,
       readable,
     ]);
+    const [earlier, later] = [
+      { ...unreadable, issuedAt: "2026-08-19T00:00:48.12Z" },
+      { ...unreadable, issuedAt: "2026-08-19T00:00:48.123Z" },
+    ];
     for (const direction of ["asc", "desc"] as const) {
       expect(
         sortInvoiceAdministrationItems([unreadable, readable], {
@@ -690,6 +694,12 @@ describe("invoice administration sorting", () => {
           direction,
         })
       ).toEqual([readable, unreadable]);
+      expect(
+        sortInvoiceAdministrationItems([earlier, later], {
+          sort: "customer",
+          direction,
+        })
+      ).toEqual([later, earlier]);
     }
   });
 
