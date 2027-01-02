@@ -13,23 +13,27 @@ import { type MoneyUnit, toPlainDecimalString } from "@/shared/money/money";
 /**
  * Browsers turn a line break into a space in a one-line field, so two copied
  * cells "1" and "500" would read as 1 500. A tab, which a field can hold, keeps
- * them apart for `readMoneyEntry` to refuse. A break after a single copied cell
- * separates nothing and is dropped.
+ * them apart for `readMoneyEntry` to refuse. `beforeinput` has the text before
+ * that change, for a paste and a drop alike, with the selection already where
+ * the text goes. Everything else, one cell and its trailing break included, is
+ * the browser's to insert.
  */
-const keepValuesApart = (
-  event: React.SyntheticEvent<HTMLInputElement>,
-  transfer: DataTransfer
-) => {
-  const text = transfer.getData("text/plain");
-  if (!/[\r\n]/.test(text)) return;
+const keepValuesApart = (event: InputEvent) => {
+  const text = event.data;
+  if (!text || !/[\r\n][^\r\n]/.test(text)) return;
   event.preventDefault();
-  event.currentTarget.focus();
-  // The only way to insert text that undo still takes back.
-  document.execCommand(
-    "insertText",
-    false,
-    text.trim().replace(/[\r\n]+/g, "\t")
+  if (event.target instanceof HTMLElement) event.target.focus();
+  // `execCommand` is the only way to insert text that undo still takes back.
+  // During a drop Firefox reports it to nobody, so it waits for the event's end.
+  queueMicrotask(() =>
+    document.execCommand("insertText", false, text.replace(/[\r\n]+/g, "\t"))
   );
+};
+
+// React's `onBeforeInput` is another event without the original text.
+const listenForSeveralValues = (wrapper: HTMLDivElement) => {
+  wrapper.addEventListener("beforeinput", keepValuesApart);
+  return () => wrapper.removeEventListener("beforeinput", keepValuesApart);
 };
 
 /**
@@ -46,7 +50,7 @@ export function MoneyInput({
   ...props
 }: Omit<
   React.ComponentProps<typeof Input>,
-  "inputMode" | "onDrop" | "onPaste" | "pattern" | "type" | "value"
+  "inputMode" | "pattern" | "type" | "value"
 > & {
   /** None while the chosen currency is one Workspace doesn't know. */
   readonly unit: MoneyUnit | undefined;
@@ -70,7 +74,7 @@ export function MoneyInput({
 
   return (
     // Tabs wide enough to tell values kept apart from a grouping space.
-    <div className="space-y-1.5 [tab-size:8]">
+    <div className="space-y-1.5 [tab-size:8]" ref={listenForSeveralValues}>
       <Input
         {...props}
         aria-describedby={
@@ -80,8 +84,6 @@ export function MoneyInput({
         autoComplete="off"
         id={id}
         inputMode="decimal"
-        onDrop={(event) => keepValuesApart(event, event.dataTransfer)}
-        onPaste={(event) => keepValuesApart(event, event.clipboardData)}
         type="text"
         value={value}
       />

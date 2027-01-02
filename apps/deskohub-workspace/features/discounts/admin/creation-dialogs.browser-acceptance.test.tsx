@@ -33,13 +33,17 @@ afterAll(async () => {
   await harness?.dispose();
 });
 
-/** Copies `text` for real and pastes it into the voucher value, emptied first. */
-const withPastedVoucherValue = async (
-  text: string,
-  check: (opened: {
-    readonly dialog: Locator;
-    readonly value: Locator;
-  }) => Promise<void>
+type VoucherValueField = {
+  /** Copies `text` for real, then pastes it where the field's selection is. */
+  readonly paste: (text: string) => Promise<void>;
+  readonly dialog: Locator;
+  readonly page: Page;
+  readonly value: Locator;
+};
+
+const withVoucherValue = async (
+  initial: string,
+  check: (field: VoucherValueField) => Promise<void>
 ) => {
   if (!browser || !harness) throw new Error("The browser is not ready.");
   const locale = "en-US";
@@ -50,24 +54,40 @@ const withPastedVoucherValue = async (
       dialog: "voucher",
       locale,
     });
-    const source = await context.newPage();
-    await source.setContent("<textarea></textarea>");
-    const copied = source.locator("textarea");
-    await copied.fill(text);
-    await copied.press("Control+A");
-    await copied.press("Control+C");
-    await page.bringToFront();
     const value = dialog.getByLabel(
       m.discountsVoucherValueLabel({}, { locale }),
       { exact: true }
     );
-    await value.fill("");
-    await value.press("Control+V");
-    await check({ dialog, value });
+    await value.fill(initial);
+    const paste = async (text: string) => {
+      const source = await context.newPage();
+      await source.setContent("<textarea></textarea>");
+      const copied = source.locator("textarea");
+      await copied.fill(text);
+      await copied.press("Control+A");
+      await copied.press("Control+C");
+      await source.close();
+      await page.bringToFront();
+      await value.press("Control+V");
+    };
+    await check({ dialog, page, paste, value });
   } finally {
     await context.close();
   }
 };
+
+const understoodAmount = (dialog: Locator, amount = "") =>
+  dialog.getByText(
+    m.administrationMoneyUnderstood({ amount }, { locale: "en-US" })
+  );
+
+const severalValuesMessage = (dialog: Locator) =>
+  dialog.getByText(
+    m.administrationMoneySeveralValues(
+      { example: "1500.00" },
+      { locale: "en-US" }
+    )
+  );
 
 type Box = {
   readonly bottom: number;
@@ -299,7 +319,8 @@ test.skipIf(!chromiumAvailable).each([
   { copied: "1\n\n500", name: "cells around an empty one", shown: "1\t500" },
   { copied: "1\t2\n3\t500", name: "a block of cells", shown: "1\t2\t3\t500" },
 ])("refuses $name pasted as one voucher value", async ({ copied, shown }) => {
-  await withPastedVoucherValue(copied, async ({ dialog, value }) => {
+  await withVoucherValue("", async ({ dialog, paste, value }) => {
+    await paste(copied);
     expect(await value.inputValue()).toBe(shown);
     expect(
       await dialog
@@ -310,14 +331,7 @@ test.skipIf(!chromiumAvailable).each([
     ).toBe(0);
 
     await value.press("Enter");
-    await dialog
-      .getByText(
-        m.administrationMoneySeveralValues(
-          { example: "1500.00" },
-          { locale: "en-US" }
-        )
-      )
-      .waitFor();
+    await severalValuesMessage(dialog).waitFor();
     expect(await value.getAttribute("aria-invalid")).toBe("true");
     expect(await value.inputValue()).toBe(shown);
 
@@ -332,8 +346,167 @@ test.skipIf(!chromiumAvailable).each([
   { copied: "1\u00a0500,50", name: "an amount with a no-break space" },
   { copied: "1\u202f500,50", name: "an amount with a narrow no-break space" },
 ])("reads $name pasted as the voucher value", async ({ copied }) => {
-  await withPastedVoucherValue(copied, async ({ dialog, value }) => {
+  await withVoucherValue("", async ({ dialog, paste, value }) => {
+    await paste(copied);
     await dialog.getByText("CZK 1,500.50").waitFor();
     expect(await value.inputValue()).toBe(copied.trim());
   });
 });
+
+/** Drags `text` with the mouse onto the start or end of the blurred field. */
+const dropOnVoucherValue = async (
+  { dialog, page, value }: VoucherValueField,
+  text: string,
+  end: "start" | "end"
+) => {
+  // The caret is left at the other end, which is not where the text goes.
+  await value.press(end === "start" ? "End" : "Home");
+  await value.press("Tab");
+  await dialog.evaluate((element, dragged) => {
+    const source = document.createElement("div");
+    source.id = "drag-source";
+    source.draggable = true;
+    source.style.cssText =
+      "position:fixed;top:0;left:0;width:60px;height:30px;z-index:99";
+    source.addEventListener("dragstart", (event) =>
+      event.dataTransfer?.setData("text/plain", dragged)
+    );
+    element.append(source);
+  }, text);
+  const { left, right } = await boxOf(value);
+  await page.locator("#drag-source").dragTo(value, {
+    targetPosition: { x: end === "start" ? 12 : right - left - 20, y: 24 },
+  });
+};
+
+test.skipIf(!chromiumAvailable).each([
+  {
+    dropped: "5",
+    ending: "no break",
+    end: "start",
+    result: "51234",
+    amount: "CZK 51,234",
+  },
+  {
+    dropped: "5\n",
+    ending: "a line break",
+    end: "start",
+    result: "51234",
+    amount: "CZK 51,234",
+  },
+  {
+    dropped: "5\r\n",
+    ending: "a Windows line break",
+    end: "start",
+    result: "51234",
+    amount: "CZK 51,234",
+  },
+  {
+    dropped: "5\n",
+    ending: "a line break",
+    end: "end",
+    result: "12345",
+    amount: "CZK 12,345",
+  },
+] as const)(
+  "puts one cell with $ending where it is dropped, at the $end of 1234",
+  async ({ amount, dropped, end, result }) => {
+    await withVoucherValue("1234", async (field) => {
+      await dropOnVoucherValue(field, dropped, end);
+      expect(await field.value.inputValue()).toBe(result);
+      await understoodAmount(field.dialog, amount).waitFor();
+    });
+  }
+);
+
+test.skipIf(!chromiumAvailable).each([
+  { end: "start", result: "1\t5001234" },
+  { end: "end", result: "12341\t500" },
+] as const)(
+  "reads no amount from two cells dropped at the $end of 1234",
+  async ({ end, result }) => {
+    await withVoucherValue("1234", async (field) => {
+      await dropOnVoucherValue(field, "1\n500", end);
+      expect(await field.value.inputValue()).toBe(result);
+      expect(await understoodAmount(field.dialog).count()).toBe(0);
+      await field.value.press("Enter");
+      await severalValuesMessage(field.dialog).waitFor();
+      expect(await field.value.inputValue()).toBe(result);
+      await field.value.press("Control+Z");
+      expect(await field.value.inputValue()).toBe("1234");
+    });
+  }
+);
+
+test.skipIf(!chromiumAvailable).each([
+  { name: "one cell before 1234", at: [0, 0], pasted: "5\n", result: "51234" },
+  { name: "one cell inside 1234", at: [1, 1], pasted: "5\n", result: "15234" },
+  {
+    name: "one cell over part of 1234",
+    at: [1, 3],
+    pasted: "5\n",
+    result: "154",
+  },
+  {
+    name: "two cells inside 1234",
+    at: [1, 1],
+    pasted: "1\n500",
+    result: "11\t500234",
+  },
+  {
+    name: "two cells over part of 1234",
+    at: [1, 3],
+    pasted: "1\n500",
+    result: "11\t5004",
+  },
+  // An empty cell above 500: the break alone would group it as 1 500.
+  {
+    name: "an empty cell above 500 after a 1",
+    at: [1, 4],
+    pasted: "\n500",
+    result: "1\t500",
+  },
+] as const)(
+  "pastes $name as the browser would, keeping values apart",
+  async ({ at: [start, end], pasted, result }) => {
+    await withVoucherValue("1234", async ({ dialog, paste, value }) => {
+      await value.evaluate(
+        (element, selection) => {
+          if (!(element instanceof HTMLInputElement)) {
+            throw new Error("Expected HTMLInputElement.");
+          }
+          element.focus();
+          element.setSelectionRange(selection.start, selection.end);
+        },
+        { end, start }
+      );
+      await paste(pasted);
+      expect(await value.inputValue()).toBe(result);
+      expect(await understoodAmount(dialog).count()).toBe(
+        result.includes("\t") ? 0 : 1
+      );
+      await value.press("Control+Z");
+      expect(await value.inputValue()).toBe("1234");
+    });
+  }
+);
+
+test.skipIf(!chromiumAvailable)(
+  "moves digits dragged within the voucher value",
+  async () => {
+    await withVoucherValue("1234", async ({ dialog, page, value }) => {
+      // Selects "12" with the keyboard, then drags it past the "4".
+      await value.press("Home");
+      await value.press("Shift+ArrowRight");
+      await value.press("Shift+ArrowRight");
+      const { left, right, top } = await boxOf(value);
+      await page.mouse.move(left + 22, top + 24);
+      await page.mouse.down();
+      await page.mouse.move(left + 60, top + 24, { steps: 4 });
+      await page.mouse.move(right - 20, top + 24, { steps: 4 });
+      await page.mouse.up();
+      expect(await value.inputValue()).toBe("3412");
+      await understoodAmount(dialog, "CZK 3,412").waitFor();
+    });
+  }
+);
