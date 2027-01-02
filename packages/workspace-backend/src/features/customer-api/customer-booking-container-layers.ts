@@ -344,7 +344,8 @@ export const CustomerBookingContainerLayers = Layer.unwrap(
     return Layer.mergeAll(
       Layer.succeed(CustomerBookingCatalogLayers, {
         pricing: withBackend(anonymousPricing),
-        inventory: ContainerAvailabilityInventory,
+        // The app refuses more seats than an offering lists, so offerings read live.
+        inventory: ContainerBookingInventory,
         availability: withBackend(
           Layer.mergeAll(availabilityService, payableCheckout).pipe(
             Layer.provide(

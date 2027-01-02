@@ -208,7 +208,7 @@ if (process.env.WORKSPACE_CHECKOUT_CALENDAR_PROBE !== "1") {
     ]);
   });
 
-  test("a booking takes the office's new seats while browsing still shares the old table list", async () => {
+  test("offerings, quotes and bookings take the office's new seats while browsing still shares the old table list", async () => {
     const { CustomerBookingCatalogLayers, CustomerBookingCheckoutLayers } =
       await import("../customer-api/customer-booking-request-layers");
     const { CustomerBookingContainerLayers, CustomerBookingContainerServices } =
@@ -236,6 +236,9 @@ if (process.env.WORKSPACE_CHECKOUT_CALENDAR_PROBE !== "1") {
     );
     const { resolveBookingQuoteSelection } = await import(
       "./backend/booking-selection"
+    );
+    const { loadAdvisoryOfficeSeatCapacity } = await import(
+      "../office/backend/office-advisory-seat-capacity"
     );
     const gates = Layer.mergeAll(
       OfficeReleaseGate.fromDecision(true),
@@ -282,10 +285,20 @@ if (process.env.WORKSPACE_CHECKOUT_CALENDAR_PROBE !== "1") {
       Effect.gen(function* () {
         const catalog = yield* CustomerBookingCatalogLayers;
         const checkout = yield* CustomerBookingCheckoutLayers;
-        const browseCatalog = browse.pipe(Effect.provide(catalog.inventory));
-        expect(yield* browseCatalog).toMatchObject([{ seats: "2" }]);
+        const browseTables = browse.pipe(
+          Effect.provide(ContainerAvailabilityInventory)
+        );
+        expect(yield* browseTables).toMatchObject([{ seats: "2" }]);
         officeSeats = 4;
-        expect(yield* browseCatalog).toMatchObject([{ seats: "2" }]);
+        expect(yield* browseTables).toMatchObject([{ seats: "2" }]);
+
+        // The app refuses more seats than the offerings list.
+        expect(
+          yield* loadAdvisoryOfficeSeatCapacity.pipe(
+            Effect.provide(catalog.inventory)
+          )
+        ).toBe(4);
+        const appQuote = officeForFour.pipe(Effect.provide(catalog.inventory));
 
         const appCheckout = officeForFour.pipe(
           Effect.provide(checkout.inventory)
@@ -293,7 +306,7 @@ if (process.env.WORKSPACE_CHECKOUT_CALENDAR_PROBE !== "1") {
         const assistantBooking = officeForFour.pipe(
           Effect.provide(CustomerBookingContainerServices)
         );
-        for (const booking of [appCheckout, assistantBooking]) {
+        for (const booking of [appQuote, appCheckout, assistantBooking]) {
           expect((yield* booking).reservation).toMatchObject({
             kind: "office",
             seats: 4,

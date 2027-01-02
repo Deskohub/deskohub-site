@@ -73,9 +73,9 @@ export const ContainerAvailabilityInventory = resolvingOnEachRead(
 );
 
 /**
- * Reads every provider live. Resolving a selection for a booking rejects seats
- * above the tables' capacity, so an older table list would refuse a booking
- * that fits.
+ * Reads every provider live. Listing offerings and resolving a selection
+ * refuse seats above the tables' capacity, so an older table list would refuse
+ * a booking that fits.
  */
 export const ContainerBookingInventory = resolvingOnEachRead(
   AdvisoryAvailabilityInventory.Provider.pipe(Layer.provide(inventoryProviders))

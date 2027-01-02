@@ -51,10 +51,7 @@ import {
 } from "./customer-api-failure";
 import { customerQuoteFields } from "./customer-booking-catalog-handlers";
 import { customerTeamTableCheckout } from "./customer-booking-checkout-handlers";
-import {
-  CustomerBookingCatalogLayers,
-  CustomerBookingCheckoutLayers,
-} from "./customer-booking-request-layers";
+import { CustomerBookingCatalogLayers } from "./customer-booking-request-layers";
 import {
   answerTeamTableSelectionFailure,
   requireCustomerTeamTableRelease,
@@ -79,7 +76,6 @@ export const CustomerTeamTableApiHandlers = HttpApiBuilder.group(
       releases,
       teamTableRelease,
     } = yield* CustomerBookingCatalogLayers;
-    const checkout = yield* CustomerBookingCheckoutLayers;
     const createCheckout = yield* customerTeamTableCheckout;
     const reservations = yield* CustomerReservationLayers;
     const authentication = Layer.succeed(
@@ -89,12 +85,12 @@ export const CustomerTeamTableApiHandlers = HttpApiBuilder.group(
     const authorization = reservations.authorization.pipe(
       Layer.provide(authentication)
     );
-    const prices = pricing.pipe(Layer.provideMerge(releases.referral));
-    const catalog = Layer.merge(prices, inventory);
-    // A quote accepts the seats its checkout will, so it reads the same tables.
+    const catalog = Layer.mergeAll(
+      pricing.pipe(Layer.provideMerge(releases.referral)),
+      inventory
+    );
     const quoting = Layer.mergeAll(
-      prices,
-      checkout.inventory,
+      catalog,
       availability,
       sealedStateKeys,
       releases.office,
