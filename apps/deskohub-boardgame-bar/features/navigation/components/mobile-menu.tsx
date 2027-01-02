@@ -52,11 +52,11 @@ export function MobileMenu() {
         }
       >
         <Menu className="h-6 w-6" />
-        <span className="sr-only">{m["nav.openMenu"]()}</span>
+        <span className="sr-only">{m["nav.openMenu"]({}, { locale })}</span>
       </DialogTrigger>
       <DialogBackdrop className="fixed inset-0 bg-black/80 transition-opacity data-[starting-style]:opacity-0 data-[ending-style]:opacity-0" />
       <DialogContent className="fixed inset-y-0 right-0 left-auto m-0 h-full max-h-none w-80 max-w-full gap-4 border-l border-gray-800 bg-gray-900 p-6 text-foreground shadow-lg safe-padding-vertical transition-transform duration-500 ease-in-out data-[starting-style]:translate-x-full data-[ending-style]:translate-x-full data-[ending-style]:duration-300">
-        <div className="flex flex-col space-y-2 border-b border-gray-800 pb-4 text-center sm:text-left">
+        <div className="flex flex-col space-y-2 border-b border-gray-800 pb-4 pr-12 text-center sm:text-left">
           <div className="flex items-center gap-3">
             <Image
               src={logoImage}
@@ -137,9 +137,9 @@ export function MobileMenu() {
             <p>{m["footer.tagline"]()}</p>
           </div>
         </div>
-        <DialogClose className="absolute right-4 top-4 rounded-sm bg-secondary text-white opacity-70 ring-offset-background transition-opacity hover:opacity-100 focus:outline-none focus:ring-2 focus:ring-ring focus:ring-offset-2">
-          <X className="h-4 w-4" />
-          <span className="sr-only">Close</span>
+        <DialogClose className="absolute right-3 top-1.5 inline-flex h-11 w-11 items-center justify-center rounded-md text-white transition-colors hover:bg-white/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white focus-visible:ring-offset-2 focus-visible:ring-offset-gray-900">
+          <X className="h-6 w-6" aria-hidden="true" />
+          <span className="sr-only">{m["nav.closeMenu"]({}, { locale })}</span>
         </DialogClose>
       </DialogContent>
     </Dialog>
