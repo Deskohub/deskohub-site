@@ -705,6 +705,7 @@
   "shared/deployment/runtime-lifecycle.ts",
   "shared/rpc/agent-tools-gateway.server.ts",
   "shared/rpc/forwarded-request-only.server.ts",
+  "shared/rpc/in-process-backend-modules.server.ts",
   "shared/rpc/in-process-workspace-backend.server.ts",
   "shared/rpc/reservation-reads-transport.server.ts",
   "shared/rpc/web-mcp-gateway.server.ts",

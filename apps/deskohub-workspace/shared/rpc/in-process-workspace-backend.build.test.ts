@@ -2,6 +2,7 @@ import { expect, test } from "bun:test";
 import { readFile } from "node:fs/promises";
 import path from "node:path";
 import { Schema } from "effect";
+import { inProcessBackendBundle } from "./in-process-backend-build.js";
 
 // Checks the server functions of a build that names no preview or development
 // stage, as production's doesn't, so it stays out of the default suite. Build,
@@ -26,6 +27,10 @@ const decodeSourceMap = Schema.decodeUnknownSync(
       ),
     })
   )
+);
+
+const decodeTrace = Schema.decodeUnknownSync(
+  Schema.fromJsonString(Schema.Struct({ files: Schema.Array(Schema.String) }))
 );
 
 /** Every module the server functions hold, by its path in the repository. */
@@ -61,4 +66,21 @@ test("a production build holds no Workspace backend to serve itself", {
   expect(modules).not.toContain(
     "packages/workspace-backend/src/application-rpc.ts"
   );
+});
+
+test("a production build ships no bundled Workspace backend", async () => {
+  const shipped = new Set<string>();
+  for await (const trace of new Bun.Glob("**/*.nft.json").scan(
+    serverDirectory
+  )) {
+    const { files } = decodeTrace(
+      await readFile(path.join(serverDirectory, trace), "utf8")
+    );
+    for (const file of files) shipped.add(path.basename(file));
+  }
+
+  // Proves the scan sees what the functions ship.
+  expect(shipped).toContain("package.json");
+  expect(shipped).not.toContain(path.basename(inProcessBackendBundle));
+  expect(await Bun.file(inProcessBackendBundle).exists()).toBe(false);
 });

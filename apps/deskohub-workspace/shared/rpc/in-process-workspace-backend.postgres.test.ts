@@ -1,6 +1,9 @@
 import "@/shared/testing/workspace-test-env";
 
 import { afterAll, beforeAll, describe, expect, mock, test } from "bun:test";
+import { mkdtemp, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { DotyposCustomerIdSchema } from "@deskohub/dotypos";
 import { customerAccountIdSchema } from "@deskohub/workspace-domain/features/account/customer-account";
 import { Effect, Exit } from "effect";
@@ -17,6 +20,23 @@ mock.module("next/headers", () => ({
 }));
 const nextCache = await import("next/cache");
 mock.module("next/cache", () => ({ ...nextCache, cacheLife: () => undefined }));
+
+// Previews load the backend as a bundle of its own, with its own copy of every
+// library, so these run against that bundle rather than its source.
+const { buildInProcessBackend } = await import(
+  "@/scripts/build-in-process-backend"
+);
+const { inProcessBackendBundle } = await import(
+  "./in-process-backend-build.js"
+);
+const deployment = await mkdtemp(join(tmpdir(), "in-process-backend-"));
+mock.module("./in-process-backend-modules.server", () => ({
+  loadInProcessBackend: async () => {
+    await buildInProcessBackend(deployment, { VERCEL_ENV: "preview" });
+    return import(join(deployment, inProcessBackendBundle));
+  },
+}));
+afterAll(() => rm(deployment, { recursive: true }));
 
 const { registerRuntimeHost } = await import(
   "@/shared/deployment/runtime-lifecycle"

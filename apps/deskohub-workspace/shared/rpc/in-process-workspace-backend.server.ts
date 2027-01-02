@@ -1,14 +1,10 @@
 import "server-only";
 
-import { applicationRpcRoutes } from "@deskohub/workspace-backend/application-rpc";
-import { workspaceRpcOptions } from "@deskohub/workspace-backend/application-rpc-options";
 import { WorkspaceDatabase } from "@deskohub/workspace-backend/db/database.service";
 import { WorkspaceDatabaseAdvisoryLock } from "@deskohub/workspace-backend/db/postgres-advisory-lock";
-import { workspaceAuthServices } from "@deskohub/workspace-backend/features/account/auth/container-auth";
-import { CampaignUnsubscribeService } from "@deskohub/workspace-backend/features/email-campaigns/backend/campaign-unsubscribe.service";
 import { HostFeatureFlagSources } from "@deskohub/workspace-backend/features/feature-flags/backend/host-feature-flag-sources";
 import { ReviewAccounts } from "@deskohub/workspace-backend/features/review-accounts/backend/review-accounts.repository";
-import { ConfigProvider, Layer } from "effect";
+import { ConfigProvider, Effect, Layer } from "effect";
 import { env } from "@/env";
 import {
   auth,
@@ -21,6 +17,7 @@ import {
   ForwardedRequestOnly,
   provideToRoutes,
 } from "./forwarded-request-only.server";
+import { loadInProcessBackend } from "./in-process-backend-modules.server";
 
 const deployment = new URL(customerMcpResource);
 
@@ -31,40 +28,6 @@ const withDeploymentHost = (headers: Headers) => {
   return completed;
 };
 
-const WebsiteSignIn = Layer.effectContext(
-  workspaceAuthServices({
-    auth,
-    publicOrigin: deployment.origin,
-    mcpResource: customerMcpResource,
-    callerHeaders: withDeploymentHost,
-  })
-);
-
-/**
- * The website's own queue, flag sources, sign-in, and database pool, so
- * serving the backend opens no second pool and Vercel still waits for the
- * connections it borrows.
- */
-const WebsiteBackendHost = Layer.mergeAll(
-  BundledAgentToolViewDocuments,
-  CampaignUnsubscribeService.Configured,
-  InProcessQueuePublisher,
-  Layer.succeed(HostFeatureFlagSources, () =>
-    import(
-      "@/features/feature-flags/backend/workspace-feature-flag-sources.server"
-    ).then(({ nextServerFeatureFlagSources }) => nextServerFeatureFlagSources)
-  ),
-  ReviewAccounts.Default,
-  WebsiteSignIn
-).pipe(
-  Layer.provideMerge(
-    Layer.merge(
-      WorkspaceDatabase.Default,
-      WorkspaceDatabaseAdvisoryLock.Default
-    )
-  )
-);
-
 /** The settings a Cloud Run revision names and Vercel derives. */
 const DeploymentSettings = ConfigProvider.layerAdd(
   ConfigProvider.fromUnknown({
@@ -73,25 +36,75 @@ const DeploymentSettings = ConfigProvider.layerAdd(
   })
 );
 
-const serve = toWorkspaceWebHandler(
-  applicationRpcRoutes(WebsiteBackendHost)(workspaceRpcOptions.path).pipe(
-    provideToRoutes(Layer.merge(DeploymentSettings, ForwardedRequestOnly))
-  )
-);
+/**
+ * Serves `backend` with the website's own queue, flag sources, sign-in, and
+ * database pool, so it opens no second pool and Vercel still waits for the
+ * connections it borrows.
+ */
+const serveBackend = ({
+  applicationRpcRoutes,
+  AvatarImageLibrary,
+  CampaignUnsubscribeService,
+  workspaceAuthServices,
+  workspaceRpcOptions,
+}: Awaited<ReturnType<typeof loadInProcessBackend>>) => {
+  const websiteSignIn = Layer.effectContext(
+    workspaceAuthServices({
+      auth,
+      publicOrigin: deployment.origin,
+      mcpResource: customerMcpResource,
+      callerHeaders: withDeploymentHost,
+    })
+  );
+  const websiteHost = Layer.mergeAll(
+    BundledAgentToolViewDocuments,
+    CampaignUnsubscribeService.Configured,
+    InProcessQueuePublisher,
+    Layer.succeed(HostFeatureFlagSources, () =>
+      import(
+        "@/features/feature-flags/backend/workspace-feature-flag-sources.server"
+      ).then(({ nextServerFeatureFlagSources }) => nextServerFeatureFlagSources)
+    ),
+    ReviewAccounts.Default,
+    websiteSignIn
+  ).pipe(
+    Layer.provideMerge(
+      Layer.merge(
+        WorkspaceDatabase.Default,
+        WorkspaceDatabaseAdvisoryLock.Default
+      )
+    )
+  );
+  const imageLibrary = Layer.succeed(
+    AvatarImageLibrary,
+    Effect.promise(() => import("sharp"))
+  );
+  return toWorkspaceWebHandler(
+    applicationRpcRoutes(websiteHost)(workspaceRpcOptions.path).pipe(
+      provideToRoutes(
+        Layer.mergeAll(DeploymentSettings, ForwardedRequestOnly, imageLibrary)
+      )
+    )
+  );
+};
 
-let started: Promise<Response> | undefined;
+const start = async () => {
+  const serve = serveBackend(await loadInProcessBackend());
+  // A handler builds on its first request, so one that matches no route
+  // starts the backend before the first call's deadline begins.
+  await serve(new Request("http://in-process.invalid/"));
+  return serve;
+};
+
+let started: ReturnType<typeof start> | undefined;
 
 /**
  * Serves the Workspace backend inside the website, through the handlers,
  * serialization and middleware the Workspace API uses. Only
  * `WorkspaceRpcConnection` may load it, where no backend origin is configured
  * outside production; production builds replace this module.
- *
- * A handler builds on its first request, so one that matches no route starts
- * the backend before the first call's deadline begins.
  */
-export const startInProcessWorkspaceBackend = async () => {
-  started ??= serve(new Request("http://in-process.invalid/"));
-  await started;
-  return serve;
+export const startInProcessWorkspaceBackend = () => {
+  started ??= start();
+  return started;
 };

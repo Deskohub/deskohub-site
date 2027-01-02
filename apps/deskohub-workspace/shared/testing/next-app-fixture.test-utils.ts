@@ -66,7 +66,15 @@ const fixtureTsconfig = (
         module: "esnext",
         moduleResolution: "bundler",
         noEmit: true,
-        paths: { ...paths, "@/*": ["./source/*"] },
+        paths: {
+          // These apps name no deployment stage, so like production they
+          // build without the in-process backend.
+          "@/shared/rpc/in-process-workspace-backend.server": [
+            "./source/shared/rpc/excluded-workspace-backend.server.ts",
+          ],
+          ...paths,
+          "@/*": ["./source/*"],
+        },
         plugins: [{ name: "next" }],
         skipLibCheck: true,
         strict: true,

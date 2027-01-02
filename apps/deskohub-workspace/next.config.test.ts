@@ -9,6 +9,7 @@ import {
 } from "next/experimental/testing/server";
 import nextConfig from "./next.config.mjs";
 import packageJson from "./package.json" with { type: "json" };
+import { inProcessBackendBundle } from "./shared/rpc/in-process-backend-build.js";
 
 const resolveHeaders = async (path: string) =>
   (
@@ -257,11 +258,16 @@ test("gates browser source maps and the testing API by the Workspace stage befor
     true
   );
 
+  // Nothing reads a preview's maps, and making them nearly fills Vercel's
+  // build machine.
+  expect(containerPreview.experimental?.turbopackSourceMaps).toBe(false);
+
   const vercelProduction = await importConfigWith(
     { WORKSPACE_DEPLOYMENT_STAGE: undefined, VERCEL_ENV: "production" },
     "vercel-production"
   );
   expect(vercelProduction.productionBrowserSourceMaps).toBe(true);
+  expect(vercelProduction.experimental?.turbopackSourceMaps).toBe(true);
 });
 
 test("hands a host's Workspace stage to the browser bundle and leaves Vercel's alone", async () => {
@@ -293,9 +299,13 @@ test("only a preview or development build holds a backend to serve itself", asyn
       },
       `in-process-backend-${JSON.stringify(stages)}`
     );
-    return config.turbopack?.resolveAlias?.[
-      "@/shared/rpc/in-process-workspace-backend.server"
-    ];
+    return {
+      replacement:
+        config.turbopack?.resolveAlias?.[
+          "@/shared/rpc/in-process-workspace-backend.server"
+        ],
+      shipped: Object.values(config.outputFileTracingIncludes ?? {}).flat(),
+    };
   };
 
   for (const stages of [
@@ -306,15 +316,18 @@ test("only a preview or development build holds a backend to serve itself", asyn
     { VERCEL_ENV: "production", WORKSPACE_DEPLOYMENT_STAGE: "preview" },
     { VERCEL_ENV: "unknown" },
   ]) {
-    expect(await backendIn(stages)).toBe(
-      "./shared/rpc/excluded-workspace-backend.server.ts"
-    );
+    expect(await backendIn(stages)).toEqual({
+      replacement: "./shared/rpc/excluded-workspace-backend.server.ts",
+      shipped: [],
+    });
   }
   for (const stages of [
     { VERCEL_ENV: "preview" },
     { VERCEL_ENV: "development" },
     { WORKSPACE_DEPLOYMENT_STAGE: "preview" },
   ]) {
-    expect(await backendIn(stages)).toBeUndefined();
+    const { replacement, shipped } = await backendIn(stages);
+    expect(replacement).toBeUndefined();
+    expect(shipped).toContain(inProcessBackendBundle);
   }
 });
