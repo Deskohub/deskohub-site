@@ -222,9 +222,13 @@ const answerNexi: Handler = (exchange) => {
     });
   }
   if (method === "GET" && path.startsWith("/contracts/customers/")) {
-    const reference = path.slice("/contracts/customers/".length);
+    const customerId = decodeURIComponent(
+      path.slice("/contracts/customers/".length)
+    );
+    // Nexi leaves the contracts out for a customer who has none.
     return answer(200, {
-      contracts: nexiContracts.get(decodeURIComponent(reference)) ?? [],
+      customerId,
+      contracts: nexiContracts.get(customerId),
     });
   }
   return unexpected(exchange);
