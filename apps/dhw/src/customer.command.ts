@@ -13,25 +13,37 @@ import { Command } from "effect/cli";
 import { runCommand } from "./command-runtime";
 import { DhwConfig } from "./config/dhw-config.service";
 import { discoveryCommands } from "./discovery.command";
+import { readEntryPackTerms } from "./entry-pack-terms";
 
-/** Keep the staff session and its headers out of the customer's browser. */
+/**
+ * Keep the staff session and its headers out of the customer's browser.
+ * `readDetails` adds what the selected Workspace says at that moment to the
+ * printed instruction; the help, which can't be updated, stays without it.
+ */
 const handoffCommand = (
   name: string,
-  { path, instruction }: { readonly path: string; readonly instruction: string }
+  {
+    path,
+    instruction,
+  }: { readonly path: string; readonly instruction: string },
+  readDetails?: typeof readEntryPackTerms
 ) =>
   Command.make(name, {}, () =>
     runCommand((json) =>
       Effect.gen(function* () {
         const { baseUrl } = yield* DhwConfig;
         const url = new URL(path, baseUrl).href;
+        const fullInstruction = readDetails
+          ? `${instruction} ${yield* readDetails}`
+          : instruction;
         yield* Console.log(
           json
             ? JSON.stringify({
                 status: "customer_action_required",
                 url,
-                instruction,
+                instruction: fullInstruction,
               })
-            : `${instruction}\n${url}`
+            : `${fullInstruction}\n${url}`
         );
       })
     )
@@ -77,7 +89,12 @@ const customerActions = bindActions(
     ...bookingHandoffs,
     ...passHandoffs,
   },
-  (_, operation, action) => handoffCommand(Strings.kebabCase(operation), action)
+  (_, operation, action) =>
+    handoffCommand(
+      Strings.kebabCase(operation),
+      action,
+      action === passHandoffs.passes.buyPack ? readEntryPackTerms : undefined
+    )
 );
 
 /** Both the executable command and the typechecked port come from this same tree. */

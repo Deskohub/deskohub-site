@@ -12,6 +12,7 @@ import {
 
 mock.module("expo-router", () => expoRouterStandIn());
 const { PassPurchaseReview } = await import("./pass-purchase-review");
+const { EntryPackBookingRule } = await import("../entry-pack-booking-rule");
 
 const locale = "en-US";
 const money = (value: number) => ({ value, currency: "CZK", exponent: 2 });
@@ -40,21 +41,21 @@ const price = {
   discounts: [],
 };
 
-const reviewTree = (quote: CustomerPassPurchase) =>
-  hostTree(
-    elementTree(PassPurchaseReview, {
-      quote,
-      showEarlyStart: true,
-      recipient: undefined,
-      buyer: "Test Buyer",
-      checked: false,
-      busy: false,
-      onToggle: () => undefined,
-      onChange: () => undefined,
-      onCode: () => undefined,
-      locale,
-    })
-  );
+const review = (quote: CustomerPassPurchase, recipient?: string) =>
+  elementTree(PassPurchaseReview, {
+    quote,
+    showEarlyStart: true,
+    recipient,
+    buyer: "Test Buyer",
+    checked: false,
+    busy: false,
+    onToggle: () => undefined,
+    onChange: () => undefined,
+    onCode: () => undefined,
+    locale,
+  });
+
+const reviewTree = (quote: CustomerPassPurchase) => hostTree(review(quote));
 
 const reviewText = (quote: CustomerPassPurchase) =>
   findAll(reviewTree(quote), "Text").map(textOf);
@@ -77,6 +78,23 @@ test("Membership Pay shows the purchase terms, monitor setup and daily door code
   expect(text).toContain(m.pass_purchase_monitors({}, { locale }));
   expect(text).toContain("2× 32″ 4K");
   expect(text).toContain(m.pass_purchase_daily_code({}, { locale }));
+});
+
+test("only Entry pack Pay repeats the rule for the days it books", () => {
+  const unlimited = createQuote(
+    { tier: "open-space", startDate, coffee: false },
+    price
+  );
+  const entryPack: CustomerPassPurchase = {
+    ...unlimited,
+    product: { kind: "entry-pack", tier: "open-space", size: 5 },
+  };
+  const rules = (quote: CustomerPassPurchase, recipient?: string) =>
+    findAll(review(quote, recipient), EntryPackBookingRule);
+  expect(rules(entryPack)).toHaveLength(1);
+  // The quote doesn't say whether the buyer is a business, so neither may the rule.
+  expect(rules(entryPack, "Test Recipient")).toHaveLength(1);
+  expect(rules(unlimited)).toHaveLength(0);
 });
 
 test("Unlimited Pay itemizes Coffee using the quote's exact add-on amount", () => {

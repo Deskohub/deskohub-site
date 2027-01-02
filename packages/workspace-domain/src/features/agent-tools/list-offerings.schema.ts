@@ -85,6 +85,12 @@ export const listOfferingsResultSchema = Schema.Struct({
     description: "Prague date (YYYY-MM-DD) the advertised prices are for.",
   }),
   offerings: Schema.Array(agentOfferingSchema),
+  entry_pack_terms: Schema.optionalKey(
+    Schema.String.annotate({
+      description:
+        "While Entry packs are on sale: their validity, the coffee price and the booking rule, in English. Tell the customer before they buy a pack.",
+    })
+  ),
 });
 
 export type ListOfferingsResult = typeof listOfferingsResultSchema.Type;

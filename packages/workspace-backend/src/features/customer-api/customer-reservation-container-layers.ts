@@ -1,17 +1,12 @@
 import { Effect, Layer } from "effect";
-import type { WorkspaceDatabase } from "../../db/database.service";
-import type { WorkspaceDatabaseAdvisoryLock } from "../../db/postgres-advisory-lock";
 import { WorkspaceServerAnalyticsLayer } from "../../shared/backend/analytics/workspace-server-analytics";
-import { WorkspaceEmailLayer } from "../../shared/backend/config/email.config";
+import { WorkspaceEmailOverDatabase } from "../../shared/backend/config/email.config";
 import { ConfiguredCloudTasksPublisher } from "../../shared/backend/queue/configured-cloud-tasks-publisher";
 import { ContainerDotypos } from "../../shared/container-dotypos";
 import { ContainerIgloohome } from "../../shared/container-igloohome";
 import { SealedStateKeys } from "../../shared/sealed-state-keys.service";
-import { CurrentCustomerAccount } from "../account/backend/current-customer-account";
-import { CustomerAccountContactService } from "../account/backend/customer-account-contact.service";
 import { CustomerAccountLinkRepository } from "../account/backend/customer-account-link.repository";
 import { CustomerAccountReservationOwnership } from "../account/backend/customer-account-reservation-ownership";
-import { CustomerAccountSections } from "../account/backend/customer-account-sections";
 import { CustomerAuthentication } from "../account/backend/customer-authentication.service";
 import { ReviewSandboxHistory } from "../account/backend/customer-reservation-history.service";
 import { CustomerReservationHistoryWithAccessService } from "../account/backend/customer-reservation-history-with-access.service";
@@ -24,10 +19,10 @@ import { CheckoutPaymentPageService } from "../checkout/backend/checkout/checkou
 import { CheckoutStatusService } from "../checkout/backend/checkout/checkout-status.service";
 import { PaymentPageProviderStatus } from "../checkout/backend/checkout/payment-page-provider-status";
 import { ReservationHoldCleanupScheduleService } from "../checkout/backend/holds/reservation-hold-cleanup-queue.service";
+import { checkoutProviderLookup } from "../checkout/checkout-payment-lookup";
 import { decideCheckoutRelease } from "../checkout/checkout-release-decision";
 import { ContainerCheckoutStatus } from "../checkout/checkout-status-container";
 import { paymentRetryServices } from "../checkout/prepare-payment-retry-rpc";
-import { checkoutProviderLookup } from "../checkout/reopen-payment-page-rpc";
 import { StandaloneFeatureFlagSourcesLayer } from "../feature-flags/backend/standalone-feature-flag-sources";
 import { EntryPackWithdrawals } from "../passes/backend/entry-pack-withdrawals";
 import { UnlimitedPassWithdrawals } from "../passes/backend/unlimited-pass-withdrawals";
@@ -48,15 +43,23 @@ import { ReservationInviteeEmailKeys } from "../reservation-invitees/backend/res
 import { ReservationInviteeNoticeTransport } from "../reservation-invitees/backend/reservation-invitee-notice-transport";
 import { ReservationInviteeNoticeWorker } from "../reservation-invitees/backend/reservation-invitee-notice-worker";
 import { ReservationInvitees } from "../reservation-invitees/backend/reservation-invitees.service";
-import type { ReviewAccounts } from "../review-accounts/backend/review-accounts.repository";
 import { ReviewSandbox } from "../review-accounts/backend/review-sandbox.service";
 import { WithdrawableContractFamilies } from "../withdrawal/backend/withdrawable-contract-families";
 import { WithdrawalRepository } from "../withdrawal/backend/withdrawal.repository";
 import { WithdrawalService } from "../withdrawal/backend/withdrawal.service";
-import { withdrawalContractReaders } from "../withdrawal/backend/withdrawal-contract-readers";
+import { withdrawalContractReadersOverServices } from "../withdrawal/backend/withdrawal-contract-readers";
 import { WithdrawalEmails } from "../withdrawal/backend/withdrawal-emails.service";
 import { WithdrawalRecording } from "../withdrawal/backend/withdrawal-recording";
 import { WithdrawalReleaseGateForRun } from "../withdrawal/backend/withdrawal-release-gate-run";
+import {
+  ContainerAccountContact,
+  ContainerAccountSections,
+  ContainerCurrentAccount,
+} from "./container-customer-account";
+import {
+  type CustomerContainerServices,
+  customerContainerServices,
+} from "./customer-container-services";
 import { CustomerInvitedReservationsService } from "./customer-invited-reservations.service";
 import {
   CustomerReservationLayers,
@@ -76,7 +79,7 @@ const withFlagSources = <A, E, R>(layer: Layer.Layer<A, E, R>) =>
 
 const seatingMap = SeatingMapReleaseGate.Live;
 
-const email = WorkspaceEmailLayer.pipe(
+const email = WorkspaceEmailOverDatabase.pipe(
   Layer.provide(WorkspaceServerAnalyticsLayer)
 );
 
@@ -90,13 +93,19 @@ const reservationService = WorkspaceReservationService.Default.pipe(
   )
 );
 
+const reservationOwnership = CustomerAccountReservationOwnership.Default.pipe(
+  Layer.provide(
+    Layer.merge(ContainerCurrentAccount, CustomerAccountLinkRepository.Default)
+  )
+);
+
 const reservationAuthorization = ReservationAuthorizationService.Default.pipe(
   Layer.provide(
     Layer.mergeAll(
-      CustomerAccountReservationOwnership.ForProvidedAuthentication,
+      reservationOwnership,
       WorkspaceReservationRepository.Default,
       ReviewSandbox.Default,
-      ReservationInvitees.Live
+      ReservationInvitees.LiveOverDatabase
     )
   )
 );
@@ -128,7 +137,6 @@ const accessWith = <E>(
     )
   );
 
-/** Order statuses alone, keeping the status wiring's other services private. */
 /** The checkout status of a reservation, as the container reads it. */
 export const ContainerCheckoutStatusService = Layer.effect(
   CheckoutStatusService,
@@ -150,7 +158,7 @@ const noticeWorker = ReservationInviteeNoticeWorker.Default.pipe(
       reservationService,
       WithdrawalRepository.Default
     ).pipe(
-      Layer.provideMerge(ReservationInvitees.Live),
+      Layer.provideMerge(ReservationInvitees.LiveOverDatabase),
       Layer.provideMerge(WorkspaceReservationRepository.Default)
     )
   )
@@ -161,6 +169,13 @@ const cancellation = ReservationCancellation.Default.pipe(
   Layer.provideMerge(WorkspaceReservationRepository.Default),
   Layer.provide(ContainerDotypos)
 );
+
+const containerWithdrawalContractReaders =
+  withdrawalContractReadersOverServices.pipe(
+    Layer.provide(
+      Layer.merge(AccountingStorage.LiveOverDatabase, ContainerDotypos)
+    )
+  );
 
 const withdrawals = WithdrawalService.Default.pipe(
   Layer.provide(
@@ -178,15 +193,12 @@ const withdrawals = WithdrawalService.Default.pipe(
         )
       ),
       WithdrawalRecording.Default.pipe(
-        Layer.provide(withdrawalContractReaders),
-        Layer.provide(CustomerAccountContactService.ForProvidedAuthentication)
+        Layer.provide(containerWithdrawalContractReaders),
+        Layer.provide(ContainerAccountContact)
       )
     ).pipe(
       Layer.provideMerge(
-        Layer.mergeAll(
-          WithdrawalRepository.Default,
-          CustomerAccountSections.ForProvidedAuthentication
-        )
+        Layer.mergeAll(WithdrawalRepository.Default, ContainerAccountSections)
       )
     )
   )
@@ -251,9 +263,7 @@ const paymentPageWith = <E>(
  * lock and review accounts in `shared`.
  */
 const containerLayers = (
-  shared: Layer.Layer<
-    WorkspaceDatabase | WorkspaceDatabaseAdvisoryLock | ReviewAccounts
-  >
+  shared: Layer.Layer<CustomerContainerServices>
 ): CustomerReservationServiceLayers => {
   const over = <A, E, R>(layer: Layer.Layer<A, E, R>) =>
     layer.pipe(Layer.provide(shared));
@@ -268,7 +278,7 @@ const containerLayers = (
         Effect.map((reservation) => reservation?.locale ?? null),
         Effect.provide(over(WorkspaceReservationRepository.Default))
       ),
-    currentAccount: over(CurrentCustomerAccount.ForProvidedAuthentication),
+    currentAccount: over(ContainerCurrentAccount),
     history: (authorization) =>
       over(
         CustomerReservationHistoryWithAccessService.fromAccess(
@@ -307,7 +317,7 @@ const containerLayers = (
           Layer.provideMerge(
             Layer.merge(
               WorkspaceReservationRepository.Default,
-              ReservationInvitees.Live
+              ReservationInvitees.LiveOverDatabase
             )
           )
         )
@@ -324,7 +334,7 @@ const containerLayers = (
           Layer.provideMerge(
             Layer.merge(
               WorkspaceReservationRepository.Default,
-              ReservationInvitees.Live
+              ReservationInvitees.LiveOverDatabase
             )
           )
         )
@@ -345,7 +355,7 @@ const containerLayers = (
           Layer.provide(
             Layer.mergeAll(
               authorization,
-              AccountingStorage.Live,
+              AccountingStorage.LiveOverDatabase,
               WorkspaceReservationRepository.Default
             )
           )
@@ -361,10 +371,5 @@ const containerLayers = (
  */
 export const CustomerReservationContainerLayers = Layer.effect(
   CustomerReservationLayers,
-  Effect.map(
-    Effect.context<
-      WorkspaceDatabase | WorkspaceDatabaseAdvisoryLock | ReviewAccounts
-    >(),
-    (process) => containerLayers(Layer.succeedContext(process))
-  )
+  Effect.map(customerContainerServices, containerLayers)
 );

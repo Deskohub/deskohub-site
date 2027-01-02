@@ -44,6 +44,7 @@ const catalog: CustomerPassCatalog = {
     },
   ],
   unlimitedCoffeePrice: prices(49000),
+  entryPackCoffeePrice: prices(5000),
 };
 
 test("the stub lists the tier's pack sizes, else every size on sale", () => {

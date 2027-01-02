@@ -3,21 +3,15 @@ import {
   type DiscoveryOperation,
   discoveryTools,
 } from "@deskohub/workspace-ports";
-import {
-  Client,
-  StreamableHTTPClientTransport,
-} from "@modelcontextprotocol/client";
 import { Console, Effect, Schema } from "effect";
 import { Command, Flag } from "effect/cli";
-import { DHW_VERSION } from "./build-info";
 import { runCommand } from "./command-runtime";
-import { DhwConfig } from "./config/dhw-config.service";
+import { callPublicTool, usePublicApi } from "./public-api";
 
 const decodeInput = Schema.decodeUnknownEffect(
   Schema.fromJsonString(Schema.Record(Schema.String, Schema.Json))
 );
 
-/** Reuse the anonymous public API. The staff client's headers and session never enter these calls. */
 const discoveryCommand = (operation: DiscoveryOperation) =>
   Command.make(
     operation,
@@ -36,43 +30,27 @@ const discoveryCommand = (operation: DiscoveryOperation) =>
     ({ input, schema }) =>
       runCommand((json) =>
         Effect.gen(function* () {
-          const { baseUrl } = yield* DhwConfig;
           const args = yield* decodeInput(input);
           const name = discoveryTools[operation];
-          const response = yield* Effect.tryPromise(async (signal) => {
-            const client = new Client(
-              { name: "dhw", version: DHW_VERSION },
-              { versionNegotiation: { mode: "auto" } }
-            );
-            try {
-              await client.connect(
-                new StreamableHTTPClientTransport(new URL("/api/mcp", baseUrl)),
-                { signal }
-              );
-              if (schema) {
-                const { tools } = await client.listTools({}, { signal });
-                const tool = tools.find((item) => item.name === name);
-                if (!tool)
-                  throw new Error(
-                    "This Workspace does not offer that operation."
-                  );
-                return {
-                  description: tool.description,
-                  inputSchema: tool.inputSchema,
-                };
-              }
-              const result = await client.callTool(
-                { name, arguments: args },
-                { signal }
-              );
-              if (result.isError)
+          const response = yield* usePublicApi(async (client, signal) => {
+            if (schema) {
+              const { tools } = await client.listTools({}, { signal });
+              const tool = tools.find((item) => item.name === name);
+              if (!tool)
                 throw new Error(
-                  "The public request failed. Check --schema and the selected Workspace."
+                  "This Workspace does not offer that operation."
                 );
-              return result.structuredContent ?? result.content;
-            } finally {
-              await client.close();
+              return {
+                description: tool.description,
+                inputSchema: tool.inputSchema,
+              };
             }
+            const result = await callPublicTool(
+              client,
+              { name, arguments: args },
+              signal
+            );
+            return result.structuredContent ?? result.content;
           });
           yield* Console.log(
             JSON.stringify(response, null, json ? undefined : 2)

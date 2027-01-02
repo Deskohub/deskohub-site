@@ -784,6 +784,16 @@ describe("CoworkReservationForm advertised pricing", () => {
       expect(view.getByText("2 left after this")).toBeDefined();
       expect(view.getByText("Entry pack · 1 entry")).toBeDefined();
       expect(window.location.search).toContain(`pass=${openSpacePack.id}`);
+      // The pack was bought four weeks before the day it books, after any
+      // withdrawal period. The rule is the one a new buyer reads.
+      expect(
+        view.container.querySelector('a[href="/en-US/contact"]')?.parentElement
+          ?.textContent
+      ).toBe(
+        m
+          .coworkEntryPackBookingNotice({}, { locale: "en-US" })
+          .replaceAll(/<\/?contact>/g, "")
+      );
 
       const reservedDesk = elementOf(
         view.getByRole("radio", {

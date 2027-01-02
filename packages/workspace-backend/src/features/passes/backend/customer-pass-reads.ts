@@ -20,6 +20,7 @@ import {
   getOfferedEntryPack,
 } from "@deskohub/workspace-domain/features/cowork/cowork-entry-packs";
 import type { OrderId } from "@deskohub/workspace-domain/features/order/order";
+import { entryPackCoffeePrice } from "@deskohub/workspace-domain/features/passes/entry-pack-discovery";
 import { isPassPaidOrGranted } from "@deskohub/workspace-domain/features/passes/pass";
 import {
   entryPackOffers,
@@ -85,6 +86,7 @@ export const listCustomerPassOffers = Effect.fn("CustomerPasses.catalog")(
       entryPacks: entryPackOffers,
       unlimited: unlimitedPassOffers,
       unlimitedCoffeePrice: unlimitedPassCoffeePrice,
+      entryPackCoffeePrice,
     };
     return catalog;
   }
