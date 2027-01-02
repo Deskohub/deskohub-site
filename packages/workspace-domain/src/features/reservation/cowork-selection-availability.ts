@@ -132,6 +132,22 @@ const isSelectedCoworkOfferUnavailable = (
       !isCoworkOfferAvailable(selectedAvailability, { date, entryTier })
   );
 
+/**
+ * Whether the selected date has no place left in the selected tier, whatever
+ * its workstation. A Reserved Desk's own query names the chosen workstation,
+ * so the one without it tells.
+ */
+const isSelectedCoworkDayFull = (
+  { selection, workstationRequirement }: CoworkAvailabilityQueries,
+  current: CoworkAvailabilitySelection
+) =>
+  isSelectedCoworkOfferUnavailable(
+    current.entryTier === "reserved-desk"
+      ? workstationRequirement.availability
+      : selection.availability,
+    current
+  );
+
 /** Whether checkout waits on the queries, or on adding a workstation. */
 const isCoworkCheckoutPending = (
   { range, selection, workstationRequirement }: CoworkAvailabilityQueries,
@@ -189,6 +205,7 @@ export const evaluateCoworkSelectionAvailability = (
   return {
     ...evaluateCoworkCalendar(queries, current),
     workstation,
+    isDayFull: isSelectedCoworkDayFull(queries, current),
     checkout: evaluateCoworkCheckout(queries, workstation, current),
   };
 };

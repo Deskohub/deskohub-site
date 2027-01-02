@@ -3,12 +3,10 @@
 import { useEffect, useEffectEvent } from "react";
 import { subscribeAnalyticsAccountIdentity } from "@/features/account/analytics-identity";
 import type { CustomerAccountId } from "@/features/account/customer-account";
+import { verifiedAccount } from "@/features/account/verified-account";
 import { visitorConsent } from "@/features/cookie-consent/visitor-consent";
 import { recordDeviceAnalyticsConsent } from "@/features/legal/actions";
-import {
-  expectAccountDecision,
-  verifiedAccount,
-} from "@/features/legal/device-account-decision";
+import { expectAccountDecision } from "@/features/legal/device-account-decision";
 import { useWorkspaceAction } from "@/shared/utils/use-workspace-action";
 
 // The device's saved analytics choice; none before the visitor answers the

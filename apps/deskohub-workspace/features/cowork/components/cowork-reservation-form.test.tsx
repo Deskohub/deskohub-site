@@ -34,6 +34,8 @@ import {
 import { Schema } from "effect";
 import type { ComponentProps } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
+import { makeBrowserAccountSession } from "@/features/account/account-session.test-utils";
+import { customerAccountIdSchema } from "@/features/account/customer-account";
 import { publishQuoteTool } from "@/features/agent-tools/webmcp/site-tool-catalog";
 import {
   agentToolEventStream,
@@ -140,6 +142,12 @@ const getAdvertisedPrices = mock(
   (requests: ReadonlyArray<AdvertisedPriceRequest>) =>
     Promise.resolve(advertisedPricesResult(requests))
 );
+
+// Who is signed in when the form looks up the customer's own bookings.
+const accountSession = makeBrowserAccountSession();
+mock.module("@/features/account/auth.client", () => ({
+  authClient: accountSession.authClient,
+}));
 
 mock.module("@/features/cookie-consent", () => ({
   useVisitorConsent: () => false,
@@ -568,6 +576,134 @@ describe("CoworkReservationForm advertised pricing", () => {
 
   afterAll(async () => {
     await unregisterWorkspaceComponentTestEnv();
+  });
+
+  describe("with the customer's own booking in the way", () => {
+    const date = dateOffsetFromToday(3);
+    const contact = {
+      name: "Ada Lovelace",
+      email: testEmailAddressForAda,
+      phone: "+420777777777",
+    };
+    const checkoutCustomer = {
+      status: "linked",
+      replacesTypedContact: false,
+      existingCustomer: {
+        contact,
+        otherContact: contact,
+        initialMode: "account",
+        hasMarketingConsent: true,
+      },
+    } as const;
+
+    /** Answers with this availability and the customer's own booking. */
+    const serve = (
+      availability: Partial<WorkspaceAvailability>,
+      own: { readonly tier: string; readonly monitorOption?: string }
+    ) => {
+      accountSession.signIn(customerAccountIdSchema.make("account-a"));
+      const fetched = stubFetch((request) =>
+        Promise.resolve(
+          jsonResponse(
+            String(request).startsWith("/api/customer/reservations")
+              ? {
+                  current: [
+                    {
+                      orderId: "01a2d599-7790-7bd2-8eb2-f621aaff7ed6",
+                      product: { kind: "cowork", tier: own.tier },
+                      status: "confirmed",
+                      startsAt: `${date}T07:00:00Z`,
+                      endsAt: `${date}T15:00:00Z`,
+                      bookedSelection: {
+                        selection: { monitorOption: own.monitorOption },
+                      },
+                    },
+                  ],
+                }
+              : { ...availabilityResponse, date, ...availability }
+          )
+        )
+      );
+      return () =>
+        fetched.mock.calls.filter(([request]) =>
+          String(request).startsWith("/api/customer/reservations")
+        ).length;
+    };
+    const notice = ({ container }: ReturnType<typeof renderForm>) =>
+      container
+        .querySelector("#reservation-repeated-booking-open")
+        ?.closest("[data-existing-booking]")
+        ?.getAttribute("data-existing-booking");
+    const blocked = ({ container }: ReturnType<typeof renderForm>) =>
+      container.querySelector("[data-reservation-unavailable=true][disabled]");
+
+    test.each(["2x27-qhd", undefined] as const)(
+      "leads to it on a full day with the workstation %s",
+      async (monitorOption) => {
+        workspaceUseSearchParams.mockReturnValue(new URLSearchParams());
+        serve(
+          {
+            unavailableDates: [date],
+            unavailableMonitorOptions: [...workspaceProductMonitorOptions],
+          },
+          { tier: "reserved-desk", monitorOption }
+        );
+
+        const view = renderForm({
+          checkoutCustomer,
+          initialValues: reservedDeskFormValues(date, monitorOption),
+        });
+
+        await waitFor(() => expect(notice(view)).toBe("full"));
+        expect(blocked(view)).not.toBeNull();
+      }
+    );
+
+    test.each([
+      ["leads to it", "2x27-qhd", "paid"],
+      ["stays silent about another one", "1x32-4k", undefined],
+    ] as const)(
+      "%s when only the workstation is gone",
+      async (_label, monitorOption, expected) => {
+        workspaceUseSearchParams.mockReturnValue(new URLSearchParams());
+        const reads = serve(
+          { unavailableDates: [], unavailableMonitorOptions: ["2x27-qhd"] },
+          { tier: "reserved-desk", monitorOption }
+        );
+        const client = new QueryClient();
+
+        const view = renderForm(
+          {
+            checkoutCustomer,
+            initialValues: reservedDeskFormValues(date, "2x27-qhd"),
+          },
+          client
+        );
+
+        await waitFor(() => expect(blocked(view)).not.toBeNull());
+        await waitFor(() => expect(reads()).toBe(1));
+        await waitFor(() => expect(client.isFetching()).toBe(0));
+        await waitFor(() => expect(notice(view)).toBe(expected));
+      }
+    );
+
+    test("leads to it after the last entry of a pass paid for it", async () => {
+      const passId = orderIdSchema.make("a3bcb9c7-6e85-4874-bd3e-3788103596ba");
+      workspaceUseSearchParams.mockReturnValue(new URLSearchParams());
+      serve({ unavailableDates: [] }, { tier: "open-space" });
+
+      const view = renderForm({
+        checkoutCustomer,
+        bookingPasses: {
+          packs: [],
+          claimedDates: [plainDateStringSchema.make(date)],
+        },
+        initialEntryPack: { kind: "applied", packId: passId },
+        initialValues: { ...coworkReservationDefaultValues, date, ...contact },
+      });
+
+      await waitFor(() => expect(notice(view)).toBe("paid"));
+    });
   });
 
   describe("Cowork pass purchase offers", () => {

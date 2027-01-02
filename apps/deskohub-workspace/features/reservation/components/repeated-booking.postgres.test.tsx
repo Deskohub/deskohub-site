@@ -2,7 +2,11 @@ import "@/shared/polyfills/temporal";
 import "@/shared/testing/workspace-test-env";
 
 import { afterAll, afterEach, describe, expect, mock, test } from "bun:test";
-import { DotyposService, DotyposTableIdSchema } from "@deskohub/dotypos";
+import {
+  DotyposService,
+  DotyposTableIdSchema,
+  DotyposUnavailable,
+} from "@deskohub/dotypos";
 import { NexiOrderIdSchema } from "@deskohub/nexi";
 import { testEmailAddress } from "@deskohub/test-email";
 import { reservationOrderIssuanceSchema } from "@deskohub/workspace-domain/features/reservation/reservation-order";
@@ -198,16 +202,20 @@ describe.skipIf(!postgresDatabase)(
       authors.push(author);
       const customer = syntheticDotyposCustomerId();
       const records: ReturnType<typeof dotyposCreatedReservationFixture>[] = [];
+      const createReservation = mock<
+        DotyposService["Service"]["createReservation"]
+      >((input) =>
+        Effect.sync(() => {
+          const record = dotyposCreatedReservationFixture(
+            `dotypos-hold-${crypto.randomUUID()}`,
+            input
+          );
+          records.push(record);
+          return record;
+        })
+      );
       const provider = Layer.mock(DotyposService, {
-        createReservation: (input) =>
-          Effect.sync(() => {
-            const record = dotyposCreatedReservationFixture(
-              `dotypos-hold-${crypto.randomUUID()}`,
-              input
-            );
-            records.push(record);
-            return record;
-          }),
+        createReservation,
         listActiveReservationsOverlapping: () => Effect.sync(() => records),
         ...holdReleaseDotypos({
           getReservationStatus: () => Effect.succeed("NEW"),
@@ -283,7 +291,10 @@ describe.skipIf(!postgresDatabase)(
         book(input).pipe(
           Effect.andThen(
             Effect.gen(function* () {
-              const row = (yield* Effect.promise(orders)).at(-1);
+              const row = (yield* Effect.promise(orders)).find(
+                ({ paymentState, reservationState }) =>
+                  reservationState === "held" && paymentState === "not_started"
+              );
               if (!row) throw new Error("Expected an order");
               yield* payments.start(row);
               return {
@@ -296,11 +307,26 @@ describe.skipIf(!postgresDatabase)(
           Effect.catchTag("CheckoutAttemptBookedError", (existing) =>
             Effect.succeed(toExistingBooking(existing, "en-US"))
           ),
+          Effect.catchTag("DotyposUnavailable", () =>
+            Effect.succeed({ status: "error", message: "failed" })
+          ),
           Effect.map((data) => ({ data })),
           Effect.runPromise
         )
       );
       return {
+        /** Dotypos refuses the next booking without making it. */
+        refuseNextBooking: () =>
+          createReservation.mockImplementationOnce(() =>
+            Effect.fail(
+              new DotyposUnavailable({
+                operation: "createReservation",
+                reason: "rate-limited",
+                httpStatus: 429,
+                request: "reservation.create",
+              })
+            )
+          ),
         payable: async () =>
           (await orders()).map(({ reservationState, paymentState }) => [
             reservationState,
@@ -375,6 +401,28 @@ describe.skipIf(!postgresDatabase)(
 
       expect(form.asks()).toBe(true);
       expect(await payable()).toEqual([["held", "pending"]]);
+    });
+
+    test("asks when a failed try is sent again after another tab started paying", async () => {
+      const { payable, refuseNextBooking } = await signIn();
+      refuseNextBooking();
+      const failed = openForm();
+      await failed.submit();
+      const other = openForm();
+      await other.submit();
+      other.close();
+
+      await failed.submit();
+
+      const [first, , again] = preparePayState.mock.calls;
+      expect(again?.[0].checkoutAttemptId).toBe(
+        first?.[0].checkoutAttemptId ?? ""
+      );
+      expect(failed.asks()).toBe(true);
+      expect(await payable()).toEqual([
+        ["draft", "not_started"],
+        ["held", "pending"],
+      ]);
     });
 
     test("asks on a reloaded page, and books another one when told to", async () => {

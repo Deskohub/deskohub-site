@@ -393,6 +393,29 @@ export function CoworkReservationForm({
     selection
   );
 
+  // What the customer's own booking may have taken: the day's last place, only
+  // the selected workstation, or the day of the pack.
+  const { isDayFull } = selectionAvailability;
+  const placeTaken =
+    isDayFull || packUnavailable || workstation.isSelectedMonitorUnavailable;
+  const requested =
+    selection.date && placeTaken
+      ? {
+          kind: "cowork" as const,
+          entryTier: selectedTier,
+          ...getCoworkReservationInterval(
+            selectedTier,
+            selection.date,
+            isOvernightStay ? "overnight" : undefined
+          ),
+          ...(!isDayFull && {
+            otherPlaceFree: true,
+            ...(!packUnavailable && {
+              takenMonitorOption: selectedMonitorOption,
+            }),
+          }),
+        }
+      : undefined;
   const checkoutForm = (
     <ReservationCheckoutForm
       checkoutCustomer={checkoutCustomer}
@@ -401,27 +424,13 @@ export function CoworkReservationForm({
         packUnavailable
           ? {
               ...availability,
+              requested,
               unavailableMessage: m.coworkEntryPackUnavailableDescription(
                 {},
                 { locale }
               ),
             }
-          : {
-              ...availability,
-              // A taken workstation says nothing about the seats of the day.
-              requested:
-                selection.date && !selectedMonitorOption
-                  ? {
-                      kind: "cowork",
-                      entryTier: selectedTier,
-                      ...getCoworkReservationInterval(
-                        selectedTier,
-                        selection.date,
-                        isOvernightStay ? "overnight" : undefined
-                      ),
-                    }
-                  : undefined,
-            }
+          : { ...availability, requested }
       }
       checkoutSessionId={checkoutSessionId}
       form={form}

@@ -82,6 +82,29 @@ describe("evaluateCoworkSelectionAvailability", () => {
     ).toEqual(new Set([date, otherDate]));
   });
 
+  test("tells a full day from a taken workstation", () => {
+    const current = {
+      date,
+      entryTier: "reserved-desk",
+      monitorOption: "2x27-qhd",
+    } as const;
+    const gone = settled({
+      unavailableDates: [date],
+      unavailableMonitorOptions: ["2x27-qhd"],
+    });
+    const isDayFull = (workstationRequirement: typeof gone) =>
+      evaluateCoworkSelectionAvailability(
+        { range: pending, selection: gone, workstationRequirement },
+        current
+      ).isDayFull;
+
+    expect(isDayFull(gone)).toBe(true);
+    expect(
+      isDayFull(settled({ unavailableMonitorOptions: ["2x27-qhd"] }))
+    ).toBe(false);
+    expect(isDayFull(settled(workstationRequired))).toBe(false);
+  });
+
   test("disables no calendar date until the range settles", () => {
     const state = evaluateCoworkSelectionAvailability(
       { range: pending, selection: idle, workstationRequirement: idle },

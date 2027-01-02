@@ -12,6 +12,7 @@ import {
   useRef,
   useState,
 } from "react";
+import { useAccountChange } from "@/features/account/verified-account";
 import {
   type CheckoutSessionId,
   createCheckoutAttemptId,
@@ -123,6 +124,13 @@ export function useReservationCheckout({
   const [submissionError, setSubmissionError] = useState<string>();
   const [repeatedBooking, setRepeatedBooking] =
     useState<ReservationExistingBooking>();
+  // The server answers about the account that sent the submission. Once
+  // another one signs in, or this one leaves, its booking isn't shown.
+  const accountChangedRef = useRef(false);
+  useAccountChange(() => {
+    accountChangedRef.current = true;
+    setRepeatedBooking(undefined);
+  });
   const analyticsProperties = useMemo(
     () => getReservationAnalyticsProperties(searchParams),
     [searchParams]
@@ -163,6 +171,10 @@ export function useReservationCheckout({
       }
 
       const existingBooking = getExistingBooking(data);
+      if (existingBooking && accountChangedRef.current) {
+        setSubmissionError(m.reservationErrorMessage({}, { locale }));
+        return;
+      }
       if (existingBooking?.choice) {
         setRepeatedBooking({
           ...existingBooking.choice,
@@ -244,6 +256,7 @@ export function useReservationCheckout({
 
     setSubmissionError(undefined);
     setRepeatedBooking(undefined);
+    accountChangedRef.current = false;
     hasTrackedSuccessfulSubmission.current = false;
     window.scrollTo({ top: 0, behavior: "instant" });
 

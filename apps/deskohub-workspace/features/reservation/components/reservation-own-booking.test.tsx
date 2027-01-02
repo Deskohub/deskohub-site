@@ -1,15 +1,35 @@
 import "@/shared/polyfills/temporal";
-import { afterAll, afterEach, describe, expect, spyOn, test } from "bun:test";
+import {
+  afterAll,
+  afterEach,
+  beforeEach,
+  describe,
+  expect,
+  mock,
+  spyOn,
+  test,
+} from "bun:test";
 import { customerApiClientHeader } from "@deskohub/workspace-customer-api/client-header";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { makeBrowserAccountSession } from "@/features/account/account-session.test-utils";
+import { customerAccountIdSchema } from "@/features/account/customer-account";
 import {
   registerWorkspaceComponentTestEnv,
   unregisterWorkspaceComponentTestEnv,
 } from "@/shared/testing/workspace-component-test-env";
 import type { RequestedReservationTime } from "./reservation-own-booking";
 
+const session = makeBrowserAccountSession();
+mock.module("@/features/account/auth.client", () => ({
+  authClient: session.authClient,
+}));
+const accounts = {
+  a: customerAccountIdSchema.make("account-a"),
+  b: customerAccountIdSchema.make("account-b"),
+};
+
 registerWorkspaceComponentTestEnv();
-const { cleanup, render, waitFor } = await import(
+const { act, cleanup, render, waitFor } = await import(
   "@testing-library/react/pure"
 );
 const { ReservationOwnBooking } = await import("./reservation-own-booking");
@@ -24,6 +44,7 @@ const room = {
 };
 
 const read = spyOn(globalThis, "fetch");
+beforeEach(() => session.signIn(accounts.a));
 afterEach(() => {
   cleanup();
   read.mockReset();
@@ -44,6 +65,7 @@ const show = async (
       <ReservationOwnBooking locale="en-US" requested={requested} />
     </QueryClientProvider>
   );
+  await waitFor(() => expect(read).toHaveBeenCalled());
   await waitFor(() => expect(client.isFetching()).toBe(0));
   return view.container.querySelector(
     `a[href="/en-US/reservation/status/${orderId}"]`
@@ -103,5 +125,126 @@ describe("a taken place", () => {
     ["one made outside the website", [{ ...room, orderId: undefined }]],
   ])("says nothing more for a customer with %s", async (_name, current) => {
     expect(await show(current)).toBeNull();
+  });
+});
+
+describe("a taken workstation", () => {
+  const desk = (monitorOption?: string) => ({
+    ...room,
+    product: { kind: "cowork", tier: "reserved-desk" },
+    bookedSelection: { selection: { monitorOption } },
+  });
+  const requested = {
+    kind: "cowork",
+    entryTier: "reserved-desk",
+    takenMonitorOption: "2x27-qhd",
+    otherPlaceFree: true,
+    ...at,
+  } as const;
+
+  test("leads to the customer's own booking of that workstation", async () => {
+    const link = await show([desk("2x27-qhd")], requested);
+
+    expect(
+      link
+        ?.closest("[data-existing-booking]")
+        ?.getAttribute("data-existing-booking")
+    ).toBe("pending");
+  });
+
+  test.each(["1x32-4k", undefined])(
+    "isn't explained by their desk with the workstation %s",
+    async (monitorOption) => {
+      expect(await show([desk(monitorOption)], requested)).toBeNull();
+    }
+  );
+
+  test("leads to any desk of theirs once the day is full", async () => {
+    const link = await show([desk()], {
+      ...requested,
+      takenMonitorOption: undefined,
+      otherPlaceFree: undefined,
+    });
+
+    expect(link?.closest("[data-existing-booking=full]")).not.toBeNull();
+  });
+});
+
+describe("the account behind the answer", () => {
+  const openSlot = async () => {
+    read.mockImplementation(
+      Object.assign(() => Promise.resolve(Response.json({ current: [room] })), {
+        preconnect: fetch.preconnect,
+      })
+    );
+    const client = new QueryClient();
+    const form = () =>
+      render(
+        <QueryClientProvider client={client}>
+          <ReservationOwnBooking
+            locale="en-US"
+            requested={{ kind: "meeting-room", ...at }}
+          />
+        </QueryClientProvider>
+      );
+    const view = form();
+    const link = ({ container } = view) => container.querySelector("a");
+    await waitFor(() => expect(link()).not.toBeNull());
+    return { client, form, link, view };
+  };
+  const answer = (respond: () => Promise<Response>) =>
+    read.mockImplementation(
+      Object.assign(respond, { preconnect: fetch.preconnect })
+    );
+
+  test("isn't shown again once a refresh is refused", async () => {
+    const { client, form, link, view } = await openSlot();
+    view.unmount();
+    answer(() => Promise.resolve(new Response(null, { status: 401 })));
+    const reads = read.mock.calls.length;
+
+    const again = form();
+    await waitFor(() => expect(read.mock.calls.length).toBeGreaterThan(reads));
+    await waitFor(() => expect(client.isFetching()).toBe(0));
+
+    expect(link(again)).toBeNull();
+  });
+
+  test("disappears when they sign out in another tab", async () => {
+    const { client, link } = await openSlot();
+    answer(() => Promise.resolve(new Response(null, { status: 401 })));
+
+    await act(async () => session.changeInAnotherTab(undefined));
+
+    expect(link()).toBeNull();
+    await waitFor(() =>
+      expect(
+        client
+          .getQueryCache()
+          .getAll()
+          .filter(({ state }) => state.data !== undefined)
+      ).toEqual([])
+    );
+  });
+
+  test("disappears before another account's answer arrives", async () => {
+    const { link } = await openSlot();
+    const next = Promise.withResolvers<Response>();
+    answer(() => next.promise);
+    const reads = read.mock.calls.length;
+
+    await act(async () => session.changeInAnotherTab(accounts.b));
+    await waitFor(() => expect(read.mock.calls.length).toBeGreaterThan(reads));
+    expect(link()).toBeNull();
+
+    const own = "01a2d599-7790-7bd2-8eb2-f621aaff7ed7";
+    await act(async () =>
+      next.resolve(Response.json({ current: [{ ...room, orderId: own }] }))
+    );
+    await waitFor(() =>
+      expect(link()?.getAttribute("href")).toBe(
+        `/en-US/reservation/status/${own}`
+      )
+    );
   });
 });

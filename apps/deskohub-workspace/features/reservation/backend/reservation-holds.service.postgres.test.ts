@@ -359,7 +359,8 @@ describe.skipIf(!postgresDatabase)(
         readonly providerReads?: Pick<
           DotyposService["Service"],
           "listActiveReservationsOverlapping" | "getReservationWithoutCustomer"
-        >;
+        > &
+          Partial<Pick<DotyposService["Service"], "listReservations">>;
         readonly conditionalCancel?: DotyposService["Service"]["setReservationStatusIfMatches"];
         readonly teamPlan?: WorkspaceAvailabilityService["Service"]["getLiveTeamTablePlan"];
         readonly ensureAvailable?: Mock<
@@ -2927,6 +2928,23 @@ describe.skipIf(!postgresDatabase)(
           }
         );
 
+        // A full discount or a pass entry settles an order without a payment.
+        test("asks about a confirmed booking nobody had to pay for", async () => {
+          const { firstId, openPage, orders, request } = await openBooking();
+          await setPaymentState(firstId, "paid");
+          await postgres.pool.query(
+            "update workspace_reservations set reservation_state = 'confirmed' where id = $1",
+            [firstId]
+          );
+
+          expect(await openPage().holdFailure(request())).toMatchObject({
+            _tag: "CheckoutAttemptBookedError",
+            orderId: firstId,
+            payment: "paid",
+          });
+          expect(await orders()).toEqual([["confirmed", "paid"]]);
+        });
+
         test("keeps one payable order through Back, an edit and its undo", async () => {
           const { first, firstId, openPage, orders, request } =
             await openBooking();
@@ -3039,6 +3057,145 @@ describe.skipIf(!postgresDatabase)(
             expect(await orders()).toEqual([["held", paymentState]]);
           }
         );
+
+        // A try that made no hold, and what the same attempt goes on from.
+        describe.each([
+          ["a draft Dotypos refused", "refused"],
+          ["a booking whose reply was lost", "lost"],
+        ] as const)("trying again after %s", (_label, failure) => {
+          const tryInFirstTab = async () => {
+            const author = await newAuthor();
+            const customer = syntheticDotyposCustomerId();
+            const dotypos = makeDotypos();
+            const create = requireValue(
+              dotypos.createReservation.getMockImplementation(),
+              "createReservation mock"
+            );
+            dotypos.createReservation.mockImplementationOnce((input) =>
+              failure === "refused"
+                ? Effect.fail(dotyposUnavailable("createReservation"))
+                : create(input).pipe(
+                    Effect.andThen(
+                      Effect.fail(
+                        new DotyposUncertain({
+                          operation: "createReservation",
+                          request: "reservation.create",
+                          reason: "timeout",
+                        })
+                      )
+                    )
+                  )
+            );
+            const tableId = DotyposTableIdSchema.make("team-table");
+            const holds = makeHolds({
+              dotypos,
+              teamPlan: () => Effect.succeed({ tableId, moves: [] }),
+              providerReads: {
+                ...dotypos,
+                listReservations: dotypos.listActiveReservationsOverlapping,
+              },
+            });
+            const request = (
+              ownBookingChoice: OwnBookingChoice | undefined = {}
+            ): HoldRequest => ({
+              ...holdRequest({
+                author,
+                customer,
+                reservation: visit,
+                ownBookingChoice,
+              }),
+              ...(kind === "table" && {
+                recheckTeamTableAuthority: Effect.void,
+              }),
+            });
+            const tried = request();
+            await holds.holdFailure(tried);
+            expect(await rowsOf(author)).toHaveLength(1);
+            return { author, holds, request, tried };
+          };
+          const bookInSecondTab = async ({
+            holds,
+            request,
+          }: Awaited<ReturnType<typeof tryInFirstTab>>) => {
+            const made = await holds.holdForAttempt(request());
+            if (made.kind !== "created") throw new Error("Expected a booking");
+            return made.reservationId;
+          };
+          const heldOrders = async (author: CustomerAccountId) =>
+            (await rowsOf(author))
+              .filter(({ reservationState }) => reservationState === "held")
+              .map(({ id, paymentState }) => [id, paymentState]);
+
+          test.each(["pending", "paid"] as const)(
+            "asks about a booking another tab made meanwhile, its payment %s",
+            async (paymentState) => {
+              const tab = await tryInFirstTab();
+              const orderId = await bookInSecondTab(tab);
+              await setPaymentState(orderId, paymentState);
+
+              expect(await tab.holds.holdFailure(tab.tried)).toMatchObject({
+                _tag: "CheckoutAttemptBookedError",
+                orderId,
+                payment: paymentState,
+              });
+              expect(await heldOrders(tab.author)).toEqual([
+                [orderId, paymentState],
+              ]);
+            }
+          );
+
+          test("keeps one hold when another tab made an unpaid one meanwhile", async () => {
+            const tab = await tryInFirstTab();
+            const replacedId = await bookInSecondTab(tab);
+
+            expect(await tab.holds.holdForAttempt(tab.tried)).toMatchObject({
+              earlierBookingReleased: true,
+            });
+
+            const held = await heldOrders(tab.author);
+            expect(held).toHaveLength(1);
+            expect(held[0]?.[0]).not.toBe(replacedId);
+          });
+
+          test("books beside it for a caller that can't ask its customer", async () => {
+            const tab = await tryInFirstTab();
+            const orderId = await bookInSecondTab(tab);
+            await setPaymentState(orderId, "pending");
+
+            await tab.holds.holdForAttempt({
+              ...tab.tried,
+              checkout: { ...tab.tried.checkout, ownBookingChoice: undefined },
+            });
+
+            expect(await heldOrders(tab.author)).toHaveLength(2);
+          });
+        });
+
+        test("asks when a form goes back to a selection it tried before its payment started", async () => {
+          const { author, dotypos, firstId, openPage, request } =
+            await openBooking();
+          await setPaymentState(firstId, "cancelled");
+          const sessionId = newSessionId();
+          const tried = request({ sessionId, reservation: elsewhen });
+          dotypos.createReservation.mockImplementationOnce(() =>
+            Effect.fail(dotyposUnavailable("createReservation"))
+          );
+          await openPage().holdFailure(tried);
+          const made = await openPage().holdForAttempt(request({ sessionId }));
+          if (made.kind !== "created") throw new Error("Expected a booking");
+          await setPaymentState(made.reservationId, "pending");
+
+          expect(await openPage().holdFailure(tried)).toMatchObject({
+            _tag: "CheckoutAttemptBookedError",
+            orderId: made.reservationId,
+            payment: "pending",
+          });
+          expect(
+            (await rowsOf(author)).filter(
+              ({ reservationState }) => reservationState === "held"
+            )
+          ).toHaveLength(1);
+        });
 
         test("replaces an unpaid hold another tab left", async () => {
           const { dotypos, openPage, orders, request } = await openBooking();

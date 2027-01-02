@@ -1,13 +1,11 @@
 "use client";
 
 import { customerApiClientHeader } from "@deskohub/workspace-customer-api/client-header";
-import {
-  type WorkspaceReservationId,
-  workspaceReservationIdSchema,
-} from "@deskohub/workspace-domain/features/reservation/persistence-contracts";
+import { workspaceReservationIdSchema } from "@deskohub/workspace-domain/features/reservation/persistence-contracts";
 import type { WorkspaceReservationKind } from "@deskohub/workspace-domain/features/reservation/reservation-kind";
-import { useQuery } from "@tanstack/react-query";
+import { skipToken, useQuery } from "@tanstack/react-query";
 import { Schema } from "effect";
+import { useVerifiedAccount } from "@/features/account/verified-account";
 import type { Locale } from "@/features/i18n";
 import { reservationStatusPath } from "@/features/reservation/routes";
 import { ReservationRepeatedBooking } from "./reservation-repeated-booking";
@@ -18,6 +16,10 @@ export type RequestedReservationTime = {
   readonly entryTier?: string;
   readonly startsAt: string;
   readonly endsAt: string;
+  /** Set when only this workstation is taken, and other places are free. */
+  readonly takenMonitorOption?: string;
+  /** Set when another place is free, so the booking isn't the last one. */
+  readonly otherPlaceFree?: boolean;
 };
 
 const ownReservationsSchema = Schema.Struct({
@@ -35,6 +37,13 @@ const ownReservationsSchema = Schema.Struct({
       endsAt: Schema.NullOr(Schema.String),
       setupStartsAt: Schema.optional(Schema.String),
       status: Schema.String,
+      bookedSelection: Schema.optional(
+        Schema.Struct({
+          selection: Schema.Struct({
+            monitorOption: Schema.optional(Schema.String),
+          }),
+        })
+      ),
     })
   ),
 });
@@ -57,31 +66,43 @@ const loadOwnReservations = async (signal: AbortSignal) => {
 const isBefore = (left: string, right: string) =>
   Temporal.Instant.compare(left, right) < 0;
 
-/** The order of the customer's own booking that holds the requested place. */
-const findOwnOrder = (
+/** The customer's own booking that holds the requested place. */
+const findOwnBooking = (
   { current }: OwnReservations,
   requested: RequestedReservationTime
-): WorkspaceReservationId | undefined =>
+) =>
   current.find(
-    ({ endsAt, party, product, setupStartsAt, startsAt, status }) => {
+    ({
+      bookedSelection,
+      endsAt,
+      party,
+      product,
+      setupStartsAt,
+      startsAt,
+      status,
+    }) => {
       const from = setupStartsAt ?? startsAt;
       return (
         (status === "pending" || status === "confirmed") &&
         (party === undefined || party.kind === "booked-for") &&
         (product.family ?? product.kind) === requested.kind &&
         product.tier === requested.entryTier &&
+        (requested.takenMonitorOption === undefined ||
+          bookedSelection?.selection.monitorOption ===
+            requested.takenMonitorOption) &&
         from !== null &&
         endsAt !== null &&
         isBefore(from, requested.endsAt) &&
         isBefore(requested.startsAt, endsAt)
       );
     }
-  )?.orderId;
+  );
 
 /**
  * Leads a signed-in customer to their own booking when it is what makes the
  * place they picked unavailable, as after a reload or in a new tab. Anyone
- * else's booking stays just unavailable: only the customer's own are read.
+ * else's booking stays just unavailable: only the customer's own are read, for
+ * the account signed in now, and nothing shows until that read succeeded.
  */
 export function ReservationOwnBooking({
   locale,
@@ -90,13 +111,17 @@ export function ReservationOwnBooking({
   readonly locale: Locale;
   readonly requested: RequestedReservationTime;
 }) {
-  const reservations = useQuery({
-    queryKey: ["own-reservations"],
-    queryFn: ({ signal }) => loadOwnReservations(signal),
+  const account = useVerifiedAccount();
+  const { data, isFetching, isSuccess } = useQuery({
+    queryKey: ["own-reservations", account],
+    queryFn: account ? ({ signal }) => loadOwnReservations(signal) : skipToken,
     retry: false,
+    gcTime: 0,
   });
-  const orderId =
-    reservations.data && findOwnOrder(reservations.data, requested);
+  // A failed refresh keeps the earlier answer, which may no longer be theirs.
+  const booking =
+    isSuccess && !isFetching ? findOwnBooking(data, requested) : undefined;
+  const orderId = booking?.orderId;
 
   return (
     <div className="empty:hidden" role="status">
@@ -104,7 +129,8 @@ export function ReservationOwnBooking({
         <ReservationRepeatedBooking
           booking={{
             orderId,
-            noOtherPlace: true,
+            payment: booking?.status === "confirmed" ? "paid" : "pending",
+            ...(!requested.otherPlaceFree && { noOtherPlace: true }),
             bookingUrl: `/${locale}${reservationStatusPath}/${orderId}`,
           }}
           locale={locale}

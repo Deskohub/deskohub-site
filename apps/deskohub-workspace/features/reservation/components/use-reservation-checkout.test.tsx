@@ -18,6 +18,8 @@ import {
 import { act, cleanup, renderHook } from "@testing-library/react";
 import { useAction } from "next-safe-action/hooks";
 import { Activity, type ReactNode } from "react";
+import { makeBrowserAccountSession } from "@/features/account/account-session.test-utils";
+import { customerAccountIdSchema } from "@/features/account/customer-account";
 import type { PreparedOfficeCheckout } from "@/features/checkout/prepared-office-checkout";
 import { m } from "@/features/i18n";
 import type { PreparePayStateInput } from "@/features/reservation/actions/prepare-pay-state.schema";
@@ -46,6 +48,14 @@ type PreparePayStateData =
     })
   | { readonly status: "error"; readonly message: string };
 
+const accountSession = makeBrowserAccountSession();
+mock.module("@/features/account/auth.client", () => ({
+  authClient: accountSession.authClient,
+}));
+const accounts = {
+  a: customerAccountIdSchema.make("account-a"),
+  b: customerAccountIdSchema.make("account-b"),
+};
 const leaveDocument = mock((_url: string) => true);
 const documentNavigation = await import("@/shared/browser/document-navigation");
 mock.module("@/shared/browser/document-navigation", () => ({
@@ -377,6 +387,78 @@ describe("useReservationCheckout", () => {
       expect(another?.checkoutAttemptId).not.toBe(asked?.checkoutAttemptId);
       expect(result.current.repeatedBooking).toBeUndefined();
       expect(push).toHaveBeenCalledTimes(2);
+    });
+
+    describe("the customer's booking once the account changes in another tab", () => {
+      const orderId = workspaceReservationIdSchema.make(
+        "01a2d599-7790-7bd2-8eb2-f621aaff7ed6"
+      );
+      const answer = {
+        data: {
+          status: "existing_booking",
+          redirectUrl: `/en-US/reservation/status/${orderId}`,
+          orderId,
+          payment: "pending",
+        },
+      } as const;
+      const openAsA = async () => {
+        accountSession.signIn(accounts.a);
+        const { result } = await renderPrepared();
+        await act(async () => {
+          window.dispatchEvent(
+            Object.assign(new Event("pageshow"), { persisted: true })
+          );
+        });
+        return {
+          result,
+          submit: () =>
+            act(async () => {
+              await result.current.startCheckout({
+                advertisedPriceToken: "signed-price",
+                reservation: reservationFor(7),
+              });
+            }),
+        };
+      };
+
+      test.each([
+        ["signs out", undefined],
+        ["signs in somebody else", accounts.b],
+      ])("goes when it %s", async (_label, next) => {
+        const { result, submit } = await openAsA();
+        executeAsync.mockResolvedValue(answer);
+        await submit();
+        expect(result.current.repeatedBooking?.orderId).toBe(orderId);
+
+        await act(async () => accountSession.changeInAnotherTab(next));
+
+        expect(result.current.repeatedBooking).toBeUndefined();
+      });
+
+      test("never comes when the answer arrives after the change", async () => {
+        const { result, submit } = await openAsA();
+        executeAsync.mockImplementation(async () => {
+          accountSession.changeInAnotherTab(accounts.b);
+          return answer;
+        });
+
+        await submit();
+
+        expect(result.current.repeatedBooking).toBeUndefined();
+        expect(result.current.submissionError).toBe(genericError);
+      });
+
+      test("stays when the page only checks the session again", async () => {
+        const { result, submit } = await openAsA();
+        executeAsync.mockResolvedValue(answer);
+        await submit();
+
+        await act(async () => {
+          window.dispatchEvent(new Event("focus"));
+        });
+
+        expect(result.current.repeatedBooking?.orderId).toBe(orderId);
+      });
     });
 
     test("hands over the hold, so it doesn't count as taken", async () => {
