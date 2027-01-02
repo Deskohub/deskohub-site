@@ -22,13 +22,18 @@ import { makeRecordingAdvisoryLock } from "../../db/postgres-advisory-lock.test-
 import { makeRecordingWorkspaceDatabase } from "../../db/recording-database.test-utils";
 import { previewExternalProviders } from "../../shared/preview-external-providers";
 import { makePreviewHarness } from "../../shared/preview-external-providers.test-utils";
-import { validTaskPublicationFor } from "../../shared/preview-host-markers.test-utils";
+import {
+  installedPreviewStatement,
+  ordinaryHostStatement,
+  validTaskPublicationFor,
+} from "../../shared/preview-host-markers.test-utils";
 import {
   bindingFor,
   configured,
   runtimeFor,
   runtimeSettingsFor,
 } from "../../shared/preview-runtime.test-utils";
+import { workspaceHost } from "../../shared/workspace-host";
 import { CallerContextLive } from "../../workspace-rpc-handlers";
 import { workspaceCheckoutCustomerNetworkDetails } from "../checkout/backend/fulfillment/network-details.service";
 import { checkoutAccountAuthentication } from "../checkout/checkout-discount-runtime";
@@ -179,6 +184,23 @@ const ordinarySettings = {
   DOTYPOS_REFRESH_TOKEN: "synthetic-refresh",
 };
 
+/** What the host states it is, with the task publication it was given. */
+const statementOf = (
+  options: HostOptions,
+  runtime: ReturnType<typeof runtimeFor>,
+  role: "api" | "tasks-worker"
+) => {
+  if (options.taskPublicationOnly) {
+    return Layer.merge(
+      workspaceHost("installed-preview"),
+      validTaskPublicationFor(runtime, "api")
+    );
+  }
+  return options.role === "ordinary"
+    ? ordinaryHostStatement
+    : installedPreviewStatement(bindingFor(runtime), role);
+};
+
 /** An API with its own synthetic data; a verified installed preview's by default. */
 const installedHost = async (prNumber: number, options: HostOptions = {}) => {
   const database = await makeRecordingWorkspaceDatabase((sql) => {
@@ -326,9 +348,7 @@ const installedHost = async (prNumber: number, options: HostOptions = {}) => {
             ),
           }
     ),
-    options.taskPublicationOnly
-      ? validTaskPublicationFor(runtime, "api")
-      : Layer.empty
+    statementOf(options, runtime, role)
   );
   return {
     database,

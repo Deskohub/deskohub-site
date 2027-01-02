@@ -1,5 +1,7 @@
 import { ConfiguredCloudTasksPublisher } from "@deskohub/workspace-backend/shared/backend/queue/configured-cloud-tasks-publisher";
 import type { QueuePublisher } from "@deskohub/workspace-backend/shared/backend/queue/queue-publisher";
+import { desiredPreviewEnvironment } from "@deskohub/workspace-cloud-run/preview-environment";
+import { previewSettingPrefix } from "@deskohub/workspace-cloud-run/preview-environment-proof";
 import {
   type PreviewRole,
   previewAutomationQueues,
@@ -8,7 +10,9 @@ import {
   previewProject,
   previewServiceOrigin,
 } from "@deskohub/workspace-cloud-run/preview-generation";
+import { deskohubRepositoryId } from "@deskohub/workspace-cloud-run/preview-proof-target";
 import { sandboxServiceAccount } from "@deskohub/workspace-infrastructure/src/config/stack-config.test-utils";
+import { previewEnvironmentServiceProps } from "@deskohub/workspace-infrastructure/src/preview/preview-environment-service-props";
 import {
   type PreviewTarget,
   previewImageRepository,
@@ -16,6 +20,7 @@ import {
 } from "@deskohub/workspace-infrastructure/src/preview/preview-services";
 import { ConfigProvider, Effect } from "effect";
 import { FetchHttpClient } from "effect/http";
+import { target } from "./preview-environment-routes.test-utils";
 
 /**
  * The manual sandbox preview as the backend preview workflow deploys it: a
@@ -98,6 +103,42 @@ export const manualPreviewDeployments: readonly PreviewTarget[] = [
     automationQueue: previewAutomationQueues.manual,
   },
 ];
+
+/**
+ * Every setting named as a preview's that the manual or the per-PR stack
+ * declares on a service.
+ */
+export const declaredPreviewSettings = (): ReadonlyArray<string> => {
+  const expected = target();
+  const perPr = {
+    desired: desiredPreviewEnvironment({
+      repository_id: deskohubRepositoryId,
+      pr_number: expected.prNumber,
+      head_ref: expected.headRef,
+      head_sha: expected.commitSha,
+    }),
+    image: manualPreviewTarget.image,
+    deploymentId: expected.deploymentId,
+    neonBranchId: expected.neonBranchId,
+    databaseVersion: "1",
+    databaseEndpoint: expected.databaseEndpoint,
+    callbackOriginDigest: "7".repeat(64),
+  };
+  const services = (
+    ["api", "tasks-worker", "scheduler-worker"] as const
+  ).flatMap((role) => [
+    previewEnvironmentServiceProps(role, perPr),
+    ...manualPreviewDeployments.map((deployment) =>
+      previewServiceProps(role, deployment)
+    ),
+  ]);
+  const names = services.flatMap(({ template }) =>
+    template.containers.flatMap(({ env }) => env.map(({ name }) => name))
+  );
+  return [...new Set(names)]
+    .filter((name) => name.startsWith(previewSettingPrefix))
+    .sort();
+};
 
 /** A role's container environment, each secret reference a synthetic value. */
 const serviceEnvironment = (role: PreviewRole, deployment: PreviewTarget) => {

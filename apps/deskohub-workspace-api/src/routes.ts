@@ -1,5 +1,9 @@
 import { isMatchingSecret } from "@deskohub/secret-comparison";
 import {
+  ordinaryWorkspaceHost,
+  workspaceHost,
+} from "@deskohub/workspace-backend/shared/workspace-host";
+import {
   backendRevisionHeader,
   cloudRunRevisionHeader,
   nightlyWorkerServices,
@@ -110,6 +114,29 @@ const previewProof = (role: PreviewRole) =>
     };
   }).pipe(Effect.orElseSucceed(() => undefined));
 
+const deploymentStage = Config.String("WORKSPACE_DEPLOYMENT_STAGE").pipe(
+  Config.withDefault("")
+);
+
+const ordinaryStages: readonly string[] = [
+  "production",
+  "development",
+  "sandbox",
+];
+
+/**
+ * A named ordinary stage must have no preview setting, or the service doesn't
+ * start. The manual preview proves its generation, not a PR's own
+ * installation, so it stays unproven, like a host without a known stage.
+ */
+const declaredHost = Layer.unwrap(
+  Effect.map(deploymentStage, (stage) =>
+    ordinaryStages.includes(stage)
+      ? ordinaryWorkspaceHost
+      : workspaceHost("unproven")
+  )
+);
+
 const probePath = "/api/internal/backend-preview";
 const privateHeaders = { "cache-control": "private, no-store" };
 const unavailable = HttpServerResponse.empty({
@@ -150,9 +177,7 @@ export const workspaceRoutes = <E, R>(
         WorkspaceServiceRole,
         "WORKSPACE_SERVICE_ROLE"
       );
-      const stage = yield* Config.String("WORKSPACE_DEPLOYMENT_STAGE").pipe(
-        Config.withDefault("")
-      );
+      const stage = yield* deploymentStage;
       const proof =
         stage === "preview" && role !== "webhooks"
           ? yield* previewProof(role)
@@ -260,4 +285,4 @@ export const workspaceRoutes = <E, R>(
         Layer.merge(roleRoutes, probe).pipe(Layer.provide(requireGeneration))
       );
     })
-  );
+  ).pipe(Layer.provide(declaredHost));

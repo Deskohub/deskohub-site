@@ -15,6 +15,7 @@ import { ReviewAccounts } from "@deskohub/workspace-backend/features/review-acco
 import { previewTaskPublication } from "@deskohub/workspace-backend/shared/backend/queue/preview-task-publication";
 import { previewExternalProviders } from "@deskohub/workspace-backend/shared/preview-external-providers";
 import { makePreviewHarness } from "@deskohub/workspace-backend/shared/preview-external-providers.test-utils";
+import { installedPreviewStatement } from "@deskohub/workspace-backend/shared/preview-host-markers.test-utils";
 import { configured } from "@deskohub/workspace-backend/shared/preview-runtime.test-utils";
 import type { PreviewProofTarget } from "@deskohub/workspace-cloud-run/preview-proof-target";
 import { noCoworkBookingPasses } from "@deskohub/workspace-domain/features/cowork/cowork-entry-packs";
@@ -270,6 +271,7 @@ const open = async (
   const { dotypos, calendarResources, calendar } = makePreviewHarness("cowork");
   const services = Layer.mergeAll(
     configured({ ...apiEnv(target), DATABASE_URL: syntheticDatabaseUrl }),
+    installedPreviewStatement(bindingFor(target)),
     incompleteApi
       ? previewTaskPublication(undefined)
       : previewExternalProviders({

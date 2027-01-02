@@ -10,6 +10,9 @@ import {
   snapshotProofTarget,
 } from "./preview-proof-target";
 
+/** What the name of every setting only a preview service carries starts with. */
+export const previewSettingPrefix = "WORKSPACE_PREVIEW_";
+
 /** The variables checked against the controller target, apart from the redacted database URL. */
 export const previewRuntimeVariables = Object.freeze([
   "K_SERVICE",
