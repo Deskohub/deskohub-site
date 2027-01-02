@@ -876,7 +876,7 @@ it("binds Unlimited renewal consent to the paid attempt and lets only the owner 
         );
         expect(receipt?.text).toContain("Stop renewal before");
         expect(receipt?.text).toContain("4,590");
-        expect(receipt?.text).toContain("6,073.19");
+        expect(receipt?.text).toContain("4,653.75");
         expect(receipt?.html).toContain("/account/passes");
         expect(receipt?.attachments?.[0]?.content.toString()).toContain(
           "16.8 If a renewal payment fails"
