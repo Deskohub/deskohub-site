@@ -36,6 +36,7 @@ import {
   PreviewExternalProviders,
   previewExternalProviders,
 } from "@deskohub/workspace-backend/shared/preview-external-providers";
+import { ordinaryHostStatement } from "@deskohub/workspace-backend/shared/preview-host-markers.test-utils";
 import {
   bindingFor,
   configured,
@@ -261,6 +262,7 @@ const callRpc = async <A, E>(
 ) => {
   const database = await makeRecordingWorkspaceDatabase();
   const host = Layer.mergeAll(
+    ordinaryHostStatement,
     database.layer,
     Layer.succeed(CustomerAuthentication, {
       currentUser: Effect.succeed(testCustomerSession),

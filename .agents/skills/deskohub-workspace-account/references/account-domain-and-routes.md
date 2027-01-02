@@ -446,8 +446,12 @@ glossary defines the customer account, reservation author, and tombstone.
     `SavedCardRefused` leaves the verification open, so show it as pending.
   - `checkoutCards` decides from the Pay state whose cards may pay, for an
     order `HeldCheckout` still confirms. An order that can't be paid answers
-    an empty list, and an outage fails. The website must skip it in its own mock-payment mode, which the API can't
-    see.
+    an empty list, and an outage fails. The website must skip it in its own
+    mock-payment mode, which the API can't see.
+  - Every method is behind `customerApiHost`, so a host that isn't proven is
+    refused before the session is read. Only a host stated as `ordinary` has
+    a card vault. An installed preview lists no cards at checkout and refuses
+    the other methods.
   - Nexi still sends the customer and its notification to the website.
 - Every route into `/account/legal` and `/account/deleted` starts with the
   modal closed. The dialog makes the background inert, closing it goes back to
@@ -532,7 +536,7 @@ glossary defines the customer account, reservation author, and tombstone.
   Apply the returned invalidations on the requesting website. Keep
   reservation access codes behind their separate authorized request.
   The ordinary website keeps its existing account loaders.
-- The host check covers `AccountPageRpcs`, `AvatarRpcs`,
+- The host check covers `AccountPageRpcs`, `AvatarRpcs`, `SavedCardsRpcs`,
   `Passes.coworkBookingPasses`, `Passes.entryPackGiftSignIn` and
   `ReservationPricing.advertisedPrices`. Each composition root states what
   its host is (`shared/workspace-host.ts`):

@@ -45,6 +45,11 @@ import {
 import { previewTaskPublication } from "../../shared/backend/queue/preview-task-publication";
 import { previewExternalProviders } from "../../shared/preview-external-providers";
 import {
+  installedPreviewStatement,
+  ordinaryHostStatement,
+  refusedHosts,
+} from "../../shared/preview-host-markers.test-utils";
+import {
   bindingFor,
   observingConfig,
   runtimeFor,
@@ -53,6 +58,7 @@ import {
 } from "../../shared/preview-runtime.test-utils";
 import { SealedStateKeys } from "../../shared/sealed-state-keys.service";
 import { capturedCloudLog } from "../../shared/testing/cloud-log-fixtures";
+import { type WorkspaceHost, workspaceHost } from "../../shared/workspace-host";
 import { CallerContextLive } from "../../workspace-rpc-handlers";
 import {
   decodeSignedPayState,
@@ -216,7 +222,8 @@ type HostOptions = {
   readonly current?: Partial<WorkspaceReservationRow> | null;
   readonly failing?: "workspace_reservations" | "customer_card_contracts";
   readonly settings?: Settings;
-  readonly marker?: Layer.Layer<never>;
+  /** What the host states it is, with its preview parts; ordinary by default. */
+  readonly stated?: Layer.Layer<WorkspaceHost>;
   readonly locale?: "cs-CZ" | "en-US";
 };
 
@@ -239,6 +246,7 @@ const serve = async <A, E, EHandlers>(
     | ReviewAccounts
     | WorkspaceDatabase
     | WorkspaceDatabaseAdvisoryLock
+    | WorkspaceHost
     | WorkspaceSessionAuthority
   >,
   options: HostOptions,
@@ -280,11 +288,13 @@ const serve = async <A, E, EHandlers>(
   if (options.failing === "workspace_reservations") failNextQuery();
   const config = observingConfig({ ...ordinarySettings, ...options.settings });
   const log = capturedCloudLog();
+  let sessionReads = 0;
   const host = Layer.mergeAll(
     database.layer,
     makeRecordingAdvisoryLock().layer,
     Layer.succeed(WorkspaceSessionAuthority, {
       getSession: async () => {
+        sessionReads += 1;
         if (visitor.sessionFails) throw new Error("Synthetic session outage");
         return {
           user: {
@@ -307,7 +317,7 @@ const serve = async <A, E, EHandlers>(
     ),
     config.layer,
     log.layer,
-    options.marker ?? Layer.empty
+    (options.stated ?? ordinaryHostStatement).pipe(Layer.provide(config.layer))
   );
   const result = await Effect.runPromise(
     savedCardsClient.pipe(
@@ -336,6 +346,7 @@ const serve = async <A, E, EHandlers>(
     refusal: Result.isFailure(result) ? result.failure : undefined,
     configKeys: [...config.observedConfigKeys],
     queried,
+    sessionReads,
     errors: log.lines.filter((line) => line.includes('"severity":"ERROR"')),
   };
 };
@@ -952,70 +963,148 @@ describe("SavedCards.checkoutCards", () => {
   );
 });
 
-describe("preview hosts", () => {
+/** Every saved-card method, by name. */
+const everyMethod = async () => {
+  const payState = await payStateToken();
+  return [
+    ...operationNames.map((name) => ({ name, call: callOf(name) })),
+    {
+      name: "SavedCards.checkoutCards",
+      call: (client: SavedCardsClient) =>
+        client["SavedCards.checkoutCards"]({ payState }),
+    },
+  ];
+};
+
+describe("the host behind the saved-card methods", () => {
   const runtime = runtimeFor(2382, "api");
-  const binding = bindingFor(runtime);
-  const nexiSettings = {
+  const sibling = runtimeFor(23820, "api");
+  const settings = {
+    ...runtimeSettingsFor(runtime),
     NEXI_API_KEY: "synthetic-nexi-key",
     NEXI_API_ORIGIN: "https://nexi.invalid",
     CHECKOUT_PAY_STATE_KEYS: payStateKeys,
   };
-  const installed = {
-    settings: { ...runtimeSettingsFor(runtime), ...nexiSettings },
-    marker: previewExternalProviders({
-      binding,
+  const providersOf = (installation: typeof runtime) =>
+    previewExternalProviders({
+      binding: bindingFor(installation),
       role: "api",
       checkoutPayment: "mock",
       dotypos: Layer.succeed(DotyposService, makeInMemoryDotypos({}).service),
-    }),
+    });
+  const installed: HostOptions = {
+    settings,
+    stated: Layer.merge(
+      installedPreviewStatement(bindingFor(runtime)),
+      providersOf(runtime)
+    ),
   };
 
-  test.each(operationNames)(
-    "%s has no card vault on an installed preview",
-    async (operation) => {
-      const { refusal, configKeys, queried } = await serve(
+  test("the host cases cover every method of the contract", async () => {
+    const names = (await everyMethod()).map(({ name }) => name);
+    expect(names.sort()).toEqual([...SavedCardsRpcs.requests.keys()].sort());
+  });
+
+  test("an installed preview has no card vault and offers none at checkout", async () => {
+    for (const { name, call } of await everyMethod()) {
+      const { answer, refusal, configKeys, queried } = await serve(
         SavedCardsRpcHandlers,
         installed,
-        callOf(operation)
+        call
       );
-      expect(refusal).toMatchObject(refusedUnavailable);
+      if (name === "SavedCards.checkoutCards") {
+        expect(answer).toEqual([]);
+      } else {
+        expect(refusal, name).toMatchObject(refusedUnavailable);
+      }
       expect(configKeys.filter((key) => key.startsWith("NEXI_"))).toEqual([]);
       expect(queried).toEqual([]);
     }
-  );
-
-  test("an installed preview's checkout offers no saved cards", async () => {
-    const payState = await payStateToken();
-    const { answer, queried } = await serve(
-      SavedCardsRpcHandlers,
-      installed,
-      (client) => client["SavedCards.checkoutCards"]({ payState })
-    );
-    expect(answer).toEqual([]);
-    expect(queried).toEqual([]);
   });
 
-  test.each([
-    ["a stale installation", previewExternalProviders(undefined)],
-    ["a partial installation", previewTaskPublication(undefined)],
-  ])("%s is refused and never an ordinary host", async (_name, marker) => {
-    const payState = await payStateToken();
-    for (const call of [
-      ...operationNames.map(callOf),
-      (client: SavedCardsClient) =>
-        client["SavedCards.checkoutCards"]({ payState }),
-    ]) {
-      const { refusal, configKeys, queried } = await serve(
-        SavedCardsRpcHandlers,
-        { settings: installed.settings, marker },
-        call
-      );
-      expect(refusal).toMatchObject({
-        _tag: "AccountAccessRefused",
-        reason: "unavailable",
-      });
-      expect(configKeys.filter((key) => key.startsWith("NEXI_"))).toEqual([]);
-      expect(queried).toEqual([]);
+  const refused: readonly {
+    readonly name: string;
+    readonly options: HostOptions;
+  }[] = [
+    ...refusedHosts.map(({ name, layer }) => ({
+      name: `${name}, on production settings`,
+      options: { stated: layer },
+    })),
+    ...(
+      [
+        ["preview settings and no proof", workspaceHost("unproven")],
+        [
+          "a stated preview without any of its parts",
+          workspaceHost("installed-preview"),
+        ],
+        [
+          "a preview without its providers",
+          installedPreviewStatement(bindingFor(runtime)),
+        ],
+        [
+          "a preview without its task publication",
+          Layer.merge(workspaceHost("installed-preview"), providersOf(runtime)),
+        ],
+        [
+          "a preview with a malformed task publication",
+          Layer.mergeAll(
+            workspaceHost("installed-preview"),
+            providersOf(runtime),
+            previewTaskPublication(undefined)
+          ),
+        ],
+        [
+          "a preview with malformed providers",
+          Layer.merge(
+            installedPreviewStatement(bindingFor(runtime)),
+            previewExternalProviders(undefined)
+          ),
+        ],
+        [
+          "another installation's providers",
+          Layer.merge(
+            installedPreviewStatement(bindingFor(runtime)),
+            providersOf(sibling)
+          ),
+        ],
+        [
+          "another installation's task publication",
+          Layer.merge(
+            installedPreviewStatement(bindingFor(sibling)),
+            providersOf(runtime)
+          ),
+        ],
+      ] as const
+    ).map(([name, stated]) => ({ name, options: { settings, stated } })),
+  ];
+  test.each([...refused])(
+    "$name: every method is refused before a session is read",
+    async ({ options }) => {
+      for (const { name, call } of await everyMethod()) {
+        const { refusal, configKeys, queried, sessionReads } = await serve(
+          SavedCardsRpcHandlers,
+          options,
+          call
+        );
+        expect(refusal, name).toMatchObject({
+          _tag: "AccountAccessRefused",
+          reason: "unavailable",
+        });
+        expect(sessionReads, name).toBe(0);
+        expect(configKeys.filter((key) => key.startsWith("NEXI_"))).toEqual([]);
+        expect(queried).toEqual([]);
+      }
+    }
+  );
+
+  test("an ordinary host answers every method for the session's account", async () => {
+    for (const { name, call } of await everyMethod()) {
+      const { answer, sessionReads } =
+        name === "SavedCards.checkoutCards"
+          ? await serve(SavedCardsRpcHandlers, {}, call)
+          : await withHarness(stockedHarness(), call);
+      expect(answer, name).toBeDefined();
+      expect(sessionReads, name).toBeGreaterThan(0);
     }
   });
 });

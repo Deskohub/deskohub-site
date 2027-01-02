@@ -15,6 +15,7 @@ import { Data, Effect, Layer } from "effect";
 import { answerFailure } from "../../shared/answer-unavailable";
 import { runToCompletion } from "../../shared/backend/run-to-completion";
 import { SealedStateKeys } from "../../shared/sealed-state-keys.service";
+import { WorkspaceHost } from "../../shared/workspace-host";
 import { getSavedCardPayer } from "../checkout/backend/checkout/order-payment-methods";
 import { PayState } from "../checkout/backend/checkout/pay-state";
 import { HeldCheckout } from "../checkout/backend/checkout/payable-checkout.service";
@@ -35,10 +36,7 @@ import { SavedPaymentMethodsReleaseGateForRun } from "./backend/account-release-
 import type { CurrentCustomerAccount } from "./backend/current-customer-account";
 import { peekLinkedCustomerAccount } from "./backend/linked-customer-account";
 import { listCheckoutSavedCards } from "./backend/saved-card/checkout-saved-cards";
-import {
-  isInstalledPreviewSavedCardRuntime,
-  withPreviewDisabledSavedCards,
-} from "./backend/saved-card/preview-saved-card";
+import { withPreviewDisabledSavedCards } from "./backend/saved-card/preview-saved-card";
 import {
   SavedCardEnrollmentRepeatedError,
   SavedCardError,
@@ -58,11 +56,12 @@ type SavedCardsRpcDependencies<EAccount, RAccount, ECards, RCards> = {
   readonly savedCards: Layer.Layer<SavedCardService, ECards, RCards>;
 };
 
-/** An installed preview takes simulated payments and has no card vault. */
-const hasCardVault = Effect.map(
-  isInstalledPreviewSavedCardRuntime,
-  (installed) => !installed
-);
+/**
+ * Only a host that states it is ordinary has a card vault: an installed
+ * preview takes simulated payments. `customerApiHost` has already refused a
+ * host that can't prove what it states.
+ */
+const hasCardVault = Effect.map(WorkspaceHost, (kind) => kind === "ordinary");
 
 const savedCardsReleased = decideReleaseForCaller(
   SavedPaymentMethodsReleaseGate.isOpen.pipe(
